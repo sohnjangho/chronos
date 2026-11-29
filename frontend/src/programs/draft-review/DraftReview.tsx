@@ -121,6 +121,8 @@ interface FootProps {
   session: number | null;
   onReset(): void;
   onFit(): void;
+  /** 맞추는 중에 그만 기다린다(다시 읽기를 멈추고 바로 고칠 수 있게). */
+  onStopFit(): void;
   onSave(): void;
 }
 
@@ -133,8 +135,9 @@ const footNote = (status: Review['status'], sent: FootProps['sent']) => {
 /**
  * 바닥: 왼쪽 간트 범례 · open 이면 [처음 초안으로 되돌리기]·[에이전트에게 맞춰 달라고 하기]·[저장 요청], 아니면
  * 「승인함에서 보기」/「간트차트 열기」만. 맞춰 달라고 하기는 지킬 수 없는 날짜나 남은 위반이 있을 때만 켜진다.
+ * 맞추는 중에는 [그만 기다리기]만 — 에이전트가 초안을 만들지 못해도 창이 한도까지 잠기지 않게.
  */
-function Footer({ data, sent, busy, session, onReset, onFit, onSave }: FootProps) {
+function Footer({ data, sent, busy, session, onReset, onFit, onStopFit, onSave }: FootProps) {
   const e = data.edits;
   const untouched = !e.removed.length && !Object.keys(e.start_pins).length && !Object.keys(e.finish_pins).length;
   const sid = data.schedule_id;
@@ -150,6 +153,7 @@ function Footer({ data, sent, busy, session, onReset, onFit, onSave }: FootProps
         </span>
       )}
       <span className="dr-gap" />
+      {data.status === 'open' && sent === 'fit' && <Button onClick={onStopFit}>그만 기다리기</Button>}
       {data.status === 'open' && sent === null && (
         <>
           <Button disabled={busy || untouched} onClick={onReset}>
@@ -273,7 +277,7 @@ export default function DraftReview({ windowId, params }: ProgramProps) {
         />
       )}
       {data.newer_draft_id !== null && sent !== 'fit' && <NewerStrip id={data.newer_draft_id} session={session} />}
-      <Footer data={data} sent={sent} busy={busy} session={session} onReset={review.reset} onFit={askFit} onSave={save} />
+      <Footer data={data} sent={sent} busy={busy} session={session} onReset={review.reset} onFit={askFit} onStopFit={fit.stop} onSave={save} />
     </div>
   );
 }

@@ -353,6 +353,32 @@ describe('에이전트에게 맞춰 달라고 하기', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  test('맞추는 중에 [그만 기다리기]를 누르면 안내 글 없이 곧바로 다시 고칠 수 있고 더 읽지 않는다', async () => {
+    setup();
+    await renderReview();
+    vi.useFakeTimers();
+    fireEvent.click(fitButton());
+    await tick(5000);
+    const before = gets();
+    fireEvent.click(screen.getByRole('button', { name: '그만 기다리기' }));
+    expect(screen.queryByText('에이전트가 맞추는 중입니다')).toBeNull();
+    expect(screen.queryByRole('button', { name: '그만 기다리기' })).toBeNull();
+    expect(box('실증특례 심의')).toBeEnabled();
+    expect(fitButton()).toBeEnabled();
+    await tick(1200000);
+    expect(gets()).toBe(before);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  test('저장 요청을 확인하는 중에는 [그만 기다리기]가 없다', async () => {
+    setup();
+    await renderReview();
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByRole('button', { name: '저장 요청' }));
+    expect(screen.getByText('저장 요청을 보냈습니다 — 확인하는 중')).toBeVisible();
+    expect(screen.queryByRole('button', { name: '그만 기다리기' })).toBeNull();
+  });
+
   test('맞추는 중에 창이 닫히면 더 부르지 않는다', async () => {
     setup();
     const view = await renderReview();

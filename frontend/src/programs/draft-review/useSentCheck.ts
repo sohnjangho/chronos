@@ -10,6 +10,7 @@ export interface Wait {
 /**
  * 대화로 단추 글(저장 요청 · 맞춰 달라고 하기)을 보낸 뒤: 서버의 값(value)이 보낼 때와 달라질 때까지 every 마다 다시 읽는다.
  * 달라지면 멈추고, limit 동안 그대로면 멈추고 안내 글(late)을 둔다(그 뒤에라도 값이 달라지면 지운다). 창이 닫히면 타이머를 지운다.
+ * stop() 은 사용자가 그만 기다릴 때: 안내 글 없이 멈춘다.
  */
 export function useSentCheck(value: unknown, reload: () => void, { every, limit, late }: Wait) {
   const [from, setFrom] = useState<{ value: unknown } | null>(null); // 보낼 때의 값(확인하는 중에만)
@@ -36,5 +37,6 @@ export function useSentCheck(value: unknown, reload: () => void, { every, limit,
     setNotice(null);
     setFrom({ value });
   };
-  return { checking, notice, start };
+  const stop = () => setFrom(null);
+  return { checking, notice, start, stop };
 }
