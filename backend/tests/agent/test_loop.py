@@ -1378,3 +1378,23 @@ async def test_an_import_still_submits_its_own_draft_without_the_save_button(run
     did = session.scalars(select(ScheduleDraft)).one().id
     assert [a.draft_id for a in _approvals(session)] == [did]
     assert session.scalars(select(WorkflowRun)).one().status == "waiting"
+
+
+async def test_the_approval_of_a_button_turn_keeps_the_request_that_asked_for_the_schedule(run, session, monkeypatch):
+    """요청 글 → 생성 턴 → 단추 글 턴: 승인 건의 「요청」은 단추 글이 아니라 처음 요청 글이다(승인함에서 무엇을 청했는지 보인다)."""
+    gen = FakeLiner()
+    script(gen, WBS_OK, SCHED_OK)
+    _gen_client(monkeypatch, gen)
+    await run(ScriptedLlm([calls("generate.run", GEN_ARGS), reply("초안을 만들었습니다.")]), "5층 사무동 일정 만들어 줘")
+    did = session.scalars(select(ScheduleDraft)).one().id
+    llm = ScriptedLlm([calls("out.submit_change", {"draft_id": did, "title": "5층 사무동"}), reply("승인함에서 승인을 기다립니다.")])
+    await run(llm, _save_text(did))
+    assert [a.request for a in _approvals(session)] == ["5층 사무동 일정 만들어 줘"]
+
+
+async def test_the_approval_of_a_chat_with_only_the_button_text_has_no_request(run, session, chat_id):
+    """단추 글만 있는 대화면 요청 글은 비어 있다(단추 글을 요청으로 남기지 않는다)."""
+    did = make_draft(session, chat_session_id=chat_id)
+    llm = ScriptedLlm([calls("out.submit_change", {"draft_id": did, "title": "사무동"}), reply("승인함에서 승인을 기다립니다.")])
+    await run(llm, _save_text(did))
+    assert [a.request for a in _approvals(session)] == [""]

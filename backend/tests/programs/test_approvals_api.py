@@ -4,8 +4,10 @@ import pytest
 from sqlalchemy import select
 
 from app.agent import loop
+from app.agent.gates import save_draft_of
 from app.errors import ApiError
 from app.llm.client import LlmClient
+from app.store import approvals as approvals_store
 from app.store import chats
 from app.store.tables import (
     Approval,
@@ -339,6 +341,7 @@ def test_agent_turn_submits_a_draft_and_the_approval_card_is_kept(client, admin,
     scripted.push(calls("out.submit_change", {"draft_id": did, "title": "사무동 신축"}),
                   reply("승인함에서 승인을 기다립니다."))
     save = f"초안(#{did})을 이대로 저장 요청해 줘."  # 초안 저장 요청은 저장 단추 글로 온 턴에서만 실행된다(app.agent.gates)
+    asked = "B 를 늘려 줘"  # 이 대화에서 단추 글이 아닌 마지막 사용자 글(chat_id fixture)
     r = client.post(f"/api/chat/sessions/{chat_id}/messages", json={"text": save, "ui": {}}, headers=admin)
     assert "event: approval\n" in r.text
     messages = client.get(f"/api/chat/sessions/{chat_id}", headers=admin).json()["messages"]
@@ -346,7 +349,29 @@ def test_agent_turn_submits_a_draft_and_the_approval_card_is_kept(client, admin,
     aid = event["content"]["data"]["id"]
     assert event["content"]["type"] == "approval" and set(event["content"]["data"]) == {"id", "title", "reasons", "summary"}
     item = client.get(f"/api/approvals/{aid}", headers=admin).json()
-    assert (item["status"], item["request"], item["chat_session_id"]) == ("pending", save, chat_id)
+    assert (item["status"], item["request"], item["chat_session_id"]) == ("pending", asked, chat_id)
+
+
+def test_last_request_skips_the_texts_the_caller_says_to_skip(session, chat_id):
+    """store 는 저장 단추 글을 모른다 — 건너뛸 글은 부르는 쪽이 판정 함수로 넘긴다(agent.gates.save_draft_of)."""
+    chats.add_message(session, chat_id, "user", {"kind": "text", "text": "초안(#3)을 이대로 저장 요청해 줘."})
+    session.commit()
+    assert approvals_store.last_request(session, chat_id) == "초안(#3)을 이대로 저장 요청해 줘."  # 기본은 마지막 글 그대로
+    assert approvals_store.last_request(session, chat_id, skip=save_draft_of) == "B 를 늘려 줘"
+
+
+def test_a_rejected_first_save_resumes_with_remake_and_stop_instead_of_resubmit(client, admin, pending_first, chat_id, scripted):
+    """첫 저장(초안)이 거부된 뒤 다시 짜기 턴: 지시문은 「다시 낸다」가 아니라 다시 만들고 멈추라고 한다 —
+    새 초안의 저장 요청은 이 턴에서도 저장 단추가 있어야 한다(app.agent.gates)."""
+    decide(client, pending_first, admin, "reject_retry", "준공을 당겨서 다시")
+    assert resume(client, chat_id, admin, pending_first).status_code == 200
+    messages = client.get(f"/api/chat/sessions/{chat_id}", headers=admin).json()["messages"]
+    assert messages[1]["content"] == {"kind": "approval_rejected", "approval_id": pending_first, "title": "사무동 신축",
+                                      "note": "준공을 당겨서 다시", "first_save": True}
+    model_input = scripted.last_body["messages"][-1]["content"]
+    assert f"승인 요청이 거부됨 (승인 {pending_first}: 사무동 신축)" in model_input and "거부 이유: 준공을 당겨서 다시" in model_input
+    assert "generate__run 으로 일정을 다시 만들고 결과를 짧게 알린 뒤 턴을 끝낸다" in model_input
+    assert "다시 낸다" not in model_input and "다시 내" not in model_input
 
 
 # ══ Fix round 1 ════════════════════════════════════════════════════

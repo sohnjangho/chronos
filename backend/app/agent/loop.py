@@ -166,7 +166,9 @@ async def _next_event(task: asyncio.Future, queue: asyncio.Queue, interval: floa
 def _user_content(session: Session, text: str | None, questionnaire_id: int | None, approval_id: int | None) -> dict:
     if approval_id is not None:  # 거부하고 다시 짜게 한 승인 건(대화 API 가 확인했다)
         row = approvals.get(session, approval_id)
-        return {"kind": "approval_rejected", "approval_id": approval_id, "title": row.title, "note": row.note}
+        content = {"kind": "approval_rejected", "approval_id": approval_id, "title": row.title, "note": row.note}
+        # 첫 저장(초안)이 거부된 것이면 적어 둔다 — 다시 만든 초안은 이 턴에 저장을 요청하지 않는다(context.rejection_text)
+        return content | ({"first_save": True} if row.kind == "first_save" else {})
     if questionnaire_id is None:
         return {"kind": "text", "text": json_safe(text or "")}
     result = questionnaires.results(questionnaires.get(session, questionnaire_id))

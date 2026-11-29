@@ -5,7 +5,7 @@ from dataclasses import replace
 import pytest
 
 from app.agent.approval import Decision, assess, decide
-from app.agent.context import system_prompt
+from app.agent.context import rejection_text, system_prompt
 from app.agent.gates import save_draft_of
 from app.core.model import Activity, Relation, WbsNode
 from app.harness.checks import CheckReport, Violation
@@ -227,6 +227,28 @@ def test_system_prompt_teaches_stopping_after_the_draft_and_not_claiming_a_save(
     assert "넘겨 저장을 요청한다" not in text  # 예전 줄: 초안이 생기면 같은 턴에 바로 저장 요청
     assert save_draft_of("초안(#n)을 이대로 저장 요청해 줘.".replace("n", "7")) == "7"  # 지시문의 글 = 루프가 알아보는 글
     assert "저장했다고 말하지 않는다" in text and "out.submit_change" not in text
+    assert "다시 짜서 다시 낸다" not in text  # 예전 줄: 거부되면 무엇이든 다시 낸다
+    assert ("일정 고침이면 out__submit_change 로 다시 내고, 새 일정(초안) 저장이면 generate__run 으로 다시 만든 뒤 "
+            "결과를 짧게 알리고 턴을 끝낸다") in text
+
+
+def test_a_rejected_first_save_is_remade_and_left_for_the_user_to_save():
+    """첫 저장(초안) 거부: 다시 만들고 멈춘다 — 저장은 사용자가 결과 카드에서. 일정 고침 거부는 지금 글 그대로 다시 낸다."""
+    first = rejection_text({"approval_id": 5, "title": "사무동 신축", "note": "준공을 당겨서", "first_save": True})
+    assert first.split("\n") == [
+        "승인 요청이 거부됨 (승인 5: 사무동 신축).",
+        "거부 이유: 준공을 당겨서",
+        "새 일정 저장이 거부됐다. 이 이유를 반영해 generate__run 으로 일정을 다시 만들고 결과를 짧게 알린 뒤 턴을 끝낸다.",
+        "저장은 사용자가 결과 카드의 [이대로 저장 요청]으로 요청한다 — 이 턴에 out__submit_change 를 부르지 않는다.",
+    ]
+    assert "다시 낸다" not in first and "다시 내" not in first
+    change = rejection_text({"approval_id": 4, "title": "B 기간 4일", "note": "안 됨"})
+    assert change.split("\n") == [
+        "승인 요청이 거부됨 (승인 4: B 기간 4일).",
+        "거부 이유: 안 됨",
+        "이 이유를 반영해 다시 짠 뒤 out__submit_change 로 다시 낸다.",
+        "일정 고침이면 일정을 다시 읽고 지금 버전을 base_version 으로 쓴다.",
+    ]
 
 
 # ══ Fix round 1 ════════════════════════════════════════════════════

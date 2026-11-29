@@ -6,6 +6,7 @@
 status: pending → approved | rejected(retry 면 에이전트가 다시 짠다) | conflict, 또는 처음부터 auto(자동 적용).
 """
 
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -78,8 +79,9 @@ def pending_for_draft(session: Session, draft_id: int) -> bool:
     return session.scalar(query) is not None
 
 
-def last_request(session: Session, chat_session_id: int | None) -> str:
-    """대화의 마지막 사용자 글(kind text), 앞 200자. 대화가 없거나 글이 없으면 빈 글."""
+def last_request(session: Session, chat_session_id: int | None, *, skip: Callable[[str], object] | None = None) -> str:
+    """대화의 마지막 사용자 글(kind text), 앞 200자. 대화가 없거나 글이 없으면 빈 글.
+    skip(글)이 참인 글은 건너뛴다 — 요청이 아닌 정해진 단추 글(예: 저장 단추, 판정은 부르는 쪽이 넘긴다)."""
     if chat_session_id is None:
         return ""
     query = (
@@ -87,7 +89,8 @@ def last_request(session: Session, chat_session_id: int | None) -> str:
         .where(ChatMessage.session_id == chat_session_id, ChatMessage.role == "user")
         .order_by(ChatMessage.id.desc())
     )
-    text = next((c.get("text", "") for c in session.scalars(query) if c.get("kind") == "text"), "")
+    texts = (c.get("text", "") for c in session.scalars(query) if c.get("kind") == "text")
+    text = next((t for t in texts if skip is None or not skip(t)), "")
     return text[:REQUEST_LIMIT]
 
 

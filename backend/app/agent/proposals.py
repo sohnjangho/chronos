@@ -17,7 +17,7 @@ from typing import Literal
 
 from sqlalchemy.orm import Session
 
-from app.agent import context
+from app.agent import context, gates
 from app.agent.approval import REASONS, Assessment, _needs, assess
 from app.agent.events import AgentEvent
 from app.core.cpm import ScheduleError
@@ -198,7 +198,8 @@ def propose(session: Session, p: Proposal, *, chat_session_id: int | None, reque
         session, kind=p.kind, title=p.title, reasons_json=reasons, schedule_id=p.schedule_id, draft_id=p.draft_id,
         base_version=p.base_version, summary_json=_with_note(result.summary, p), diff_json=result.diff, snapshot_json=to_json(p.after),
         conditions_json=p.after_conditions, changes_json=changes, status="pending",
-        request=approvals.last_request(session, chat_session_id), chat_session_id=chat_session_id,
+        request=approvals.last_request(session, chat_session_id, skip=gates.save_draft_of),  # 저장 단추 글은 요청이 아니다
+        chat_session_id=chat_session_id,
         requested_by=requested_by, requested_kind=p.requested_kind, link_kind=p.link_kind, link_id=p.link_id,
         rule_json=p.rule_json,
     )

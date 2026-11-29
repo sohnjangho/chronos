@@ -413,10 +413,17 @@ def submission_text(content: dict) -> str:
 
 
 def rejection_text(content: dict) -> str:
-    """승인 거부(다시 짜기) 메시지를 모델이 읽을 한국어로. 내 규칙 건(제목이 「내 규칙 저장 — 」)은 rules__propose 로 다시 낸다."""
+    """승인 거부(다시 짜기) 메시지를 모델이 읽을 한국어로. 내 규칙 건(제목이 「내 규칙 저장 — 」)은 rules__propose 로 다시 낸다.
+    첫 저장(초안) 건(first_save)은 다시 만들고 멈춘다 — 초안 저장 요청은 저장 단추로 온 턴에서만 실행된다(app.agent.gates)."""
     head = [f"승인 요청이 거부됨 (승인 {content['approval_id']}: {content['title']}).", f"거부 이유: {content['note']}"]
     if str(content.get("title", "")).startswith(RULE_TITLE_PREFIX):
         return "\n".join([*head, "내 규칙 제안이었다. 이 이유를 반영해 rules__propose 로 다시 제안한다(저장은 승인 뒤)."])
+    if content.get("first_save"):
+        return "\n".join([
+            *head,
+            "새 일정 저장이 거부됐다. 이 이유를 반영해 generate__run 으로 일정을 다시 만들고 결과를 짧게 알린 뒤 턴을 끝낸다.",
+            "저장은 사용자가 결과 카드의 [이대로 저장 요청]으로 요청한다 — 이 턴에 out__submit_change 를 부르지 않는다.",
+        ])
     return "\n".join([
         *head,
         "이 이유를 반영해 다시 짠 뒤 out__submit_change 로 다시 낸다.",
