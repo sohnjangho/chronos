@@ -12,6 +12,7 @@ import ConditionItem from './ConditionItem';
 import Conditions from './Conditions';
 import type { Cond, MyRule, Preview } from './condApi';
 import manifest from './index';
+import { condLabel, fieldLabel, groupOf, paramKey } from './labels';
 import { bodies, cond, deferred, fetchMock, INPUTS, m, makeView, mockPreview, openSpy, respond, setup, URL } from './testKit';
 
 const PREVIEW = `${URL}/preview`;
@@ -644,5 +645,16 @@ describe('내 규칙 (Task 35)', () => {
     mockRules([], { [RULES]: respond({ code: 'boom', message: '서버 오류', detail: null }, 500) });
     await renderC();
     expect(await screen.findByText('내 규칙을 읽지 못했습니다: 서버 오류')).toBeVisible();
+  });
+});
+
+describe('시작 못 박기(start_on) 이름표', () => {
+  test('the label is the same words the server writes, in the date group, with an editable date', () => {
+    const pin = cond({ id: 'in.start_on.D', layer: 'input', kind: 'start_on', text: '', params: { activity_id: 'D', date: '2027-08-09' } });
+    // 서버 words.condition_text 가 저장하는 글과 글자까지 같다(backend tests/programs/test_conditions_api.py 의 기대 글)
+    expect(condLabel(pin, [])).toBe('D 시작 못 박기 2027.08.09');
+    expect(groupOf('start_on')).toBe('날짜');
+    expect(paramKey('start_on')).toBe('date');
+    expect(fieldLabel(pin, condLabel(pin, []))).toBe('D 시작 날짜');
   });
 });

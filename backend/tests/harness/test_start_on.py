@@ -86,6 +86,52 @@ def test_fnlt_activity_is_checked_but_not_constrained():
     assert [(x.condition_id, x.amount) for x in v] == [("in.start_on.B", 3)]
 
 
+# ── finish_by 와 같은 액티비티에 걸릴 때: 목록 순서와 상관없이 못 박기가 먼저 들어간다 ──
+
+DUE_0309 = Condition("in.finish_by", "input", "finish_by", {"date": "2027-03-09"}, "완료 기한 2027.03.09", "프롬프트")
+PIN_C_0310 = start_on("C", date(2027, 3, 10))  # C 는 후행이 없어 finish_by 가 FNLT 를 걸려던 액티비티
+ORDERS = [[DUE_0309, PIN_C_0310], [PIN_C_0310, DUE_0309]]
+
+
+@pytest.mark.parametrize("conditions", ORDERS, ids=["finish_by 먼저", "start_on 먼저"])
+def test_pin_goes_in_before_finish_by_whatever_the_list_order(s, conditions):
+    assert constraint_of(apply_to_schedule(s, conditions), "C") == Constraint("SNET", date(2027, 3, 10))
+    cpm = run(s, [c.to_dict() for c in conditions])
+    assert (cpm.rows["C"].es, cpm.finish) == (date(2027, 3, 10), date(2027, 3, 11))
+    assert cpm == run(s, [c.to_dict() for c in reversed(conditions)])
+
+
+@pytest.mark.parametrize("conditions", ORDERS, ids=["finish_by 먼저", "start_on 먼저"])
+def test_finish_by_still_reports_the_late_finish_the_pin_causes(s, conditions):
+    report = check(s, conditions)
+    assert report.violations == [Violation("in.finish_by", "준공이 기한보다 2일 늦습니다.", ("C",), 2)]
+    assert report.passed == [c.id for c in conditions if c.kind == "start_on"]
+
+
+@pytest.mark.parametrize("conditions", ORDERS, ids=["finish_by 먼저", "start_on 먼저"])
+def test_an_fnlt_the_activity_already_had_stays_whatever_the_list_order(conditions):
+    own = Constraint("FNLT", date(2027, 3, 5))  # 가져온 파일의 기한(완료 기한보다 이르다)
+    s = make([task("A", 3), task("B", 2), task("C", 2, constraint=own)], RELS)
+    assert constraint_of(apply_to_schedule(s, conditions), "C") == own
+    assert run(s, [c.to_dict() for c in conditions]).rows["C"].es == date(2027, 3, 8)  # 못 박기는 계산에 안 들어간다
+
+
+@pytest.mark.parametrize("conditions", ORDERS, ids=["finish_by 먼저", "start_on 먼저"])
+def test_applying_twice_with_finish_by_changes_nothing_more(s, conditions):
+    once = apply_to_schedule(s, conditions)
+    assert apply_to_schedule(once, conditions) == once
+    assert apply_to_schedule(once, list(reversed(conditions))) == once
+
+
+def test_other_kinds_keep_their_list_order(s):
+    """start_on 만 앞으로 간다. 나머지는 목록 차례 그대로(같은 칸이면 뒤 것이 남는다)."""
+    def cal(cid: str, days: int) -> Condition:
+        return Condition(cid, "input", "calendar", {"days_per_week": days, "holidays": []}, "", "프롬프트")
+
+    assert apply_to_schedule(s, [cal("c6", 6), PIN_C_0310, cal("c7", 7)]).calendar.days_per_week == 7
+    assert apply_to_schedule(s, [cal("c7", 7), PIN_C_0310, cal("c6", 6)]).calendar.days_per_week == 6
+
+
 def test_applying_twice_changes_nothing_more(s):
     once = apply_to_schedule(s, [start_on("B", date(2027, 3, 10))])
     assert apply_to_schedule(once, [start_on("B", date(2027, 3, 10))]) == once

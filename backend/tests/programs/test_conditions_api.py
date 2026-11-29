@@ -456,6 +456,10 @@ def test_start_on_names_its_activity_and_a_changed_date_regenerates_the_text(cli
     later = [{"id": "in.start_on.D", "params": {"activity_id": "D", "date": "2027-08-09"}}]
     shown = _rows(_post(client, admin, sid, "preview", later).json()["conditions"])["in.start_on.D"]
     assert (shown["text"], shown["used_by"]) == ("D 시작 못 박기 2027.08.09", ["D"])
+    client.put("/api/settings/approval", json={"mode": "auto"}, headers=admin)
+    assert _post(client, admin, sid, "commit", later).json()["applied"] is True
+    saved = _rows(client.get(_url(sid), headers=admin).json())["in.start_on.D"]
+    assert (saved["text"], saved["params"]["date"]) == ("D 시작 못 박기 2027.08.09", "2027-08-09")  # 저장 글도 새 날짜
 
 
 def _broken(session, sid) -> None:

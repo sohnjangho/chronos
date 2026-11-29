@@ -212,6 +212,7 @@ _APPLY = {
 
 def apply_to_schedule(schedule: Schedule, conditions: Sequence[Condition]) -> Schedule:
     """조건을 일정에 넣은 새 일정. 목록 순서대로 넣는다(같은 칸이면 뒤 것이 남는다). 조립은 하지 않는다.
+    다만 start_on 은 목록 어디에 있든 맨 먼저 넣는다(제약 칸이 하나라, 못 박기가 finish_by 의 FNLT 에 밀리지 않게).
 
     finish_by → FNLT(종료 마일스톤, 없으면 후행 없는 액티비티. 더 늦은 FNLT 만 바꾸고 SNET 은 그대로)
     · start_after → Schedule.start(늦어지기만) · resource_cap → Resource.capacity
@@ -222,11 +223,14 @@ def apply_to_schedule(schedule: Schedule, conditions: Sequence[Condition]) -> Sc
     min_gap·max_duration·milestone_by·text_only·duration_per_unit 은 점검만 하고 넣지 않는다.
     여러 번 넣어도 결과가 같다.
     """
+    ready = []
     for c, later in zip(conditions, duplicated_later(conditions), strict=True):
         if later or not c.enabled or c.kind not in _APPLY or c.id in BASE_IDS:
             continue
         if condition_problem(c) is None:
-            schedule = _APPLY[c.kind](schedule, c.params)
+            ready.append(c)
+    for c in sorted(ready, key=lambda c: c.kind != "start_on"):  # 차례를 지키는 정렬: start_on 만 앞으로
+        schedule = _APPLY[c.kind](schedule, c.params)
     return schedule
 
 
