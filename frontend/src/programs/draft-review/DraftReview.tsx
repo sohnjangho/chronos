@@ -6,16 +6,20 @@ import Badge from '../../shared/ui/Badge';
 import Button from '../../shared/ui/Button';
 import GanttColumn, { Legend } from './ReviewGantt';
 import ReviewList from './ReviewList';
-import { saveText, type Review, type Row } from './reviewApi';
+import { fitText, saveText, type Review, type Row } from './reviewApi';
 import { visibleRows } from './rows';
 import { useReview } from './useReview';
+import { useSentCheck } from './useSentCheck';
 import './review.css';
 
 const STATUS_LABEL = { open: '저장 전', waiting: '승인 대기', saved: '저장됨' } as const;
 const FOLD = 3;
-const CHECK_EVERY = 3000;
 const CHECK_FOR = 60000;
 const NOT_RECEIVED = '저장 요청이 접수되지 않았습니다. 대화 창을 확인하고 다시 눌러 주세요.';
+const FIT_FOR = 300000;
+const NOT_MADE = '새 초안이 만들어지지 않았습니다. 대화 창을 확인해 주세요.';
+const NO_CHAT = '이 초안을 만든 대화가 없습니다';
+const NOTHING_TO_FIT = '지킬 수 없는 날짜나 남은 위반이 없습니다';
 
 const positiveId = (v: string | undefined) => (v && /^[1-9]\d*$/.test(v) ? Number(v) : null);
 
@@ -95,51 +99,49 @@ function ConfirmStrip({ row, onYes, onNo }: { row: Row; onYes(): void; onNo(): v
   );
 }
 
-/**
- * 저장 요청을 보낸 뒤: 서버 상태를 3초마다 다시 읽는다. waiting·saved 가 오면 멈추고(그 상태의 읽기 전용 화면),
- * 60초 동안 open 이면 멈추고 다시 고칠 수 있게 하며 안내 글을 둔다. 창이 닫히면 타이머를 지운다.
- */
-function useSaveCheck(status: Review['status'] | undefined, reload: () => void) {
-  const [checking, setChecking] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
-  const settled = checking && status !== undefined && status !== 'open';
-  useEffect(() => {
-    if (settled) setChecking(false);
-  }, [settled]);
-  useEffect(() => {
-    if (!checking || settled) return;
-    const every = setInterval(reload, CHECK_EVERY);
-    const giveUp = setTimeout(() => {
-      setChecking(false);
-      setNotice(NOT_RECEIVED);
-    }, CHECK_FOR);
-    return () => {
-      clearInterval(every);
-      clearTimeout(giveUp);
-    };
-  }, [checking, settled, reload]);
-  const start = () => {
-    setNotice(null);
-    setChecking(true);
-  };
-  return { checking, notice, start };
+/** 이 대화에 더 새로운 초안이 있을 때(에이전트가 맞춰 만든 것 등): 창을 그 초안으로 바꾼다. */
+function NewerStrip({ id, session }: { id: number; session: number | null }) {
+  const show = () => useWindows.getState().open('draft-review', { id: String(id), ...(session !== null && { session: String(session) }) });
+  return (
+    <div className="dr-newer" role="group" aria-label="새 초안">
+      <span className="dr-confirm-text" role="status">
+        새 초안이 만들어졌습니다
+      </span>
+      <Button variant="primary" onClick={show}>
+        새 초안 보기
+      </Button>
+    </div>
+  );
 }
 
 interface FootProps {
   data: Review;
-  sent: boolean;
+  /** 대화로 보낸 단추 글의 결과를 기다리는 중: 저장 요청(save) · 맞춰 달라고 하기(fit). */
+  sent: 'save' | 'fit' | null;
   busy: boolean;
   session: number | null;
   onReset(): void;
+  onFit(): void;
   onSave(): void;
 }
 
-/** 바닥: 왼쪽 간트 범례 · open 이면 [처음 초안으로 되돌리기]·[저장 요청], 아니면 「승인함에서 보기」/「간트차트 열기」만. */
-function Footer({ data, sent, busy, session, onReset, onSave }: FootProps) {
+const footNote = (status: Review['status'], sent: FootProps['sent']) => {
+  if (status === 'waiting') return '승인을 기다리는 초안입니다. 고칠 수 없습니다.';
+  if (status === 'saved') return '저장된 초안입니다.';
+  return sent === 'save' ? '저장 요청을 보냈습니다 — 확인하는 중' : sent === 'fit' ? '에이전트가 맞추는 중입니다' : null;
+};
+
+/**
+ * 바닥: 왼쪽 간트 범례 · open 이면 [처음 초안으로 되돌리기]·[에이전트에게 맞춰 달라고 하기]·[저장 요청], 아니면
+ * 「승인함에서 보기」/「간트차트 열기」만. 맞춰 달라고 하기는 지킬 수 없는 날짜나 남은 위반이 있을 때만 켜진다.
+ */
+function Footer({ data, sent, busy, session, onReset, onFit, onSave }: FootProps) {
   const e = data.edits;
   const untouched = !e.removed.length && !Object.keys(e.start_pins).length && !Object.keys(e.finish_pins).length;
   const sid = data.schedule_id;
-  const note = sent && data.status === 'open' ? '저장 요청을 보냈습니다 — 확인하는 중' : data.status === 'waiting' ? '승인을 기다리는 초안입니다. 고칠 수 없습니다.' : data.status === 'saved' ? '저장된 초안입니다.' : null;
+  const note = footNote(data.status, sent);
+  const noChat = session === null ? NO_CHAT : undefined;
+  const noFit = noChat ?? (data.summary.unmet > 0 || data.violations.length > 0 ? undefined : NOTHING_TO_FIT);
   return (
     <div className="dr-foot">
       <Legend />
@@ -149,12 +151,15 @@ function Footer({ data, sent, busy, session, onReset, onSave }: FootProps) {
         </span>
       )}
       <span className="dr-gap" />
-      {data.status === 'open' && !sent && (
+      {data.status === 'open' && sent === null && (
         <>
           <Button disabled={busy || untouched} onClick={onReset}>
             처음 초안으로 되돌리기
           </Button>
-          <Button variant="primary" disabled={busy || session === null} title={session === null ? '이 초안을 만든 대화가 없습니다' : undefined} onClick={onSave}>
+          <Button disabled={busy || noFit !== undefined} title={noFit} onClick={onFit}>
+            에이전트에게 맞춰 달라고 하기
+          </Button>
+          <Button variant="primary" disabled={busy || noChat !== undefined} title={noChat} onClick={onSave}>
             저장 요청
           </Button>
         </>
@@ -201,7 +206,8 @@ function Loading({ error, onRetry }: { error: string | null; onRetry(): void }) 
 
 /**
  * 「초안 검토」 창. params: id(초안) · session(그 초안을 만든 대화, 없으면 초안의 대화).
- * 오른쪽은 목록과 같은 줄의 간트(한 세로 스크롤 상자 .dr-main 안에 두 칸). 저장 요청은 대화창에 정해진 단추 글을 보낸다(질문지·승인함과 같은 길).
+ * 오른쪽은 목록과 같은 줄의 간트(한 세로 스크롤 상자 .dr-main 안에 두 칸). 저장 요청·맞춰 달라고 하기는 대화창에 정해진 단추 글을 보낸다
+ * (질문지·승인함과 같은 길). 맞춰 달라고 하면 에이전트가 이 초안을 바탕으로 새 초안을 만들고, 생기면 「새 초안 보기」 띠가 뜬다.
  */
 export default function DraftReview({ windowId, params }: ProgramProps) {
   const draftId = positiveId(params?.id) ?? 0;
@@ -211,8 +217,10 @@ export default function DraftReview({ windowId, params }: ProgramProps) {
   const [changedOnly, setChangedOnly] = useState(false);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [asking, setAsking] = useState<Row | null>(null);
-  const check = useSaveCheck(data?.status, review.reload);
-  const sent = check.checking;
+  // 대화로 보낸 글의 결과: 저장 요청은 상태가 open 에서 바뀔 때까지(1분), 맞춰 달라고 하기는 더 새로운 초안이 생길 때까지(5분)
+  const check = useSentCheck(data?.status, review.reload, CHECK_FOR, NOT_RECEIVED);
+  const fit = useSentCheck(data?.newer_draft_id, review.reload, FIT_FOR, NOT_MADE);
+  const sent = check.checking ? 'save' : fit.checking ? 'fit' : null;
   const title = data?.title;
   useEffect(() => {
     useWindows.getState().setTitle(windowId, title ? `초안 검토 — ${title}` : '초안 검토');
@@ -220,7 +228,7 @@ export default function DraftReview({ windowId, params }: ProgramProps) {
   const rows = useMemo(() => (data ? visibleRows(data, { collapsed, query, changedOnly }) : []), [data, collapsed, query, changedOnly]);
 
   if (!data) return <Loading error={error} onRetry={review.reload} />;
-  const readOnly = data.status !== 'open' || sent || busy;
+  const readOnly = data.status !== 'open' || sent !== null || busy;
   const session = positiveId(params?.session) ?? data.chat_session_id;
   const toggle = (row: Row) => (!row.removed && row.required ? setAsking(row) : review.toggle(row.id));
   const collapse = (code: string) =>
@@ -233,6 +241,11 @@ export default function DraftReview({ windowId, params }: ProgramProps) {
     if (session === null) return;
     useWindows.getState().open('chat', { session: String(session), ask: saveText(data.draft_id) });
     check.start();
+  };
+  const askFit = () => {
+    if (session === null) return;
+    useWindows.getState().open('chat', { session: String(session), ask: fitText(data.draft_id) });
+    fit.start();
   };
   return (
     <div className="dr-root">
@@ -249,7 +262,7 @@ export default function DraftReview({ windowId, params }: ProgramProps) {
         <ReviewList rows={rows} collapsed={collapsed} readOnly={readOnly} onCollapse={collapse} onToggle={toggle} onPin={review.pin} />
         <GanttColumn rows={rows} all={data.rows} />
       </div>
-      <NotesBand data={data} error={error ?? check.notice} />
+      <NotesBand data={data} error={error ?? check.notice ?? fit.notice} />
       {asking && !readOnly && (
         <ConfirmStrip
           row={asking}
@@ -260,7 +273,8 @@ export default function DraftReview({ windowId, params }: ProgramProps) {
           onNo={() => setAsking(null)}
         />
       )}
-      <Footer data={data} sent={sent} busy={busy} session={session} onReset={review.reset} onSave={save} />
+      {data.newer_draft_id !== null && sent !== 'fit' && <NewerStrip id={data.newer_draft_id} session={session} />}
+      <Footer data={data} sent={sent} busy={busy} session={session} onReset={review.reset} onFit={askFit} onSave={save} />
     </div>
   );
 }

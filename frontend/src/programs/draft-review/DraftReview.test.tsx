@@ -247,6 +247,140 @@ describe('저장 요청이 접수됐는지 서버 상태로 확인한다', () =>
   });
 });
 
+describe('에이전트에게 맞춰 달라고 하기', () => {
+  const tick = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+  const FIT = '에이전트에게 맞춰 달라고 하기';
+  const fitButton = () => screen.getByRole('button', { name: FIT });
+  const NOTHING = { summary: { ...REVIEW.summary, unmet: 0 }, violations: [] };
+
+  test('지킬 수 없는 날짜가 있을 때만 [에이전트에게 맞춰 달라고 하기]가 켜진다', async () => {
+    setup();
+    const view = await renderReview();
+    expect(fitButton()).toBeEnabled();
+    const names = within(view.container.querySelector('.dr-foot') as HTMLElement).getAllByRole('button').map((b) => b.textContent);
+    expect(names).toEqual(['처음 초안으로 되돌리기', FIT, '저장 요청']);
+    view.unmount();
+    setup(NOTHING);
+    await renderReview();
+    expect(fitButton()).toBeDisabled();
+    expect(fitButton()).toHaveAttribute('title', '지킬 수 없는 날짜나 남은 위반이 없습니다');
+  });
+
+  test('지킬 수 없는 날짜가 없어도 남은 위반이 있으면 켜진다', async () => {
+    setup({ ...NOTHING, violations: ['준공이 기한보다 3일 늦습니다.'] });
+    await renderReview();
+    expect(fitButton()).toBeEnabled();
+  });
+
+  test('저장을 요청한 초안이나 대화가 없는 초안에서는 맞춰 달라고 할 수 없다', async () => {
+    setup({ status: 'waiting' });
+    const view = await renderReview();
+    expect(screen.queryByRole('button', { name: FIT })).toBeNull();
+    view.unmount();
+    setup({ chat_session_id: null });
+    await renderReview({ id: '7' });
+    expect(fitButton()).toBeDisabled();
+    expect(fitButton()).toHaveAttribute('title', '이 초안을 만든 대화가 없습니다');
+  });
+
+  test('누르면 정해진 글을 대화로 보낸다', async () => {
+    setup();
+    await renderReview();
+    vi.useFakeTimers();
+    fireEvent.click(fitButton());
+    expect(openSpy).toHaveBeenCalledWith('chat', { session: '3', ask: '초안(#7)의 지킬 수 없는 날짜와 남은 위반을 맞춰 줘.' });
+    expect(screen.getByRole('status')).toHaveTextContent('에이전트가 맞추는 중입니다');
+    expect(box('실증특례 심의')).toBeDisabled();
+    expect(screen.queryByRole('button', { name: FIT })).toBeNull();
+    expect(screen.queryByRole('button', { name: '저장 요청' })).toBeNull();
+  });
+
+  test('새 초안이 생기면 다시 읽기를 멈추고 띠의 [새 초안 보기]가 그 초안으로 창을 바꾼다', async () => {
+    const state = setup();
+    await renderReview();
+    expect(screen.queryByText('새 초안이 만들어졌습니다')).toBeNull();
+    vi.useFakeTimers();
+    fireEvent.click(fitButton());
+    const before = gets();
+    await tick(6000);
+    expect(gets()).toBe(before + 2);
+    state.view = { ...state.view, newer_draft_id: 9 };
+    await tick(3000);
+    expect(gets()).toBe(before + 3);
+    expect(screen.getByText('새 초안이 만들어졌습니다')).toBeVisible();
+    expect(screen.queryByText('에이전트가 맞추는 중입니다')).toBeNull();
+    expect(box('실증특례 심의')).toBeEnabled();
+    expect(fitButton()).toBeEnabled();
+    await tick(9000);
+    expect(gets()).toBe(before + 3);
+    fireEvent.click(screen.getByRole('button', { name: '새 초안 보기' }));
+    expect(openSpy).toHaveBeenLastCalledWith('draft-review', { id: '9', session: '3' });
+  });
+
+  test('5분 동안 새 초안이 없으면 다시 고칠 수 있고 아래 띠에 안내 글', async () => {
+    setup();
+    await renderReview();
+    vi.useFakeTimers();
+    fireEvent.click(fitButton());
+    const before = gets();
+    await tick(297000);
+    expect(gets()).toBe(before + 99);
+    expect(box('실증특례 심의')).toBeDisabled();
+    await tick(3000);
+    expect(box('실증특례 심의')).toBeEnabled();
+    expect(fitButton()).toBeEnabled();
+    expect(within(screen.getByRole('region', { name: '알림' })).getByText('새 초안이 만들어지지 않았습니다. 대화 창을 확인해 주세요.')).toBeVisible();
+    expect(screen.queryByText('새 초안이 만들어졌습니다')).toBeNull();
+    const after = gets();
+    await tick(9000);
+    expect(gets()).toBe(after);
+  });
+
+  test('5분 뒤에야 생긴 새 초안이 다음 읽기에 보이면 띠가 뜨고 「만들어지지 않았습니다」 글은 사라진다', async () => {
+    const state = setup();
+    await renderReview();
+    vi.useFakeTimers();
+    fireEvent.click(fitButton());
+    await tick(300000);
+    const band = () => screen.queryByRole('region', { name: '알림' });
+    expect(within(band()!).getByRole('alert')).toHaveTextContent('새 초안이 만들어지지 않았습니다.');
+    state.view = { ...state.view, newer_draft_id: 9 };
+    fireEvent.click(box('실증특례 심의'));
+    await tick(0);
+    expect(screen.getByText('새 초안이 만들어졌습니다')).toBeVisible();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  test('맞추는 중에 창이 닫히면 더 부르지 않는다', async () => {
+    setup();
+    const view = await renderReview();
+    vi.useFakeTimers();
+    fireEvent.click(fitButton());
+    const before = gets();
+    view.unmount();
+    await tick(9000);
+    expect(gets()).toBe(before);
+  });
+
+  test('열 때 이미 더 새로운 초안이 있으면 띠가 바로 보이고, 다시 맞춰 달라고 하면 그보다 새 초안을 기다린다', async () => {
+    const state = setup({ newer_draft_id: 8 });
+    await renderReview({ id: '7' });
+    expect(screen.getByText('새 초안이 만들어졌습니다')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '새 초안 보기' }));
+    expect(openSpy).toHaveBeenLastCalledWith('draft-review', { id: '8', session: '3' });
+    vi.useFakeTimers();
+    fireEvent.click(fitButton());
+    expect(screen.queryByText('새 초안이 만들어졌습니다')).toBeNull();
+    await tick(3000);
+    expect(box('실증특례 심의')).toBeDisabled();
+    state.view = { ...state.view, newer_draft_id: 9 };
+    await tick(3000);
+    expect(box('실증특례 심의')).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: '새 초안 보기' }));
+    expect(openSpy).toHaveBeenLastCalledWith('draft-review', { id: '9', session: '3' });
+  });
+});
+
 describe('그 밖', () => {
   test('PUT 422 면 그 글을 아래 띠에 보이고 화면 값은 서버의 마지막 상태로 둔다', async () => {
     setup();

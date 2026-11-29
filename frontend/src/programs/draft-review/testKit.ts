@@ -63,6 +63,7 @@ export const REVIEW: Review = {
   violations: ['완성검사·사용전 검사: 2028-01-14 까지 끝내도록 못 박았지만 2028-01-18 에 끝납니다.'],
   notes: ['「실증 설비 설계 확정 및 협력사 사양 검토 회의(1차·2차 합동)」을 빼고 앞·뒤 작업을 바로 이었습니다.'],
   edits: { removed: ['A2'], start_pins: { A3: '2027-03-15' }, finish_pins: {} },
+  newer_draft_id: null,
 };
 
 type Routes = Parameters<typeof stubFetch>[0];

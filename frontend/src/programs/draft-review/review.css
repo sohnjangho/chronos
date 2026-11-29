@@ -195,15 +195,17 @@
 .dr-note-group.is-bad h3 { color: var(--danger-text); }
 .dr-note-group ul { margin: 2px 0 0; padding-left: 18px; }
 .dr-fold { align-self: flex-start; }
-.dr-confirm {
+.dr-confirm,
+.dr-newer {
   flex: none;
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 8px 14px;
   border-top: 1px solid var(--border);
-  background: var(--tone-warning-bg);
 }
+.dr-confirm { background: var(--tone-warning-bg); }
+.dr-newer { background: var(--tone-info-bg); color: var(--tone-info-fg); }
 .dr-confirm-text { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dr-foot { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--border); }
 .dr-foot-note { min-width: 0; color: var(--fg-muted); overflow-wrap: anywhere; }

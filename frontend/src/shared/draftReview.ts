@@ -69,10 +69,15 @@ export interface Review {
   violations: string[];
   notes: string[];
   edits: Edits;
+  /** 같은 대화에서 이 초안 뒤에 만든 가장 새 초안(에이전트가 맞춰 만든 것 등). 없으면 null. */
+  newer_draft_id: number | null;
 }
 
 /** 저장 요청 단추 글. 서버 문(backend/app/agent/gates.py 의 SAVE_BUTTON)이 이 글로 온 턴에서만 저장을 요청한다. */
 export const saveText = (draftId: number) => `초안(#${draftId})을 이대로 저장 요청해 줘.`;
+
+/** [에이전트에게 맞춰 달라고 하기] 단추 글. 지시문(backend/app/agent/prompts/system.md)이 이 글이 오면 그 초안을 바탕으로 고치게 한다. */
+export const fitText = (draftId: number) => `초안(#${draftId})의 지킬 수 없는 날짜와 남은 위반을 맞춰 줘.`;
 
 export const reviewApi = {
   get: (id: number) => api<Review>(`/api/drafts/${id}/review`),
