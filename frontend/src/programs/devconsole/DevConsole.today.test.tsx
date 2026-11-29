@@ -260,6 +260,17 @@ describe('실행 추적 — 11-23 신호', () => {
     expect(within(refused).getByText('저장 거절')).toBeVisible();
   });
 
+  test('a generate.run the loop held back for the two questions shows 거절 with its reason', async () => {
+    const d = done();
+    const why = '방금 연 질문에 사용자가 답한 뒤 다음 턴에 생성하세요. 이 호출은 실행하지 않았습니다. 턴을 끝내세요.';
+    d.timeline = d.timeline.map((t) =>
+      t.label === 'harness.check' ? { ...t, label: 'generate.run', ok: false, error: why, signals: ['generate_refused'] } : t,
+    );
+    const refused = row(await traceList(d), 'generate.run');
+    expect(within(refused).getByText(`거절: ${why}`)).toBeVisible();
+    expect(within(refused).getByText('생성 거절')).toBeVisible();
+  });
+
   test('an info.call row shows its arguments and result as recorded (no key is ever recorded)', async () => {
     const d = done();
     const args = '{"connection_id": 2, "path": "/getRestDeInfo", "params": {"solYear": "2027"}}';

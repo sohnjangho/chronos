@@ -1,0 +1,65 @@
+"""두 질문 항상 묻기: 새 일정을 만들 때 「꼭 들어가야 하는 작업」「꼭 지켜야 하는 날짜」는 늘 묻는다.
+
+질문 글은 코드의 상수다(에이전트가 만들지 않는다). ask.questionnaire 가 일정 만들기(purpose generate) 질문 끝에 붙이고
+(with_must), 루프는 이 대화에서 두 질문이 나간 적이 없으면 generate.run 을 실행하지 않는다(asked · gates.generate_refusal).
+답으로 무엇을 하는지(필수 작업·못 박는 날짜)는 생성 쪽이 정한다.
+"""
+
+from collections.abc import Mapping, Sequence
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.store import chats
+from app.store.questionnaires import Question
+from app.store.tables import QuestionnaireRecord, ScheduleDraft
+
+MUST_ACTIVITIES, MUST_DATES = "must_activities", "must_dates"
+MUST_QUESTIONS: tuple[Question, Question] = (
+    Question(id=MUST_ACTIVITIES, group="꼭 지킬 것", question="꼭 들어가야 하는 작업이 있나요?",
+             why="빠지면 안 되는 작업을 초안에 반드시 넣습니다", options=[], allow_free=True,
+             assumption="없음 — 분야 기준으로 구성합니다"),
+    Question(id=MUST_DATES, group="꼭 지킬 것",
+             question="꼭 지켜야 하는 날짜가 있나요? (예: 심의 3월 15일 시작, 준공 11월 30일까지)",
+             why="그 날짜를 못 박고 일정을 계산합니다", options=[], allow_free=True, assumption="없음"),
+)
+_MUST_IDS = frozenset({MUST_ACTIVITIES, MUST_DATES})
+
+# 루프가 generate.run 을 실행하지 않고 모델에게 돌려주는 글(gates.generate_refusal)
+GENERATE_NEEDS_ASK = ("새 일정을 만들기 전에 ask__questionnaire(purpose \"generate\")로 꼭 넣을 작업·꼭 지킬 날짜를 물어야 합니다. "
+                      "이 호출은 실행하지 않았습니다. 지금 묻고 턴을 끝내세요.")
+GENERATE_SAME_TURN = "방금 연 질문에 사용자가 답한 뒤 다음 턴에 생성하세요. 이 호출은 실행하지 않았습니다. 턴을 끝내세요."
+
+
+def with_must(questions: Sequence[Question], prefill: Mapping[str, str] = {}) -> list[Question]:
+    """같은 id 의 질문은 버리고 두 상수 질문(prefill 을 넣은 것 — 빈 글은 없는 것)을 끝에 붙인다."""
+    own = [q for q in questions if q.id not in _MUST_IDS]
+    return own + [q.model_copy(update={"prefill": prefill.get(q.id) or None}) for q in MUST_QUESTIONS]
+
+
+def _has_both(questions: object) -> bool:
+    ids = {q.get("id") for q in questions if isinstance(q, dict)} if isinstance(questions, list) else set()
+    return _MUST_IDS <= ids
+
+
+def asked(session: Session, chat_session_id: int | None) -> bool:
+    """이 대화의 가장 최근 초안 뒤에 두 질문을 모두 담은 질문이 나갔는가(초안이 없으면 언제든).
+
+    질문지(purpose generate)의 질문 목록이나, 대화에 저장된 질문 카드(event 메시지 card:mini_questions)를 본다.
+    초안이 생기면 다시 False 다 — 같은 대화에서 다음 일정을 만들 때 또 묻는다.
+    """
+    if chat_session_id is None:
+        return False
+    drafted = session.scalar(select(func.max(ScheduleDraft.created_at)).where(ScheduleDraft.chat_session_id == chat_session_id))
+    after = [] if drafted is None else [QuestionnaireRecord.created_at > drafted]
+    sheets = session.scalars(select(QuestionnaireRecord).where(
+        QuestionnaireRecord.chat_session_id == chat_session_id, QuestionnaireRecord.purpose == "generate", *after))
+    if any(_has_both(row.questions_json) for row in sheets):
+        return True
+    for message in chats.messages(session, chat_session_id):
+        content = message.content_json if isinstance(message.content_json, dict) else {}
+        data = content.get("data") if message.role == "event" and content.get("type") == "card" else None
+        if (isinstance(data, dict) and data.get("kind") == "mini_questions" and _has_both(data.get("questions"))
+                and (drafted is None or message.created_at > drafted)):
+            return True
+    return False

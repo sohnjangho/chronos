@@ -45,6 +45,7 @@ class Question(BaseModel):
     assumption: str = Field(
         min_length=1, max_length=200, description="답하지 않으면 이렇게 가정한다(사용자에게 보인다)"
     )
+    prefill: str | None = Field(default=None, max_length=500, description="미리 채운 답")
 
 
 class Prefilled(BaseModel):
@@ -115,6 +116,11 @@ def question_problems(questions: Sequence[Question]) -> list[str]:
 # ── 만들기·읽기 ─────────────────────────────────────────────────────
 
 
+def _answerable(question: Question, value: str | None) -> bool:
+    """이 값을 그 질문의 답으로 둘 수 있는가: 선택지 값이거나, 직접 입력을 받는 질문의 빈 글이 아닌 글."""
+    return bool(value) and (question.allow_free or any(o.value == value for o in question.options))
+
+
 def create(
     session: Session,
     *,
@@ -131,6 +137,7 @@ def create(
     """질문지를 만들고 id 를 돌려준다. 질문 묶음에 문제가 있으면 ValueError(question_problems 를 이은 글).
 
     prefilled 는 Prefilled 나 같은 모양의 dict(틀리면 pydantic ValidationError).
+    질문의 미리 채운 답(prefill)은 처음 답으로 넣어 둔다 — 그대로 제출하면 답이고, 고치거나 지울 수 있다.
     """
     filled = [Prefilled.model_validate(p) for p in prefilled]
     problems = question_problems(questions)
@@ -144,7 +151,7 @@ def create(
         level=level,
         round=round,
         questions_json=[q.model_dump(mode="json") for q in questions],
-        answers_json={},
+        answers_json={q.id: q.prefill for q in questions if _answerable(q, q.prefill)},
         prefilled_json=[p.model_dump(mode="json") for p in filled],
         status="open",
     )

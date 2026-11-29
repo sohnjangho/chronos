@@ -10,6 +10,8 @@ interface Question {
   options: { value: string; label: string; recommended: boolean }[];
   allowFree: boolean;
   assumption: string;
+  /** 요청에서 읽어 미리 채운 답(직접 입력 칸의 처음 값). 없으면 빈 글. */
+  prefill: string;
 }
 
 const read = (q: unknown): Question => {
@@ -17,8 +19,13 @@ const read = (q: unknown): Question => {
   const options = asList(o.options)
     .map(asObj)
     .map((x) => ({ value: asText(x.value), label: asText(x.label) || asText(x.value), recommended: x.recommended === true }));
-  return { id: asText(o.id), question: asText(o.question), why: asText(o.why), options, allowFree: o.allow_free !== false, assumption: asText(o.assumption) };
+  const allowFree = o.allow_free !== false;
+  return { id: asText(o.id), question: asText(o.question), why: asText(o.why), options, allowFree, assumption: asText(o.assumption), prefill: allowFree ? asText(o.prefill) : '' };
 };
+
+/** 처음 답: 미리 채운 답이 있는 질문은 그 글을 적어 둔 것으로 — 그대로 보내면 답이다(고치거나 지울 수 있다). */
+const prefilled = (questions: Question[]): Record<string, Answer | undefined> =>
+  Object.fromEntries(questions.filter((q) => q.prefill).map((q) => [q.id, { kind: 'free', text: q.prefill }]));
 
 /** 한 질문의 답: 고른 선택지(value) 또는 직접 적은 글. 적은 글이 선택지 이름과 같아도 적은 글로 둔다. */
 export type Answer = { kind: 'option'; value: string } | { kind: 'free'; text: string };
@@ -82,6 +89,9 @@ function QuestionRow({
           }}
         />
       )}
+      {q.prefill && value?.kind === 'free' && value.text === q.prefill && (
+        <p className="ch-muted ch-wrap">요청에서 읽은 내용입니다 — 고치거나 그대로 두세요</p>
+      )}
       {q.assumption && <p className="ch-muted ch-wrap">답하지 않으면: {q.assumption}</p>}
     </div>
   );
@@ -91,7 +101,7 @@ function QuestionRow({
 export default function MiniQuestionsCard({ data, ctx }: CardProps) {
   const questions = asList(data.questions).map(read);
   const closed = asText(data.closed); // 서버가 닫은 질문(현장 관리자의 새 일정 질문 등) — 답을 받지 않는다
-  const [answers, setAnswers] = useState<Record<string, Answer | undefined>>({});
+  const [answers, setAnswers] = useState(() => prefilled(questions));
   const [state, setState] = useState<'idle' | 'sending' | 'sent'>('idle');
   async function submit() {
     if (state !== 'idle' || questions.length === 0) return;

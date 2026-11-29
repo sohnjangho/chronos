@@ -45,6 +45,7 @@ def _view(record: QuestionnaireRecord) -> QuestionnaireView:
                 options=q.options,
                 allow_free=q.allow_free,
                 assumption=q.assumption,
+                prefill=q.prefill,
                 answer=answer,
             )
         )

@@ -2,12 +2,15 @@
 
 질문이 두 개 이하면 대화 안의 작은 카드(card 사건)로, 세 개 이상이면 질문지를 만들어 창을 연다.
 답하지 않은 질문은 질문마다 적은 가정(assumption)으로 넘어간다.
+분야가 정해진 일정 만들기 질문에는 「꼭 들어가야 하는 작업」「꼭 지켜야 하는 날짜」를 코드가 붙인다(app.agent.must_ask).
 """
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, RootModel
+from pydantic import BaseModel, ConfigDict, Field, RootModel, StringConstraints
+from pydantic.json_schema import SkipJsonSchema
 
+from app.agent import must_ask
 from app.agent.events import AgentEvent
 from app.domains.loader import is_valid_domain_id
 from app.store import questionnaires as store
@@ -30,11 +33,23 @@ class AskIn(BaseModel):
         description="분야 id (예: construction, manufacturing, rnd, permitting, procurement, general 등). 모르면 null",
     )
     level: Literal["L1", "L2", "L3", "L4", "L5"] | None = Field(default=None, description="정밀도. 모르면 null")
-    questions: list[Question] = Field(min_length=1, max_length=15, description="물을 질문 1~15개")
+    questions: list[Question] = Field(
+        min_length=0, max_length=15,
+        description="물을 질문 0~15개. 꼭 넣을 작업·꼭 지킬 날짜 두 질문은 코드가 붙이므로 넣지 않는다",
+    )
+    must_prefill: dict[
+        Literal["must_activities", "must_dates"],
+        Annotated[str, StringConstraints(strip_whitespace=True, max_length=store.MAX_FREE_TEXT)],  # 직접 적는 답과 같은 한도
+    ] = Field(
+        default_factory=dict,
+        description="코드가 붙이는 두 질문에 미리 채울 답 — 요청에서 이미 읽은 꼭 넣을 작업(must_activities)·꼭 지킬 날짜(must_dates)",
+    )
     prefilled: list[Prefilled] = Field(
         default_factory=list, max_length=30, description="이미 채운 정보와 출처(질문지 위에 보인다)"
     )
     round: Literal[1, 2] = Field(default=1, description="몇 번째 묻는가(최대 두 번)")
+    # 모델에게 보이지 않는 칸: 공정표 가져오기(schedule.import)가 빈 칸을 물을 때만 false — 두 질문을 붙이지 않는다
+    must: SkipJsonSchema[bool] = True
 
 
 class CardOut(BaseModel):
@@ -74,18 +89,24 @@ def _problems(args: AskIn) -> list[str]:
 def make_questionnaire(args: AskIn, ctx: ToolContext) -> AskOut:
     if args.purpose == "generate":  # 새 일정 만들기의 질문지 — 현장 관리자는 새 일정을 만들 수 없다(F4)
         ctx.require_editor()
-    problems = _problems(args)
+    problems = _problems(args)  # 에이전트가 낸 질문만 본다(질문 수 한도도 그 질문에만 건다)
     if problems:
         raise ToolError(" / ".join(problems))
-    if len(args.questions) <= CARD_LIMIT:
-        questions = [q.model_dump(mode="json") for q in args.questions]
-        ctx.emit(AgentEvent("card", {"kind": "mini_questions", "title": args.title, "questions": questions}))
-        return AskOut(CardOut(questions=args.questions))
+    questions = args.questions
+    if (args.must and args.purpose == "generate" and args.domain is not None
+            and not must_ask.asked(ctx.session, ctx.chat_session_id)):
+        questions = must_ask.with_must(questions, args.must_prefill)
+    if not questions:
+        raise ToolError("질문이 없습니다.")
+    if len(questions) <= CARD_LIMIT:
+        card = {"kind": "mini_questions", "title": args.title, "questions": [q.model_dump(mode="json") for q in questions]}
+        ctx.emit(AgentEvent("card", card))
+        return AskOut(CardOut(questions=questions))
     qid = store.create(
         ctx.session,
         purpose=args.purpose,
         title=args.title,
-        questions=args.questions,
+        questions=questions,
         prefilled=args.prefilled,
         domain=args.domain,
         level=args.level,
@@ -94,4 +115,4 @@ def make_questionnaire(args: AskIn, ctx: ToolContext) -> AskOut:
     )
     ctx.emit(AgentEvent("questionnaire", {"id": qid}))
     ctx.emit(AgentEvent("open_window", {"program": "questionnaire", "params": {"id": str(qid)}}))
-    return AskOut(OpenedOut(id=qid, total=len(args.questions)))
+    return AskOut(OpenedOut(id=qid, total=len(questions)))

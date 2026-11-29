@@ -22,6 +22,8 @@ export interface QQuestion {
   allow_free: boolean;
   /** 답하지 않으면 이렇게 가정한다. */
   assumption: string;
+  /** 요청에서 읽어 미리 채운 답. 서버가 처음 답(answer)으로도 넣어 둔다 — 그대로 제출하면 답이다. */
+  prefill?: string | null;
   answer: QAnswer | null;
 }
 

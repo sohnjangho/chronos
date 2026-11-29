@@ -229,7 +229,8 @@ async def _ask(ctx: ToolContext, args: ImportIn, plan: Plan, rows: ImportedRows)
     prefilled = [{"label": "파일", "value": rows.title, "source": "파일"},
                  {"label": "액티비티", "value": f"{len(rows.rows)}개", "source": "파일"}]
     asked = await call("ask.questionnaire", {"purpose": "generate", "title": ASK_TITLE, "domain": args.domain,
-                                             "level": args.level, "questions": plan.questions, "prefilled": prefilled}, ctx)
+                                             "level": args.level, "questions": plan.questions, "prefilled": prefilled,
+                                             "must": False}, ctx)  # 파일의 빈 칸만 묻는다(두 질문은 새 일정 생성에만)
     if not asked.ok:
         raise ToolError(f"질문지를 열지 못했습니다: {asked.error}")
     return asked.output or {}

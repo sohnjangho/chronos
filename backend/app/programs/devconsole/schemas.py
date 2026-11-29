@@ -140,7 +140,7 @@ class TimelineItem(BaseModel):
     output_text: str
     parallel_group: int | None  # tool: 그 도구를 부른 llm 사건의 seq(한 답이 함께 부른 도구는 같다). 그 밖은 null
     # tool: 그 단계 기록이 보여 주는 신호(info_used·evidence_reused·evidence_fresh·import_confirmed·import_refused·
-    # save_refused·repair_stopped·role_blocked). 그 밖은 빈 목록
+    # save_refused·generate_refused·repair_stopped·role_blocked). 그 밖은 빈 목록
     signals: list[str] = Field(default_factory=list)
 
 

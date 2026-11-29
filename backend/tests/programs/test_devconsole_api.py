@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import select
 
 import app.tools.generate as generate_tools
-from app.agent import gates, loop, turns
+from app.agent import gates, loop, must_ask, turns
 from app.agent.generation import LIMIT_REASON, REPEAT_REASON
 from app.agent.trace import CONTEXT_PARTS
 from app.llm.client import LlmClient
@@ -26,7 +26,7 @@ from app.store.tables import (
 )
 from tests.gen_doubles import SCHED_OK, START_FACT, WBS_OK, script
 from tests.llm_doubles import FakeLiner, add_connection
-from tests.loop_doubles import ScriptedLlm, calls, reply
+from tests.loop_doubles import ScriptedLlm, asked_must, calls, reply
 
 SEOUL = ZoneInfo("Asia/Seoul")
 T0 = datetime(2027, 3, 1, 9, 0, 0)  # 손으로 만든 턴의 시작(UTC, 시간대 없이 저장)
@@ -356,6 +356,7 @@ def test_generation_turn_shows_its_inner_calls_inside_the_step(client, admin, sc
     script(gen, WBS_OK, SCHED_OK)
     monkeypatch.setattr(generate_tools, "client_for", lambda ctx: LlmClient(ctx.session, transport=gen.transport))
     args = {"domain": "construction", "level": "L3", "request": "5층 사무동", "facts": [START_FACT]}
+    asked_must(session, chat_id)
     scripted.push(calls("generate.run", args), reply("끝"))
     say(client, admin, chat_id, "일정 만들어 줘")
     body = get_turn(client, admin, turn_ids(session, chat_id)[-1])
@@ -774,6 +775,21 @@ def test_a_draft_submit_outside_the_save_button_turn_is_marked_refused(client, a
     tool = next(t for t in body["timeline"] if t["kind"] == "tool")
     assert (tool["ok"], tool["error"]) == (False, gates.SAVE_NEEDS_BUTTON)
     assert "save_refused" in body["structure"]["edges_lit"]
+
+
+def test_a_generate_held_back_for_the_two_questions_is_marked_refused(client, admin, session):
+    """두 질문(꼭 넣을 작업·꼭 지킬 날짜)을 묻기 전이라, 또는 방금 물은 턴이라 루프가 실행하지 않은 generate.run 은
+    generate_refused. 생성이 스스로 실패한 것은 켜지 않는다."""
+    turn = signal_turn(session, [
+        {"tool": "generate.run", "status": "failed", "output_json": out(error=must_ask.GENERATE_NEEDS_ASK)},
+        {"tool": "generate.run", "status": "failed", "output_json": out(error=must_ask.GENERATE_SAME_TURN)},
+        {"tool": "generate.run", "status": "failed", "output_json": out(error="도구 실행에 실패했습니다.")},
+    ])
+    body = get_turn(client, admin, turn)
+    assert tool_signals(body) == [["generate_refused"], ["generate_refused"], []]
+    tool = next(t for t in body["timeline"] if t["kind"] == "tool")
+    assert (tool["ok"], tool["error"]) == (False, must_ask.GENERATE_NEEDS_ASK)
+    assert "generate_refused" in body["structure"]["edges_lit"]
 
 
 def test_repair_stopped_lights_when_generation_stopped_on_repeated_violations(client, admin, session):

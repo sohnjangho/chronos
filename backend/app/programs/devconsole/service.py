@@ -28,7 +28,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
-from app.agent import gates, loop, turns
+from app.agent import gates, loop, must_ask, turns
 from app.agent.context import wire
 from app.agent.generation import REPEAT_REASON
 from app.agent.loop import MAX_STEPS
@@ -118,6 +118,8 @@ SEOUL = ZoneInfo("Asia/Seoul")
 IMPORT_REFUSALS = tuple(
     t.split("{}")[0] for t in (loop.IMPORT_AGAIN, loop.ASKED_AGAIN, loop.NO_DRAFT_AGAIN, loop.CHECK_AGAIN)
 )
+# 루프가 두 질문(꼭 넣을 작업·꼭 지킬 날짜) 문에서 generate.run 을 실행하지 않고 돌려준 글 — 「거절」로 보인다.
+GENERATE_REFUSALS = (must_ask.GENERATE_NEEDS_ASK, must_ask.GENERATE_SAME_TURN)
 
 
 def _cell(tool: str) -> str:
@@ -305,6 +307,8 @@ def step_signals(step: WorkflowStep, button_file: str | None) -> list[str]:
         signals.append("import_refused")
     if step.tool == "out.submit_change" and error == gates.SAVE_NEEDS_BUTTON:  # 저장 단추 턴이 아니라 루프가 실행하지 않았다
         signals.append("save_refused")
+    if step.tool == "generate.run" and error in GENERATE_REFUSALS:  # 두 질문을 묻기 전(또는 방금 물은 턴)이라 실행하지 않았다
+        signals.append("generate_refused")
     draft = out.get("draft")
     reasons = (out.get("reason"), draft.get("reason") if isinstance(draft, dict) else None)
     if step.tool in ("generate.run", "schedule.import") and REPEAT_REASON in reasons:

@@ -7,7 +7,10 @@ import json
 from collections.abc import Callable
 
 import httpx
+from sqlalchemy.orm import Session
 
+from app.agent.must_ask import MUST_QUESTIONS
+from app.store import chats
 from app.tools.registry import to_llm_name
 from tests.llm_doubles import FakeLiner, chat_body, tool_call
 
@@ -52,3 +55,12 @@ def raw_call(name: str, raw_arguments: object, call_id: str = "call_1") -> dict:
 def FAIL(code: str) -> Exception:
     """가짜 서버가 던질 예외. timeout → LlmFailed(code="timeout")."""
     return {"timeout": TimeoutError(), "connect": httpx.ConnectError("x")}[code]
+
+
+def asked_must(session: Session, chat_id: int) -> None:
+    """이 대화에 꼭 넣을 작업·꼭 지킬 날짜 질문 카드가 이미 나간 것으로 해 둔다 — generate.run 을 바로 부르는 시험 앞에.
+    루프가 ask.questionnaire 의 카드를 저장하는 모양(event 메시지) 그대로다."""
+    questions = [q.model_dump(mode="json") for q in MUST_QUESTIONS]
+    chats.add_message(session, chat_id, "event",
+                      {"type": "card", "data": {"kind": "mini_questions", "title": "꼭 지킬 것", "questions": questions}})
+    session.commit()

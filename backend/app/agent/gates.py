@@ -4,17 +4,23 @@
 초안 검토 창의 [저장 요청]을 눌러 보낸 정해진 글(SAVE_BUTTON)로 온 턴에서만 실행한다. 요청에 「저장까지 해줘」가 있어도,
 저장해 둔 스킬·워크플로우의 도구 순서에 submit 이 있어도 같다. 일정 고침(changes)과 가져오기(schedule.import 가 도구 안에서
 부르는 submit — 루프를 거치지 않는다)는 그대로다.
+
+일정 생성: `generate.run` 은 이 대화에서 「꼭 넣을 작업·꼭 지킬 날짜」 두 질문(app.agent.must_ask)이 나간 다음 턴부터 실행한다.
+승인 거부 뒤 다시 짜기 턴과 초안을 바탕으로 다시 만드는 호출(base_draft_id)은 다시 묻지 않는다.
 """
 
 import re
+
+from app.agent.must_ask import GENERATE_NEEDS_ASK, GENERATE_SAME_TURN
 
 # 결과 카드 [이대로 저장 요청]·초안 검토 창 [저장 요청]이 대화로 보내는 글(초안 id 포함)
 SAVE_BUTTON = re.compile(r"초안\(#(\d+)\)을 이대로 저장 요청해 줘\.?")
 # 모델에게 돌려주는 글
 SAVE_NEEDS_BUTTON = ("초안은 사용자가 [초안 검토]에서 확인하거나 [이대로 저장 요청]을 눌러야 저장을 요청할 수 있습니다. "
                      "이 호출은 실행하지 않았습니다. 초안 결과를 짧게 알리고 턴을 끝내세요.")
-# 거절한 같은 호출을 모델이 또 불러 턴을 끝낼 때 사용자에게 보이는 까닭(loop.REPEAT_STOPPED 의 「까닭」)
+# 문이 거절한 호출을 모델이 같은 턴에 또 불러 턴을 끝낼 때 사용자에게 보이는 말(실패가 아니다 — 도구 이름 없이 이 글만)
 SAVE_STOPPED = "초안은 [초안 검토]에서 확인하거나 [이대로 저장 요청]을 눌러 저장을 요청합니다."
+GENERATE_STOPPED = "일정을 만들기 전에 꼭 넣을 작업과 꼭 지킬 날짜를 먼저 여쭙니다."
 
 
 def save_draft_of(text: str | None) -> str | None:
@@ -28,3 +34,15 @@ def save_refusal(button_draft: str | None, name: str, arguments: object) -> str 
     if name != "out.submit_change" or not isinstance(arguments, dict) or arguments.get("draft_id") is None:
         return None
     return None if str(arguments["draft_id"]) == button_draft else SAVE_NEEDS_BUTTON
+
+
+def generate_refusal(name: str, arguments: object, *, asked: bool, asked_this_turn: bool, exempt: bool) -> str | None:
+    """일정 생성(generate.run)인데 두 질문을 아직 묻지 않았거나(asked 가 False) 이 턴에 방금 물었으면(asked_this_turn)
+    실행하지 않을 까닭. exempt(승인 거부 뒤 다시 짜기 턴)이거나 초안을 바탕으로 다시 만드는 호출(base_draft_id)이면 None."""
+    if name != "generate.run" or exempt:
+        return None
+    if isinstance(arguments, dict) and arguments.get("base_draft_id") is not None:
+        return None
+    if asked_this_turn:
+        return GENERATE_SAME_TURN
+    return None if asked else GENERATE_NEEDS_ASK

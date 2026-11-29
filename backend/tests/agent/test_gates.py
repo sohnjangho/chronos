@@ -1,8 +1,14 @@
-"""루프의 문(app.agent.gates): 초안 저장 요청은 저장 단추 글로 온 턴에서만."""
+"""루프의 문(app.agent.gates): 초안 저장 요청은 저장 단추 글로 온 턴에서만, 일정 생성은 두 질문을 물은 다음 턴부터."""
 
 import pytest
 
-from app.agent.gates import SAVE_NEEDS_BUTTON, save_draft_of, save_refusal
+from app.agent.gates import (
+    SAVE_NEEDS_BUTTON,
+    generate_refusal,
+    save_draft_of,
+    save_refusal,
+)
+from app.agent.must_ask import GENERATE_NEEDS_ASK, GENERATE_SAME_TURN
 
 
 def test_save_draft_of():
@@ -34,3 +40,23 @@ def test_save_draft_of_takes_only_the_whole_button_text(text, draft):
 ])
 def test_save_refusal(button, name, args, refused):
     assert save_refusal(button, name, args) == (SAVE_NEEDS_BUTTON if refused else None)
+
+
+@pytest.mark.parametrize(("asked", "this_turn", "exempt", "expected"), [
+    (False, False, False, GENERATE_NEEDS_ASK), (True, True, False, GENERATE_SAME_TURN),
+    (True, False, False, None), (False, False, True, None),
+    (False, True, False, GENERATE_SAME_TURN),  # 이 턴에 연 질문(1단계 카드 등)의 답부터 기다린다
+    (True, True, True, None),
+])
+def test_generate_refusal(asked, this_turn, exempt, expected):
+    args = {"domain": "construction", "level": "L3", "request": "5층 사무동"}
+    assert generate_refusal("generate.run", args, asked=asked, asked_this_turn=this_turn, exempt=exempt) == expected
+
+
+def test_generate_refusal_only_guards_generate_run_and_lets_a_remake_of_a_draft_through():
+    assert generate_refusal("schedule.read", {}, asked=False, asked_this_turn=False, exempt=False) is None
+    assert generate_refusal("generate.extract_conditions", {"text": "x"}, asked=False, asked_this_turn=False, exempt=False) is None
+    remake = {"domain": "construction", "level": "L3", "request": "5층 사무동", "base_draft_id": 3}
+    assert generate_refusal("generate.run", remake, asked=False, asked_this_turn=False, exempt=False) is None
+    assert generate_refusal("generate.run", remake, asked=True, asked_this_turn=True, exempt=False) is None
+    assert generate_refusal("generate.run", None, asked=False, asked_this_turn=False, exempt=False) == GENERATE_NEEDS_ASK

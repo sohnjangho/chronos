@@ -103,6 +103,7 @@ function FreeInput({ question: q, inputRef, onAnswer }: { question: QQuestion; i
         }}
         onBlur={() => void commit()}
       />
+      {q.prefill && text.trim() === q.prefill && <p className="qn-hint">요청에서 읽은 내용입니다 — 고치거나 그대로 두세요</p>}
       <p className="qn-hint">Enter 를 누르거나 칸을 나가면 저장합니다.</p>
     </div>
   );

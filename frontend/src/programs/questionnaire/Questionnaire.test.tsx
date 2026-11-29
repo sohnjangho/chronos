@@ -365,6 +365,48 @@ describe('R3 · R10 대화로 · 제출', () => {
   });
 });
 
+describe('미리 채운 답(prefill)', () => {
+  // 서버는 미리 채운 답을 처음 답으로 넣어 보낸다(answer) — 그대로 제출하면 답으로 간다.
+  const MUST_DATES = { id: 'must_dates', group: '꼭 지킬 것', question: '꼭 지켜야 하는 날짜가 있나요?', why: '', options: [], allow_free: true, assumption: '없음', prefill: '준공 11월 30일까지' };
+  const HINT = '요청에서 읽은 내용입니다 — 고치거나 그대로 두세요';
+  const open = async () => {
+    setup({ questions: [...QUESTIONS, MUST_DATES], answers: { must_dates: '준공 11월 30일까지' } });
+    await renderQ();
+    await userEvent.click(within(nav()).getByRole('button', { name: /^꼭 지킬 것/ }));
+    expect(question()).toHaveTextContent('꼭 지켜야 하는 날짜가 있나요?');
+  };
+
+  test('a prefilled answer starts in the free input with a line saying where it came from', async () => {
+    await open();
+    expect(freeInput()).toHaveValue('준공 11월 30일까지');
+    expect(screen.getByText(HINT)).toBeVisible();
+    expect(screen.getByText('질문 6개 중 1개 답함 · 나머지 5개는 가정으로')).toBeVisible();
+    await userEvent.click(freeInput());
+    await userEvent.tab(); // 그대로 두고 칸을 나가도 다시 보내지 않는다 — 이미 답이다
+    expect(patches()).toEqual([]);
+  });
+
+  test('the line is only under an untouched prefill', async () => {
+    await open();
+    expect(screen.getByText(HINT)).toBeVisible();
+    await userEvent.type(freeInput(), ' (변경 불가)');
+    expect(screen.queryByText(HINT)).toBeNull();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(patches()).toEqual([{ question_id: 'must_dates', value: '준공 11월 30일까지 (변경 불가)' }]));
+    await goTo('토요일 작업은 어떻게 하나요?');
+    expect(screen.queryByText(HINT)).toBeNull();
+  });
+
+  test('[가정대로 두기] empties a prefilled answer', async () => {
+    await open();
+    expect(screen.getByText(HINT)).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: '가정대로 두기' }));
+    await waitFor(() => expect(patches()).toEqual([{ question_id: 'must_dates', value: null }]));
+    await waitFor(() => expect(freeInput()).toHaveValue(''));
+    expect(screen.queryByText(HINT)).toBeNull();
+  });
+});
+
 describe('R5 제출됨 · 없음', () => {
   test('a submitted questionnaire is read-only with the answer and assumption summary', async () => {
     setup({ status: 'submitted', answers: { structure: 'rc', start_date: '2027-03-02' } });

@@ -27,7 +27,7 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.agent import gates, image_turn, turns
+from app.agent import gates, image_turn, must_ask, turns
 from app.agent.context import (
     UiContext,
     arguments_text,
@@ -214,14 +214,16 @@ class _Turn:
         self.wait_reason: str | None = None  # 기다리는 까닭: answer(질문 답) | approval(승인함) — workflow 사건에 싣는다
         self.import_file: str | None = None  # 이 턴이 가져오기 단추로 온 파일 id(IMPORT_BUTTON)
         self.save_draft: str | None = None  # 이 턴이 저장 단추로 온 초안 id(gates.SAVE_BUTTON)
+        self.retry_turn = False  # 승인 거부 뒤 다시 짜기 턴(approval_id 로 시작) — 두 질문을 다시 묻지 않는다
         # 이 턴에 성공한 schedule.import: ("checked", 파일, 시트) | ("imported"·"asked"·"no_draft", 파일)
         self.import_seen: set[tuple] = set()
-        # 지금 도구를 실행하지 않은 까닭(같은 가져오기·확인 되풀이, 저장 단추 턴이 아닌 초안 저장 요청, 같은 실패 되풀이)
+        # 지금 도구를 실행하지 않은 까닭(같은 가져오기·확인 되풀이, 문 — 저장 단추·두 질문, 같은 실패 되풀이)
         self.refused: str | None = None
         self.ran = False  # 지금 도구를 실제로 실행했는가(거절한 호출은 실패 횟수에 넣지 않는다)
         self.failures: dict[tuple[str, str], tuple[str, int]] = {}  # 이 턴: (도구, 인자) → (마지막 오류, 연달아 같은 오류 수)
-        self.guard_refused: set[tuple[str, str]] = set()  # 이 턴에 되풀이 실패·저장 단추 문으로 한 번 거절한 (도구, 인자)
-        self.stop_reasons: dict[tuple[str, str], str] = {}  # 거절한 호출이 또 와 턴을 끝낼 때 사용자에게 보일 까닭(문이 거절한 것)
+        self.guard_refused: set[tuple[str, str]] = set()  # 이 턴에 되풀이 실패로 한 번 거절한 (도구, 인자)
+        # 이 턴에 문(gates)이 거절하며 남긴 말 — 같은 문에 걸리는 호출이 또 오면(인자가 달라도) 그 말로 턴을 끝낸다
+        self.gate_stops: set[str] = set()
         self.hidden: frozenset[str] = frozenset()  # 이 턴에 모델에게 보이지 않는 도구(권한 — policy.hidden_tools)
 
     # ── 시작·끝 ──
@@ -241,6 +243,7 @@ class _Turn:
         button = IMPORT_BUTTON.fullmatch((text or "").strip())
         self.import_file = button.group(1) if button else None
         self.save_draft = gates.save_draft_of(text)
+        self.retry_turn = approval_id is not None
         chat = chats.get_chat(self.session, self.chat_id)
         picked = image_turn.picked(self.session, file_ids)
         content = _user_content(self.session, text, questionnaire_id, approval_id) | image_turn.refs(picked)
@@ -350,12 +353,17 @@ class _Turn:
                 for call in calls:
                     if self.stopping():
                         return
+                    gate = self._gate(call)
+                    if gate is not None and gate[1] in self.gate_stops:  # 문이 거절한 일을 또 청했다 — 모델을 더 부르지 않는다
+                        self.answer(gate[1])  # 실패가 아니다: 턴은 그대로 끝나고(done) 사용자는 이 말만 본다
+                        yield AgentEvent("text", {"text": gate[1]})
+                        return
                     if self._call_key(call) in self.guard_refused:  # 거절한 같은 호출이 또 왔다 — 모델을 더 부르지 않는다
                         self.outcome = self._repeat_stopped(call)
                         return
                     for event in self.start_tool(call, reply, text):
                         yield event
-                    self.refused = self._import_again(call) or self._save_refused(call) or self._failing_again(call)
+                    self.refused = self._import_again(call) or self._gate_refused(gate) or self._failing_again(call)
                     self.ran = False
                     if call.name == "ask.questionnaire" and self.asked_questionnaire:
                         self.start(self._reject_duplicate_questionnaire())
@@ -559,8 +567,7 @@ class _Turn:
 
     def _repeat_stopped(self, call: _Call) -> _Outcome:
         """거절한 같은 호출이 또 와서 턴을 끝낸다(끝 까닭 repeated_failure). 글은 코드가 쓴다 — 도구와 마지막 실패 까닭."""
-        key = self._call_key(call)
-        error = self.stop_reasons.get(key) or self.failures.get(key, ("", 0))[0]
+        error = self.failures.get(self._call_key(call), ("", 0))[0]
         message = (ROLE_STOPPED if error in ROLE_ERRORS else REPEAT_STOPPED).format(call.name, error)
         return _Outcome("failed", {"code": "repeated_failure", "message": message, "tool": call.name})
 
@@ -594,15 +601,26 @@ class _Turn:
             return CHECK_AGAIN.format(fid)
         return None
 
-    def _save_refused(self, call: _Call) -> str | None:
-        """저장 단추로 온 턴이 아닌 초안 저장 요청이면 실행하지 않을 까닭(gates.save_refusal). 아니면 None.
-        거절했다고 적어 둔다 — 모델이 같은 호출을 또 하면 턴을 끝내고, 사용자에게는 모델용 글 대신 gates.SAVE_STOPPED 를 보인다."""
+    def _gate(self, call: _Call) -> tuple[str, str] | None:
+        """문(app.agent.gates)이 이 호출을 실행하지 않을 까닭(모델에게 줄 글)과, 같은 문에 또 걸려 턴을 끝낼 때 사용자에게
+        보일 말. 걸리지 않으면 None. 저장 단추로 온 턴이 아닌 초안 저장 요청(gates.save_refusal), 두 질문을 묻기 전이거나
+        방금 물은 턴의 일정 생성(gates.generate_refusal)."""
         why = gates.save_refusal(self.save_draft, call.name, call.arguments)
         if why is not None:
-            key = self._call_key(call)
-            self.guard_refused.add(key)
-            self.stop_reasons[key] = gates.SAVE_STOPPED
-        return why
+            return why, gates.SAVE_STOPPED
+        if call.name != "generate.run" or self.user.role == "field":  # 현장 관리자는 도구가 역할로 거절한다(F4)
+            return None
+        why = gates.generate_refusal(call.name, call.arguments, asked=must_ask.asked(self.session, self.chat_id),
+                                     asked_this_turn=self.asked_questionnaire, exempt=self.retry_turn)
+        return None if why is None else (why, gates.GENERATE_STOPPED)
+
+    def _gate_refused(self, gate: tuple[str, str] | None) -> str | None:
+        """문이 거절한 까닭(없으면 None). 거절했다고 적어 둔다 — 같은 문에 걸리는 호출이 이 턴에 또 오면(제목만 바꾼 저장
+        요청처럼 인자가 달라도) 턴을 끝내고, 사용자에게는 모델용 글 대신 그 문의 말(gates.SAVE_STOPPED 등)을 보인다."""
+        if gate is None:
+            return None
+        self.gate_stops.add(gate[1])
+        return gate[0]
 
     async def _refuse(self, why: str) -> registry.ToolResult:
         return registry.ToolResult(ok=False, output=None, error=why, ms=0)

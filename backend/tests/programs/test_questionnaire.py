@@ -105,7 +105,7 @@ def test_get_groups_and_progress(client, admin, qid):
     assert [(g["name"], g["answered"], g["total"]) for g in body["groups"]] == [("범위", 0, 2), ("날짜", 0, 1)]
     assert [[x["id"] for x in g["questions"]] for g in body["groups"]] == [["structure", "floors_above"], ["finish_date"]]
     expected = {k: v for k, v in STRUCTURE.items() if k != "group"}
-    assert _question(body, "structure") == {**expected, "answer": None}
+    assert _question(body, "structure") == {**expected, "prefill": None, "answer": None}
 
 
 def test_answer_option_and_free_text(client, admin, qid):
@@ -285,3 +285,42 @@ def test_a_closed_questionnaire_reads_as_closed_and_takes_no_answers(client, adm
     session.commit()
     assert client.get(f"/api/questionnaires/{qid}", headers=admin).json()["status"] == "closed"
     assert client.post(f"/api/questionnaires/{qid}/submit", headers=admin).status_code == 409
+
+
+# ── 미리 채운 답(prefill): 요청에서 읽은 내용 ──
+
+
+def test_a_prefilled_question_starts_answered_and_can_be_cleared(client, admin, session):
+    """미리 채운 답은 처음 답으로 들어 있다(직접 입력 칸의 처음 값) — 그대로 제출하면 답, 지우면 가정으로 간다."""
+    qid = _create(session, [STRUCTURE, {**FINISH, "prefill": "  준공 11월 30일까지 "}])
+    body = client.get(f"/api/questionnaires/{qid}", headers=admin).json()
+    structure, finish = body["groups"][0]["questions"][0], body["groups"][1]["questions"][0]
+    assert structure["prefill"] is None and structure["answer"] is None
+    assert finish["prefill"] == "준공 11월 30일까지"
+    assert finish["answer"] == {"value": "준공 11월 30일까지", "label": "준공 11월 30일까지"}
+    assert body["progress"] == {"answered": 1, "total": 2}
+
+    cleared = client.patch(f"/api/questionnaires/{qid}/answers", json={"question_id": "finish_date", "value": None},
+                           headers=admin).json()
+    assert cleared["groups"][1]["questions"][0]["answer"] is None
+    assert cleared["groups"][1]["questions"][0]["prefill"] == "준공 11월 30일까지"
+    submitted = client.post(f"/api/questionnaires/{qid}/submit", headers=admin).json()
+    assert submitted["answers"] == [] and [a["question_id"] for a in submitted["assumed"]] == ["structure", "finish_date"]
+
+
+def test_an_untouched_prefill_is_submitted_as_the_answer(client, admin, session):
+    qid = _create(session, [STRUCTURE, {**FINISH, "prefill": "준공 11월 30일까지"}])
+    submitted = client.post(f"/api/questionnaires/{qid}/submit", headers=admin).json()
+    assert submitted["answers"] == [{"question_id": "finish_date", "question": FINISH["question"],
+                                     "value": "준공 11월 30일까지", "label": "준공 11월 30일까지"}]
+
+
+def test_a_prefill_is_not_seeded_where_free_text_is_not_allowed(session):
+    qid = _create(session, [{**WORK_WEEK, "prefill": "주 4일"}, {**WORK_WEEK, "id": "week2", "prefill": "6"}])
+    assert store.get(session, qid).answers_json == {"week2": "6"}  # 선택지 값이면 고른 것으로 둔다
+
+
+def test_prefill_is_at_most_500_characters():
+    assert Question.model_validate({**FINISH, "prefill": "가" * 500}).prefill == "가" * 500
+    with pytest.raises(ValidationError):
+        Question.model_validate({**FINISH, "prefill": "가" * 501})

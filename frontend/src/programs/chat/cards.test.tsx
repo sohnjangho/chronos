@@ -42,6 +42,16 @@ const MINI = {
     { id: 'crane', group: '자원', question: '크레인은 몇 대인가요?', why: '', options: [], allow_free: true, assumption: '1대로 가정합니다.' },
   ],
 };
+// 일정 만들기 질문에 코드가 붙이는 두 질문(ask.questionnaire). 요청에서 읽은 것은 prefill 로 온다.
+const MUST = {
+  kind: 'mini_questions',
+  title: '꼭 지킬 것',
+  questions: [
+    { id: 'must_activities', group: '꼭 지킬 것', question: '꼭 들어가야 하는 작업이 있나요?', why: '빠지면 안 되는 작업을 초안에 반드시 넣습니다', options: [], allow_free: true, assumption: '없음 — 분야 기준으로 구성합니다', prefill: '문화재 조사' },
+    { id: 'must_dates', group: '꼭 지킬 것', question: '꼭 지켜야 하는 날짜가 있나요?', why: '그 날짜를 못 박고 일정을 계산합니다', options: [], allow_free: true, assumption: '없음', prefill: null },
+  ],
+};
+const PREFILL_HINT = '요청에서 읽은 내용입니다 — 고치거나 그대로 두세요';
 
 beforeAll(() => registerFakePrograms());
 beforeEach(() => {
@@ -132,6 +142,33 @@ describe('R2 · every card kind the backend sends', () => {
     await userEvent.click(within(card).getByRole('button', { name: /5층/ }));
     expect(free).toHaveValue('');
     expect(within(card).getByRole('button', { name: /5층/ })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('a prefilled answer starts in the free input, says where it came from, and is sent when left as it is', async () => {
+    feed([['card', MUST], ['done', {}]]);
+    await send('문화재 조사를 넣어서 일정 만들어 줘');
+    const card = screen.getByRole('region', { name: '꼭 지킬 것' });
+    expect(within(card).getByRole('textbox', { name: '꼭 들어가야 하는 작업이 있나요? 직접 입력' })).toHaveValue('문화재 조사');
+    expect(within(card).getByRole('textbox', { name: '꼭 지켜야 하는 날짜가 있나요? 직접 입력' })).toHaveValue('');
+    expect(within(card).getAllByText(PREFILL_HINT)).toHaveLength(1); // 미리 채운 질문 아래에만
+    feed([['text', { text: '알겠습니다.' }], ['done', {}]]);
+    await userEvent.click(within(card).getByRole('button', { name: '답 보내기' }));
+    expect(await screen.findByText('알겠습니다.')).toBeVisible();
+    expect(lastBody().text).toBe('카드 질문에 답합니다.\n- 꼭 들어가야 하는 작업이 있나요?: 문화재 조사\n- 꼭 지켜야 하는 날짜가 있나요?: 답하지 않음 (가정: 없음)');
+  });
+
+  test('a prefilled answer can be changed or emptied before sending', async () => {
+    feed([['card', MUST], ['done', {}]]);
+    await send('문화재 조사를 넣어서 일정 만들어 줘');
+    const card = screen.getByRole('region', { name: '꼭 지킬 것' });
+    const free = within(card).getByRole('textbox', { name: '꼭 들어가야 하는 작업이 있나요? 직접 입력' });
+    expect(within(card).getByText(PREFILL_HINT)).toBeVisible();
+    await userEvent.clear(free);
+    expect(within(card).queryByText(PREFILL_HINT)).toBeNull(); // 고친 뒤에는 읽은 내용 그대로가 아니다
+    feed([['text', { text: '알겠습니다.' }], ['done', {}]]);
+    await userEvent.click(within(card).getByRole('button', { name: '답 보내기' }));
+    expect(await screen.findByText('알겠습니다.')).toBeVisible();
+    expect(lastBody().text).toContain('- 꼭 들어가야 하는 작업이 있나요?: 답하지 않음 (가정: 없음 — 분야 기준으로 구성합니다)');
   });
 
   test('an unknown card kind renders a neutral one-line card and the thread keeps going', async () => {

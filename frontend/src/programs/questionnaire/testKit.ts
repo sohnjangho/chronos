@@ -12,6 +12,8 @@ export interface FakeQuestion {
   options: QOption[];
   allow_free: boolean;
   assumption: string;
+  /** 요청에서 읽어 미리 채운 답. 서버는 이것을 처음 답으로도 넣어 둔다. */
+  prefill?: string | null;
 }
 
 const opt = (value: string, label: string, hint: string | null = null, recommended = false): QOption => ({ value, label, hint, recommended });

@@ -27,6 +27,7 @@ class QuestionOut(BaseModel):
     options: list[QuestionOption]
     allow_free: bool
     assumption: str  # 답하지 않으면 이렇게 가정한다
+    prefill: str | None = None  # 요청에서 읽어 미리 채운 답(처음 답으로 들어 있다). 없으면 null
     answer: AnswerOut | None
 
 

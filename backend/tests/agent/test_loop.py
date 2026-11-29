@@ -18,8 +18,10 @@ from app.agent.context import UiContext, build_context
 from app.agent.events import AgentEvent, json_safe, to_sse
 from app.agent.generation import generate
 from app.agent.loop import run_turn
+from app.agent.must_ask import GENERATE_NEEDS_ASK, GENERATE_SAME_TURN
 from app.agent.workflow_log import WorkflowLog
 from app.llm.client import LlmClient
+from app.store import approvals as approvals_store
 from app.store import chats
 from app.store import questionnaires as qstore
 from app.store.files import raw_path
@@ -50,7 +52,7 @@ from tests.gen_doubles import (
     script,
 )
 from tests.llm_doubles import FakeLiner, add_connection, chat_body
-from tests.loop_doubles import FAIL, ScriptedLlm, calls, raw_call, reply
+from tests.loop_doubles import FAIL, ScriptedLlm, asked_must, calls, raw_call, reply
 from tests.tool_doubles import Empty, SpyIn, registered
 
 NO_UI = UiContext(None, None, None)
@@ -539,7 +541,8 @@ async def test_questionnaire_submission_starts_a_turn_with_answers_and_assumptio
     assert chats.get_chat(session, chat_id).title == "질문지 답"
 
 
-async def test_generation_cards_stream_live_and_the_result_card_is_not_repeated(run, session, monkeypatch):
+async def test_generation_cards_stream_live_and_the_result_card_is_not_repeated(run, session, chat_id, monkeypatch):
+    asked_must(session, chat_id)
     gen = FakeLiner()
     script(gen, WBS_OK, SCHED_OK)
     monkeypatch.setattr(generate_tools, "client_for", lambda ctx: LlmClient(ctx.session, transport=gen.transport))
@@ -612,7 +615,8 @@ GEN_ARGS = {"domain": "construction", "level": "L3", "request": "5층 사무동"
 # ── I1: 도구 안에서 부른 LLM 도 턴 사용량에 ──
 
 
-async def test_usage_counts_llm_calls_made_inside_tools(run, session, monkeypatch):
+async def test_usage_counts_llm_calls_made_inside_tools(run, session, chat_id, monkeypatch):
+    asked_must(session, chat_id)
     gen = FakeLiner()
     script(gen, WBS_OK, SCHED_OK)
     _gen_client(monkeypatch, gen)
@@ -718,6 +722,7 @@ def test_history_skips_event_rows_between_a_call_and_its_result(session, admin_u
 
 
 async def test_stop_during_generate_run_stops_before_its_next_llm_call(run, session, chat_id, monkeypatch):
+    asked_must(session, chat_id)
     gen = ScriptedLlm()
     gen.on_request = lambda _b: turns.request_stop(chat_id) if len(gen.bodies) == 1 else None  # 둘째(초안) 요청 중
     script(gen, WBS_OK, SCHED_LATE_BY_3, SCHED_OK)
@@ -1280,9 +1285,10 @@ def _result_card(ev: list[AgentEvent]) -> dict:
     return next(e.data for e in ev if e.type == "card" and e.data["kind"] == "generation_result")
 
 
-async def test_submit_draft_is_refused_outside_button_turn(run, session, monkeypatch):
+async def test_submit_draft_is_refused_outside_button_turn(run, session, chat_id, monkeypatch):
     """모델이 generate.run 뒤 같은 턴에 submit(draft_id) 를 불러도 실행하지 않는다 — 요청에 「저장까지 해줘」가 있어도.
     승인 건은 생기지 않고 모델에게는 SAVE_NEEDS_BUTTON 이 돌아간다. 초안에서 멈춘 턴은 승인 대기가 아니다."""
+    asked_must(session, chat_id)
     gen = FakeLiner()
     script(gen, WBS_OK, SCHED_OK)
     _gen_client(monkeypatch, gen)
@@ -1313,23 +1319,45 @@ async def test_a_saved_skill_with_submit_in_its_steps_does_not_get_past_the_butt
     assert _tool_ends(ev) == [("out.submit_change", False)] and _approvals(session) == []
 
 
-async def test_a_refused_draft_submit_asked_again_ends_the_turn_with_words_for_the_user(run, session, chat_id):
-    """거절한 같은 저장 요청을 모델이 또 부르면 모델을 더 부르지 않고 턴을 끝낸다(LLM 2번). 사용자에게 보이는 까닭은
-    모델에게 준 글(SAVE_NEEDS_BUTTON)이 아니라 사람에게 하는 말(SAVE_STOPPED)이다."""
+async def test_a_refused_draft_submit_asked_again_ends_the_turn_with_words_for_the_user(run, session, chat_id, monkeypatch):
+    """초안을 만든 턴에서 거절한 저장 요청을 모델이 또 부르면 — 제목만 바꿔 불러도 — 모델을 더 부르지 않고 턴을 끝낸다(LLM 3번).
+    초안을 만들고 문에서 멈춘 턴은 실패가 아니다: 실행은 done 으로 끝나고, 사용자는 도구 이름·「실패」 없이 사람에게 하는 말
+    (SAVE_STOPPED)만 본다."""
+    asked_must(session, chat_id)
+    gen = FakeLiner()
+    script(gen, WBS_OK, SCHED_OK)
+    _gen_client(monkeypatch, gen)
+    submits = [calls("out.submit_change", {"draft_id": 1, "title": f"사무동 {i}"}, call_id=f"c{i}") for i in range(14)]
+    llm = ScriptedLlm([calls("generate.run", GEN_ARGS), *submits, reply("안 불림")])
+    ev = await run(llm, "5층 사무동 일정 만들고 저장까지 해 줘")
+    assert len(llm.requests) == 3 and _tool_ends(ev) == [("generate.run", True), ("out.submit_change", False)]
+    assert not any(e.type == "error" for e in ev) and ev[-1].type == "done"
+    assert [e.data["text"] for e in ev if e.type == "text"] == [gates.SAVE_STOPPED]
+    assert gates.SAVE_STOPPED == "초안은 [초안 검토]에서 확인하거나 [이대로 저장 요청]을 눌러 저장을 요청합니다."
+    assert stored(session, chat_id)[-1] == ("assistant", {"kind": "text", "text": gates.SAVE_STOPPED})
+    assert _approvals(session) == [] and session.scalars(select(ScheduleDraft)).one().id == 1
+    assert session.scalars(select(WorkflowRun)).one().status == "done"
+    assert [e.data for e in ev if e.type == "workflow"][-1]["status"] == "done"
+    end = session.scalars(select(TraceEvent).where(TraceEvent.kind == "end")).one()
+    assert (end.label, end.error) == ("done", None)
+
+
+async def test_a_refused_draft_submit_does_not_end_the_turn_for_other_calls(run, session, chat_id, sid):
+    """문이 거절한 뒤에도 다른 호출(읽기)은 그대로 실행한다 — 턴을 끝내는 것은 같은 턴에 또 온 초안 저장 요청뿐이다."""
     did = make_draft(session, chat_session_id=chat_id)
-    args = {"draft_id": did, "title": "사무동"}
-    llm = ScriptedLlm([calls("out.submit_change", args, call_id=f"c{i}") for i in range(5)] + [reply("안 불림")])
-    ev = await run(llm, "저장까지 해 줘")
-    assert len(llm.requests) == 2 and _tool_ends(ev) == [("out.submit_change", False)]
-    err = next(e.data for e in ev if e.type == "error")
-    assert (err["code"], err["tool"]) == ("repeated_failure", "out.submit_change")
-    assert err["message"] == ("「out.submit_change」 — 같은 요청이 같은 까닭으로 거듭 실패해 멈췄습니다. 까닭: "
-                              "초안은 [초안 검토]에서 확인하거나 [이대로 저장 요청]을 눌러 저장을 요청합니다.")
-    assert _approvals(session) == []
+    llm = ScriptedLlm([
+        calls("out.submit_change", {"draft_id": did, "title": "사무동"}),
+        calls("schedule.read", {}, call_id="c2"),
+        reply("초안 검토에서 확인해 주세요."),
+    ])
+    ev = await run(llm, "저장까지 해 줘", ui=UiContext("schedule", sid, None))
+    assert _tool_ends(ev) == [("out.submit_change", False), ("schedule.read", True)]
+    assert [e.data["text"] for e in ev if e.type == "text"] == ["초안 검토에서 확인해 주세요."]
 
 
-async def test_button_turn_submits_draft(run, session, monkeypatch):
+async def test_button_turn_submits_draft(run, session, chat_id, monkeypatch):
     """생성 턴 → 단추 글 턴: 승인 건은 두 번째 턴에서만 생기고, 그 턴은 승인 대기로 끝난다."""
+    asked_must(session, chat_id)
     gen = FakeLiner()
     script(gen, WBS_OK, SCHED_OK)
     _gen_client(monkeypatch, gen)
@@ -1352,9 +1380,10 @@ async def test_button_turn_submits_only_the_draft_of_its_button(run, session, ch
     assert json.loads(llm.last_body["messages"][-1]["content"])["error"] == gates.SAVE_NEEDS_BUTTON
 
 
-async def test_generation_card_is_reviewable_and_import_card_is_not(run, session, monkeypatch):
+async def test_generation_card_is_reviewable_and_import_card_is_not(run, session, chat_id, monkeypatch):
     """generate.run 의 결과 카드에만 reviewable 이 실린다(카드가 [초안 검토]·[이대로 저장 요청]을 띄운다).
     가져오기 카드에는 없다 — 가져오기는 지금처럼 바로 승인함으로 간다."""
+    asked_must(session, chat_id)
     gen = FakeLiner()
     script(gen, WBS_OK, SCHED_OK)
     _gen_client(monkeypatch, gen)
@@ -1380,8 +1409,9 @@ async def test_an_import_still_submits_its_own_draft_without_the_save_button(run
     assert session.scalars(select(WorkflowRun)).one().status == "waiting"
 
 
-async def test_the_approval_of_a_button_turn_keeps_the_request_that_asked_for_the_schedule(run, session, monkeypatch):
+async def test_the_approval_of_a_button_turn_keeps_the_request_that_asked_for_the_schedule(run, session, chat_id, monkeypatch):
     """요청 글 → 생성 턴 → 단추 글 턴: 승인 건의 「요청」은 단추 글이 아니라 처음 요청 글이다(승인함에서 무엇을 청했는지 보인다)."""
+    asked_must(session, chat_id)
     gen = FakeLiner()
     script(gen, WBS_OK, SCHED_OK)
     _gen_client(monkeypatch, gen)
@@ -1398,3 +1428,129 @@ async def test_the_approval_of_a_chat_with_only_the_button_text_has_no_request(r
     llm = ScriptedLlm([calls("out.submit_change", {"draft_id": did, "title": "사무동"}), reply("승인함에서 승인을 기다립니다.")])
     await run(llm, _save_text(did))
     assert [a.request for a in _approvals(session)] == [""]
+
+
+# ══ 두 질문 항상 묻기: 꼭 넣을 작업·꼭 지킬 날짜를 물은 다음 턴부터 generate.run ═══════════
+
+MUST_ASK = {"purpose": "generate", "title": "꼭 지킬 것", "domain": "construction", "level": "L3", "questions": []}
+
+
+def _refusal(llm: ScriptedLlm) -> dict:
+    return json.loads(llm.last_body["messages"][-1]["content"])
+
+
+async def test_generate_without_questions_is_refused(run, session, monkeypatch):
+    """두 질문이 나간 적 없는 대화의 generate.run 은 실행하지 않는다 — 초안 0개, 모델에게는 GENERATE_NEEDS_ASK."""
+    gen = FakeLiner()
+    script(gen, WBS_OK, SCHED_OK)
+    _gen_client(monkeypatch, gen)
+    llm = ScriptedLlm([calls("generate.run", GEN_ARGS), reply("먼저 여쭙겠습니다.")])
+    ev = await run(llm, "5층 사무동 일정 만들어 줘")
+    assert _tool_ends(ev) == [("generate.run", False)] and gen.requests == []
+    assert session.query(ScheduleDraft).count() == 0
+    assert _refusal(llm) == {"error": GENERATE_NEEDS_ASK, "reflection": GENERATE_NEEDS_ASK}
+    assert ev[-1].type == "done" and not any(e.type == "error" for e in ev)
+
+
+async def test_generate_runs_the_turn_after_the_two_questions_and_asks_again_for_the_next_schedule(run, session, monkeypatch):
+    """질문이 없어도 `questions: []` 로 부르면 두 질문만 카드로 뜬다 → 다음 턴의 generate.run 은 실행한다.
+    초안이 생긴 뒤 같은 대화에서 또 만들려면 다시 물어야 한다."""
+    gen = FakeLiner()
+    script(gen, WBS_OK, SCHED_OK)
+    _gen_client(monkeypatch, gen)
+    ev = await run(ScriptedLlm([calls("ask.questionnaire", MUST_ASK), reply("두 가지만 확인해 주세요.")]), "5층 사무동 일정 만들어 줘")
+    card = next(e.data for e in ev if e.type == "card")
+    assert [x["id"] for x in card["questions"]] == ["must_activities", "must_dates"]
+    assert [e.data for e in ev if e.type == "workflow"][-1]["status"] == "waiting"
+    ev = await run(ScriptedLlm([calls("generate.run", GEN_ARGS), reply("초안을 만들었습니다.")]), "카드 질문에 답합니다.")
+    assert _tool_ends(ev) == [("generate.run", True)] and session.query(ScheduleDraft).count() == 1
+    llm = ScriptedLlm([calls("generate.run", GEN_ARGS), reply("먼저 여쭙겠습니다.")])
+    ev = await run(llm, "10층으로 하나 더 만들어 줘")
+    assert _tool_ends(ev) == [("generate.run", False)] and _refusal(llm)["error"] == GENERATE_NEEDS_ASK
+    assert session.query(ScheduleDraft).count() == 1
+
+
+async def test_generate_in_the_turn_that_asked_waits_for_the_answer(run, session, monkeypatch):
+    """질문을 연 바로 그 턴의 generate.run 은 실행하지 않는다(답은 다음 턴에 온다) — 턴은 답을 기다리며 끝난다."""
+    _gen_client(monkeypatch, FakeLiner())
+    llm = ScriptedLlm([calls("ask.questionnaire", MUST_ASK), calls("generate.run", GEN_ARGS, call_id="c2"),
+                       reply("두 가지만 확인해 주세요.")])
+    ev = await run(llm, "5층 사무동 일정 만들어 줘")
+    assert _tool_ends(ev) == [("ask.questionnaire", True), ("generate.run", False)]
+    assert _refusal(llm) == {"error": GENERATE_SAME_TURN, "reflection": GENERATE_SAME_TURN}
+    assert session.query(ScheduleDraft).count() == 0
+    assert session.scalars(select(WorkflowRun)).one().status == "waiting"
+
+
+async def test_a_refused_generate_asked_again_ends_the_turn_with_words_for_the_user(run, session, chat_id, monkeypatch):
+    """거절한 generate.run 을 모델이 또 부르면 — 인자를 바꿔 불러도 — 모델을 더 부르지 않고 턴을 끝낸다(LLM 2번).
+    실패로 끝나지 않고(done), 사용자는 도구 이름·「실패」 없이 사람에게 하는 말(GENERATE_STOPPED)만 본다."""
+    _gen_client(monkeypatch, FakeLiner())
+    again = [calls("generate.run", {**GEN_ARGS, "request": f"5층 사무동 {i}"}, call_id=f"c{i}") for i in range(14)]
+    llm = ScriptedLlm([*again, reply("안 불림")])
+    ev = await run(llm, "5층 사무동 일정 만들어 줘")
+    assert len(llm.requests) == 2 and _tool_ends(ev) == [("generate.run", False)]
+    assert not any(e.type == "error" for e in ev) and ev[-1].type == "done"
+    assert [e.data["text"] for e in ev if e.type == "text"] == [gates.GENERATE_STOPPED]
+    assert gates.GENERATE_STOPPED == "일정을 만들기 전에 꼭 넣을 작업과 꼭 지킬 날짜를 먼저 여쭙니다."
+    assert stored(session, chat_id)[-1] == ("assistant", {"kind": "text", "text": gates.GENERATE_STOPPED})
+    assert session.query(ScheduleDraft).count() == 0
+    assert session.scalars(select(WorkflowRun)).one().status == "done"
+
+
+async def test_generate_asked_again_after_opening_the_questions_ends_the_turn_waiting(run, session, monkeypatch):
+    """generate.run 거절 → 질문 카드 → 또 generate.run: 두 번째 거절에서 턴을 끝낸다. 질문을 열어 둔 턴이라 답을 기다린다."""
+    _gen_client(monkeypatch, FakeLiner())
+    llm = ScriptedLlm([calls("generate.run", GEN_ARGS), calls("ask.questionnaire", MUST_ASK, call_id="c2"),
+                       calls("generate.run", GEN_ARGS, call_id="c3"), reply("안 불림")])
+    ev = await run(llm, "5층 사무동 일정 만들어 줘")
+    assert len(llm.requests) == 3 and _tool_ends(ev) == [("generate.run", False), ("ask.questionnaire", True)]
+    assert [e.data["text"] for e in ev if e.type == "text"] == [gates.GENERATE_STOPPED]
+    assert not any(e.type == "error" for e in ev)
+    assert session.scalars(select(WorkflowRun)).one().status == "waiting"
+
+
+async def _rejected_first_save(session, admin_user, chat_id: int) -> int:
+    """이 대화의 초안 저장 요청이 「거부하고 다시 짜기」로 거부된 승인 건."""
+    did = make_draft(session, chat_session_id=chat_id)
+    ctx = ToolContext(session=session, user=admin_user, schedule_id=None, emit=lambda e: None, chat_session_id=chat_id)
+    r = await registry.call("out.submit_change", {"draft_id": did, "title": "사무동 신축"}, ctx)
+    assert r.ok, r.error
+    row = approvals_store.get(session, r.output["approval_id"])
+    assert approvals_store.record_decision(session, row, "rejected", by="관리자", note="준공을 당겨서 다시", retry=True)
+    session.commit()
+    return row.id
+
+
+async def test_rejected_retry_turn_is_exempt(run, session, admin_user, chat_id, monkeypatch):
+    """승인 거부 뒤 다시 짜기 턴(approval_id 로 시작): 두 질문을 다시 묻지 않고 generate.run 을 실행한다.
+    그 턴에서도 새 초안의 out.submit_change(draft_id) 는 실행하지 않는다 — 승인 건은 생기지 않는다."""
+    aid = await _rejected_first_save(session, admin_user, chat_id)
+    gen = FakeLiner()
+    script(gen, WBS_OK, SCHED_OK)
+    _gen_client(monkeypatch, gen)
+    llm = ScriptedLlm([
+        calls("generate.run", GEN_ARGS),
+        calls("out.submit_change", {"draft_id": 2, "title": "사무동 신축"}, call_id="c2"),
+        reply("다시 만들었습니다. [초안 검토]에서 확인해 주세요."),
+    ])
+    ev = await run(llm, None, approval_id=aid)
+    assert stored(session, chat_id)[0][1]["kind"] == "approval_rejected"
+    assert _tool_ends(ev) == [("generate.run", True), ("out.submit_change", False)]
+    assert _refusal(llm)["error"] == gates.SAVE_NEEDS_BUTTON
+    assert [d.id for d in session.scalars(select(ScheduleDraft).order_by(ScheduleDraft.id))] == [1, 2]
+    assert [(a.id, a.status) for a in _approvals(session)] == [(aid, "rejected")] and "approval" not in types(ev)
+
+
+async def test_a_field_account_is_told_it_cannot_generate_not_to_ask_first(session):
+    """현장 관리자의 generate.run 은 두 질문 문이 아니라 도구의 역할 거절로 끝난다(F4) — 물어도 만들 수 없는 계정이다."""
+    add_connection(session)
+    field = User(login_id="field1", name="현장", role="field", password_hash="x")
+    session.add(field)
+    session.commit()
+    field_chat = chats.create_chat(session, user_id=field.id).id
+    llm = ScriptedLlm([calls("generate.run", GEN_ARGS), reply("이 계정으로는 새 일정을 만들 수 없습니다.")])
+    client = LlmClient(session, transport=llm.transport)
+    ev = [e async for e in run_turn(session, field, field_chat, "일정 만들어 줘", NO_UI, llm=client)]
+    assert [e.data["error"] for e in ev if e.type == "tool_end"] == [FIELD_READ_ONLY_MESSAGE]
+    assert _refusal(llm)["reflection"] == loop.ROLE_REFUSED

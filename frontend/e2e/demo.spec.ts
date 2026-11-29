@@ -112,7 +112,7 @@ async function askAgent(page: Page) {
   const form = win(page, '질문지');
   await expect(form).toBeVisible();
   await expect(form.getByRole('heading', { name: '건물의 구조 형식은 무엇인가요?' })).toBeVisible();
-  await expect(form.getByText('질문 3개 중 0개 답함')).toBeVisible();
+  await expect(form.getByText('질문 5개 중 0개 답함')).toBeVisible(); // 낸 질문 3 + 코드가 붙이는 두 질문(꼭 넣을 작업·꼭 지킬 날짜)
   await shot(page, '07-대화-질문지');
 }
 
