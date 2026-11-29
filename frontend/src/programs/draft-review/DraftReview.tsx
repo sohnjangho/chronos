@@ -220,10 +220,17 @@ export default function DraftReview({ windowId, params }: ProgramProps) {
   const [changedOnly, setChangedOnly] = useState(false);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [asking, setAsking] = useState<Row | null>(null);
-  // 대화로 보낸 글의 결과: 저장 요청은 상태가 open 에서 바뀔 때까지, 맞춰 달라고 하기는 더 새로운 초안이 생길 때까지
-  const check = useSentCheck(data?.status, review.reload, SAVE_WAIT);
-  const fit = useSentCheck(data?.newer_draft_id, review.reload, FIT_WAIT);
+  // 대화로 보낸 글의 결과: 저장 요청은 상태가 open 에서 바뀔 때까지, 맞춰 달라고 하기는 더 새로운 초안이 생길 때까지.
+  // 기다림의 안내 글은 창에 하나(가장 나중 것) — 어느 기다림이든 시작하면 지우고, 상태·새 초안이 바뀌어도 지운다.
+  const [notice, setNotice] = useState<string | null>(null);
+  const check = useSentCheck(data?.status, review.reload, SAVE_WAIT, setNotice);
+  const fit = useSentCheck(data?.newer_draft_id, review.reload, FIT_WAIT, setNotice);
   const sent = check.checking ? 'save' : fit.checking ? 'fit' : null;
+  const closed = data ? data.status !== 'open' : false;
+  const stopFit = fit.stop;
+  useEffect(() => {
+    if (closed) stopFit(); // 맞추는 중에 저장을 요청한 초안이 되면 새 초안을 더 기다리지 않는다
+  }, [closed, stopFit]);
   const title = data?.title;
   useEffect(() => {
     useWindows.getState().setTitle(windowId, title ? `초안 검토 — ${title}` : '초안 검토');
@@ -265,7 +272,7 @@ export default function DraftReview({ windowId, params }: ProgramProps) {
         <ReviewList rows={rows} collapsed={collapsed} readOnly={readOnly} onCollapse={collapse} onToggle={toggle} onPin={review.pin} />
         <GanttColumn rows={rows} all={data.rows} />
       </div>
-      <NotesBand data={data} error={error ?? check.notice ?? fit.notice} />
+      <NotesBand data={data} error={error ?? notice} />
       {asking && !readOnly && (
         <ConfirmStrip
           row={asking}
@@ -277,7 +284,7 @@ export default function DraftReview({ windowId, params }: ProgramProps) {
         />
       )}
       {data.newer_draft_id !== null && sent !== 'fit' && <NewerStrip id={data.newer_draft_id} session={session} />}
-      <Footer data={data} sent={sent} busy={busy} session={session} onReset={review.reset} onFit={askFit} onStopFit={fit.stop} onSave={save} />
+      <Footer data={data} sent={sent} busy={busy} session={session} onReset={review.reset} onFit={askFit} onStopFit={stopFit} onSave={save} />
     </div>
   );
 }

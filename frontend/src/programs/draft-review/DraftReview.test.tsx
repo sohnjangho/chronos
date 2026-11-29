@@ -379,6 +379,54 @@ describe('에이전트에게 맞춰 달라고 하기', () => {
     expect(screen.queryByRole('button', { name: '그만 기다리기' })).toBeNull();
   });
 
+  const NOT_RECEIVED = '저장 요청이 접수되지 않았습니다. 대화 창을 확인하고 다시 눌러 주세요.';
+  const NOT_MADE = '새 초안이 만들어지지 않았습니다. 대화 창을 확인해 주세요.';
+
+  test('저장 요청이 한도에 걸린 뒤 맞춰 달라고 하면 저장 안내 글은 지워지고, 맞춤도 한도에 걸리면 맞춤 안내 글이 보인다', async () => {
+    setup();
+    await renderReview();
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByRole('button', { name: '저장 요청' }));
+    await tick(60000);
+    expect(screen.getByRole('alert')).toHaveTextContent(NOT_RECEIVED);
+    fireEvent.click(fitButton());
+    expect(screen.queryByRole('alert')).toBeNull();
+    await tick(1200000);
+    expect(screen.getByRole('alert')).toHaveTextContent(NOT_MADE);
+    expect(screen.queryByText(NOT_RECEIVED)).toBeNull();
+  });
+
+  test('맞춤이 한도에 걸린 뒤 저장 요청이 접수되면 승인 대기 화면에 맞춤 안내 글이 남지 않는다', async () => {
+    const state = setup();
+    await renderReview();
+    vi.useFakeTimers();
+    fireEvent.click(fitButton());
+    await tick(1200000);
+    expect(screen.getByRole('alert')).toHaveTextContent(NOT_MADE);
+    fireEvent.click(screen.getByRole('button', { name: '저장 요청' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    state.view = { ...state.view, status: 'waiting' };
+    await tick(3000);
+    expect(screen.getByRole('button', { name: '승인함에서 보기' })).toBeVisible();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  test('맞추는 중에 초안이 저장 요청되면(open 이 아니게 되면) 다시 읽기를 멈춘다', async () => {
+    const state = setup();
+    await renderReview();
+    vi.useFakeTimers();
+    fireEvent.click(fitButton());
+    const before = gets();
+    state.view = { ...state.view, status: 'waiting' };
+    await tick(5000);
+    expect(gets()).toBe(before + 1);
+    expect(screen.getByRole('button', { name: '승인함에서 보기' })).toBeVisible();
+    expect(screen.queryByText('에이전트가 맞추는 중입니다')).toBeNull();
+    await tick(60000);
+    expect(gets()).toBe(before + 1);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   test('맞추는 중에 창이 닫히면 더 부르지 않는다', async () => {
     setup();
     const view = await renderReview();
