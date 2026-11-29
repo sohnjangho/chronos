@@ -340,7 +340,7 @@ async def test_run_reports_violations_at_the_limit(ctx, liner):
 async def test_run_passes_required_to_the_loop(ctx, liner, session, events):
     """generate.run 의 required: 초안에 없으면 위반으로 고침 회차에 가고, 끝까지 없으면 결과 카드의 위반으로 센다."""
     fire = [act("A9", "소방 완공검사", "1.1.1", 2, ["A1000"])]
-    found = sched(frame_preds=("A1010", "A9"), extra=fire) | {"required_map": [{"item": "소방 완공검사", "activity_ids": ["A9"]}]}
+    found = sched(frame_preds=("A1010", "A9"), extra=fire) | {"required_map": [{"n": 1, "activity_ids": ["A9"]}]}
     script(liner, WBS_OK, SCHED_OK, found, WBS_OK, SCHED_OK, SCHED_OK)
     r = await call("generate.run", run_args(required=["소방 완공검사"]), ctx)
     assert r.ok, r.error

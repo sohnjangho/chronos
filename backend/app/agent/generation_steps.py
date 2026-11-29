@@ -48,8 +48,11 @@ _ACTIVITIES = {
         }
     ),
 }
-# 꼭 넣을 작업마다 그 작업인 액티비티 id(판단은 LLM, 그 id 가 초안에 있는지는 코드가 본다). 없으면 []
-_REQUIRED_MAP = {"type": "array", "items": strict_object({"item": _STR, "activity_ids": {"type": "array", "items": _STR}})}
+# 꼭 넣을 작업(번호 n — Brief 가 붙인 번호)마다 그 작업인 액티비티 id(판단은 LLM, 그 id 가 초안에 있는지는 코드가 본다). 없으면 []
+_REQUIRED_MAP = {
+    "type": "array",
+    "items": strict_object({"n": {"type": "integer"}, "activity_ids": {"type": "array", "items": _STR}}),
+}
 WBS_SCHEMA = strict_object({"wbs": _WBS_LIST})
 SCHEDULE_SCHEMA = strict_object(
     {"resources": {"type": "array", "items": _RESOURCE}, "activities": _ACTIVITIES, "required_map": _REQUIRED_MAP}
@@ -102,13 +105,13 @@ class Brief:
     assumptions: list[dict]
     conditions: list[Condition]
     tags: list[str]  # 액티비티에 달 수 있는 꼬리표
-    required: Sequence[str] = ()  # 꼭 넣을 작업(사용자가 쓴 이름)
+    required: Sequence[str] = ()  # 꼭 넣을 작업(사용자가 쓴 이름) — 글에는 번호(1부터)를 붙이고 LLM 은 그 번호로 짝짓는다
 
     def text(self) -> str:
         lines = [level_line(self.level), f"요청: {self.request}", "알고 있는 것:", *_items(self.facts)]
         lines += ["가정한 것:", *_items(self.assumptions), "지킬 조건:"]
         lines += [condition_line(c) for c in self.conditions] or [_NONE]
-        lines += ["반드시 포함할 작업:", *([f"- {item}" for item in self.required] or [_NONE])]
+        lines += ["반드시 포함할 작업:", *([f"{n}. {item}" for n, item in enumerate(self.required, start=1)] or [_NONE])]
         lines.append("쓸 수 있는 꼬리표(tags): " + (", ".join(self.tags) or _NONE))
         return "\n".join(lines)
 

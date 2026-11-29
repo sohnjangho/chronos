@@ -4,7 +4,7 @@ from datetime import date, timedelta
 import httpx
 from sqlalchemy import func, select
 
-from app.agent.generation import GenRound, generate, missing_required
+from app.agent.generation import GenRound, generate, kept_required, missing_required
 from app.agent.generation_steps import (
     DATE_RULE,
     REPAIR_SCHEMA,
@@ -402,13 +402,19 @@ FIRE = "소방 완공검사"
 MISSING_FIRE = "요청한 작업 「소방 완공검사」이 초안에 없습니다."
 
 
-def with_fire(required_map: object) -> dict:
+def with_fire(required_map: object, name: str = FIRE) -> dict:
     """소방 완공검사(A9)가 든 초안에 LLM 이 낸 required_map 을 붙인 답."""
-    draft = sched(frame_preds=("A1010", "A9"), extra=[act("A9", FIRE, "1.1.1", 2, ["A1000"])])
+    draft = sched(frame_preds=("A1010", "A9"), extra=[act("A9", name, "1.1.1", 2, ["A1000"])])
     return draft | {"required_map": required_map}
 
 
-def fire_map(*ids: str) -> list[dict]:
+def fire_map(*ids: str, n: int = 1) -> list[dict]:
+    """LLM 이 내는 짝: 항목 번호 n(1부터)과 그 작업의 액티비티 id."""
+    return [{"n": n, "activity_ids": list(ids)}]
+
+
+def kept(*ids: str) -> list[dict]:
+    """초안의 검토 칸에 남는 꼴(항목 글 + 초안에 있는 id)."""
     return [{"item": FIRE, "activity_ids": list(ids)}]
 
 
@@ -416,21 +422,30 @@ async def test_missing_required_goes_to_repair_round(ctx, llm, liner, session):
     script(liner, WBS_OK, sched() | {"required_map": []}, with_fire(fire_map("A9")))
     r = await gen(ctx, llm, required=[FIRE])
     assert [x.violations for x in r.rounds] == [1, 0] and r.ok and r.conflict == [] and r.report.violations == []
-    assert f"- [in.required.1] {MISSING_FIRE}" in user_text(liner, 2)  # 고침 글에 실림
-    assert review_of(get_draft(session, r.draft_id))["required"] == fire_map("A9")
+    assert f"- [in.required.1] {MISSING_FIRE}" in user_text(liner, 2)  # 고침 글에 실림(항목 글 그대로)
+    assert review_of(get_draft(session, r.draft_id))["required"] == kept("A9")
 
 
 async def test_required_in_brief(ctx, llm, liner):
-    script(liner, WBS_OK, with_fire(fire_map("A9")))
+    script(liner, WBS_OK, with_fire([*fire_map("A9"), *fire_map("A1020", n=2)]))
     await gen(ctx, llm, required=[FIRE, "사용승인"])
-    for n in (0, 1):  # WBS·스케줄 초안 요청 모두
-        assert "반드시 포함할 작업:\n- 소방 완공검사\n- 사용승인" in user_text(liner, n)
+    for n in (0, 1):  # WBS·스케줄 초안 요청 모두 — 번호를 붙여 적는다(LLM 이 그 번호로 짝짓는다)
+        assert "반드시 포함할 작업:\n1. 소방 완공검사\n2. 사용승인" in user_text(liner, n)
 
 
 async def test_brief_says_none_without_required(ctx, llm, liner):
     script(liner, WBS_OK, SCHED_OK)
     await gen(ctx, llm)
     assert "반드시 포함할 작업:\n(없음)" in user_text(liner, 1)
+
+
+async def test_required_is_matched_by_number_not_by_text(ctx, llm, liner, session):
+    """LLM 이 작업 이름을 다르게 풀어 써도(답에 item 글을 달아도) 번호만 맞으면 들어간 것이다."""
+    reworded = with_fire([{"n": 1, "item": "소방시설 준공 검사", "activity_ids": ["A9"]}], name="소방시설 준공 검사 수검")
+    script(liner, WBS_OK, reworded)
+    r = await gen(ctx, llm, required=[FIRE])
+    assert r.ok and [x.violations for x in r.rounds] == [0]
+    assert review_of(get_draft(session, r.draft_id))["required"] == kept("A9")  # 남기는 글은 요청한 글
 
 
 async def test_unknown_ids_in_map_count_as_missing(ctx, llm, liner, session):
@@ -441,16 +456,24 @@ async def test_unknown_ids_in_map_count_as_missing(ctx, llm, liner, session):
     assert r.conflict == ["in.required.1"] and r.report.violations == [Violation("in.required.1", MISSING_FIRE, (), None)]
     row = get_draft(session, r.draft_id)
     assert [v["condition_id"] for v in row.report_json["violations"]] == ["in.required.1"]  # 초안의 위반으로 그대로 센다
-    assert review_of(row)["required"] == fire_map("A9")
+    assert review_of(row)["required"] == kept("A9")
 
 
 async def test_missing_or_malformed_map_is_read_as_empty(ctx, llm, liner):
-    """required_map 칸이 없거나 모양이 틀리면 깨진 초안(-1)이 아니라 [] 로 읽는다 — 요청한 작업이 빠진 위반이 된다."""
+    """required_map 칸이 없거나 모양이 틀리면 깨진 초안(-1)이 아니라 없는 것으로 읽는다 — 요청한 작업이 빠진 위반이 된다.
+    번호(n) 없이 글(item)만 있는 옛 꼴 줄도 읽지 않는다."""
     no_key = sched(frame_preds=("A1010", "A9"), extra=[act("A9", FIRE, "1.1.1", 2, ["A1000"])])
-    for bad in (no_key, with_fire(None), with_fire("A9"), with_fire([{"item": FIRE, "activity_ids": "A9"}])):
+    old_shape = with_fire([{"item": FIRE, "activity_ids": ["A9"]}])
+    for bad in (no_key, with_fire(None), with_fire("A9"), with_fire([{"n": 1, "activity_ids": "A9"}]), old_shape):
         script(liner, WBS_OK, bad, with_fire(fire_map("A9")))
         r = await gen(ctx, llm, required=[FIRE])
         assert [x.violations for x in r.rounds] == [1, 0] and r.ok
+
+
+async def test_unreadable_rows_do_not_hide_the_readable_ones(ctx, llm, liner):
+    script(liner, WBS_OK, with_fire([{"item": FIRE, "activity_ids": ["Z1"]}, "글", *fire_map("A9")]))
+    r = await gen(ctx, llm, required=[FIRE])
+    assert r.ok and [x.violations for x in r.rounds] == [0]
 
 
 async def test_no_required_no_violation(ctx, llm, liner, session):
@@ -467,21 +490,37 @@ def test_missing_required_numbering():
     ids = {"A1", "A2"}
     second = Violation("in.required.2", "요청한 작업 「사용승인」이 초안에 없습니다.", (), None)
     assert missing_required([FIRE, "사용승인"], fire_map("A1"), ids) == [second]
-    empty = [*fire_map("A1"), {"item": "사용승인", "activity_ids": []}]
+    empty = [*fire_map("A1"), *fire_map(n=2)]
     assert missing_required([FIRE, "사용승인"], empty, ids) == [second]  # 짝이 비어 있어도 빠진 것
-    both = [*fire_map("A1"), {"item": "사용승인", "activity_ids": ["A2"]}]
+    both = [*fire_map("A1"), *fire_map("A2", n=2)]
     assert missing_required([FIRE, "사용승인"], both, ids) == [] and missing_required([], both, ids) == []
+
+
+def test_same_number_rows_are_merged_and_out_of_range_numbers_ignored():
+    ids = {"A1", "A2"}
+    first = Violation("in.required.1", MISSING_FIRE, (), None)
+    twice = [*fire_map("A1"), *fire_map("A2", "A1")]
+    assert missing_required([FIRE], twice, ids) == []
+    assert kept_required([FIRE], twice, ids) == kept("A1", "A2")  # 같은 번호의 id 를 합친다(겹침 없이)
+    assert missing_required([FIRE], [*fire_map("A1"), *fire_map("Z9")], ids) == [first]  # 합친 것에 없는 id 가 있으면 빠짐
+    assert kept_required([FIRE], [*fire_map("A1"), *fire_map("Z9")], ids) == kept("A1")
+    outside = [*fire_map("A1", n=0), *fire_map("A1", n=2), *fire_map("A1", n=-1)]
+    assert missing_required([FIRE], outside, ids) == [first] and kept_required([FIRE], outside, ids) == kept()
+    assert missing_required([FIRE], [*fire_map("A1"), *fire_map("Z9", n=7)], ids) == []  # 범위 밖 번호는 보지 않는다
 
 
 def test_schemas_always_ask_for_required_map():
     for schema in (SCHEDULE_SCHEMA, REPAIR_SCHEMA):
         assert "required_map" in schema["required"]
-        assert schema["properties"]["required_map"]["items"]["required"] == ["item", "activity_ids"]
+        row = schema["properties"]["required_map"]["items"]
+        assert row["required"] == ["n", "activity_ids"] and row["properties"]["n"] == {"type": "integer"}  # 글(item)은 받지 않는다
 
 
 def test_draft_prompts_explain_required_map():
     pack = load("construction")
-    assert all("required_map" in system_prompt(name, pack) for name in ("schedule", "repair"))
+    for name in ("schedule", "repair"):
+        line = next(x for x in system_prompt(name, pack).splitlines() if "required_map" in x)
+        assert "번호" in line and "`{n" in line and "item" not in line
 
 
 class WatchingLiner(FakeLiner):

@@ -8,8 +8,9 @@ LLM 은 구조와 기간·선후 관계만 낸다. 날짜·여유·조건 통과
 · LLM 실패(그때까지 가장 나은 안, 없으면 초안 없음).
 쓰기: 초안은 맨 끝에 한 번만 넣고 commit 한다. LLM 을 부르는 동안 쓰지 않는다.
 개략 일정(L1·L2)은 자원을 다루지 않는다: resource_cap 입력 조건은 빼고 warnings 에 알린다.
-꼭 넣을 작업(required): LLM 이 스케줄 답의 required_map 에 항목마다 그 작업인 액티비티 id 를 적는다. 코드는 그 id 가
-초안에 있는지만 본다 — 빠진 항목은 조건 위반과 똑같이 세고 고침 회차로 간다(조건으로 저장하지는 않는다).
+꼭 넣을 작업(required): LLM 이 스케줄 답의 required_map 에 항목 번호(요청한 차례, 1부터)마다 그 작업인 액티비티 id 를
+적는다(이름이 달라도 된다 — 글자를 견주지 않는다). 코드는 그 id 가 초안에 있는지만 본다 — 빠진 항목은 조건 위반과
+똑같이 세고 고침 회차로 간다(조건으로 저장하지는 않는다).
 파일에서 가져온 행(fixed, Task 53)이 있으면 WBS 를 청하지 않고 그 행이 전부다: 파일 값이 LLM 답보다 앞서고, LLM 은
 빈 칸만 정한다(가정 출처 「추정」). 빈 칸이 없으면 LLM 을 부르지 않는다. 파일 날짜 제약은 fixed 가 넣는다.
 가져오기는 정밀도와 상관없이 주요 자원을 붙이지 않는다(파일에 없는 자원 맞춤이 파일 날짜를 옮기지 않게).
@@ -21,7 +22,7 @@ from dataclasses import asdict, dataclass, field, replace
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, TypeAdapter, ValidationError
+from pydantic import BaseModel, ValidationError
 
 from app.agent.domain_synth import synthesize_pack
 from app.agent.events import AgentEvent
@@ -119,7 +120,7 @@ class _Scored:
     schedule: Schedule
     report: CheckReport
     warnings: list[str]
-    required: list[dict]  # 꼭 넣을 작업마다 짝지은 액티비티 [{item, activity_ids}] — 초안에 있는 id 만
+    required: list[dict]  # 꼭 넣을 작업마다 짝지은 액티비티 [{item(요청한 글), activity_ids}] — 초안에 있는 id 만
 
 
 class _Loop:
@@ -330,42 +331,45 @@ class _Loop:
 
 
 class _MapRow(BaseModel):
-    item: str
+    n: int
     activity_ids: list[str]
 
 
-_MAP_ROWS = TypeAdapter(list[_MapRow])
-
-
 def read_required_map(reply: LlmReply) -> list[dict]:
-    """LLM 답의 required_map [{item, activity_ids}]. 칸이 없거나 모양이 틀리면 [] — 그러면 꼭 넣을 작업이 모두 빠진 것으로 센다."""
+    """LLM 답의 required_map [{n, activity_ids}] — n 은 Brief 가 「반드시 포함할 작업」에 붙인 번호(1부터).
+    칸이 없거나 목록이 아니면 []. 모양이 틀린 줄(번호 없이 글만 있는 옛 꼴 등)은 읽지 않는다 — 그 항목은 빠진 것으로 센다."""
     raw = reply.parsed.get("required_map") if isinstance(reply.parsed, dict) else None
-    try:
-        return [row.model_dump() for row in _MAP_ROWS.validate_python(raw)]
-    except ValidationError:
-        return []
+    rows = []
+    for row in raw if isinstance(raw, list) else ():
+        try:
+            rows.append(_MapRow.model_validate(row).model_dump())
+        except ValidationError:
+            continue
+    return rows
 
 
-def _mapped(item: str, required_map: Sequence[dict]) -> list[str]:
-    """required_map 에서 이 항목에 짝지은 액티비티 id(같은 항목이 여러 줄이면 모두, 겹침 없이)."""
-    found = [i for row in required_map if row["item"].strip() == item.strip() for i in row["activity_ids"]]
-    return list(dict.fromkeys(found))
+def _mapped(n: int, required_map: Sequence[dict]) -> list[str]:
+    """required_map 에서 n 번 항목에 짝지은 액티비티 id(같은 번호가 여러 줄이면 모두, 겹침 없이)."""
+    return list(dict.fromkeys(i for row in required_map if row["n"] == n for i in row["activity_ids"]))
 
 
 def missing_required(required: Sequence[str], required_map: Sequence[dict], ids: set[str]) -> list[Violation]:
     """꼭 넣을 작업 가운데 초안에 없는 것. 항목 n(1부터)이 map 에 없거나 짝이 비었거나 초안에 없는 id 를 담으면 위반이다.
-    어느 액티비티가 그 작업인지는 LLM 이 정하고(required_map), 코드는 그 id 가 초안에 있는지만 본다."""
+    어느 액티비티가 그 작업인지는 LLM 이 정하고(required_map 의 번호 — 이름은 견주지 않는다), 코드는 그 id 가 초안에 있는지만
+    본다. 요청한 범위 밖의 번호는 보지 않는다."""
     out = []
     for n, item in enumerate(required, start=1):
-        mapped = _mapped(item, required_map)
+        mapped = _mapped(n, required_map)
         if not mapped or not set(mapped) <= ids:
             out.append(Violation(f"in.required.{n}", f"요청한 작업 「{item}」이 초안에 없습니다.", (), None))
     return out
 
 
 def kept_required(required: Sequence[str], required_map: Sequence[dict], ids: set[str]) -> list[dict]:
-    """초안에 남길 짝 [{item, activity_ids}]: 요청한 항목마다(요청한 차례) 짝지은 액티비티 가운데 초안에 있는 id 만."""
-    return [{"item": item, "activity_ids": [i for i in _mapped(item, required_map) if i in ids]} for item in required]
+    """초안에 남길 짝 [{item, activity_ids}]: 요청한 항목마다(요청한 차례, item 은 요청한 글) 짝지은 액티비티 가운데
+    초안에 있는 id 만."""
+    return [{"item": item, "activity_ids": [i for i in _mapped(n, required_map) if i in ids]}
+            for n, item in enumerate(required, start=1)]
 
 
 def _described(v: Violation) -> str:
