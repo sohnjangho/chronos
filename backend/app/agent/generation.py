@@ -15,6 +15,9 @@ LLM 은 구조와 기간·선후 관계만 낸다. 날짜·여유·조건 통과
 그 id 가 초안에 있는지 보고 못 박기 조건(시작 start_on · 종료 milestone_by, 입력 겹, 출처 「생성 질문」)을 만든다 — 날짜는 받은
 것만 쓴다. 회차마다 「조건 + 그 초안에 묶인 못 박기」로 계산·점검하고(어기면 다른 위반과 같이 고침 회차로), 가장 나은 초안의
 것을 초안에 저장한다. 짚지 못한 날짜는 조건 없이 가정 줄(「묶지 못함」)로 남긴다.
+묶음은 한 번 지어지면 고정이다: 묶인 작업이 초안에 있는 한 뒤 회차의 pin_map 이 그 날짜를 빼거나 다른 작업을 짚어도 그대로
+둔다(고침이 묶음을 풀거나 옮겨 위반을 없애지 못하게). 묶였던 작업이 초안에서 없어지면 그 회차 pin_map 의 유효한 줄로 새로
+묶고(그 작업이 다음 고정), 그런 줄도 없으면 위반(in.pin.n)으로 센다.
 파일에서 가져온 행(fixed, Task 53)이 있으면 WBS 를 청하지 않고 그 행이 전부다: 파일 값이 LLM 답보다 앞서고, LLM 은
 빈 칸만 정한다(가정 출처 「추정」). 빈 칸이 없으면 LLM 을 부르지 않는다. 파일 날짜 제약은 fixed 가 넣는다.
 가져오기는 정밀도와 상관없이 주요 자원을 붙이지 않는다(파일에 없는 자원 맞춤이 파일 날짜를 옮기지 않게).
@@ -152,6 +155,7 @@ class _Loop:
         self.last_violations: frozenset[Violation] | None = None  # 바로 앞 회차의 위반(깨진 회차면 None)
         self.repeated = False  # 같은 위반이 두 회차 이어져 멈췄다
         self.first_od: dict[str, int] | None = None  # 처음 만든(읽은) 초안의 작업 기간 {id: od}
+        self.held: dict[int, str] = {}  # 못 박을 날짜 번호 → 묶인 액티비티 id(한 번 묶이면 그 작업이 초안에 있는 한 고정)
 
     def card(self, stage: GenStage) -> None:
         rounds = [asdict(r) for r in self.rounds]
@@ -251,7 +255,10 @@ class _Loop:
         count = len(schedule.activities)
         names = {a.id: a.name for a in schedule.activities}
         ids = set(names)
+        pin_map = held_pin_map(pin_map, self.held)  # 앞 회차에 묶인 것이 이 회차의 답보다 앞선다
         pinned, pin_notes = pin_conditions(self.brief.pins, pin_map, ids, names)
+        lost = lost_pins(self.brief.pins, self.held, pin_map, ids)
+        self.held |= pin_targets(self.brief.pins, pin_map, ids)
         conditions = [*self.conditions, *pinned]  # 이 회차의 조건: 계산과 점검이 같은 것을 쓴다
         try:
             cpm, report = self.measure(schedule, count, conditions)
@@ -260,7 +267,7 @@ class _Loop:
             self.card("check")
             return None
         missing = missing_required(self.brief.required, required_map, ids)
-        report = replace(report, violations=[*report.violations, *missing])  # 빠진 작업도 위반으로 센다
+        report = replace(report, violations=[*report.violations, *missing, *lost])  # 빠진 작업·잃은 묶음도 위반으로 센다
         self.record(count, len(report.violations))
         self.card("check")  # 점검을 마친 뒤: 이 회차의 결과가 rounds 에 들어 있다
         kept = kept_required(self.brief.required, required_map, ids)
@@ -404,6 +411,30 @@ def kept_required(required: Sequence[str], required_map: Sequence[dict], ids: se
             for n, item in enumerate(required, start=1)]
 
 
+def _pin_target(n: int, pin_map: Sequence[dict], ids: set[str]) -> str | None:
+    """pin_map 에서 n 번 날짜를 짚은 액티비티 id: 초안에 있는 id 를 가리킨 첫 줄. 없으면 None."""
+    return next((row["activity_id"] for row in pin_map if row["n"] == n and row["activity_id"] in ids), None)
+
+
+def pin_targets(pins: Sequence[dict], pin_map: Sequence[dict], ids: set[str]) -> dict[int, str]:
+    """이 초안에서 묶인 것 {날짜 번호(1부터): 액티비티 id}. 범위 밖 번호는 보지 않는다."""
+    targets = {n: _pin_target(n, pin_map, ids) for n in range(1, len(pins) + 1)}
+    return {n: aid for n, aid in targets.items() if aid is not None}
+
+
+def held_pin_map(pin_map: Sequence[dict], held: Mapping[int, str]) -> list[dict]:
+    """앞 회차까지 묶인 것 {날짜 번호: 액티비티 id} 을 이 회차 pin_map 앞에 둔 map. 첫 유효 줄이 쓰이므로 묶였던 작업이 초안에
+    있으면 그 묶음이 남고(이 회차 답이 빼거나 옮겨도), 없어졌으면 이 회차의 줄로 새로 묶인다."""
+    return [*({"n": n, "activity_id": aid} for n, aid in held.items()), *pin_map]
+
+
+def lost_pins(pins: Sequence[dict], held: Mapping[int, str], pin_map: Sequence[dict], ids: set[str]) -> list[Violation]:
+    """앞서 묶였던 날짜 가운데 이 초안에서 묶을 곳이 없는 것: 묶였던 작업이 없어졌고 pin_map 에 유효한 새 줄도 없다.
+    한 번도 묶인 적 없는 날짜는 위반이 아니다(가정 줄 「묶지 못함」으로만 남는다)."""
+    return [Violation(f"in.pin.{n}", f"못 박을 날짜 「{pin['text']}」을 묶었던 작업이 초안에서 없어졌습니다.", (), None)
+            for n, pin in enumerate(pins, start=1) if n in held and _pin_target(n, pin_map, ids) is None]
+
+
 def pin_conditions(pins: Sequence[dict], pin_map: Sequence[dict], ids: set[str],
                    names: Mapping[str, str]) -> tuple[list[Condition], list[dict]]:
     """꼭 지킬 날짜 [{text, side, date}] → (못 박기 조건, 가정 줄). 항목 n(1부터)을 pin_map 이 초안에 있는 액티비티에 짚었으면
@@ -414,7 +445,7 @@ def pin_conditions(pins: Sequence[dict], pin_map: Sequence[dict], ids: set[str],
     bound: dict[str, Condition] = {}
     notes: list[dict] = []
     for n, pin in enumerate(pins, start=1):
-        aid = next((row["activity_id"] for row in pin_map if row["n"] == n and row["activity_id"] in ids), None)
+        aid = _pin_target(n, pin_map, ids)
         if aid is None:
             notes.append({"label": f"못 박을 날짜 「{pin['text']}」", "value": UNBOUND_PIN, "source": PIN_SOURCE})
             continue
@@ -487,7 +518,8 @@ async def generate(
     required(꼭 넣을 작업 이름)는 초안에 없으면 위반(in.required.n)이 되고, 짝지은 액티비티는 초안의 검토 칸에 남는다
     (가져오기에는 주지 않는다).
     pins(꼭 지킬 날짜 [{text, side: "start"|"finish", date}])는 LLM 이 짚은 액티비티의 못 박기 조건이 되어 계산·점검에 들어가고
-    초안의 조건으로 남는다. 짚지 못한 것은 가정 줄로 남는다(가져오기에는 주지 않는다).
+    초안의 조건으로 남는다. 짚지 못한 것은 가정 줄로 남는다(가져오기에는 주지 않는다). 한 번 묶인 날짜는 그 작업이 초안에
+    있는 한 고정이고, 그 작업이 없어져 묶을 곳이 없으면 위반(in.pin.n)이다.
     """
     pack = resolve_pack(domain)
     inputs, notes = _for_level(level, inputs)

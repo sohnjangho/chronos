@@ -15,7 +15,7 @@ from app.agent.events import AgentEvent
 from app.agent.generation import GenResult, generate
 from app.core.cpm import ScheduleError
 from app.domains.loader import UnknownDomain
-from app.harness.conditions import Condition, ConditionFormatError
+from app.harness.conditions import Condition, ConditionFormatError, validate_params
 from app.store import settings as settings_store
 from app.store.drafts import violation_json
 from app.store.schedules import run as run_schedule
@@ -109,6 +109,14 @@ def _inputs(stored: list[dict]) -> list[Condition]:
         raise ToolError(f"조건을 읽을 수 없습니다: {e.condition_id}: {e.message}") from None
 
 
+def _pins(pins: list[PinIn]) -> list[dict]:
+    """못 박을 날짜를 생성 루프가 받는 꼴로. 날짜가 조건이 받는 범위 밖이면 ToolError(틀린 조건으로 저장되지 않게)."""
+    for p in pins:
+        if problem := validate_params("finish_by", {"date": p.date.isoformat()}):  # 날짜 칸 하나만 보는 하네스 검사
+            raise ToolError(problem)  # conditions.DATE_RANGE_MESSAGE
+    return [p.model_dump() for p in pins]
+
+
 def _out(r: GenResult) -> RunOut:
     finish, critical = None, 0
     if r.schedule is not None:
@@ -160,6 +168,7 @@ def result_card(out: RunOut, *, reviewable: bool = False) -> AgentEvent:
 async def run(args: RunIn, ctx: ToolContext) -> RunOut:
     ctx.require_editor()  # 현장 관리자는 새 일정을 만들 수 없다(F4) — LLM 을 부르기 전에
     inputs = _inputs(args.conditions)
+    pins = _pins(args.pins)
     max_rounds = int(settings_store.get_agent_config(ctx.session)["max_check_retries"]) if ctx.session is not None else 5
     try:
         result = await generate(
@@ -173,7 +182,7 @@ async def run(args: RunIn, ctx: ToolContext) -> RunOut:
             assumptions=[a.model_dump() for a in args.assumptions],
             max_rounds=max_rounds,
             required=args.required,
-            pins=[p.model_dump() for p in args.pins],
+            pins=pins,
         )
     except UnknownDomain:
         raise ToolError(f"올바르지 않은 분야입니다: {args.domain}") from None

@@ -7,7 +7,9 @@ from sqlalchemy import func, select
 from app.agent.generation import (
     GenRound,
     generate,
+    held_pin_map,
     kept_required,
+    lost_pins,
     missing_required,
     pin_conditions,
 )
@@ -619,13 +621,81 @@ async def test_draft_stores_pin_conditions(ctx, llm, liner, session):
     assert start["params"] == {"activity_id": "A1020", "date": "2027-03-15"}
 
 
-async def test_best_draft_keeps_its_own_pin_conditions(ctx, llm, liner, session):
-    """회차마다 그 초안의 pin_map 으로 조건을 다시 만든다 — 저장하는 것은 가장 나은 초안의 것이다."""
+# 묶음은 한 번 지어지면 고정이다 — 고침 회차가 풀거나 옮겨 위반을 없앨 수 없다
+
+LATE_FRAME = "- [in.milestone_by.A1020] A1020 종료가 기한보다 3일 늦습니다. (A1020)"
+LOST_FRAME = "못 박을 날짜 「골조 4월 5일까지」을 묶었던 작업이 초안에서 없어졌습니다."
+
+
+def renamed(*pin_ids: str, frame_od: int = 20) -> dict:
+    """골조 액티비티의 id 가 A2020 으로 바뀐 초안(묶였던 A1020 이 없다). pin_ids 는 pinned 와 같이 번호 차례의 짚기."""
+    acts = [act("A1000", "착공", "1.1.1", 0, kind="start_ms"), act("A1010", "기초 철근 배근", "1.1.1", 10, ["A1000"]),
+            act("A2020", "1층 골조", "1.2.1", frame_od, ["A1010"]), act("A1030", "준공", "1.2.1", 0, ["A2020"], kind="finish_ms")]
+    return {"activities": acts, "pin_map": [{"n": n, "activity_id": i} for n, i in enumerate(pin_ids, start=1)]}
+
+
+async def test_dropping_the_pin_in_repair_does_not_clear_its_violation(ctx, llm, liner, session):
+    """2회차 답이 pin_map 을 비워도 1회차에 묶인 작업(A1020)에 그대로 묶인다 — 위반 0·ok 가 되지 않는다."""
+    script(liner, WBS_OK, pinned("A1020", frame_od=23), pinned(frame_od=23))
+    r = await gen(ctx, llm, pins=[FRAME_BY])
+    assert not r.ok and [x.violations for x in r.rounds] == [1, 1] and r.conflict == ["in.milestone_by.A1020"]
+    assert LATE_FRAME in user_text(liner, 2) and pin_lines(r.assumptions) == []  # 풀리지 않았으니 「묶지 못함」도 아니다
+    assert "in.milestone_by.A1020" in [c["id"] for c in get_draft(session, r.draft_id).conditions_json]
+
+
+async def test_moving_the_pin_in_repair_is_ignored(ctx, llm, liner, session):
+    """2회차 답이 날짜를 기한을 이미 맞춘 다른 작업(A1010)으로 옮겨 짚어도 처음 짚은 A1020 그대로다."""
     script(liner, WBS_OK, pinned("A1020", frame_od=23), pinned("A1010", frame_od=23))
     r = await gen(ctx, llm, pins=[FRAME_BY])
-    assert r.ok and [x.violations for x in r.rounds] == [1, 0]
+    assert not r.ok and [x.violations for x in r.rounds] == [1, 1] and r.conflict == ["in.milestone_by.A1020"]
     ids = [c["id"] for c in get_draft(session, r.draft_id).conditions_json]
-    assert "in.milestone_by.A1010" in ids and "in.milestone_by.A1020" not in ids
+    assert "in.milestone_by.A1020" in ids and "in.milestone_by.A1010" not in ids
+
+
+async def test_removing_the_pinned_activity_is_a_violation(ctx, llm, liner, session):
+    """묶였던 작업이 초안에서 없어지고 새로 짚은 것도 없으면 위반(in.pin.n)이다 — 고침 글·결과에 다른 위반처럼 실린다."""
+    script(liner, WBS_OK, pinned("A1020", frame_od=23), renamed(), renamed())
+    r = await gen(ctx, llm, pins=[FRAME_BY])
+    lost = Violation("in.pin.1", LOST_FRAME, (), None)
+    assert not r.ok and [x.violations for x in r.rounds] == [1, 1, 1] and r.conflict == ["in.pin.1"]
+    assert r.report.violations == [lost] and f"- [in.pin.1] {LOST_FRAME}" in user_text(liner, 3)
+    row = get_draft(session, r.draft_id)
+    assert [v["condition_id"] for v in row.report_json["violations"]] == ["in.pin.1"]
+    assert not [c for c in r.conditions if c.kind == "milestone_by"] and pin_lines(r.assumptions) == [unbound(FRAME_BY)]
+
+
+async def test_pin_is_bound_anew_when_its_activity_is_gone(ctx, llm, liner, session):
+    """묶였던 작업이 없어졌고 그 회차 pin_map 이 초안에 있는 작업을 짚으면 그 작업으로 새로 묶는다(저장은 가장 나은 초안의 것)."""
+    script(liner, WBS_OK, pinned("A1020", frame_od=23), renamed("A2020"))
+    r = await gen(ctx, llm, pins=[FRAME_BY])
+    assert r.ok and [x.violations for x in r.rounds] == [1, 0] and pin_lines(r.assumptions) == []
+    ids = [c["id"] for c in get_draft(session, r.draft_id).conditions_json]
+    assert "in.milestone_by.A2020" in ids and "in.milestone_by.A1020" not in ids
+
+
+async def test_new_binding_is_held_from_then_on(ctx, llm, liner):
+    """새로 묶인 뒤에는 그 작업(A2020)이 고정이다 — 다음 회차가 다시 옮겨도(A1010) 무시한다."""
+    script(liner, WBS_OK, pinned("A1020", frame_od=23), renamed("A2020", frame_od=22), renamed("A1010", frame_od=21))
+    r = await gen(ctx, llm, pins=[FRAME_BY], max_rounds=3)
+    assert not r.ok and [x.violations for x in r.rounds] == [1, 1, 1] and r.conflict == ["in.milestone_by.A2020"]
+
+
+def test_held_bindings_go_first_in_the_pin_map():
+    """고정된 묶음을 pin_map 앞에 둔다 — 첫 유효 줄이 이기므로, 묶였던 작업이 초안에 있으면 그 묶음이, 없으면 이 회차 줄이 쓰인다."""
+    names = {"A1": "건축 심의", "A2": "골조"}
+    merged = held_pin_map([{"n": 1, "activity_id": "A2"}], {1: "A1"})
+    assert merged == [{"n": 1, "activity_id": "A1"}, {"n": 1, "activity_id": "A2"}]
+    assert [c.id for c in pin_conditions([REVIEW], merged, {"A1", "A2"}, names)[0]] == ["in.start_on.A1"]
+    assert [c.id for c in pin_conditions([REVIEW], merged, {"A2"}, names)[0]] == ["in.start_on.A2"]  # A1 이 없어졌다
+    assert held_pin_map([], {}) == []
+
+
+def test_lost_pins_are_only_the_ones_bound_before():
+    pins, ids = [REVIEW, FRAME_BY], {"A2"}
+    lost = Violation("in.pin.1", "못 박을 날짜 「심의 3월 15일 시작」을 묶었던 작업이 초안에서 없어졌습니다.", (), None)
+    assert lost_pins(pins, {1: "A1"}, held_pin_map([], {1: "A1"}), ids) == [lost]  # 2번은 묶인 적이 없다 — 위반이 아니다
+    assert lost_pins(pins, {1: "A1"}, held_pin_map([{"n": 1, "activity_id": "A2"}], {1: "A1"}), ids) == []  # 새로 짚었다
+    assert lost_pins(pins, {1: "A2"}, held_pin_map([], {1: "A2"}), ids) == [] and lost_pins(pins, {}, [], ids) == []
 
 
 async def test_pins_in_brief(ctx, llm, liner):

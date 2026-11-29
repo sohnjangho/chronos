@@ -467,6 +467,14 @@ async def test_run_takes_at_most_30_pins_of_the_right_shape(ctx, liner):
     assert liner.requests == []
 
 
+async def test_run_rejects_pins_outside_the_date_range(ctx, liner, session):
+    """조건이 받는 날짜 범위(1900~2199) 밖의 못 박을 날짜는 LLM 을 부르기 전에 거절한다(틀린 조건으로 저장되지 않게)."""
+    for day in ("1899-12-31", "2200-01-01"):
+        r = await call("generate.run", run_args(pins=[{"text": "심의 시작", "side": "start", "date": day}]), ctx)
+        assert not r.ok and r.error == "날짜는 1900년부터 2199년 사이여야 합니다."
+    assert liner.requests == [] and session.query(ScheduleDraft).count() == 0
+
+
 async def test_run_rejects_unreadable_condition(ctx):
     bad = {"id": "in.finish_by", "layer": "input", "kind": "finish_by", "params": {}, "text": "준공", "source": "프롬프트"}
     r = await call("generate.run", run_args(conditions=[bad]), ctx)
