@@ -24,6 +24,7 @@ const NUM_KEYS = new Set(['id', 'contact', 'session', 'run']);
 const KEEP: Record<string, readonly string[]> = {
   chat: ['session'],
   questionnaire: ['id', 'session'],
+  'draft-review': ['id', 'session'],
   workflow: ['run'],
   approvals: ['id'],
   settings: ['section'],

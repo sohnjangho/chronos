@@ -1,0 +1,230 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { ROW_H } from '../../shared/gantt/Bars';
+import { json } from '../../test-helpers';
+import DraftReview from './DraftReview';
+import manifest from './index';
+import { gets, openSpy, puts, replyToPut, REVIEW, setup } from './testKit';
+
+const PARAMS = { id: '7', session: '3' };
+
+async function renderReview(params: Record<string, string> = PARAMS) {
+  const view = render(<DraftReview windowId="w1" params={params} />);
+  await screen.findByRole('list', { name: '작업 목록' });
+  return view;
+}
+
+const box = (name: string) => screen.getByRole('checkbox', { name });
+const summary = () => screen.getByRole('group', { name: '요약' });
+const list = () => screen.getByRole('list', { name: '작업 목록' });
+/** 보이는 액티비티 줄의 id(WBS 묶음 줄은 data-id 가 없다). */
+const shown = () => within(list()).queryAllByRole('listitem').flatMap((li) => li.getAttribute('data-id') ?? []);
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('지시서 시험', () => {
+  test('요약 띠에 완료 전→후와 수가 보인다', async () => {
+    setup();
+    await renderReview();
+    expect(summary()).toHaveTextContent('완료 예정 2029-01-18 2029-01-11 (5일 당겨짐)');
+    expect(summary()).toHaveTextContent('작업 5/6');
+    expect(summary()).toHaveTextContent('못 박은 날짜 2');
+    expect(summary()).toHaveTextContent('크리티컬 3');
+    expect(within(summary()).getByText('지킬 수 없는 날짜 1')).toHaveClass('is-danger');
+    expect(within(summary()).getByText('2029-01-18').tagName).toBe('S');
+  });
+
+  test('체크를 끄면 PUT 에 removed 가 실린다', async () => {
+    setup();
+    await renderReview();
+    await userEvent.click(box('실증특례 심의'));
+    await waitFor(() => expect(puts()).toEqual([{ removed: ['A2', 'A3'], start_pins: { A3: '2027-03-15' }, finish_pins: {} }]));
+  });
+
+  test('뺀 줄의 체크를 켜면 되돌리고, 마일스톤은 뺄 수 없다', async () => {
+    setup();
+    await renderReview();
+    expect(box('과제 착수')).toBeDisabled();
+    expect(box('과제 착수').closest('label')).toHaveAttribute('title', '시작·종료 마일스톤은 뺄 수 없습니다');
+    await userEvent.click(box(REVIEW.rows[2].name));
+    await waitFor(() => expect(puts()).toEqual([{ removed: [], start_pins: { A3: '2027-03-15' }, finish_pins: {} }]));
+  });
+
+  test('남은 작업이 하나뿐이면 체크가 꺼지고 까닭이 보인다', async () => {
+    setup({ rows: REVIEW.rows.map((r) => (r.id === 'A1' ? { ...r, removable: false } : r)) });
+    await renderReview();
+    expect(box('스택 설계')).toBeDisabled();
+    expect(box('스택 설계').closest('label')).toHaveAttribute('title', '작업을 모두 뺄 수는 없습니다');
+  });
+
+  test('시작 칸에서 날짜를 못 박으면 PUT 에 start_pins', async () => {
+    setup();
+    await renderReview();
+    await userEvent.click(screen.getByRole('button', { name: '스택 설계 시작' }));
+    const pop = screen.getByRole('dialog', { name: '스택 설계 시작 못 박기' });
+    expect(within(pop).queryByRole('button', { name: '풀기' })).toBeNull();
+    fireEvent.change(within(pop).getByLabelText('날짜'), { target: { value: '2027-02-01' } });
+    await userEvent.click(within(pop).getByRole('button', { name: '못 박기' }));
+    await waitFor(() => expect(puts()).toEqual([{ removed: ['A2'], start_pins: { A3: '2027-03-15', A1: '2027-02-01' }, finish_pins: {} }]));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  test('못 박힌 칸의 [풀기]는 null 을 보낸다', async () => {
+    setup();
+    await renderReview();
+    await userEvent.click(screen.getByRole('button', { name: '완성검사·사용전 검사 종료' }));
+    const pop = screen.getByRole('dialog', { name: '완성검사·사용전 검사 종료 못 박기' });
+    expect(within(pop).getByLabelText('날짜')).toHaveValue('2028-01-14');
+    expect(within(pop).getByLabelText('날짜')).toHaveAttribute('id', 'dr-pin-date');
+    await userEvent.click(within(pop).getByRole('button', { name: '풀기' }));
+    await waitFor(() => expect(puts()).toEqual([{ removed: ['A2'], start_pins: { A3: '2027-03-15' }, finish_pins: { A4: null } }]));
+  });
+
+  test('요청한 작업은 확인 띠를 거쳐야 빠진다', async () => {
+    setup();
+    await renderReview();
+    await userEvent.click(box('스택 설계'));
+    const ask = screen.getByRole('group', { name: '빼기 확인' });
+    expect(ask).toHaveTextContent('생성 때 꼭 넣으라고 한 작업입니다. 뺄까요?');
+    await userEvent.click(within(ask).getByRole('button', { name: '그대로 두기' }));
+    expect(screen.queryByRole('group', { name: '빼기 확인' })).toBeNull();
+    expect(box('스택 설계')).toBeChecked();
+    expect(puts()).toEqual([]);
+    await userEvent.click(box('스택 설계'));
+    await userEvent.click(within(screen.getByRole('group', { name: '빼기 확인' })).getByRole('button', { name: '빼기' }));
+    await waitFor(() => expect(puts()).toEqual([{ removed: ['A2', 'A1'], start_pins: { A3: '2027-03-15' }, finish_pins: {} }]));
+  });
+
+  test('고친 것만 을 켜면 바뀐 줄만 남는다', async () => {
+    setup();
+    await renderReview();
+    expect(shown()).toEqual(['MS-START', 'A1', 'A2', 'A3', 'A4', 'MS-END']);
+    await userEvent.click(screen.getByRole('checkbox', { name: '고친 것만' }));
+    expect(shown()).toEqual(['A2', 'A3', 'A4', 'MS-END']);
+  });
+
+  test('찾기', async () => {
+    setup();
+    await renderReview();
+    await userEvent.type(screen.getByRole('searchbox', { name: '작업 찾기' }), '심의');
+    expect(shown()).toEqual(['A3']);
+    expect(within(list()).queryByRole('button', { name: /연구개발/ })).toBeNull(); // 보일 줄이 없는 WBS 는 빠진다
+    expect(within(list()).getByRole('button', { name: /인허가·실증/ })).toHaveTextContent('1');
+  });
+
+  test('WBS 접기', async () => {
+    setup();
+    await renderReview();
+    const group = within(list()).getByRole('button', { name: /연구개발/ });
+    expect(group).toHaveAttribute('aria-expanded', 'true');
+    await userEvent.click(group);
+    expect(group).toHaveAttribute('aria-expanded', 'false');
+    expect(shown()).toEqual(['A3', 'A4', 'MS-END']);
+  });
+
+  test('waiting 이면 입력이 꺼지고 「승인함에서 보기」가 있다', async () => {
+    setup({ status: 'waiting' });
+    await renderReview();
+    expect(box('실증특례 심의')).toBeDisabled();
+    expect(screen.getByRole('button', { name: '스택 설계 시작' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: '저장 요청' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '처음 초안으로 되돌리기' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: '승인함에서 보기' }));
+    expect(openSpy).toHaveBeenCalledWith('approvals');
+  });
+
+  test('PUT 409 면 읽기 전용으로 바뀐다', async () => {
+    const state = setup();
+    await renderReview();
+    replyToPut(() => {
+      state.view = { ...state.view, status: 'waiting' };
+      return json(409, { code: 'draft_closed', message: '이미 저장을 요청한 초안입니다.', detail: null });
+    });
+    await userEvent.click(box('실증특례 심의'));
+    expect(await screen.findByText('이미 저장을 요청한 초안입니다.')).toBeVisible();
+    await waitFor(() => expect(box('실증특례 심의')).toBeDisabled());
+    expect(screen.getByRole('button', { name: '승인함에서 보기' })).toBeVisible();
+  });
+
+  test('저장 요청은 대화로 단추 글을 보낸다', async () => {
+    setup();
+    await renderReview();
+    await userEvent.click(screen.getByRole('button', { name: '저장 요청' }));
+    expect(openSpy).toHaveBeenCalledWith('chat', { session: '3', ask: '초안(#7)을 이대로 저장 요청해 줘.' });
+    await waitFor(() => expect(box('실증특례 심의')).toBeDisabled());
+    expect(screen.queryByRole('button', { name: '저장 요청' })).toBeNull();
+  });
+});
+
+describe('그 밖', () => {
+  test('PUT 422 면 그 글을 아래 띠에 보이고 화면 값은 서버의 마지막 상태로 둔다', async () => {
+    setup();
+    await renderReview();
+    replyToPut(() => json(422, { code: 'invalid_review', message: '못 박을 날짜는 1900~2199 년 안이어야 합니다.', detail: null }));
+    await userEvent.click(box('실증특례 심의'));
+    const alert = await within(screen.getByRole('region', { name: '알림' })).findByRole('alert');
+    expect(alert).toHaveTextContent('못 박을 날짜는 1900~2199 년 안이어야 합니다.');
+    expect(box('실증특례 심의')).toBeChecked();
+    expect(box('실증특례 심의')).toBeEnabled();
+  });
+
+  test('[처음 초안으로 되돌리기]는 빈 고침을 보낸다', async () => {
+    setup();
+    await renderReview();
+    await userEvent.click(screen.getByRole('button', { name: '처음 초안으로 되돌리기' }));
+    await waitFor(() => expect(puts()).toEqual([{ removed: [], start_pins: {}, finish_pins: {} }]));
+  });
+
+  test('다시 열린 창이 이미 저장된 초안이면 읽기 전용이고 간트차트를 연다', async () => {
+    setup({ status: 'saved', schedule_id: 12, title: '수소 연료전지 실증' });
+    await renderReview();
+    expect(box('실증특례 심의')).toBeDisabled();
+    expect(screen.queryByRole('button', { name: '저장 요청' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: '간트차트 열기' }));
+    expect(openSpy).toHaveBeenCalledWith('gantt', { id: '12' });
+  });
+
+  test('알림이 3줄을 넘으면 접고, 펼치면 모두 보인다', async () => {
+    setup({ violations: ['위반 1', '위반 2'], notes: ['고침 1', '고침 2'] });
+    await renderReview();
+    const band = screen.getByRole('region', { name: '알림' });
+    expect(within(band).getAllByRole('listitem')).toHaveLength(3);
+    await userEvent.click(within(band).getByRole('button', { name: '모두 보기 (4)' }));
+    expect(within(band).getAllByRole('listitem')).toHaveLength(4);
+    expect(within(band).getByText('지킬 수 없는 날짜·위반 2')).toBeVisible();
+    expect(within(band).getByText('고친 내용 2')).toBeVisible();
+  });
+
+  test('줄 높이는 간트 줄과 같고, 날짜는 YY.M.D, 긴 이름은 title 로 다 보인다', async () => {
+    setup();
+    await renderReview();
+    const li = within(list()).getAllByRole('listitem')[1];
+    expect(li).toHaveStyle({ height: `${ROW_H}px` });
+    expect(screen.getByRole('button', { name: '스택 설계 종료' })).toHaveTextContent('27.3.26');
+    expect(screen.getByText(REVIEW.rows[2].name)).toHaveAttribute('title', REVIEW.rows[2].name);
+  });
+
+  test('상태 칩: 뺌 · 시작 고정 · 종료 고정 · 지킬 수 없음 · 밀림/당겨짐 · 크리티컬 · 요청한 작업', async () => {
+    setup();
+    await renderReview();
+    const chips = (id: string) => within(list()).getAllByRole('listitem').find((li) => li.getAttribute('data-id') === id)!.querySelector('.dr-chips')!;
+    expect(chips('A2')).toHaveAttribute('title', '뺌');
+    expect(chips('A3')).toHaveAttribute('title', '시작 고정 · 10일 밀림');
+    expect(chips('A4')).toHaveAttribute('title', '종료 고정 · 지킬 수 없음 · 크리티컬');
+    expect(chips('MS-END')).toHaveAttribute('title', '5일 당겨짐 · 크리티컬');
+    expect(chips('A1')).toHaveAttribute('title', '크리티컬 · 요청한 작업');
+  });
+
+  test('읽기에 실패하면 까닭과 [다시 읽기]', async () => {
+    setup({}, { '/api/drafts/7/review': () => json(404, { code: 'not_found', message: '초안을 찾을 수 없습니다.', detail: null }) });
+    render(<DraftReview windowId="w1" params={PARAMS} />);
+    expect(await screen.findByText('초안을 찾을 수 없습니다.')).toBeVisible();
+    expect(screen.getByRole('button', { name: '다시 읽기' })).toBeVisible();
+    expect(gets()).toBe(1);
+  });
+
+  test('manifest: Dock 에 올리지 않는 시스템 창', () => {
+    expect([manifest.id, manifest.name, manifest.kind, manifest.noLauncher, manifest.defaultSize]).toEqual(['draft-review', '초안 검토', 'system', true, { w: 1400, h: 860 }]);
+  });
+});

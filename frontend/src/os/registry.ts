@@ -42,6 +42,8 @@ export interface ProgramManifest {
   adminOnly?: boolean;
   /** 현장 관리자(field)에게는 없다(Dock·전체 목록·찾기 — 예: 연락처). */
   noField?: boolean;
+  /** Dock·전체 목록·찾기에 내지 않는다(다른 창의 단추로만 연다 — 예: 초안 검토). useWindows.open 으로는 열린다. */
+  noLauncher?: boolean;
   defaultSize: { w: number; h: number };
   menus?: ProgramMenu[];
   component: LazyExoticComponent<ComponentType<ProgramProps>>;
@@ -58,6 +60,11 @@ export function register(m: ProgramManifest): void {
 /** 등록한 차례대로. 관리자 전용은 관리자에게만, noField 는 현장 관리자에게서 뺀다. */
 export function programs(role: Role): ProgramManifest[] {
   return [...entries.values()].filter((p) => (role === 'admin' || !p.adminOnly) && !(role === 'field' && p.noField));
+}
+
+/** 사용자에게 고르라고 내보이는 프로그램(Dock·전체 목록·찾기): programs(role) 에서 noLauncher 를 뺀 것. */
+export function launcherPrograms(role: Role): ProgramManifest[] {
+  return programs(role).filter((p) => !p.noLauncher);
 }
 
 export function getProgram(id: string): ProgramManifest | undefined {

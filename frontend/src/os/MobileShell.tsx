@@ -10,7 +10,7 @@ import { phoneFor, phoneLayout, phoneTabFor, readPhone, type PhoneLayout, type P
 import { loadCached, useShellLayout } from './layoutSync';
 import { useOutreachAlerts } from './outreachAlerts';
 import ProgramIcon, { SystemIcon } from './ProgramIcon';
-import { getProgram, programs, type ProgramManifest } from './registry';
+import { getProgram, launcherPrograms, type ProgramManifest } from './registry';
 import ScheduleSelector from './ScheduleSelector';
 import { signOut } from './auth';
 import { useSession } from './session';
@@ -431,7 +431,7 @@ export default function MobileShell() {
       {showSubbar && <MobileSubbar list={subList} current={scheduleSub} onPick={setScheduleSub} />}
 
       <MobileMain
-        more={tab === 'more' && !moreProgram ? programs(role) : null}
+        more={tab === 'more' && !moreProgram ? launcherPrograms(role) : null}
         Screen={Screen}
         screenParams={screenParams}
         onPickMore={(id) => {

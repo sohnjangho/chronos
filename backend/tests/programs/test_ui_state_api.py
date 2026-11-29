@@ -49,6 +49,13 @@ def test_put_then_get_per_mode(client, user):
     assert got["tablet"]["state"] == TABLET
 
 
+def test_a_draft_review_window_is_kept_with_its_draft_and_chat(client, user):
+    layout = {"v": 1, "wins": [{"program": "draft-review", "x": 40, "y": 80, "w": 1400, "h": 860, "min": False, "max": False,
+                                "params": {"id": "7", "session": "3"}}], "deactivated": False}
+    assert client.put("/api/me/ui-state/desktop", json=layout, headers=user).status_code == 200
+    assert client.get("/api/me/ui-state", headers=user).json()["desktop"]["state"] == layout
+
+
 def test_last_write_wins(client, user):
     first = client.put("/api/me/ui-state/phone", json=PHONE, headers=user).json()["updated_at"]
     later = {**PHONE, "tab": "chat", "params": None}

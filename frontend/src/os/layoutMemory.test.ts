@@ -20,6 +20,12 @@ test('chat never keeps a question to ask, a draft, an attachment or a resume ste
   expect(keptParams('chat', { session: '7', ask: '지연 원인 알려줘', compose: '초안', attach: '4', resume_approval: '2', resume_questionnaire: '5' })).toEqual({ session: '7' });
 });
 
+test('a draft review window comes back with its draft and chat, even though it is never in the launcher', () => {
+  expect(keptParams('draft-review', { id: '7', session: '3', ask: '초안(#7)을 이대로 저장 요청해 줘.' })).toEqual({ id: '7', session: '3' });
+  const raw = desktop([win('draft-review', { params: { id: '7', session: '3' } })]);
+  expect(readDesktop(raw, 'user')!.wins).toEqual([expect.objectContaining({ programId: 'draft-review', params: { id: '7', session: '3' } })]);
+});
+
 test('delays never keeps an unsent new-record form', () => {
   expect(keptParams('delays', { id: '3', activity: 'A2020', days: '2', before: '5', event: '9' })).toEqual({ id: '3' });
 });

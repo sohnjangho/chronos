@@ -3,7 +3,7 @@ import { useModalFocus } from './modalFocus';
 import Button from '../shared/ui/Button';
 import { useDock } from './dockStore';
 import ProgramIcon from './ProgramIcon';
-import { programs, type ProgramManifest } from './registry';
+import { launcherPrograms, type ProgramManifest } from './registry';
 import { useSession } from './session';
 import { useShell } from './shell';
 import { useWindows } from './windowStore';
@@ -150,7 +150,7 @@ function DrawerView({ edit }: { edit: boolean }) {
   const role = useSession((s) => s.session?.user.role ?? 'user');
   const pinned = useDock((s) => s.pinned);
   const [query, setQuery] = useState('');
-  const all = programs(role);
+  const all = launcherPrograms(role);
   const allIds = all.map((p) => p.id);
   const shown = all.filter((p) => p.name.toLowerCase().includes(query.trim().toLowerCase()));
   const close = () => useShell.getState().setDrawer('closed');

@@ -5,7 +5,7 @@ import { ageText } from './ApprovalWidget';
 import { useCurrentSchedule } from './currentSchedule';
 import PickList, { type PickGroup } from './PickList';
 import ProgramIcon from './ProgramIcon';
-import { programs } from './registry';
+import { launcherPrograms } from './registry';
 import { scheduleText, type ScheduleItem } from './ScheduleSelector';
 import { useSession, type Role } from './session';
 import { useShell } from './shell';
@@ -54,7 +54,7 @@ function paletteGroups({ role, query, currentId, data, done }: GroupArgs): PickG
   return [
     {
       title: '프로그램',
-      items: programs(role)
+      items: launcherPrograms(role)
         .filter((p) => match(p.name))
         .map((p) => ({ key: `p-${p.id}`, label: p.name, icon: <ProgramIcon program={p} size={20} />, run: done(() => open(p.id)) })),
     },

@@ -1,7 +1,7 @@
 import type { ReactElement } from 'react';
 import { expect, test } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { getProgram, programs } from '../os/registry';
+import { getProgram, launcherPrograms, programs } from '../os/registry';
 import { registerPrograms } from './index';
 
 test('every program is registered with its id, name, kind and size', () => {
@@ -10,6 +10,7 @@ test('every program is registered with its id, name, kind and size', () => {
   expect(rows).toEqual([
     ['chat', '에이전트 대화', 'system', 480, 760],
     ['questionnaire', '질문지', 'system', 1180, 860],
+    ['draft-review', '초안 검토', 'system', 1400, 860],
     ['workflow', '워크플로우', 'system', 1400, 860],
     ['approvals', '승인함', 'system', 1200, 760],
     ['explorer', '탐색기', 'system', 1100, 720],
@@ -45,7 +46,7 @@ test('devconsole is registered after settings and shows for admins only', () => 
   registerPrograms();
   const ids = (role: 'admin' | 'user') => programs(role).map((p) => p.id);
   expect(ids('admin')).toEqual([
-    'chat', 'questionnaire', 'workflow', 'approvals', 'explorer', 'settings', 'devconsole',
+    'chat', 'questionnaire', 'draft-review', 'workflow', 'approvals', 'explorer', 'settings', 'devconsole',
     'schedule-table', 'gantt', 'cpm', 'progress', 'compare', 'conditions', 'delays', 'points', 'reports', 'projects', 'contacts', 'library',
   ]);
   expect(ids('user')).not.toContain('devconsole');
@@ -53,9 +54,10 @@ test('devconsole is registered after settings and shows for admins only', () => 
   expect([dev.name, dev.kind, dev.adminOnly, dev.defaultSize]).toEqual(['개발 콘솔', 'system', true, { w: 1600, h: 900 }]);
 });
 
+// 타일(아이콘)은 Dock·전체 목록·찾기에만 보인다 — 거기 없는 프로그램(noLauncher)은 타일 색을 따지지 않는다.
 test('every program has its own tile tone', () => {
   registerPrograms();
-  const tones = programs('admin').map((p) => p.tone);
+  const tones = launcherPrograms('admin').map((p) => p.tone);
   expect(new Set(tones).size).toBe(tones.length);
 });
 
@@ -63,4 +65,11 @@ test('contacts is hidden from field managers', () => {
   registerPrograms();
   expect(programs('field').map((p) => p.id)).not.toContain('contacts');
   expect(programs('user').map((p) => p.id)).toContain('contacts');
+});
+
+test('the draft review window opens only from a result card: it is not offered in the Dock, the program list or search', () => {
+  registerPrograms();
+  expect(getProgram('draft-review')?.noLauncher).toBe(true);
+  expect(launcherPrograms('admin').map((p) => p.id)).not.toContain('draft-review');
+  expect(launcherPrograms('admin')).toHaveLength(programs('admin').length - 1);
 });

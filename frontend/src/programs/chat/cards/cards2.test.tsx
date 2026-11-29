@@ -1,9 +1,11 @@
 // 묶음 2 카드(Task 39). 사건 모양은 서버 도구(backend/app/tools/**)가 내는 그대로. 사람·현장은 가상.
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { json } from '../../../test-helpers';
-import { callsTo, openSpy, routes, setup } from '../testKit';
+import { useChat } from '../chatStore';
+import { emptyThread } from '../thread';
+import { callsTo, fetchMock, openSpy, routes, setup } from '../testKit';
 import { won } from './Card';
 import { CARDS, CardView, type CardCtx } from './index';
 
@@ -201,6 +203,65 @@ describe('scenario, rule and additions', () => {
     renderCard('card', { kind: 'generation_result', ok: true, finish: '2027-11-24', activity_count: 10, critical_count: 3, assumptions: [{ label: '층당 골조', value: '7일', source: '근거 검색', evidence_ids: [1, 3] }] });
     expect(screen.getByText('[근거 1]')).toBeVisible();
     expect(screen.getByText('[근거 3]')).toBeVisible();
+  });
+
+  describe('draft result card (Task 9)', () => {
+    const RESULT = { kind: 'generation_result', ok: true, finish: '2029-01-11', activity_count: 6, critical_count: 3, draft_id: 7, reviewable: true };
+    const review = (over: object = {}) => ({ draft_id: 7, status: 'open', schedule_id: null, chat_session_id: 1, title: '수소 연료전지 실증', ...over });
+    const draftReads = () => fetchMock.mock.calls.filter(([url]) => String(url) === '/api/drafts/7/review').length;
+
+    test('reviewable 초안 카드는 open 에서 두 단추', async () => {
+      routes['/api/drafts/7/review'] = review();
+      renderCard('card', RESULT);
+      await userEvent.click(await screen.findByRole('button', { name: '초안 검토' }));
+      expect(openSpy).toHaveBeenCalledWith('draft-review', { id: '7', session: '1' });
+      await userEvent.click(screen.getByRole('button', { name: '이대로 저장 요청' }));
+      expect(sendText).toHaveBeenCalledWith('초안(#7)을 이대로 저장 요청해 줘.');
+    });
+
+    test('가져오기 카드(reviewable 없음)는 단추가 없다', async () => {
+      routes['/api/drafts/7/review'] = review();
+      renderCard('card', { ...RESULT, reviewable: undefined });
+      expect(screen.getByText(/액티비티/)).toBeVisible();
+      expect(screen.queryByRole('button', { name: '초안 검토' })).toBeNull();
+      expect(draftReads()).toBe(0);
+    });
+
+    test('saved 면 간트차트 열기', async () => {
+      routes['/api/drafts/7/review'] = review({ status: 'saved', schedule_id: 12 });
+      renderCard('card', RESULT);
+      await userEvent.click(await screen.findByRole('button', { name: '간트차트 열기' }));
+      expect(openSpy).toHaveBeenCalledWith('gantt', { id: '12' });
+      expect(screen.queryByRole('button', { name: '초안 검토' })).toBeNull();
+    });
+
+    test('waiting 이면 승인함에서 보기', async () => {
+      routes['/api/drafts/7/review'] = review({ status: 'waiting' });
+      renderCard('card', RESULT);
+      await userEvent.click(await screen.findByRole('button', { name: '승인함에서 보기' }));
+      expect(openSpy).toHaveBeenCalledWith('approvals');
+      expect(screen.queryByRole('button', { name: '이대로 저장 요청' })).toBeNull();
+    });
+
+    test('대화 턴이 끝날 때마다 상태를 다시 읽는다', async () => {
+      routes['/api/drafts/7/review'] = review();
+      renderCard('card', RESULT);
+      await screen.findByRole('button', { name: '초안 검토' });
+      expect(draftReads()).toBe(1);
+      routes['/api/drafts/7/review'] = review({ status: 'waiting' });
+      act(() => useChat.setState({ threads: { 1: { ...emptyThread(), streaming: true } } }));
+      act(() => useChat.setState({ threads: { 1: { ...emptyThread(), streaming: false } } }));
+      expect(await screen.findByRole('button', { name: '승인함에서 보기' })).toBeVisible();
+      expect(draftReads()).toBe(2);
+    });
+
+    test('읽기에 실패하면 단추 없이 지금 모양', async () => {
+      routes['/api/drafts/7/review'] = () => json(404, { code: 'not_found', message: '초안을 찾을 수 없습니다.', detail: null });
+      renderCard('card', RESULT);
+      await waitFor(() => expect(draftReads()).toBe(1));
+      expect(screen.queryByRole('button')).toBeNull();
+      expect(screen.getByText(/액티비티/)).toBeVisible();
+    });
   });
 
   const RULE = { scope: 'domain', domain: 'construction', text: '동절기 양생 7일 이상', kind: 'min_gap', params: {} };

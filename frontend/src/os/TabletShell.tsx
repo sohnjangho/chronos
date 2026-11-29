@@ -8,7 +8,7 @@ import { readTablet, tabletFor, tabletLayout, type TabletLayout } from './layout
 import { loadCached, useShellLayout } from './layoutSync';
 import { useOutreachAlerts } from './outreachAlerts';
 import ProgramIcon, { SystemIcon } from './ProgramIcon';
-import { getProgram, programs, type ProgramManifest } from './registry';
+import { getProgram, launcherPrograms, type ProgramManifest } from './registry';
 import ScheduleSelector from './ScheduleSelector';
 import { signOut } from './auth';
 import { useSession, type Role } from './session';
@@ -542,7 +542,7 @@ function useFollowTopWindow(follow: (top: { programId: string; params?: Record<s
 
 /** 이 등급이 쓸 수 있는 프로그램과 레일(저장된 차례 · 기본값 · 넣을 수 있는 것 · 지금 들어 있는 것). */
 function useRailModel(role: Role) {
-  const allowed = programs(role);
+  const allowed = launcherPrograms(role);
   const savedRail = useTabletRail((s) => s.items);
   const defaults = defaultTabletRailIds(role);
   const railList = resolveTabletRail(role, allowed, savedRail);

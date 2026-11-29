@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import html from '../../index.html?raw';
 import { registerPrograms } from '../programs';
 import uiCss from '../shared/ui/ui.css?raw';
-import { programs } from './registry';
+import { launcherPrograms } from './registry';
 import tokens from './tokens.css?raw';
 
 const shellCss = import.meta.glob<string>('./*.css', { query: '?raw', import: 'default', eager: true });
@@ -58,8 +58,8 @@ test('menubar and Dock role tokens exist and the menubar is 48px', () => {
 
 test('every program has its own icon tone with gradient tokens in both themes', () => {
   registerPrograms();
-  // tone 이 없으면 기본 slate(설정 프로그램).
-  const tones = programs('admin').map((p) => p.tone ?? 'slate');
+  // tone 이 없으면 기본 slate(설정 프로그램). 타일은 Dock·전체 목록·찾기에만 보인다(noLauncher 는 따지지 않는다).
+  const tones = launcherPrograms('admin').map((p) => p.tone ?? 'slate');
   expect(new Set(tones).size).toBe(tones.length);
   const light = tokenBlock(':root');
   const dark = tokenBlock(':root[data-theme="dark"]');

@@ -1,0 +1,156 @@
+import { useCallback, useRef, useState, type MouseEvent } from 'react';
+import { ROW_H } from '../../shared/gantt/Bars';
+import { HEADER_H } from '../../shared/gantt/Header';
+import Badge, { type Tone } from '../../shared/ui/Badge';
+import PinPopover, { type PinTarget } from './PinPopover';
+import type { Row } from './reviewApi';
+import type { VisibleRow } from './rows';
+
+/** "2027-01-04" → "27.1.4". */
+export const shortDate = (iso: string | null) => (iso ? iso.replace(/^\d\d(\d\d)-0?(\d+)-0?(\d+)$/, '$1.$2.$3') : '—');
+
+const POP_W = 280;
+const POP_H = 150;
+const MILESTONE_NOTE = '시작·종료 마일스톤은 뺄 수 없습니다';
+const LAST_TASK_NOTE = '작업을 모두 뺄 수는 없습니다';
+
+/** 상태 칩(차례대로): 뺌 · 시작 고정 · 종료 고정 · 지킬 수 없음 · n일 밀림/당겨짐 · 크리티컬 · 요청한 작업. */
+export function chipsOf(r: Row): { label: string; tone: Tone }[] {
+  if (r.removed) return [{ label: '뺌', tone: 'neutral' }];
+  const out: { label: string; tone: Tone }[] = [];
+  if (r.start_pin !== null) out.push({ label: '시작 고정', tone: 'info' });
+  if (r.finish_pin !== null) out.push({ label: '종료 고정', tone: 'info' });
+  if (r.start_late !== null || r.finish_late !== null) out.push({ label: '지킬 수 없음', tone: 'danger' });
+  if (r.shift > 0) out.push({ label: `${r.shift}일 밀림`, tone: 'warning' });
+  if (r.shift < 0) out.push({ label: `${-r.shift}일 당겨짐`, tone: 'warning' });
+  if (r.critical) out.push({ label: '크리티컬', tone: 'danger' });
+  if (r.required) out.push({ label: '요청한 작업', tone: 'neutral' });
+  return out;
+}
+
+/** 칩은 두 개까지 보이고 나머지는 「+n」(모두는 title 에). */
+function Chips({ row }: { row: Row }) {
+  const chips = chipsOf(row);
+  const rest = chips.length - 2;
+  return (
+    <span className="dr-chips" title={chips.map((c) => c.label).join(' · ') || undefined}>
+      {chips.slice(0, 2).map((c) => (
+        <Badge key={c.label} tone={c.tone} className="dr-chip">
+          {c.label}
+        </Badge>
+      ))}
+      {rest > 0 && <span className="dr-more">{`+${rest}`}</span>}
+    </span>
+  );
+}
+
+function dateTitle(pin: string | null, late: number | null, note: string | null, readOnly: boolean) {
+  const parts = [pin && `못 박은 날 ${shortDate(pin)}`, late !== null && `지킬 수 없음(${late}일 늦음)`, note].filter(Boolean);
+  return parts.length ? parts.join(' · ') : readOnly ? undefined : '눌러서 날짜 못 박기';
+}
+
+interface RowProps {
+  row: Row;
+  readOnly: boolean;
+  onToggle(row: Row): void;
+  onDate(e: MouseEvent<HTMLButtonElement>, row: Row, side: 'start' | 'finish'): void;
+}
+
+function DateCell({ row, side, readOnly, onDate }: Omit<RowProps, 'onToggle'> & { side: 'start' | 'finish' }) {
+  const value = row.removed ? (side === 'start' ? row.base_start : row.base_finish) : side === 'start' ? row.start : row.finish;
+  const pin = side === 'start' ? row.start_pin : row.finish_pin;
+  const late = side === 'start' ? row.start_late : row.finish_late;
+  const cls = ['dr-date', pin !== null && 'is-pinned', late !== null && 'is-bad', row.removed && 'is-removed'].filter(Boolean).join(' ');
+  return (
+    <button
+      type="button"
+      className={cls}
+      aria-label={`${row.name} ${side === 'start' ? '시작' : '종료'}`}
+      title={dateTitle(pin, late, side === 'start' ? row.start_note : null, readOnly)}
+      disabled={readOnly || row.removed}
+      onClick={(e) => onDate(e, row, side)}
+    >
+      {shortDate(value)}
+    </button>
+  );
+}
+
+function ActivityRow({ row, readOnly, onToggle, onDate }: RowProps) {
+  const reason = row.removable ? undefined : row.kind === 'task' ? LAST_TASK_NOTE : MILESTONE_NOTE;
+  return (
+    <div role="listitem" data-id={row.id} className={`dr-row${row.removed ? ' is-removed' : ''}`} style={{ height: ROW_H }}>
+      <label className="dr-check" title={reason}>
+        <input type="checkbox" aria-label={row.name} checked={!row.removed} disabled={readOnly || !row.removable} onChange={() => onToggle(row)} />
+      </label>
+      <span className="dr-name" title={row.name}>
+        {row.name}
+      </span>
+      <DateCell row={row} side="start" readOnly={readOnly} onDate={onDate} />
+      <DateCell row={row} side="finish" readOnly={readOnly} onDate={onDate} />
+      <Chips row={row} />
+    </div>
+  );
+}
+
+function GroupRow({ code, name, count, open, onClick }: { code: string; name: string; count: number; open: boolean; onClick(): void }) {
+  const label = `${code} ${name}`;
+  return (
+    <div role="listitem" className="dr-grp" style={{ height: ROW_H }}>
+      <button type="button" aria-expanded={open} title={label} onClick={onClick}>
+        <span aria-hidden="true">{open ? '▾' : '▸'}</span>
+        <span className="dr-grp-name">{label}</span>
+        <span className="dr-count">{count}</span>
+      </button>
+    </div>
+  );
+}
+
+interface ListProps {
+  rows: VisibleRow[];
+  collapsed: Set<string>;
+  readOnly: boolean;
+  onCollapse(code: string): void;
+  onToggle(row: Row): void;
+  onPin(id: string, side: 'start' | 'finish', date: string | null): void;
+}
+
+/** 왼쪽 목록: 머리줄 · WBS 묶음 줄(접기) · 액티비티 줄(체크 = 넣음, 시작·종료 칸 = 못 박기). */
+export default function ReviewList({ rows, collapsed, readOnly, onCollapse, onToggle, onPin }: ListProps) {
+  const body = useRef<HTMLDivElement>(null);
+  const [pop, setPop] = useState<PinTarget | null>(null);
+  const close = useCallback(() => setPop(null), []);
+  const openPop = (e: MouseEvent<HTMLButtonElement>, row: Row, side: 'start' | 'finish') => {
+    const el = body.current;
+    const line = e.currentTarget.closest<HTMLElement>('.dr-row');
+    const below = (line?.offsetTop ?? 0) + ROW_H;
+    const fitsBelow = !el || below + POP_H <= el.scrollTop + el.clientHeight || below - ROW_H - POP_H < 0;
+    const left = Math.max(0, Math.min(e.currentTarget.offsetLeft, (el?.clientWidth ?? POP_W) - POP_W - 8));
+    const pinned = side === 'start' ? row.start_pin : row.finish_pin;
+    const current = side === 'start' ? row.start : row.finish;
+    setPop({ id: row.id, name: row.name, side, pinned, initial: pinned ?? current ?? '', top: fitsBelow ? below : below - ROW_H - POP_H, left });
+  };
+  return (
+    <div className="dr-list">
+      <div className="dr-hd" style={{ height: HEADER_H }} aria-hidden="true">
+        <span />
+        <span>작업</span>
+        <span>시작</span>
+        <span>종료</span>
+        <span>상태</span>
+      </div>
+      <div ref={body} className="dr-list-body">
+        <div role="list" aria-label="작업 목록">
+          {rows.map((v) =>
+            v.type === 'group' ? (
+              <GroupRow key={`g-${v.code}`} code={v.code} name={v.name} count={v.count} open={!collapsed.has(v.code)} onClick={() => onCollapse(v.code)} />
+            ) : (
+              <ActivityRow key={v.row.id} row={v.row} readOnly={readOnly} onToggle={onToggle} onDate={openPop} />
+            ),
+          )}
+        </div>
+        {rows.length === 0 && <p className="dr-empty">보일 작업이 없습니다.</p>}
+        {pop && <PinPopover key={`${pop.id}-${pop.side}`} target={pop} onPin={(d) => onPin(pop.id, pop.side, d)} onClose={close} />}
+      </div>
+    </div>
+  );
+}

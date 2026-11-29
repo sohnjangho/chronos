@@ -1,9 +1,12 @@
+import { useEffect, useState } from 'react';
 import { useCurrentSchedule } from '../../../os/currentSchedule';
 import { useWindows } from '../../../os/windowStore';
+import { reviewApi, saveText, type Review } from '../../../shared/draftReview';
 import Badge from '../../../shared/ui/Badge';
 import Button from '../../../shared/ui/Button';
+import { useChat } from '../chatStore';
 import { dotDate } from '../labels';
-import { asList, asNum, asObj, asText, Card, type CardProps } from './Card';
+import { asList, asNum, asObj, asText, Card, type CardCtx, type CardProps } from './Card';
 import './cards2.css';
 
 /** 가정을 받친 근거 번호(evidence_id) — 대화 글의 "[근거 n]" 과 근거 카드의 번호와 같다. */
@@ -19,11 +22,59 @@ function Cites({ ids }: { ids: unknown }) {
   );
 }
 
+function openGantt(sid: number, name: string) {
+  useCurrentSchedule.getState().setCurrent({ id: sid, name });
+  useWindows.getState().open('gantt', { id: String(sid) });
+}
+
+/**
+ * 생성이 만든 초안(reviewable)의 지금 상태. 카드가 뜰 때와 이 대화의 턴이 끝날 때마다 다시 읽는다. 읽기 실패·초안 아님은 null.
+ */
+function useDraftStatus(draftId: number | null, sessionId: number | null) {
+  const [review, setReview] = useState<Review | null>(null);
+  const streaming = useChat((s) => sessionId !== null && s.threads[sessionId]?.streaming === true);
+  useEffect(() => {
+    if (draftId === null || streaming) return;
+    let live = true;
+    reviewApi.get(draftId).then(
+      (r) => live && setReview(r),
+      () => live && setReview(null),
+    );
+    return () => void (live = false);
+  }, [draftId, streaming]);
+  return review;
+}
+
+/** 초안 상태에 맞는 단추: open → [초안 검토]·[이대로 저장 요청] · waiting → [승인함에서 보기] · saved → [간트차트 열기]. */
+function DraftActions({ review, ctx, name }: { review: Review; ctx: CardCtx; name: string }) {
+  const id = review.draft_id;
+  const sid = review.schedule_id;
+  const session = review.chat_session_id ?? ctx.sessionId;
+  return (
+    <div className="ch-actions">
+      {review.status === 'open' && (
+        <>
+          <Button onClick={() => useWindows.getState().open('draft-review', { id: String(id), ...(session !== null && { session: String(session) }) })}>초안 검토</Button>
+          <Button variant="primary" onClick={() => void ctx.sendText(saveText(id))}>
+            이대로 저장 요청
+          </Button>
+        </>
+      )}
+      {review.status === 'waiting' && <Button onClick={() => useWindows.getState().open('approvals')}>승인함에서 보기</Button>}
+      {review.status === 'saved' && sid !== null && (
+        <Button variant="primary" onClick={() => openGantt(sid, review.title || name)}>
+          간트차트 열기
+        </Button>
+      )}
+    </div>
+  );
+}
+
 /**
  * 생성 결과 카드(generate.run 의 generation_result): 준공·액티비티·크리티컬·가정(받친 근거 번호)·남은 위반·점검하지 않은 조건.
  * 자동 점검 안 된 조건은 따로 세고 통과라고 쓰지 않는다.
  */
-export default function ResultCard({ data }: CardProps) {
+export default function ResultCard({ data, ctx }: CardProps) {
   const ok = data.ok === true;
   const assumptions = asList(data.assumptions).map(asObj);
   const violations = asList(data.violations).map((v) => asText(asObj(v).message)).filter(Boolean);
@@ -33,6 +84,7 @@ export default function ResultCard({ data }: CardProps) {
   const finish = dotDate(data.finish);
   const sid = asNum(data.schedule_id);
   const titleName = asText(data.title) || (sid !== null ? `일정 ${sid}` : '새 일정');
+  const review = useDraftStatus(data.reviewable === true ? asNum(data.draft_id) : null, ctx.sessionId);
   return (
     <Card title="결과" tone={ok ? undefined : 'warn'} extra={ok ? undefined : <Badge tone="warning">초안에 문제가 남음</Badge>}>
       {asText(data.reason) && <p className="ch-wrap">{asText(data.reason)}</p>}
@@ -63,18 +115,16 @@ export default function ResultCard({ data }: CardProps) {
           ))}
         </ul>
       )}
-      {sid !== null && (
-        <div className="ch-actions">
-          <Button
-            variant="primary"
-            onClick={() => {
-              useCurrentSchedule.getState().setCurrent({ id: sid, name: titleName });
-              useWindows.getState().open('gantt', { id: String(sid) });
-            }}
-          >
-            간트차트 열기
-          </Button>
-        </div>
+      {review ? (
+        <DraftActions review={review} ctx={ctx} name={titleName} />
+      ) : (
+        sid !== null && (
+          <div className="ch-actions">
+            <Button variant="primary" onClick={() => openGantt(sid, titleName)}>
+              간트차트 열기
+            </Button>
+          </div>
+        )
       )}
     </Card>
   );

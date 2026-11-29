@@ -1,13 +1,13 @@
 import { useEffect, useRef } from 'react';
 import type { DockEntry } from './dockStore';
 import { MenuList, SEPARATOR, stepFocus, type MenuEntry } from './MenuGroup';
-import { programs } from './registry';
+import { launcherPrograms } from './registry';
 import { useSession } from './session';
 import { useShell } from './shell';
 import { useDock } from './dockStore';
 import { useWindows } from './windowStore';
 
-const allIds = () => programs(useSession.getState().session?.user.role ?? 'user').map((p) => p.id);
+const allIds = () => launcherPrograms(useSession.getState().session?.user.role ?? 'user').map((p) => p.id);
 
 /** 항목 메뉴 줄: 앱 목록은 「열기」만, 프로그램은 창 목록(또는 열기) ─ 옵션 ─ 닫기. */
 export function dockMenuItems(entry: DockEntry): MenuEntry[] {

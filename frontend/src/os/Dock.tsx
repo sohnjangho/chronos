@@ -11,7 +11,7 @@ import { useApprovals } from './approvals';
 import DockItem, { type DockItemProps } from './DockItem';
 import DockMenu from './DockMenu';
 import { dockEntries, useDock, type DockEntry } from './dockStore';
-import { programs } from './registry';
+import { launcherPrograms } from './registry';
 import { useSession } from './session';
 import { useShell } from './shell';
 import { prefersReducedMotion, setDockAnchor } from './windowMotion';
@@ -154,12 +154,12 @@ function useDockModel(current: number | null) {
   const pending = useApprovals((s) => s.pending);
   const running = new Set(wins.map((w) => w.programId));
   const active = activeWindow({ wins, deactivated });
-  const entries = dockEntries(programs(role), pinned, running);
+  const entries = dockEntries(launcherPrograms(role), pinned, running);
   const items = entries.filter((e): e is Item => e.kind !== 'sep');
   const activeIndex = items.findIndex((e) => e.kind === 'program' && e.program.id === active?.programId);
   const tabStop = current ?? (activeIndex >= 0 ? activeIndex : 0);
   const maximized = wins.some((w) => w.maximized && !w.minimized);
-  const allowedIds = programs(role).map((p) => p.id);
+  const allowedIds = launcherPrograms(role).map((p) => p.id);
   const pinnedOrder = entries
     .filter((e): e is Extract<DockEntry, { kind: 'program' }> => e.kind === 'program' && e.pinned)
     .map((e) => e.program.id);
