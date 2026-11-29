@@ -198,6 +198,43 @@ describe('저장 요청이 접수됐는지 서버 상태로 확인한다', () =>
     expect(gets()).toBe(after);
   });
 
+  test('확인 중 다시 읽기가 한 번 실패해도, 다음 읽기가 되면 오류 글은 남지 않는다', async () => {
+    let fail = false;
+    const state = setup({}, { '/api/drafts/7/review': () => (fail ? json(500, { code: 'x', message: '요청을 처리할 수 없습니다.', detail: null }) : json(200, state.view)) });
+    await renderReview();
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByRole('button', { name: '저장 요청' }));
+    fail = true;
+    await tick(3000);
+    expect(screen.getByRole('alert')).toHaveTextContent('요청을 처리할 수 없습니다.');
+    fail = false;
+    state.view = { ...state.view, status: 'waiting' };
+    await tick(3000);
+    expect(screen.getByRole('button', { name: '승인함에서 보기' })).toBeVisible();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  test('늦게 도착한 옛 GET 은 그 뒤에 보낸 PUT 결과를 덮지 않는다', async () => {
+    let hold: ((r: Response) => void) | null = null;
+    const state = setup({}, { '/api/drafts/7/review': () => (hold ? new Promise<Response>((res) => void (hold = res)) : json(200, state.view)) });
+    await renderReview();
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByRole('button', { name: '저장 요청' }));
+    await tick(57000);
+    hold = () => {}; // 다음(60초 때) GET 은 응답을 붙잡아 둔다
+    const stale = state.view;
+    await tick(3000);
+    expect(box('실증특례 심의')).toBeEnabled();
+    const removed = { ...stale, rows: stale.rows.map((r) => (r.id === 'A3' ? { ...r, removed: true, start: null, finish: null } : r)) };
+    replyToPut(() => json(200, removed));
+    fireEvent.click(box('실증특례 심의'));
+    await tick(0);
+    expect(box('실증특례 심의')).not.toBeChecked();
+    act(() => hold!(json(200, stale)));
+    await tick(0);
+    expect(box('실증특례 심의')).not.toBeChecked();
+  });
+
   test('창이 닫히면 더 부르지 않는다', async () => {
     setup();
     const view = await renderReview();
@@ -220,6 +257,38 @@ describe('그 밖', () => {
     expect(alert).toHaveTextContent('못 박을 날짜는 1900~2199 년 안이어야 합니다.');
     expect(box('실증특례 심의')).toBeChecked();
     expect(box('실증특례 심의')).toBeEnabled();
+  });
+
+  test('처음 읽기가 실패한 뒤 [다시 읽기]가 되면 오류 글은 남지 않는다', async () => {
+    let fail = true;
+    const state = setup({}, { '/api/drafts/7/review': () => (fail ? json(404, { code: 'not_found', message: '초안을 찾을 수 없습니다.', detail: null }) : json(200, state.view)) });
+    render(<DraftReview windowId="w1" params={PARAMS} />);
+    await screen.findByText('초안을 찾을 수 없습니다.');
+    fail = false;
+    await userEvent.click(screen.getByRole('button', { name: '다시 읽기' }));
+    await screen.findByRole('list', { name: '작업 목록' });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText('초안을 찾을 수 없습니다.')).toBeNull();
+  });
+
+  test('이미 못 박힌 날과 같은 날짜로는 [못 박기]가 꺼져 PUT 을 보내지 않는다', async () => {
+    setup();
+    await renderReview();
+    await userEvent.click(screen.getByRole('button', { name: '완성검사·사용전 검사 종료' }));
+    const pop = screen.getByRole('dialog', { name: '완성검사·사용전 검사 종료 못 박기' });
+    const pin = within(pop).getByRole('button', { name: '못 박기' });
+    expect(pin).toBeDisabled();
+    await userEvent.click(pin);
+    expect(puts()).toEqual([]);
+    fireEvent.change(within(pop).getByLabelText('날짜'), { target: { value: '2028-01-20' } });
+    expect(pin).toBeEnabled();
+  });
+
+  test('WBS 목록에 없는 묶음의 줄은 맨 끝 「기타」 묶음에 보인다', async () => {
+    setup({ rows: [...REVIEW.rows, { ...REVIEW.rows[1], id: 'X9', name: '묶음 밖 작업', wbs: '9', required: false }] });
+    await renderReview();
+    expect(shown().at(-1)).toBe('X9');
+    expect(within(list()).getByRole('button', { name: /기타/ })).toHaveTextContent('1');
   });
 
   test('[처음 초안으로 되돌리기]는 빈 고침을 보낸다', async () => {

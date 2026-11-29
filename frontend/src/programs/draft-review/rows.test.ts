@@ -19,3 +19,10 @@ test('changed = removed, pinned or shifted; a group with nothing left is left ou
   expect(ids(visibleRows(REVIEW, { ...all, query: '검사' }))).toEqual(['#2:1', 'A4']);
   expect(ids(visibleRows(REVIEW, { ...all, query: 'a1' }))).toEqual(['#1:1', 'A1']);
 });
+
+test('rows whose WBS code is not in the WBS list come last under 「기타」', () => {
+  const data = { ...REVIEW, rows: [{ ...REVIEW.rows[1], id: 'X9', wbs: '9' }, ...REVIEW.rows] };
+  expect(ids(visibleRows(data, all))).toEqual(['#1:3', 'MS-START', 'A1', 'A2', '#2:3', 'A3', 'A4', 'MS-END', '#:1', 'X9']);
+  expect(visibleRows(data, all).at(-2)).toEqual({ type: 'group', code: '', name: '기타', count: 1 });
+  expect(ids(visibleRows(data, { ...all, collapsed: new Set(['']) })).slice(-1)).toEqual(['#:1']);
+});

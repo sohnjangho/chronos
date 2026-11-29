@@ -14,7 +14,10 @@ export interface PinTarget {
   left: number;
 }
 
-/** 시작·종료 칸의 날짜 고르개: [못 박기] / 못 박힌 칸이면 [풀기]. Esc·바깥 누르기·[닫기]로 닫는다. */
+/**
+ * 시작·종료 칸의 날짜 고르개: [못 박기] / 못 박힌 칸이면 [풀기]. Esc·바깥 누르기·[닫기]로 닫는다.
+ * 지금 못 박힌 날과 같은 날짜면 [못 박기]를 끈다(초안이 못 박은 칸이 검토 고침으로 바뀌지 않게).
+ */
 export default function PinPopover({ target, onPin, onClose }: { target: PinTarget; onPin(date: string | null): void; onClose(): void }) {
   const [date, setDate] = useState(target.initial);
   const ref = useRef<HTMLDivElement>(null);
@@ -47,7 +50,7 @@ export default function PinPopover({ target, onPin, onClose }: { target: PinTarg
         <input id="dr-pin-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
       </div>
       <div className="dr-pop-row">
-        <Button variant="primary" disabled={!date} onClick={() => done(date)}>
+        <Button variant="primary" disabled={!date || date === target.pinned} onClick={() => done(date)}>
           못 박기
         </Button>
         {target.pinned !== null && <Button onClick={() => done(null)}>풀기</Button>}

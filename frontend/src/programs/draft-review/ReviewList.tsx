@@ -93,7 +93,7 @@ function ActivityRow({ row, readOnly, onToggle, onDate }: RowProps) {
 }
 
 function GroupRow({ code, name, count, open, onClick }: { code: string; name: string; count: number; open: boolean; onClick(): void }) {
-  const label = `${code} ${name}`;
+  const label = code ? `${code} ${name}` : name;
   return (
     <div role="listitem" className="dr-grp" style={{ height: ROW_H }}>
       <button type="button" aria-expanded={open} title={label} onClick={onClick}>

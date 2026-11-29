@@ -34,12 +34,20 @@ export function useReview(draftId: number): ReviewState {
   dataRef.current = data;
   const busyRef = useRef(false);
 
+  // 요청마다 순번. 가장 나중에 시작한 요청의 응답만 화면에 넣는다(늦게 온 옛 GET 이 새 PUT 결과를 덮지 않게).
+  const seq = useRef(0);
+  const latest = (n: number) => live.current === draftId && seq.current === n;
+
+  /** 다시 읽기. 되면 오류 글을 지운다(409 문구는 send 가 다시 읽은 뒤 넣는다). */
   const reload = useCallback(async () => {
+    const n = ++seq.current;
     try {
       const view = await reviewApi.get(draftId);
-      if (live.current === draftId) setData(view);
+      if (!latest(n)) return;
+      setData(view);
+      setError(null);
     } catch (e) {
-      if (live.current === draftId) setError(messageOf(e));
+      if (latest(n)) setError(messageOf(e));
     }
   }, [draftId]);
 
@@ -56,16 +64,17 @@ export function useReview(draftId: number): ReviewState {
       if (!current || current.status !== 'open' || busyRef.current) return;
       busyRef.current = true;
       setBusy(true);
+      const n = ++seq.current;
       try {
         const view = await reviewApi.put(draftId, make(current.edits));
-        if (live.current !== draftId) return;
+        if (!latest(n)) return;
         setData(view);
         setError(null);
       } catch (e) {
-        if (live.current !== draftId) return;
+        if (!latest(n)) return;
         if (e instanceof ApiError && e.status === 409) {
-          setError(CLOSED);
           await reload();
+          if (live.current === draftId) setError(CLOSED);
         } else setError(messageOf(e));
       } finally {
         busyRef.current = false;

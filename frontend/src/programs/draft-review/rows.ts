@@ -8,17 +8,20 @@ export const isChanged = (r: Row) => r.removed || r.start_pin !== null || r.fini
 
 /**
  * WBS 차례대로 묶음 줄과 그 아래 액티비티 줄. 찾기(이름·id, 대소문자 무시)와 「고친 것만」을 거친 줄만,
- * 보일 줄이 없는 묶음은 뺀다. 접은 묶음은 묶음 줄만 남는다(count 는 거른 뒤 그 묶음의 줄 수).
+ * 보일 줄이 없는 묶음은 뺀다. WBS 목록에 없는 코드의 줄은 맨 끝 「기타」 묶음. 접은 묶음은 묶음 줄만 남는다(count 는 거른 뒤 그 묶음의 줄 수).
  */
 export function visibleRows(data: Review, opts: { collapsed: Set<string>; query: string; changedOnly: boolean }): VisibleRow[] {
   const q = opts.query.trim().toLowerCase();
   const keep = (r: Row) => (!opts.changedOnly || isChanged(r)) && (!q || r.name.toLowerCase().includes(q) || r.id.toLowerCase().includes(q));
+  const known = new Set(data.wbs.map((w) => w.code));
+  // WBS 목록에 없는 코드의 줄(서버는 맨 뒤에 둔다)은 맨 끝 「기타」 묶음(code '')으로.
+  const groups = [...data.wbs.map((w) => ({ code: w.code, name: w.name, has: (r: Row) => r.wbs === w.code })), { code: '', name: '기타', has: (r: Row) => !known.has(r.wbs) }];
   const out: VisibleRow[] = [];
-  for (const w of data.wbs) {
-    const rows = data.rows.filter((r) => r.wbs === w.code && keep(r));
+  for (const g of groups) {
+    const rows = data.rows.filter((r) => g.has(r) && keep(r));
     if (!rows.length) continue;
-    out.push({ type: 'group', code: w.code, name: w.name, count: rows.length });
-    if (!opts.collapsed.has(w.code)) out.push(...rows.map((row) => ({ type: 'activity' as const, row })));
+    out.push({ type: 'group', code: g.code, name: g.name, count: rows.length });
+    if (!opts.collapsed.has(g.code)) out.push(...rows.map((row) => ({ type: 'activity' as const, row })));
   }
   return out;
 }
