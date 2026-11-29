@@ -8,6 +8,7 @@ LLM 이 낸 날짜(YYYY-MM-DD)는 그 연도가 원문(요청·질문지 답·�
 시작일로부터의 기간으로 준 기한(finish_by 의 after_start, 예: 「착수 후 16주」)은 코드가 날짜로 바꾼다:
 시작일(start_after 조건, 없으면 시작·착공일 사실) + 기간 − 1일, 달력 날 기준(주 = 7일, 개월 = 같은 날짜).
 시작일을 모르면 조건을 만들지 않고 unknown 에 남긴다.
+꼭 넣을 작업(required)은 LLM 이 읽은 이름을 다듬기만 한다(공백·빈 것·겹친 것, 최대 MAX_REQUIRED 개).
 """
 
 import calendar
@@ -38,6 +39,7 @@ CUT_MESSAGE = "답이 길이 제한에 걸려 잘렸습니다. 요청을 나누�
 YEARLESS_MESSAGE = "원문에 연도가 없는 날짜는 쓰지 않습니다."
 AFTER_START_MESSAGE = "시작일로부터의 기간이 올바르지 않습니다."
 UNITS = ("일", "주", "개월")
+MAX_REQUIRED = 30  # generate.run 이 받는 한도(RunIn.required)와 같다
 # 종류마다 params 로 옮길 칸(LLM 답의 칸 이름 그대로)
 _PARAM_FIELDS = {
     "start_after": ("date",),
@@ -77,6 +79,7 @@ EXTRACT_SCHEMA = strict_object({
     )},
     "assumptions": {"type": "array", "items": strict_object({"label": _STR, "value": _STR})},
     "unknown": {"type": "array", "items": _STR},
+    "required": {"type": "array", "items": _STR},
 })
 
 
@@ -123,6 +126,7 @@ class ExtractOut(BaseModel):
     assumptions: list[FactOut]  # source 는 "가정"
     unknown: list[str]
     dropped: list[DroppedOut]
+    required: list[str]  # 꼭 넣을 작업 이름(사용자가 쓴 말) — generate.run 의 required 로 넘긴다
 
 
 class _AfterStart(BaseModel):
@@ -158,6 +162,7 @@ class _Reply(BaseModel):
     facts: list[FactOut] = []
     assumptions: list[_Labeled] = []
     unknown: list[str] = []
+    required: list[str] = []
 
 
 def _params(p: _Proposed, pack: DomainPack) -> dict:
@@ -295,6 +300,12 @@ def conditions_from(
     return kept, dropped, unknown
 
 
+def required_from(items: list[str]) -> list[str]:
+    """꼭 넣을 작업 이름: 앞뒤 공백을 떼고 빈 것·겹친 것을 버린다(먼저 나온 차례, 최대 MAX_REQUIRED 개)."""
+    names = dict.fromkeys(item.strip() for item in items)
+    return [name for name in names if name][:MAX_REQUIRED]
+
+
 def _user_text(args: ExtractIn, pack: DomainPack) -> str:
     lines = [level_line(args.level), f"요청(프롬프트): {args.text}", "질문지 답:"]
     lines += [f"- {a.question} → {a.answer}" for a in args.answers] or ["(없음)"]
@@ -333,7 +344,7 @@ async def _ask(args: ExtractIn, pack: DomainPack, ctx: ToolContext) -> _Reply:
 @tool(
     "generate.extract_conditions",
     "일정 요청·질문지 답·가정으로 넘긴 질문에서 입력 조건(준공 기한·착공·달력·금지 기간·자원 대수·최대 기간·글 조건)과 "
-    "사실(facts)·가정(assumptions)을 뽑는다. 형식이 틀린 조건, 원문에 연도가 없는 날짜, 개략 일정(L1·L2)의 "
+    "사실(facts)·가정(assumptions)·꼭 넣을 작업(required)을 뽑는다. 형식이 틀린 조건, 원문에 연도가 없는 날짜, 개략 일정(L1·L2)의 "
     "자원 조건은 버리고 dropped 에 까닭을 남긴다. "
     "unknown 은 고른 정밀도에 꼭 있어야 하는데 아직 모르는 것 — 물을지(두 번째 질문) 가정할지 정할 때 쓴다. "
     "결과를 그대로 generate.run 에 넘긴다.",
@@ -353,4 +364,5 @@ async def extract_conditions(args: ExtractIn, ctx: ToolContext) -> ExtractOut:
         assumptions=[FactOut(label=a.label, value=a.value, source="가정") for a in reply.assumptions],
         unknown=[*reply.unknown, *unknown],
         dropped=dropped + dropped_facts,
+        required=required_from(reply.required),
     )

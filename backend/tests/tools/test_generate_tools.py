@@ -6,6 +6,7 @@ import pytest
 
 import app.tools.generate as generate_tools
 from app.llm.client import LlmClient
+from app.store.drafts import get_draft, review_of
 from app.store.tables import ScheduleDraft
 from app.tools.generate.extract_conditions import EXTRACT_SCHEMA
 from app.tools.registry import call, list_tools
@@ -16,6 +17,8 @@ from tests.gen_doubles import (
     SCHED_OK,
     START_FACT,
     WBS_OK,
+    act,
+    sched,
     script,
     user_text,
 )
@@ -129,7 +132,7 @@ async def test_extract_request_is_light_strict_and_carries_answers_and_assumed(c
         assumed=[{"question": "타워크레인 몇 대?", "assumption": "1대로 가정"}],
     )
     r = await call("generate.extract_conditions", args, ctx)
-    assert r.ok and r.output == {"conditions": [], "facts": [], "assumptions": [], "unknown": [], "dropped": []}
+    assert r.ok and r.output == {"conditions": [], "facts": [], "assumptions": [], "unknown": [], "dropped": [], "required": []}
     body = liner.last_body
     assert body["routing_strategy"] == "cost"  # light
     assert body["response_format"]["json_schema"] == {"name": "result", "schema": EXTRACT_SCHEMA, "strict": True}
@@ -267,6 +270,38 @@ async def test_extract_accepts_custom_domain_and_dynamic_resources(ctx, liner):
     assert r.output["dropped"] == []
 
 
+async def test_extract_returns_required(ctx, liner):
+    """꼭 넣을 작업: LLM 답의 required 를 다듬어(공백·빈 것·겹친 것) 그대로 돌려준다. 칸이 없는 답은 []."""
+    asked = extracted() | {"required": [" 소방 완공검사 ", "", "사용승인", "소방 완공검사", "  "]}
+    script(liner, asked, extracted(), extracted() | {"required": [f"작업 {n}" for n in range(40)]})
+    r = await call("generate.extract_conditions", extract_args(), ctx)
+    assert r.ok, r.error
+    assert r.output["required"] == ["소방 완공검사", "사용승인"]
+    assert (await call("generate.extract_conditions", extract_args(), ctx)).output["required"] == []
+    capped = (await call("generate.extract_conditions", extract_args(), ctx)).output["required"]
+    assert capped == [f"작업 {n}" for n in range(30)]  # generate.run 이 받는 한도와 같다
+
+
+def test_extract_asks_for_required():
+    from app.agent.generation_steps import system_prompt
+    from app.agent.must_ask import MUST_QUESTIONS
+    from app.domains.loader import load
+
+    assert "required" in EXTRACT_SCHEMA["required"] and EXTRACT_SCHEMA["properties"]["required"]["items"] == {"type": "string"}
+    line = next(x for x in system_prompt("extract", load("construction")).splitlines() if x.startswith("- required:"))
+    assert f"「{MUST_QUESTIONS[0].question}」" in line and "「없음」" in line and "빈 목록 `[]`" in line  # 질문 글은 코드 상수와 같다
+
+
+def test_agent_is_told_to_pass_required_on_to_run():
+    """extract 가 읽은 꼭 넣을 작업은 에이전트가 generate__run 의 required 로 넘겨야 생성 루프에 닿는다."""
+    from app.agent.generation_steps import PROMPTS
+
+    line = next(x for x in (PROMPTS / "system.md").read_text(encoding="utf-8").splitlines() if "`required`" in x)
+    assert "`generate__extract_conditions` 의 `required`" in line and "`generate__run` 의 `required` 로" in line
+    specs = {t.name: t for t in list_tools()}
+    assert all("required" in specs[name].description for name in ("generate.extract_conditions", "generate.run"))
+
+
 def run_args(**over) -> dict:
     finish_by = {"id": "in.finish_by", "layer": "input", "kind": "finish_by", "params": {"date": FINISH},
                  "text": f"{FINISH} 준공", "source": "프롬프트"}
@@ -300,6 +335,30 @@ async def test_run_reports_violations_at_the_limit(ctx, liner):
     # A3(리뷰): 위반 수가 같으면 어긴 양이 작은 안(1일 늦음)이 남는다 — 마지막(3일 늦음)이 아니다
     assert v["condition_id"] == "in.finish_by" and v["amount"] == 1 and v["message"] == "준공이 기한보다 1일 늦습니다."
     assert r.output["reason"] == "조건을 모두 맞추지 못했습니다." and r.output["draft_id"] is not None
+
+
+async def test_run_passes_required_to_the_loop(ctx, liner, session, events):
+    """generate.run 의 required: 초안에 없으면 위반으로 고침 회차에 가고, 끝까지 없으면 결과 카드의 위반으로 센다."""
+    fire = [act("A9", "소방 완공검사", "1.1.1", 2, ["A1000"])]
+    found = sched(frame_preds=("A1010", "A9"), extra=fire) | {"required_map": [{"item": "소방 완공검사", "activity_ids": ["A9"]}]}
+    script(liner, WBS_OK, SCHED_OK, found, WBS_OK, SCHED_OK, SCHED_OK)
+    r = await call("generate.run", run_args(required=["소방 완공검사"]), ctx)
+    assert r.ok, r.error
+    assert r.output["ok"] and [x["violations"] for x in r.output["rounds"]] == [1, 0]
+    assert review_of(get_draft(session, r.output["draft_id"]))["required"] == [{"item": "소방 완공검사", "activity_ids": ["A9"]}]
+    r = await call("generate.run", run_args(required=["소방 완공검사"]), ctx)
+    missing = {"condition_id": "in.required.1", "message": "요청한 작업 「소방 완공검사」이 초안에 없습니다.",
+               "activity_ids": [], "amount": None}
+    assert not r.output["ok"] and r.output["violations"] == [missing] and r.output["conflict"] == ["in.required.1"]
+    card = [e.data for e in events if e.type == "card" and e.data["kind"] == "generation_result"][-1]
+    assert card["ok"] is False and card["violations"] == [missing]
+    # 짝이 없는 항목도 요청한 작업으로 남긴다(짝지은 액티비티는 빈 목록)
+    assert review_of(get_draft(session, r.output["draft_id"]))["required"] == [{"item": "소방 완공검사", "activity_ids": []}]
+
+
+async def test_run_takes_at_most_30_required(ctx, liner):
+    r = await call("generate.run", run_args(required=[f"작업 {n}" for n in range(31)]), ctx)
+    assert not r.ok and r.error.startswith("입력 형식 오류: required: List should have at most 30 items") and liner.requests == []
 
 
 async def test_run_rejects_unreadable_condition(ctx):

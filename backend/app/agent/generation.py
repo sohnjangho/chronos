@@ -8,6 +8,8 @@ LLM 은 구조와 기간·선후 관계만 낸다. 날짜·여유·조건 통과
 · LLM 실패(그때까지 가장 나은 안, 없으면 초안 없음).
 쓰기: 초안은 맨 끝에 한 번만 넣고 commit 한다. LLM 을 부르는 동안 쓰지 않는다.
 개략 일정(L1·L2)은 자원을 다루지 않는다: resource_cap 입력 조건은 빼고 warnings 에 알린다.
+꼭 넣을 작업(required): LLM 이 스케줄 답의 required_map 에 항목마다 그 작업인 액티비티 id 를 적는다. 코드는 그 id 가
+초안에 있는지만 본다 — 빠진 항목은 조건 위반과 똑같이 세고 고침 회차로 간다(조건으로 저장하지는 않는다).
 파일에서 가져온 행(fixed, Task 53)이 있으면 WBS 를 청하지 않고 그 행이 전부다: 파일 값이 LLM 답보다 앞서고, LLM 은
 빈 칸만 정한다(가정 출처 「추정」). 빈 칸이 없으면 LLM 을 부르지 않는다. 파일 날짜 제약은 fixed 가 넣는다.
 가져오기는 정밀도와 상관없이 주요 자원을 붙이지 않는다(파일에 없는 자원 맞춤이 파일 날짜를 옮기지 않게).
@@ -18,6 +20,8 @@ from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field, replace
 from datetime import date
 from typing import Literal
+
+from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from app.agent.domain_synth import synthesize_pack
 from app.agent.events import AgentEvent
@@ -115,6 +119,7 @@ class _Scored:
     schedule: Schedule
     report: CheckReport
     warnings: list[str]
+    required: list[dict]  # 꼭 넣을 작업마다 짝지은 액티비티 [{item, activity_ids}] — 초안에 있는 id 만
 
 
 class _Loop:
@@ -217,6 +222,7 @@ class _Loop:
 
     def score(self, reply: LlmReply) -> _Scored | None:
         """초안을 읽고 계산·점검한다. 깨졌으면 None 이고 그 까닭이 다음 고침으로 간다."""
+        required_map = read_required_map(reply) if self.fixed is None else []  # 가져오기는 이 칸을 읽지 않는다
         try:
             if self.fixed is not None:
                 reply = self.fixed.merge(reply)  # 파일 값으로 덮는다(빈 칸 행이 빠졌으면 DraftProblem)
@@ -238,9 +244,13 @@ class _Loop:
             self.broken(problem)
             self.card("check")
             return None
+        ids = {a.id for a in schedule.activities}
+        missing = missing_required(self.brief.required, required_map, ids)
+        report = replace(report, violations=[*report.violations, *missing])  # 빠진 작업도 위반으로 센다
         self.record(count, len(report.violations))
         self.card("check")  # 점검을 마친 뒤: 이 회차의 결과가 rounds 에 들어 있다
-        scored = _Scored(len(self.rounds), schedule, report, fit_warnings(self.brief.level, self.wbs, count))
+        kept = kept_required(self.brief.required, required_map, ids)
+        scored = _Scored(len(self.rounds), schedule, report, fit_warnings(self.brief.level, self.wbs, count), kept)
         if self.best is None or _rank(report) <= _rank(self.best.report):
             self.best = scored  # 위반 수가 같으면 어긴 양 합이 작은 안, 그것도 같으면 나중 안
         self.feedback = self.repair_note(scored, cpm)
@@ -307,6 +317,7 @@ class _Loop:
         draft_id = create_draft(
             self.ctx.session, chat_session_id=self.chat_session_id, domain=self.pack.id, level=self.brief.level,
             schedule=best.schedule, conditions=self.conditions, report=best.report, assumptions=assumptions,
+            required=best.required,
         )
         uncheckable, invalid = _unchecked(best.report, self.conditions)
         return GenResult(
@@ -316,6 +327,45 @@ class _Loop:
             invalid=invalid,
             **base,
         )
+
+
+class _MapRow(BaseModel):
+    item: str
+    activity_ids: list[str]
+
+
+_MAP_ROWS = TypeAdapter(list[_MapRow])
+
+
+def read_required_map(reply: LlmReply) -> list[dict]:
+    """LLM 답의 required_map [{item, activity_ids}]. 칸이 없거나 모양이 틀리면 [] — 그러면 꼭 넣을 작업이 모두 빠진 것으로 센다."""
+    raw = reply.parsed.get("required_map") if isinstance(reply.parsed, dict) else None
+    try:
+        return [row.model_dump() for row in _MAP_ROWS.validate_python(raw)]
+    except ValidationError:
+        return []
+
+
+def _mapped(item: str, required_map: Sequence[dict]) -> list[str]:
+    """required_map 에서 이 항목에 짝지은 액티비티 id(같은 항목이 여러 줄이면 모두, 겹침 없이)."""
+    found = [i for row in required_map if row["item"].strip() == item.strip() for i in row["activity_ids"]]
+    return list(dict.fromkeys(found))
+
+
+def missing_required(required: Sequence[str], required_map: Sequence[dict], ids: set[str]) -> list[Violation]:
+    """꼭 넣을 작업 가운데 초안에 없는 것. 항목 n(1부터)이 map 에 없거나 짝이 비었거나 초안에 없는 id 를 담으면 위반이다.
+    어느 액티비티가 그 작업인지는 LLM 이 정하고(required_map), 코드는 그 id 가 초안에 있는지만 본다."""
+    out = []
+    for n, item in enumerate(required, start=1):
+        mapped = _mapped(item, required_map)
+        if not mapped or not set(mapped) <= ids:
+            out.append(Violation(f"in.required.{n}", f"요청한 작업 「{item}」이 초안에 없습니다.", (), None))
+    return out
+
+
+def kept_required(required: Sequence[str], required_map: Sequence[dict], ids: set[str]) -> list[dict]:
+    """초안에 남길 짝 [{item, activity_ids}]: 요청한 항목마다(요청한 차례) 짝지은 액티비티 가운데 초안에 있는 id 만."""
+    return [{"item": item, "activity_ids": [i for i in _mapped(item, required_map) if i in ids]} for item in required]
 
 
 def _described(v: Violation) -> str:
@@ -363,6 +413,7 @@ async def generate(
     assumptions: Sequence[dict] = (),
     max_rounds: int = 5,
     fixed: ImportedRows | None = None,
+    required: Sequence[str] = (),
 ) -> GenResult:
     """요청·알고 있는 것·입력 조건·가정으로 일정 초안을 만든다(모듈 설명글 참고).
 
@@ -371,6 +422,8 @@ async def generate(
     넣는다(일정 저장은 승인 뒤). ctx.stop_requested() 가 참이면 다음 LLM 호출 전에 멈추고 같은 식으로
     끝낸다(가장 나은 초안이 있으면 저장, 없으면 reason "중단했습니다.").
     fixed(파일에서 가져온 행)를 주면 그 행으로 초안을 만든다(모듈 설명글 참고).
+    required(꼭 넣을 작업 이름)는 초안에 없으면 위반(in.required.n)이 되고, 짝지은 액티비티는 초안의 검토 칸에 남는다
+    (가져오기에는 주지 않는다).
     """
     pack = resolve_pack(domain)
     inputs, notes = _for_level(level, inputs)
@@ -399,7 +452,7 @@ async def generate(
     if fixed is not None:
         s = replace(s, resources=(), allow_resources=False)  # 가져오기: 자원 자동 붙이기 끄기(모든 정밀도)
     effective = [c for c in conditions if c.layer not in ("base", "domain") and c.enabled]
-    brief = Brief(level, request, [dict(f) for f in facts], noted, effective, list(s.known_tags))
+    brief = Brief(level, request, [dict(f) for f in facts], noted, effective, list(s.known_tags), list(required))
     loop = _Loop(ctx, llm, pack, brief, s, conditions, notes, fixed)
     try:
         await loop.run(max_rounds)

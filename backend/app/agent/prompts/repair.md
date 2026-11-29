@@ -9,6 +9,7 @@
 - '정밀도 맞춤'이 있으면 액티비티 수·WBS 깊이도 그 단계에 맞춘다.
 - 답은 고친 초안 전체(`resources` 및 `activities` 전부)다. WBS 를 바꿔야 할 때만 `wbs` 에 새 WBS 전체를 넣고, 아니면 `wbs` 는 null.
 - `resources` 와 액티비티 칸 규칙(`id`, `name`, `kind`, `wbs`, `od`, `tags`, `resources`, `predecessors`)은 처음 초안과 같다.
+- '고칠 것'에 「요청한 작업 「…」이 초안에 없습니다」가 있으면 그 작업을 액티비티로 넣고(이미 있으면 그 액티비티의 id 로) `required_map` 에 짝짓는다. `required_map` 은 처음 초안과 같이 '반드시 포함할 작업'의 모든 항목을 `{item: 항목 글 그대로, activity_ids}` 로 다시 적는다(항목이 없으면 `[]`). `activity_ids` 에는 이 답의 `activities` 에 있는 id 만 쓴다.
 - 주어진 JSON 모양으로만 답한다.
 
 {{levels}}
