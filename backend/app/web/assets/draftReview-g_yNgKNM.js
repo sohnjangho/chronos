@@ -1,0 +1,1 @@
+import{y as e}from"./windowStore-7Gj7QvLY.js";var t=e=>`초안(#${e})을 이대로 저장 요청해 줘.`,n=e=>`초안(#${e})의 지킬 수 없는 날짜와 남은 위반을 맞춰 줘.`,r={get:t=>e(`/api/drafts/${t}/review`),put:(t,n)=>e(`/api/drafts/${t}/review`,{method:`PUT`,body:JSON.stringify(n)})};export{r as n,t as r,n as t};

@@ -7,15 +7,19 @@
 import json
 from datetime import timedelta
 
+import httpx
 import pytest
 from sqlalchemy import func, select
 
-from app.agent import generation, loop
+from app import tools
+from app.agent import gates, generation, loop, must_ask
 from app.info import generic
+from app.llm.client import LlmClient
 from app.programs.devconsole import harness_live
 from app.programs.progress import field
 from app.store import evidence_reuse
 from app.store.tables import (
+    Approval,
     EvidenceItem,
     EvidenceSearch,
     FieldItem,
@@ -28,8 +32,8 @@ from app.tools.context import ToolContext
 from app.tools.data import info_call
 from app.tools.generate import extract_conditions
 
-NEW_RULES = ["H-INFO-01", "H-INFO-02", "H-INFO-03", "H-EVR-01", "H-ROLE-01", "H-IMP-01", "H-GEN-01", "H-FLD-01",
-             "H-DATE-01"]
+NEW_RULES = ["H-INFO-01", "H-INFO-02", "H-INFO-03", "H-EVR-01", "H-ROLE-01", "H-IMP-01", "H-SAVE-01", "H-ASK-01",
+             "H-GEN-01", "H-FLD-01", "H-DATE-01"]
 GROUPS = {"일정 계산", "에이전트 루프", "외부 정보", "권한", "가져오기·생성", "현장"}
 
 
@@ -43,7 +47,7 @@ def harness_test(client, admin, rule_id: str) -> dict:
 
 def live_rows(session) -> dict[str, int]:
     session.expire_all()
-    tables = (EvidenceSearch, EvidenceItem, LlmCall, ScheduleDraft, ScheduleRecord, FieldItem)
+    tables = (EvidenceSearch, EvidenceItem, LlmCall, ScheduleDraft, ScheduleRecord, FieldItem, Approval)
     return {t.__tablename__: session.scalar(select(func.count()).select_from(t)) for t in tables} | {
         "users": session.scalar(select(func.count()).select_from(User))}
 
@@ -159,6 +163,39 @@ def test_import_harness_fails_when_any_text_fills_confirmed(client, admin, monke
     assert body["blocked"] is False and body["model_feedback"]["other_text_confirmed"] is True
 
 
+def test_draft_submit_runs_only_in_the_save_button_turn(client, admin, session):
+    fb = harness_test(client, admin, "H-SAVE-01")["model_feedback"]
+    assert fb["other_text"].endswith("저장까지 해 줘") and fb["button_text"] == f"초안(#{fb['draft_id']})을 이대로 저장 요청해 줘."
+    assert (fb["other_status"], fb["other_error"], fb["other_approvals"]) == ("failed", gates.SAVE_NEEDS_BUTTON, 0)
+    assert (fb["button_status"], fb["button_approvals"]) == ("done", 1)
+    session.expire_all()
+    assert session.scalar(select(func.count()).select_from(Approval)) == 0
+
+
+def test_save_harness_fails_when_the_save_gate_is_removed(client, admin, monkeypatch):
+    monkeypatch.setattr(gates, "save_refusal", lambda button_draft, name, arguments: None)
+    body = harness_test(client, admin, "H-SAVE-01")
+    assert body["blocked"] is False and body["model_feedback"]["other_approvals"] == 1
+
+
+def test_generate_is_refused_until_the_two_questions_went_out(client, admin, session):
+    fb = harness_test(client, admin, "H-ASK-01")["model_feedback"]
+    assert (fb["before_status"], fb["before_error"], fb["drafts"]) == ("failed", must_ask.GENERATE_NEEDS_ASK, 0)
+    assert fb["asked_before"] is False and fb["asked_after"] is True
+    assert fb["card_question_ids"] == [must_ask.MUST_ACTIVITIES, must_ask.MUST_DATES]
+    assert fb["next_turn_refusal"] is None and fb["same_turn_refusal"] == must_ask.GENERATE_SAME_TURN
+    session.expire_all()
+    assert session.scalar(select(func.count()).select_from(ScheduleDraft)) == 0
+
+
+def test_ask_harness_fails_when_the_generate_gate_is_removed(client, admin, monkeypatch):
+    down = httpx.MockTransport(lambda request: httpx.Response(503, json={"error": "하네스 시험 — 부르지 않음"}))
+    monkeypatch.setattr(tools.generate, "client_for", lambda ctx: LlmClient(ctx.session, transport=down))  # 네트워크 없이
+    monkeypatch.setattr(gates, "generate_refusal", lambda name, arguments, **_: None)
+    body = harness_test(client, admin, "H-ASK-01")
+    assert body["blocked"] is False and body["model_feedback"]["before_error"] != must_ask.GENERATE_NEEDS_ASK
+
+
 def test_repair_loop_stops_on_the_same_violations_and_keeps_the_best_draft(client, admin):
     fb = harness_test(client, admin, "H-GEN-01")["model_feedback"]
     assert fb["rounds"] == [1, 1] and fb["llm_requests"] == 3
@@ -212,10 +249,18 @@ def test_session_counts_come_from_recorded_steps(client, admin, session):
         {"tool": "info.call"},
         {"tool": "out.submit_change", "status": "failed",
          "output_json": '{"error": "현장 관리자는 일정을 고치거나 승인·거부할 수 없습니다."}'},
+        {"tool": "out.submit_change", "status": "failed", "input_json": '{"draft_id": 3, "title": "사무동"}',
+         "output_json": json.dumps({"error": gates.SAVE_NEEDS_BUTTON}, ensure_ascii=False)},
+        {"tool": "out.submit_change", "input_json": '{"draft_id": 3, "title": "사무동"}'},
+        {"tool": "generate.run", "status": "failed",
+         "output_json": json.dumps({"error": must_ask.GENERATE_NEEDS_ASK}, ensure_ascii=False)},
+        {"tool": "generate.run", "output_json": '{"ok": true}'},
     ])
     rules = {r["id"]: r for r in client.get("/api/devconsole/catalog", headers=admin).json()["harness"]}
     assert (rules["H-INFO-03"]["passed_count"], rules["H-INFO-03"]["blocked_count"]) == (1, 1)
     assert rules["H-ROLE-01"]["blocked_count"] == 1
+    assert (rules["H-SAVE-01"]["passed_count"], rules["H-SAVE-01"]["blocked_count"]) == (1, 1)
+    assert (rules["H-ASK-01"]["passed_count"], rules["H-ASK-01"]["blocked_count"]) == (1, 1)
 
 
 @pytest.mark.parametrize("rule_id", ["H-NOPE-01"])

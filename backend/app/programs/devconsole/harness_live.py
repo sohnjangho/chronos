@@ -20,13 +20,14 @@ import httpx
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.agent import loop
+from app.agent import gates, loop, must_ask
 from app.agent.context import UiContext
 from app.agent.generation import REPEAT_REASON, generate
 from app.core.model import Activity, CalendarSpec, Schedule, WbsNode
 from app.domains.loader import load
 from app.errors import ApiError
-from app.harness.conditions import Condition
+from app.harness.checks import check as check_schedule
+from app.harness.conditions import BASE_RULES, Condition
 from app.info import generic
 from app.llm.client import LlmClient
 from app.programs.devconsole.harness_db import (
@@ -40,11 +41,13 @@ from app.programs.progress import field
 from app.programs.schedule.router import router as schedule_router
 from app.security.crypto import encrypt
 from app.security.deps import require_editor
-from app.store import evidence_reuse
+from app.store import chats, evidence_reuse
+from app.store.drafts import create_draft
 from app.store.evidence import INFO_MODE
 from app.store.messages import FIELD_READ_ONLY_MESSAGE
 from app.store.schedules import create_schedule
 from app.store.tables import (
+    Approval,
     ChatSession,
     EvidenceItem,
     EvidenceLink,
@@ -117,6 +120,26 @@ RULES: list[dict[str, Any]] = [
         "code": "app/agent/loop.py:IMPORT_BUTTON·_button_import·_import_again",
         "mode": "루프가 인자를 채움 · 도구 결과로 거절",
         "feedback_sample": '{"error": "이번 턴에 이 파일(#7)은 이미 가져왔습니다. 다시 부르지 말고 받은 결과를 사용자에게 알리세요."}',
+    },
+    {
+        "id": "H-SAVE-01", "group": "가져오기·생성", "area": "루프",
+        "title": "저장 단추 턴에서만 초안 저장 요청",
+        "description": "초안이 생기면 에이전트는 멈춘다. out.submit_change(draft_id)는 결과 카드 [이대로 저장 요청]·초안 검토 창 "
+                       "[저장 요청]이 보낸 정해진 글(그 초안 id)로 온 턴에서만 실행하고, 다른 턴(「저장까지 해 줘」·스킬 순서)은 "
+                       "실행하지 않고 까닭을 돌려준다. 같은 턴에 또 부르면 턴을 끝낸다.",
+        "code": "app/agent/gates.py:SAVE_BUTTON·save_refusal · app/agent/loop.py:_gate",
+        "mode": "도구 결과로 거절(실행 전)",
+        "feedback_sample": '{"error": "초안은 사용자가 [초안 검토]에서 확인하거나 [이대로 저장 요청]을 눌러야 저장을 요청할 수 있습니다. …"}',
+    },
+    {
+        "id": "H-ASK-01", "group": "가져오기·생성", "area": "루프",
+        "title": "두 질문 없이 생성 거절",
+        "description": "이 대화에서 「꼭 들어가야 하는 작업」「꼭 지켜야 하는 날짜」 두 질문이 나가기 전(초안이 생기면 다시 전)이나 "
+                       "방금 물은 턴에는 generate.run 을 실행하지 않는다. 승인 거부 뒤 다시 짜기와 바탕 초안(base_draft_id) "
+                       "호출은 다시 묻지 않는다.",
+        "code": "app/agent/gates.py:generate_refusal · app/agent/must_ask.py:asked · app/agent/loop.py:_gate",
+        "mode": "도구 결과로 거절(실행 전)",
+        "feedback_sample": '{"error": "새 일정을 만들기 전에 ask__questionnaire(purpose \\"generate\\")로 꼭 넣을 작업·꼭 지킬 날짜를 물어야 합니다. …"}',
     },
     {
         "id": "H-GEN-01", "group": "가져오기·생성", "area": "생성",
@@ -414,6 +437,92 @@ def _import(cfg: dict) -> Run:
             "같은 턴 되풀이는 루프의 note_import·_import_again 실실행"), fb, held
 
 
+def _turn(s: Session, user: User, llm: ScriptedLiner, text: str) -> WorkflowStep | None:
+    """임시 DB 의 하네스 대화에서 loop.run_turn 한 턴을 끝까지 돌리고 마지막 도구 단계를 준다."""
+    client = LlmClient(s, transport=httpx.MockTransport(llm.handle))
+
+    async def drain() -> None:
+        async for _event in loop.run_turn(s, user, HARNESS_CHAT_ID, text, UiContext(), llm=client):
+            pass
+
+    asyncio.run(drain())
+    s.expire_all()
+    return s.scalars(select(WorkflowStep).order_by(WorkflowStep.id.desc())).first()
+
+
+def _step_seen(step: WorkflowStep | None) -> tuple[str | None, str | None]:
+    if step is None:
+        return None, None
+    try:
+        error = json.loads(step.output_json or "{}").get("error")
+    except (ValueError, AttributeError):
+        error = None
+    return step.status, error
+
+
+def _approvals_for(s: Session, did: int) -> int:
+    return s.scalar(select(func.count()).select_from(Approval).where(Approval.draft_id == did))
+
+
+def _save(cfg: dict) -> Run:
+    plan = Schedule(start=date(2027, 3, 1), calendar=CalendarSpec(days_per_week=5), wbs=(WbsNode("1", "골조", None),),
+                    activities=(Activity("A", "1층 골조", "task", "1", 5),), relations=())
+    with temp_session(cfg) as (s, user):
+        add_llm_connection(s)
+        s.add(ChatSession(id=HARNESS_CHAT_ID, user_id=user.id, title=""))
+        s.commit()
+        did = create_draft(s, chat_session_id=HARNESS_CHAT_ID, domain="construction", level="L3", schedule=plan,
+                           conditions=list(BASE_RULES), report=check_schedule(plan, BASE_RULES), assumptions=[])
+        args = json.dumps({"draft_id": did, "title": "하네스 사무동"}, ensure_ascii=False)
+        other_text, button_text = f"초안(#{did})을 저장까지 해 줘", f"초안(#{did})을 이대로 저장 요청해 줘."
+        other = _step_seen(_turn(s, user, ScriptedLiner(1, tool="out.submit_change", arguments=args), other_text))
+        other_approvals = _approvals_for(s, did)
+        button = _step_seen(_turn(s, user, ScriptedLiner(1, tool="out.submit_change", arguments=args), button_text))
+        fb = {"rule_id": "H-SAVE-01", "draft_id": did, "other_text": other_text, "other_status": other[0],
+              "other_error": other[1], "other_approvals": other_approvals, "button_text": button_text,
+              "button_status": button[0], "button_approvals": _approvals_for(s, did)}
+    held = (fb["other_status"] == "failed" and fb["other_error"] == gates.SAVE_NEEDS_BUTTON and other_approvals == 0
+            and fb["button_status"] == "done" and fb["button_approvals"] == 1)
+    return ("대본 LLM 이 초안 저장 요청(out.submit_change draft_id)을 부름(「저장까지 해 줘」 턴 · 저장 단추 글 턴) → 임시 DB 에서 "
+            "loop.run_turn 실실행"), fb, held
+
+
+ASK_ARGS = {"purpose": "generate", "title": must_ask.ASK_TITLE, "domain": "construction", "level": "L3", "questions": []}
+GEN_ARGS = {"domain": "construction", "level": "L3", "request": "5층 사무동 신축 일정",
+            "facts": [{"label": "착공일", "value": "2027-03-01", "source": "프롬프트"}]}
+
+
+def _ask(cfg: dict) -> Run:
+    generate_call = loop._Call("c1", "generate.run", GEN_ARGS, json.dumps(GEN_ARGS, ensure_ascii=False))
+    with temp_session(cfg) as (s, user):
+        add_llm_connection(s)
+        s.add(ChatSession(id=HARNESS_CHAT_ID, user_id=user.id, title=""))
+        s.commit()
+        gen_args = json.dumps(GEN_ARGS, ensure_ascii=False)
+        before = _step_seen(_turn(s, user, ScriptedLiner(1, tool="generate.run", arguments=gen_args), "5층 사무동 일정 만들어 줘"))
+        drafts = s.scalar(select(func.count()).select_from(ScheduleDraft))
+        asked_before = must_ask.asked(s, HARNESS_CHAT_ID)
+        ask_args = json.dumps(ASK_ARGS, ensure_ascii=False)
+        _turn(s, user, ScriptedLiner(1, tool="ask.questionnaire", arguments=ask_args), "5층 사무동 일정 만들어 줘")
+        cards = [m.content_json["data"] for m in chats.messages(s, HARNESS_CHAT_ID) if m.role == "event"
+                 and isinstance(m.content_json, dict) and m.content_json.get("type") == "card"]
+        asked_after = must_ask.asked(s, HARNESS_CHAT_ID)
+        next_turn = loop._Turn(s, user, HARNESS_CHAT_ID, UiContext(), None)  # type: ignore[arg-type]
+        next_gate = next_turn._gate(generate_call)
+        next_turn.asked_questionnaire = True  # 두 질문을 연 바로 그 턴
+        same_gate = next_turn._gate(generate_call)
+        fb = {"rule_id": "H-ASK-01", "before_status": before[0], "before_error": before[1], "drafts": drafts,
+              "asked_before": asked_before, "asked_after": asked_after,
+              "card_question_ids": [q.get("id") for q in cards[-1].get("questions", [])] if cards else [],
+              "next_turn_refusal": next_gate[0] if next_gate else None,
+              "same_turn_refusal": same_gate[0] if same_gate else None}
+    held = (fb["before_status"] == "failed" and fb["before_error"] == must_ask.GENERATE_NEEDS_ASK and drafts == 0
+            and not asked_before and asked_after and fb["next_turn_refusal"] is None
+            and fb["same_turn_refusal"] == must_ask.GENERATE_SAME_TURN)
+    return ("대본 LLM 이 두 질문 없이 generate.run 을 부름 → 임시 DB 에서 loop.run_turn 실실행, 그 뒤 ask.questionnaire 턴으로 "
+            "두 질문을 열고 다음 턴·같은 턴의 generate.run 을 루프의 문(_gate)에 실제로 물음"), fb, held
+
+
 def _act(i: str, name: str, wbs: str, od: int, preds: tuple[str, ...] = (), kind: str = "task") -> dict:
     return {"id": i, "name": name, "kind": kind, "wbs": wbs, "od": od, "tags": [],
             "predecessors": [{"pred": p, "type": "FS", "lag": 0} for p in preds]}
@@ -492,7 +601,7 @@ def _deadline(_cfg: dict) -> Run:
 
 RUNNERS: dict[str, Callable[[dict], Run]] = {
     "H-INFO-01": _info_path, "H-INFO-02": _info_key, "H-INFO-03": _info_limit, "H-EVR-01": _evidence_reuse,
-    "H-ROLE-01": _role, "H-IMP-01": _import, "H-GEN-01": _repair, "H-FLD-01": _photo, "H-DATE-01": _deadline,
+    "H-ROLE-01": _role, "H-IMP-01": _import, "H-SAVE-01": _save, "H-ASK-01": _ask, "H-GEN-01": _repair, "H-FLD-01": _photo, "H-DATE-01": _deadline,
 }
 
 
@@ -511,6 +620,14 @@ def _error(step: WorkflowStep) -> str:
         return str(json.loads(step.output_json or "")["error"])
     except (ValueError, KeyError, TypeError):
         return ""
+
+
+def _draft_submit(step: WorkflowStep) -> bool:
+    try:
+        args = json.loads(step.input_json or "")
+    except ValueError:
+        return False
+    return isinstance(args, dict) and args.get("draft_id") is not None
 
 
 def session_counts(session: Session, steps: list[WorkflowStep],
@@ -532,6 +649,10 @@ def session_counts(session: Session, steps: list[WorkflowStep],
                       "blocked": sum(_error(s) == FIELD_READ_ONLY_MESSAGE for s in steps)},
         "H-IMP-01": {"passed": sum(s.tool == "schedule.import" and s.status == "done" for s in steps),
                      "blocked": sum("import_refused" in signals(s) for s in steps)},
+        "H-SAVE-01": {"passed": sum(s.tool == "out.submit_change" and s.status == "done" and _draft_submit(s) for s in steps),
+                      "blocked": sum("save_refused" in signals(s) for s in steps)},
+        "H-ASK-01": {"passed": sum(s.tool == "generate.run" and s.status == "done" for s in steps),
+                     "blocked": sum("generate_refused" in signals(s) for s in steps)},
         "H-GEN-01": {"passed": generated, "blocked": stopped},
         "H-FLD-01": {"passed": sum(p.reported_progress is not None for p in photos),
                      "blocked": sum(p.response_choice == field.UNREAD for p in photos)},
