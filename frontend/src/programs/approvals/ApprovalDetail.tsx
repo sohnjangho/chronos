@@ -70,6 +70,12 @@ function Notes({ item }: { item: Detail }) {
   );
 }
 
+/** 초안 검토에서 고친 것 한 줄(summary.review_note). */
+function ReviewNote({ item }: { item: Detail }) {
+  const note = asText(asObj(item.summary).review_note);
+  return note ? <p className="apv-muted apv-wrap">{note}</p> : null;
+}
+
 function Numbers({ item, scheduleName }: { item: Detail; scheduleName: string | null }) {
   const s = asObj(item.summary);
   const count = asNum(s.changed_count);
@@ -246,6 +252,7 @@ export default function ApprovalDetail({ item, scheduleName }: Props) {
         ) : (
           <>
             <Numbers item={item} scheduleName={scheduleName} />
+            <ReviewNote item={item} />
             <DiffTable item={item} />
           </>
         )}

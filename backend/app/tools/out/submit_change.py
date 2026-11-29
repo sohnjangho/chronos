@@ -12,8 +12,10 @@ from pydantic import BaseModel, Field, model_validator
 
 from app.agent.ops import Op, OpError, Strict, apply_ops, with_inputs
 from app.agent.proposals import Proposal, ProposalError, propose
+from app.agent.review import Edits, ReviewError, apply_review, edit_counts
+from app.harness.conditions import Condition
 from app.store import approvals
-from app.store.drafts import get_draft
+from app.store.drafts import get_draft, review_of
 from app.store.schedules import NotFound, from_json, load
 from app.store.tables import Approval
 from app.tools.context import ToolContext, ToolError, explained_schedule_errors
@@ -66,8 +68,18 @@ def _from_draft(ctx: ToolContext, args: SubmitIn) -> Proposal:
         raise ToolError(USED_DRAFT_MESSAGE)
     if approvals.pending_for_draft(ctx.session, args.draft_id):
         raise ToolError(WAITING_DRAFT_MESSAGE)
-    after = from_json(draft.schedule_json)
-    return Proposal("first_save", args.title, None, [], after, list(draft.conditions_json), None, args.draft_id, 0)
+    after, conditions = from_json(draft.schedule_json), list(draft.conditions_json)
+    edits = Edits(**review_of(draft)["edits"])
+    drafted = [Condition.from_dict(c) for c in conditions]
+    note = None
+    if (counts := edit_counts(drafted, edits)) != (0, 0):
+        try:
+            applied = apply_review(after, drafted, edits)
+        except ReviewError as e:
+            raise ToolError(e.message) from None
+        after, conditions = applied.schedule, [c.to_dict() for c in applied.conditions]
+        note = f"검토에서 고침: 뺌 {counts[0]} · 못 박음 {counts[1]}"
+    return Proposal("first_save", args.title, None, [], after, conditions, None, args.draft_id, 0, review_note=note)
 
 
 def _from_changes(ctx: ToolContext, args: SubmitIn) -> Proposal:

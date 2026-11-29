@@ -64,6 +64,8 @@ class Proposal:
     rule_json: dict | None = None
     # 낸 사람의 역할. 'field'(현장 관리자)가 낸 것은 승인 수준·force_auto 와 상관없이 늘 승인을 기다린다(리뷰, F4).
     requested_role: str | None = None
+    # 초안 검토에서 고친 것을 알리는 한 줄(승인 요약 summary.review_note). 고침이 없으면 None.
+    review_note: str | None = None
 
 
 @dataclass(frozen=True)
@@ -179,6 +181,10 @@ def _assess(session: Session, p: Proposal) -> tuple[Assessment, list[dict], str]
     return assess(p.before, p.after, p.before_conditions, p.after_conditions, report, mode=mode), changes, mode
 
 
+def _with_note(summary: dict, p: Proposal) -> dict:
+    return {**summary, "review_note": p.review_note} if p.review_note else summary
+
+
 def propose(session: Session, p: Proposal, *, chat_session_id: int | None, requested_by: str,
             emit: Callable[[AgentEvent], None] | None = None, force_auto: bool = False,
             extra_reasons: Sequence[str] = ()) -> ProposalResult:
@@ -190,7 +196,7 @@ def propose(session: Session, p: Proposal, *, chat_session_id: int | None, reque
     reasons = [r for r in REASONS if r in found]
     row = approvals.create(
         session, kind=p.kind, title=p.title, reasons_json=reasons, schedule_id=p.schedule_id, draft_id=p.draft_id,
-        base_version=p.base_version, summary_json=result.summary, diff_json=result.diff, snapshot_json=to_json(p.after),
+        base_version=p.base_version, summary_json=_with_note(result.summary, p), diff_json=result.diff, snapshot_json=to_json(p.after),
         conditions_json=p.after_conditions, changes_json=changes, status="pending",
         request=approvals.last_request(session, chat_session_id), chat_session_id=chat_session_id,
         requested_by=requested_by, requested_kind=p.requested_kind, link_kind=p.link_kind, link_id=p.link_id,

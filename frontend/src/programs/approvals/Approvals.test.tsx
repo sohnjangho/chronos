@@ -410,6 +410,18 @@ describe('승인 요약의 알릴 것', () => {
   });
 });
 
+describe('승인 요약의 검토 고침', () => {
+  test('review_note in the summary is shown under the numbers', () => {
+    render(detail({ summary: { ...SUMMARY, review_note: '검토에서 고침: 뺌 1 · 못 박음 1' } }));
+    expect(screen.getByText('검토에서 고침: 뺌 1 · 못 박음 1')).toBeVisible();
+  });
+
+  test('without review_note nothing is shown', () => {
+    render(detail({}));
+    expect(screen.queryByText(/검토에서 고침/)).toBeNull();
+  });
+});
+
 // 재확인 #14: 예전 방식(판독 없이 지어낸 숫자)의 사진 항목에서 나온 건 — 서버가 blocked 로 알린다. 승인은 막고 거부는 된다.
 describe('반영할 수 없는 건', () => {
   const OLD = '이전 방식으로 만든 판독이라 반영할 수 없습니다 — 사진을 다시 올려 주세요';
