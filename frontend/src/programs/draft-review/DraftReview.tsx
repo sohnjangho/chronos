@@ -4,6 +4,7 @@ import type { ProgramProps } from '../../os/registry';
 import { useWindows } from '../../os/windowStore';
 import Badge from '../../shared/ui/Badge';
 import Button from '../../shared/ui/Button';
+import GanttColumn, { Legend } from './ReviewGantt';
 import ReviewList from './ReviewList';
 import { saveText, type Review, type Row } from './reviewApi';
 import { visibleRows } from './rows';
@@ -133,7 +134,7 @@ interface FootProps {
   onSave(): void;
 }
 
-/** 바닥: open 이면 [처음 초안으로 되돌리기]·[저장 요청], 아니면 「승인함에서 보기」/「간트차트 열기」만. */
+/** 바닥: 왼쪽 간트 범례 · open 이면 [처음 초안으로 되돌리기]·[저장 요청], 아니면 「승인함에서 보기」/「간트차트 열기」만. */
 function Footer({ data, sent, busy, session, onReset, onSave }: FootProps) {
   const e = data.edits;
   const untouched = !e.removed.length && !Object.keys(e.start_pins).length && !Object.keys(e.finish_pins).length;
@@ -141,6 +142,7 @@ function Footer({ data, sent, busy, session, onReset, onSave }: FootProps) {
   const note = sent && data.status === 'open' ? '저장 요청을 보냈습니다 — 확인하는 중' : data.status === 'waiting' ? '승인을 기다리는 초안입니다. 고칠 수 없습니다.' : data.status === 'saved' ? '저장된 초안입니다.' : null;
   return (
     <div className="dr-foot">
+      <Legend />
       {note && (
         <span className="dr-foot-note" role="status">
           {note}
@@ -199,7 +201,7 @@ function Loading({ error, onRetry }: { error: string | null; onRetry(): void }) 
 
 /**
  * 「초안 검토」 창. params: id(초안) · session(그 초안을 만든 대화, 없으면 초안의 대화).
- * 오른쪽 간트 칸(.dr-gantt)은 비워 둔다(Task 10). 저장 요청은 대화창에 정해진 단추 글을 보낸다(질문지·승인함과 같은 길).
+ * 오른쪽은 목록과 같은 줄의 간트(한 세로 스크롤 상자 .dr-main 안에 두 칸). 저장 요청은 대화창에 정해진 단추 글을 보낸다(질문지·승인함과 같은 길).
  */
 export default function DraftReview({ windowId, params }: ProgramProps) {
   const draftId = positiveId(params?.id) ?? 0;
@@ -245,7 +247,7 @@ export default function DraftReview({ windowId, params }: ProgramProps) {
       <Tools query={query} changedOnly={changedOnly} onQuery={setQuery} onChanged={setChangedOnly} />
       <div className="dr-main">
         <ReviewList rows={rows} collapsed={collapsed} readOnly={readOnly} onCollapse={collapse} onToggle={toggle} onPin={review.pin} />
-        <div className="dr-gantt" aria-hidden="true" />
+        <GanttColumn rows={rows} />
       </div>
       <NotesBand data={data} error={error ?? check.notice} />
       {asking && !readOnly && (

@@ -1,5 +1,6 @@
 /* 초안 검토(시안 B). 색·글꼴은 tokens.css 변수만 쓴다.
    넘침 막기: 칸은 min-width:0, 긴 이름은 한 줄 말줄임(title 에 다 있음), 목록·알림 띠는 창 안에서 세로로만 스크롤한다.
+   목록과 간트는 한 스크롤 상자(.dr-main) 안의 두 칸이라 세로 스크롤이 같다. 두 머리줄은 그 상자 위에 붙는다(sticky).
    줄 높이는 간트 줄(ROW_H)·머리줄은 간트 머리(HEADER_H)와 같게 화면 코드가 정한다. 창 본문이 900 미만이면 목록만 보인다. */
 .dr-root {
   container-type: inline-size;
@@ -52,9 +53,9 @@
 .dr-only { display: inline-flex; align-items: center; gap: 6px; flex: none; cursor: pointer; }
 
 /* ── 목록 | 간트 ── */
-.dr-main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 600px) minmax(0, 1fr); }
-.dr-list { min-width: 0; min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--border); }
-.dr-gantt { min-width: 0; min-height: 0; }
+.dr-main { flex: 1; min-height: 0; overflow: hidden auto; display: grid; grid-template-columns: minmax(0, 600px) minmax(0, 1fr); }
+.dr-list { min-width: 0; display: flex; flex-direction: column; border-right: 1px solid var(--border); }
+.dr-gantt { min-width: 0; }
 .dr-hd,
 .dr-row {
   display: grid;
@@ -65,6 +66,9 @@
   box-sizing: border-box;
 }
 .dr-hd {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   flex: none;
   align-items: end;
   padding-bottom: 6px;
@@ -74,7 +78,7 @@
   font-size: var(--fs-12);
   font-weight: 700;
 }
-.dr-list-body { position: relative; flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; }
+.dr-list-body { position: relative; }
 .dr-row { border-bottom: 1px solid var(--border); font-size: var(--fs-13); }
 .dr-row:hover { background: var(--menu-hover-bg); }
 .dr-check { display: flex; align-items: center; justify-content: center; }
@@ -125,6 +129,23 @@
 }
 .dr-grp-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dr-count { flex: none; font-weight: 400; }
+
+/* ── 간트(읽기 전용) — 막대 색은 범례와 같이: 크리티컬 danger · 여유 있음 accent · 고치기 전·뺀 작업 점선(gantt-ghost) ── */
+.dr-chart-hd { position: sticky; top: 0; z-index: 1; box-sizing: border-box; border-bottom: 1px solid var(--border); background: var(--bg-panel-alt); overflow: hidden; }
+.dr-chart .gantt-row-line { stroke: var(--border); }
+.dr-chart .gantt-forecast { fill: var(--accent); fill-opacity: 0.55; stroke: var(--accent-text); stroke-dasharray: none; }
+.dr-chart .gantt-forecast.critical { fill: var(--danger); stroke: var(--danger); }
+.dr-chart .gantt-ms.is-forecast { fill: var(--accent); fill-opacity: 1; stroke: var(--accent-text); }
+.dr-chart .gantt-ms.is-forecast.critical { fill: var(--danger); stroke: var(--danger); }
+.dr-pin { stroke: var(--accent); stroke-width: 2; }
+.dr-pin.is-late { stroke: var(--danger); }
+.dr-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; min-width: 0; color: var(--fg-muted); font-size: var(--fs-12); }
+.dr-legend > span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.dr-key { display: inline-block; box-sizing: border-box; width: 18px; height: 8px; border-radius: 2px; }
+.dr-key.is-critical { background: var(--danger); }
+.dr-key.is-float { background: var(--accent); }
+.dr-key.is-ghost { border: 1.5px dashed var(--fg-muted); }
+.dr-key.is-pin { width: 2px; height: 12px; border-radius: 0; background: var(--accent); }
 
 /* ── 날짜 고르개 ── */
 .dr-pop {
@@ -190,5 +211,6 @@
 @container (max-width: 899px) {
   .dr-main { grid-template-columns: minmax(0, 1fr); }
   .dr-list { border-right: 0; }
-  .dr-gantt { display: none; }
+  .dr-gantt,
+  .dr-legend { display: none; }
 }

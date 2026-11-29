@@ -123,7 +123,10 @@ export default function ReviewList({ rows, collapsed, readOnly, onCollapse, onTo
     const el = body.current;
     const line = e.currentTarget.closest<HTMLElement>('.dr-row');
     const below = (line?.offsetTop ?? 0) + ROW_H;
-    const fitsBelow = !el || below + POP_H <= el.scrollTop + el.clientHeight || below - ROW_H - POP_H < 0;
+    // 세로 스크롤은 목록과 간트가 같이 쓰는 상자(.dr-main)가 한다 — 그 상자에서 보이는 아래 끝(목록 몸통 기준 y).
+    const view = el?.closest<HTMLElement>('.dr-main');
+    const visibleBottom = el && view ? view.getBoundingClientRect().bottom - el.getBoundingClientRect().top : Infinity;
+    const fitsBelow = below + POP_H <= visibleBottom || below - ROW_H - POP_H < 0;
     const left = Math.max(0, Math.min(e.currentTarget.offsetLeft, (el?.clientWidth ?? POP_W) - POP_W - 8));
     const pinned = side === 'start' ? row.start_pin : row.finish_pin;
     const current = side === 'start' ? row.start : row.finish;
