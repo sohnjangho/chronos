@@ -28,7 +28,8 @@ LLM 은 구조와 기간·선후 관계만 낸다. 날짜·여유·조건 통과
 NothingToFix). 바탕 일정은 회차로 세지 않고 가장 나은 초안 후보도 아니다 — 결과는 늘 고친 초안의 새 줄이다(바탕 초안은 그대로 둔다).
 사용자가 검토에서 정한 것은 고정 입력이다: 뺀 작업을 답이 다시 내면 깨진 초안, 요청한 작업(초안에 짝지어 둔 id — 이 방식에서는
 LLM 의 required_map 을 읽지 않는다)이 없어지면 위반(in.required.n), 못 박은 날짜는 보통 조건이라 점검이 그대로 본다(묶음·pin_map
-없음). 못 박은 작업을 없앤 초안(「없는 액티비티를 가리킵니다」)도 요청을 잃은 것으로 순위에서 뒤로 간다.
+없음). 못 박은 작업을 없앤 초안(「없는 액티비티를 가리킵니다」)도 요청을 잃은 것으로 순위에서 뒤로 간다. 바탕 일정 작업의
+제약(가져온 파일의 SNET·FNLT)은 고친 초안의 같은 id 작업이 그대로 지닌다. 새 초안에 남기는 요청 작업의 짝은 그 초안에 있는 id 만이다.
 고침 요청 글 끝에는 뺀 작업(다시 넣지 않는다)과 바탕 일정에 있는 요청한 작업(없애지 않는다)을 id·이름으로 미리 알린다.
 """
 
@@ -155,7 +156,8 @@ class _Scored:
 def _rank(scored: _Scored) -> tuple[int, int, int]:
     """좋은 초안 차례(작을수록 좋다): 잃은 요청 수, 위반 수, 그다음 어긴 양(근무일·대수) 합(잴 수 없는 위반은 0).
     잃은 요청 = 사용자가 직접 청한 것을 잃은 위반: 꼭 넣을 작업이 빠짐 · 못 박은 날짜가 묶였던 작업이 없어짐 · 못 박기 조건이
-    가리키는 작업이 초안에 없음(「없는 액티비티를 가리킵니다」)."""
+    가리키는 작업이 초안에 없음(「없는 액티비티를 가리킵니다」). 마지막 것은 초안을 바탕으로 고칠 때만이 아니라 어느 경로에서든
+    같다 — 조건(start_on·milestone_by)이 가리키는 작업을 없앤 초안은 그 작업을 두고 날짜를 어긴 초안보다 뒤다."""
     ids = {a.id for a in scored.schedule.activities}
     gone = {c.id for c in scored.conditions if c.kind in _PIN_KINDS.values() and c.params.get("activity_id") not in ids}
     violations = scored.report.violations
@@ -171,6 +173,16 @@ class _Base:
     removed: dict[str, str]  # 검토에서 뺀 작업 {id: 이름}
     required: list[dict]  # 요청한 작업 [{item, activity_ids}] — 저장된 차례 그대로, id 는 검토에서 빼지 않은 것만
     kept: dict[str, str]  # 그 가운데 바탕 일정에 있는 작업 {id: 이름} — 일정 순서
+
+    def constrain(self, schedule: Schedule) -> Schedule:
+        """바탕 일정 작업의 제약(가져온 파일의 SNET·FNLT — LLM 이 내지 않는 칸)을 같은 id 의 작업에 그대로 둔다."""
+        constraints = {a.id: a.constraint for a in self.schedule.activities if a.constraint is not None}
+        acts = tuple(replace(a, constraint=constraints[a.id]) if a.id in constraints else a for a in schedule.activities)
+        return replace(schedule, activities=acts)
+
+    def kept_required(self, ids: set[str]) -> list[dict]:
+        """새 초안에 남길 짝 [{item, activity_ids}]: 저장된 차례 그대로, 그 초안에 있는 id 만(보통 생성의 kept_required 와 같은 계약)."""
+        return [{"item": r["item"], "activity_ids": [i for i in r["activity_ids"] if i in ids]} for r in self.required]
 
 
 class _Loop:
@@ -308,6 +320,8 @@ class _Loop:
         schedule = build(self.draft, self.wbs, self.setting)
         if self.fixed is not None:
             schedule = self.fixed.constrain(schedule)
+        if self.base is not None:
+            schedule = self.base.constrain(schedule)
         if self.first_od is None:
             self.first_od = {a.id: a.od for a in schedule.activities if a.kind == "task"}
         count = len(schedule.activities)
@@ -328,7 +342,7 @@ class _Loop:
             missing = missing_required(self.brief.required, required_map, ids)
             kept = kept_required(self.brief.required, required_map, ids)
         else:  # 짝은 바탕 초안의 것 — 이 회차의 required_map 은 읽지 않는다
-            missing, kept = dropped_required(self.base.required, ids), self.base.required
+            missing, kept = dropped_required(self.base.required, ids), self.base.kept_required(ids)
         report = replace(report, violations=[*report.violations, *missing, *lost])  # 빠진 작업·잃은 묶음도 위반으로 센다
         self.record(count, len(report.violations))
         self.card("check")  # 점검을 마친 뒤: 이 회차의 결과가 rounds 에 들어 있다

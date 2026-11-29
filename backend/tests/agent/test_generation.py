@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from datetime import date, timedelta
 
 import httpx
@@ -23,10 +24,11 @@ from app.agent.generation_steps import (
     system_prompt,
 )
 from app.core.cpm import compute
+from app.core.model import Constraint
 from app.domains.loader import levels_prompt, load
 from app.harness.checks import Violation
 from app.store.drafts import get_draft, review_of, set_edits
-from app.store.schedules import run, to_json
+from app.store.schedules import from_json, run, to_json
 from app.store.tables import LlmCall, ScheduleDraft, ScheduleVersion
 from tests.gen_doubles import (
     CRANE_CAP,
@@ -797,6 +799,16 @@ def test_draft_prompts_explain_pin_map():
         assert "'못 박을 날짜'" in line and "번호" in line and "`{n" in line and "text" not in line
 
 
+async def test_condition_pinned_to_a_missing_activity_ranks_as_a_lost_request(ctx, llm, liner):
+    """보통 생성에서도: 못 박기 조건(milestone_by)이 가리키는 작업을 없앤 초안(「없는 액티비티를 가리킵니다」 — 어긴 양 0)이
+    그 작업을 두고 3일 늦은 초안을 제치지 못한다."""
+    by = input_condition("in.milestone_by.A1020", "milestone_by", {"activity_id": "A1020", "date": "2027-04-05"}, "골조 4월 5일까지")
+    script(liner, WBS_OK, sched(23), renamed())
+    r = await gen(ctx, llm, inputs=[by], max_rounds=2)
+    assert not r.ok and [x.violations for x in r.rounds] == [1, 1] and r.conflict == ["in.milestone_by.A1020"]
+    assert "A1020" in {a.id for a in r.schedule.activities} and [v.amount for v in r.report.violations] == [3]
+
+
 # ── 초안을 바탕으로 고침 회차만(base) — 검토 창의 [에이전트에게 맞춰 달라고 하기] ────────────────
 
 FRAME_PIN = {"removed": [], "start_pins": {}, "finish_pins": {"A1020": "2027-04-02"}}  # 골조(04-05 종료)를 04-02 까지로
@@ -944,6 +956,34 @@ async def test_fit_that_lost_a_required_activity_ranks_below_a_late_one(ctx, llm
     r = await fit(ctx, llm, row, max_rounds=2)
     assert not r.ok and [x.violations for x in r.rounds] == [1, 1] and r.conflict == ["in.milestone_by.A1020"]
     assert "A9" in {a.id for a in r.schedule.activities} and r.report.violations[0].amount == 1
+
+
+async def test_fitted_draft_stores_only_the_required_ids_it_has(ctx, llm, liner, session):
+    """새 초안의 짝에는 그 초안에 있는 id 만 남는다(보통 생성과 같은 계약) — 잃은 항목은 짝이 비고 위반은 보고서에 남는다."""
+    row = await reviewed(ctx, llm, liner, session, first=fire_draft(), required=[FIRE])
+    script(liner, sched(18))
+    r = await fit(ctx, llm, row, max_rounds=1)
+    assert not r.ok and r.conflict == ["in.required.1"]
+    new = get_draft(session, r.draft_id)
+    assert review_of(new)["required"] == kept() and review_of(row)["required"] == kept("A9")
+    assert [v["condition_id"] for v in new.report_json["violations"]] == ["in.required.1"]
+
+
+async def test_base_schedule_constraints_stay_on_the_same_activities(ctx, llm, liner, session):
+    """바탕 일정의 작업 제약(가져온 파일의 SNET·FNLT)은 LLM 이 내지 않는 칸이다 — 고친 초안의 같은 id 작업이 그대로 지닌다."""
+    row = await reviewed(ctx, llm, liner, session)
+    snet = Constraint("SNET", date(2027, 3, 8))
+    drafted = from_json(row.schedule_json)
+    acts = tuple(replace(a, constraint=snet) if a.id == "A1010" else a for a in drafted.activities)
+    row.schedule_json = to_json(replace(drafted, activities=acts))
+    session.commit()
+    script(liner, sched(13))
+    r = await fit(ctx, llm, row)
+    assert "A1020 종료가 기한보다 7일 늦습니다." in user_text(liner, 2)  # 바탕 일정은 제약을 넣어 점검했다(03-08 시작)
+    assert {a.id: a.constraint for a in r.schedule.activities} == {"A1000": None, "A1010": snet, "A1020": None, "A1030": None}
+    assert r.ok and run(r.schedule, [c.to_dict() for c in r.conditions]).rows["A1010"].es == date(2027, 3, 8)
+    stored = from_json(get_draft(session, r.draft_id).schedule_json)
+    assert next(a for a in stored.activities if a.id == "A1010").constraint == snet
 
 
 async def test_required_activity_removed_in_review_is_not_asked_back(ctx, llm, liner, session):

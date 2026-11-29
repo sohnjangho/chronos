@@ -59,8 +59,8 @@ class SubmitOut(BaseModel):
 
 def open_draft(ctx: ToolContext, draft_id: int) -> ScheduleDraft:
     """이 대화의 초안이고 아직 저장하지도 승인을 기다리지도 않는 것. 아니면 ToolError.
-    가져온 초안은 만들자마자 승인을 기다리므로 여기서 걸린다 — generate.run(base_draft_id) 의 바탕이 되지 않는다
-    (바탕으로 고치면 LLM 답으로 다시 짓느라 작업에 붙은 파일 날짜 제약 SNET·FNLT 이 사라진다)."""
+    가져온 초안은 만들자마자 승인을 기다려 여기서 걸리지만, 그 승인이 거부되면 다시 열린다 — 그때는 generate.run(base_draft_id)
+    의 바탕도 될 수 있다(고친 초안은 작업에 붙은 파일 날짜 제약 SNET·FNLT 을 같은 id 의 작업에 그대로 지닌다)."""
     try:
         draft = get_draft(ctx.session, draft_id)
     except NotFound:
