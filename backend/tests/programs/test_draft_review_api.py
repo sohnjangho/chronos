@@ -95,7 +95,9 @@ def test_first_view_shows_draft_dates(client, session, admin):
     assert [r["removable"] for r in body["rows"]] == [False, True, True, True, False]
     s = body["summary"]
     assert (s["base_finish"], s["finish"], s["finish_shift"]) == ("2027-03-09", "2027-03-09", 0)
-    assert (s["base_count"], s["count"], s["pinned"], s["unmet"], s["critical"]) == (3, 3, 0, 0, 5)
+    assert (s["base_count"], s["count"], s["pinned"], s["unmet"], s["critical"]) == (5, 5, 0, 0, 5)
+    tasks = sum(a.kind == "task" for a in net().activities)
+    assert s["base_count"] == tasks + 2  # 결과 카드(activity_count)처럼 마일스톤 2개도 센다
     assert body["violations"] == [] and body["notes"] == []
 
 

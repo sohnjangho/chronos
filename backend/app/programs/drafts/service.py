@@ -113,11 +113,10 @@ def _computed(session: Session, row: ScheduleDraft, edits: Edits) -> ReviewOut:
     review = drafts.review_of(row)
     required = {aid for item in review["required"] for aid in item.get("activity_ids", ())}
     rows = _rows(schedule, edits, required, base, after, pins, _late(applied.conditions, report))
-    tasks = [r for r in rows if r.kind == "task"]
     summary = SummaryOut(
         base_finish=base.finish, finish=after.finish,
         finish_shift=WorkCalendar(schedule.calendar).workdays_between(base.finish, after.finish),
-        base_count=len(tasks), count=sum(not r.removed for r in tasks), pinned=len(pins[0]) + len(pins[1]),
+        base_count=len(rows), count=sum(not r.removed for r in rows), pinned=len(pins[0]) + len(pins[1]),
         unmet=sum((r.start_late is not None) + (r.finish_late is not None) for r in rows),
         critical=sum(r.critical for r in rows),
     )

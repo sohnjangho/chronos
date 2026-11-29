@@ -33,7 +33,7 @@ class SummaryOut(BaseModel):
     base_finish: date
     finish: date
     finish_shift: int
-    base_count: int  # 작업(task) 수
+    base_count: int  # 마일스톤을 포함한 모든 액티비티 수(결과 카드의 activity_count 와 같은 셈)
     count: int
     pinned: int
     unmet: int
