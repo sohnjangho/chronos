@@ -4,7 +4,8 @@ import { toolLabel } from '../../shared/toolLabels';
 import type { ChatFile, ChatModel } from './chatApi';
 
 export type Json = Record<string, unknown>;
-export type StepStatus = 'running' | 'done' | 'failed' | 'stopped';
+/** refused: 루프의 문(저장 단추·두 질문)이 실행하지 않은 호출(서버 사건의 refused) — 실패가 아니다. */
+export type StepStatus = 'running' | 'done' | 'failed' | 'stopped' | 'refused';
 
 /** 도구 한 번(tool_start → tool_end). 서버가 보낸 도구 이름 그대로. */
 export interface Step {
@@ -125,7 +126,7 @@ function addCard(a: Agent, event: 'card' | 'questionnaire' | 'approval', data: J
 function endStep(a: Agent, data: Json): Agent {
   const callId = str(data.call_id);
   if (!a.steps.some((s) => s.callId === callId)) return a;
-  const status: StepStatus = data.ok === true ? 'done' : 'failed';
+  const status: StepStatus = data.ok === true ? 'done' : data.refused === true ? 'refused' : 'failed';
   const steps = a.steps.map((s) => (s.callId === callId ? { ...s, status, ms: num(data.ms), error: str(data.error) } : s));
   return { ...a, steps, textOpen: false };
 }
@@ -221,7 +222,7 @@ function applyMessage(t: Thread, role: unknown, c: Json): Thread {
     return c.tool_calls.filter(isObj).reduce((acc, call) => applyEvent(acc, 'tool_start', { call_id: call.id, tool: call.name }), next);
   }
   if (role === 'tool' && c.kind === 'tool_result') {
-    return applyEvent(t, 'tool_end', { call_id: c.tool_call_id, ok: c.ok, ms: null, error: c.ok === true ? null : toolError(c.content) });
+    return applyEvent(t, 'tool_end', { call_id: c.tool_call_id, ok: c.ok, ms: null, error: c.ok === true ? null : toolError(c.content), refused: c.refused });
   }
   if (role === 'event' && typeof c.type === 'string') return applyEvent(t, c.type, c.data);
   return t;

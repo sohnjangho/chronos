@@ -70,6 +70,24 @@ describe('지시서 시험 (실제 사건 모양)', () => {
     expect(screen.getByText('schedule.read')).toBeVisible();
   });
 
+  // 시나리오 고침 1: 문이 실행하지 않은 저장 요청은 「실패」가 아닌 「거절」(빨간 점이 아님).
+  test('a gate-refused step reads 거절, not 실패', async () => {
+    feed([
+      toolStart(1, 'generate.run'),
+      toolEnd(1, 'generate.run', 900),
+      ['tool_start', { run_id: 3, n: 2, call_id: 'c2', tool: 'out.submit_change', program: null, refused: true, arguments: '{}' }],
+      ['tool_end', { run_id: 3, n: 2, call_id: 'c2', tool: 'out.submit_change', ok: false, ms: 0, error: '초안은 [초안 검토]에서…', refused: true }],
+      ['text', { text: '초안을 만들었습니다.' }],
+      ['done', {}],
+    ]);
+    await send('q');
+    const line = screen.getByRole('button', { name: /도구 2개/ });
+    expect(line.querySelector('.ch-dot')).not.toHaveClass('is-failed');
+    await userEvent.click(line);
+    expect(screen.getByText(/^거절/)).toBeVisible();
+    expect(screen.queryByText(/^실패/)).toBeNull();
+  });
+
   test('generation card shows rounds', async () => {
     const rounds = [
       { n: 1, activity_count: 40, violations: 3 },

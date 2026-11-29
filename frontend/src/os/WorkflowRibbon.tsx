@@ -14,6 +14,7 @@ const STEP_ICON: Record<string, string> = {
   done: '✓',
   failed: '!',
   stopped: '■',
+  refused: '–',
 };
 
 /**
@@ -77,6 +78,7 @@ export default function WorkflowRibbon() {
                 {step.status === 'running' ? <span className="os-wf-ribbon-pulse" /> : (STEP_ICON[step.status] ?? '·')}
               </span>
               <span className="os-wf-ribbon-step-text">{`${step.n}. ${step.label}`}</span>
+              {step.status === 'refused' && <span className="os-wf-ribbon-sub">거절</span>}
               {step.tool === 'generate.run' && step.status === 'running' && genStageText && (
                 <span className="os-wf-ribbon-sub">{genStageText}</span>
               )}

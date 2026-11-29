@@ -79,3 +79,22 @@ test('a repeated-failure stop names the tool by its Korean label', () => {
   const err = agent.kind === 'agent' ? agent.parts.find((p) => p.type === 'error') : undefined;
   expect(err?.type === 'error' && err.message).toBe('「공정표 가져오기」 — 같은 요청이 같은 까닭으로 거듭 실패해 멈췄습니다. 까닭: 가져오려면 분야를 정해 주세요.');
 });
+
+// 시나리오 고침 1: 문이 실행하지 않은 호출(tool_end·저장된 tool 메시지의 refused)은 실패가 아닌 「거절」 단계다.
+test('a gate-refused step is refused, live and when the session is reopened', () => {
+  const live = run([
+    ['tool_start', { call_id: 'c1', tool: 'out.submit_change', program: null, refused: true }],
+    ['tool_end', { call_id: 'c1', tool: 'out.submit_change', ok: false, ms: 0, error: '초안은…', refused: true }],
+    ['tool_start', { call_id: 'c2', tool: 'schedule.read' }],
+    ['tool_end', { call_id: 'c2', tool: 'schedule.read', ok: false, ms: 0, error: 'x' }],
+  ]);
+  const agent = live.items.at(-1)!;
+  expect(agent.kind === 'agent' && agent.steps.map((s) => s.status)).toEqual(['refused', 'failed']);
+  const messages = [
+    { id: 1, role: 'user', content: { kind: 'text', text: 'q' }, created_at: 'x' },
+    { id: 2, role: 'assistant', content: { kind: 'tool_calls', text: '', tool_calls: [{ id: 'a', name: 'out.submit_change', arguments: {} }] }, created_at: 'x' },
+    { id: 3, role: 'tool', content: { kind: 'tool_result', tool_call_id: 'a', name: 'out.submit_change', ok: false, content: '{"error":"x"}', refused: true }, created_at: 'x' },
+  ];
+  const reopened = fromDetail({ messages, running: false, pending_retries: [] }).items[1];
+  expect(reopened.kind === 'agent' && reopened.steps.map((s) => s.status)).toEqual(['refused']);
+});

@@ -26,7 +26,8 @@ export interface RibbonStep {
   tool: string;
   label: string;
   program: string | null;
-  status: 'running' | 'done' | 'failed' | 'stopped';
+  /** refused: 루프의 문(저장 단추·두 질문)이 실행하지 않은 호출 — 실패가 아니다(「거절」). */
+  status: 'running' | 'done' | 'failed' | 'stopped' | 'refused';
 }
 
 export interface WorkflowRibbonState {
@@ -291,7 +292,7 @@ function mergeStep(steps: RibbonStep[], nextStep: RibbonStep): RibbonStep[] {
 }
 
 function validStepStatus(raw: unknown): RibbonStep['status'] {
-  return raw === 'done' || raw === 'failed' || raw === 'stopped' ? raw : 'running';
+  return raw === 'done' || raw === 'failed' || raw === 'stopped' || raw === 'refused' ? raw : 'running';
 }
 
 function validRibbonStatus(raw: unknown): WorkflowRibbonState['status'] {
@@ -453,7 +454,8 @@ function handleToolStart(kit: StoreKit, data: Record<string, unknown>) {
   syncTopInset(nextRibbon);
 
   const mode = get().mode;
-  if (mode === 'off') return;
+  // 문이 실행하지 않을 호출(refused)은 창을 열지 않는다 — 도구 프로그램 창도 워크플로우 창도
+  if (mode === 'off' || data.refused === true) return;
   sawToolInTurn = true;
   if (!windowSyncEnabled) return;
 
@@ -519,13 +521,14 @@ function handleToolEnd(kit: StoreKit, data: Record<string, unknown>) {
   if (data.ok === true && typeof data.tool === 'string' && data.tool.startsWith('delay.')) useCurrentSchedule.getState().bumpDelays();
   const stepN = typeof data.n === 'number' ? data.n : null;
   const ok = data.ok !== false;
+  const status: RibbonStep['status'] = ok ? 'done' : data.refused === true ? 'refused' : 'failed';
   set((s) => ({
     workflowTick: s.workflowTick + 1,
     focus: s.focus.active ? { ...s.focus, status: 'done' } : s.focus,
     ribbon: {
       ...s.ribbon,
       steps: s.ribbon.steps.map((st) =>
-        stepN === null || st.n === stepN ? { ...st, status: ok ? 'done' : 'failed' } : st,
+        stepN === null || st.n === stepN ? { ...st, status } : st,
       ),
     },
   }));

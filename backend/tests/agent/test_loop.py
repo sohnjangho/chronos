@@ -1309,6 +1309,56 @@ async def test_submit_draft_is_refused_outside_button_turn(run, session, chat_id
     assert session.scalars(select(WorkflowRun)).one().status == "done"
 
 
+async def test_a_gate_refused_submit_opens_no_window_and_is_refused_not_failed(run, session, chat_id, monkeypatch):
+    """문이 거절한 저장 요청은 창을 열지 않고(tool_start 에 program 없음 · refused) 「거절」 단계로 남는다 — 화면 사건(tool_end ·
+    workflow 단계 · 저장된 tool 메시지)은 refused 를 싣고, 실행 기록(workflow_steps)은 개발 콘솔이 보는 그대로 failed + 문 글."""
+    asked_must(session, chat_id)
+    gen = FakeLiner()
+    script(gen, WBS_OK, SCHED_OK)
+    _gen_client(monkeypatch, gen)
+    llm = ScriptedLlm([
+        calls("generate.run", GEN_ARGS),
+        calls("out.submit_change", {"draft_id": 1, "title": "5층 사무동"}, call_id="call_2"),
+        reply("초안을 만들었습니다. [초안 검토]에서 확인해 주세요."),
+    ])
+    ev = await run(llm, "5층 사무동 일정 만들고 저장까지 해줘")
+    starts = {e.data["tool"]: e.data for e in ev if e.type == "tool_start"}
+    assert starts["out.submit_change"]["program"] is None and starts["out.submit_change"]["refused"] is True
+    assert "refused" not in starts["generate.run"]
+    assert "open_window" not in types(ev)
+    ends = {e.data["tool"]: e.data for e in ev if e.type == "tool_end"}
+    assert (ends["out.submit_change"]["ok"], ends["out.submit_change"]["refused"]) == (False, True)
+    assert "refused" not in ends["generate.run"]
+    last = [e.data for e in ev if e.type == "workflow"][-1]
+    assert last["status"] == "done" and [s["status"] for s in last["steps"]] == ["done", "refused"]
+    tool_messages = [c for role, c in stored(session, chat_id) if role == "tool"]
+    assert [c.get("refused") for c in tool_messages] == [None, True]
+    step = session.scalars(select(WorkflowStep).where(WorkflowStep.tool == "out.submit_change")).one()
+    assert step.status == "failed" and json.loads(step.output_json) == {"error": gates.SAVE_NEEDS_BUTTON}
+
+
+async def test_a_real_tool_failure_is_still_failed_not_refused(run, session, failing_tool):
+    """문이 아닌 실패(도구 오류)는 그대로 실패 — refused 를 싣지 않는다."""
+    ev = await run(ScriptedLlm([calls("stubborn", {"n": 0}), reply("실패했습니다.")]), "해 줘")
+    end = next(e.data for e in ev if e.type == "tool_end")
+    assert end["ok"] is False and "refused" not in end
+    assert [s["status"] for s in [e.data for e in ev if e.type == "workflow"][-1]["steps"]] == ["failed"]
+
+
+async def test_a_gate_refused_generate_stays_refused_when_the_waiting_run_goes_on(run, session, monkeypatch):
+    """질문을 연 턴에 문이 거절한 generate.run 은 — 그 실행을 다음 턴이 이어 가도(기록에서 단계를 다시 읽어도) — 「거절」."""
+    gen = FakeLiner()
+    script(gen, WBS_OK, SCHED_OK)
+    _gen_client(monkeypatch, gen)
+    llm = ScriptedLlm([calls("ask.questionnaire", MUST_ASK), calls("generate.run", GEN_ARGS, call_id="c2"),
+                       reply("두 가지만 확인해 주세요.")])
+    ev = await run(llm, "5층 사무동 일정 만들어 줘")
+    assert next(e.data for e in ev if e.type == "tool_start" and e.data["tool"] == "generate.run")["refused"] is True
+    assert [s["status"] for s in [e.data for e in ev if e.type == "workflow"][-1]["steps"]] == ["done", "refused"]
+    ev = await run(ScriptedLlm([calls("generate.run", GEN_ARGS), reply("초안을 만들었습니다.")]), "카드 질문에 답합니다.")
+    assert [s["status"] for s in [e.data for e in ev if e.type == "workflow"][-1]["steps"]] == ["done", "refused", "done"]
+
+
 async def test_a_saved_skill_with_submit_in_its_steps_does_not_get_past_the_button(run, session, admin_user, chat_id):
     """저장해 둔 스킬의 도구 순서에 submit 이 들어 있어도 같다 — 단추 글이 아닌 턴이면 실행하지 않는다."""
     did = make_draft(session, chat_session_id=chat_id)

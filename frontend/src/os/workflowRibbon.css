@@ -130,6 +130,11 @@
   color: color-mix(in srgb, var(--danger) 25%, var(--on-topbar-fg));
 }
 
+.os-wf-ribbon-node.is-refused {
+  border-color: color-mix(in srgb, var(--warning) 55%, transparent);
+  color: color-mix(in srgb, var(--warning) 25%, var(--on-topbar-fg));
+}
+
 .os-wf-ribbon-node.is-pending {
   border-style: dashed;
   background: transparent;

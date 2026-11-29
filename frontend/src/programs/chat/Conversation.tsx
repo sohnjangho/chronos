@@ -13,8 +13,9 @@ import './thread.css';
 
 type Agent = Extract<Item, { kind: 'agent' }>;
 
+/** 문이 거절한 단계(refused)는 실패가 아니다 — 다른 단계가 모두 끝났으면 경고 모양(is-refused). */
 const stepsState = (steps: Step[]) =>
-  steps.some((s) => s.status === 'running') ? 'running' : steps.some((s) => s.status === 'failed') ? 'failed' : steps.some((s) => s.status === 'stopped') ? 'stopped' : 'done';
+  (['running', 'failed', 'stopped', 'refused'] as const).find((st) => steps.some((s) => s.status === st)) ?? 'done';
 
 /** 도구 단계는 접힌 한 줄 「이름들 · 도구 n개 · n초」. 펼치면 단계마다 이름·서버 도구 이름·시간·오류. */
 function StepsLine({ steps }: { steps: Step[] }) {

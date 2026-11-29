@@ -64,6 +64,13 @@ def save_refusal(button_draft: str | None, name: str, arguments: object) -> str 
     return None if str(arguments["draft_id"]) == button_draft else SAVE_NEEDS_BUTTON
 
 
+def refused_by_gate(tool: str, error: object) -> bool:
+    """기록된 단계(도구 이름 · 오류 글)가 문(save_refusal · generate_refusal)이 실행하지 않은 호출인가 — 개발 콘솔의 신호
+    save_refused · generate_refused 와 같은 판정. 화면은 이 단계를 실패가 아닌 「거절」로 보인다(loop 가 사건에 refused)."""
+    return ((tool == "out.submit_change" and error == SAVE_NEEDS_BUTTON)
+            or (tool == "generate.run" and error in (GENERATE_NEEDS_ASK, GENERATE_SAME_TURN)))
+
+
 def generate_refusal(name: str, arguments: object, *, asked: bool, asked_this_turn: bool, exempt: bool) -> str | None:
     """일정 생성(generate.run)인데 두 질문을 아직 묻지 않았거나(asked 가 False) 이 턴에 방금 물었으면(asked_this_turn)
     실행하지 않을 까닭. exempt(승인 거부 뒤 다시 짜기 턴)이거나 초안을 바탕으로 다시 만드는 호출(base_draft_id)이면 None."""

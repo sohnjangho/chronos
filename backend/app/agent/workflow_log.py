@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.agent import gates
 from app.agent.events import AgentEvent, json_safe
 from app.store.tables import WorkflowRun, WorkflowStep
 from app.tools.registry import ToolResult
@@ -57,7 +58,7 @@ class WorkflowLog:
                 )
                 self._steps = existing
                 self._rows = [
-                    {"n": s.n, "tool": s.tool, "program": s.program, "status": s.status}
+                    {"n": s.n, "tool": s.tool, "program": s.program, "status": _screen_status(s)}
                     for s in existing
                 ]
             else:
@@ -77,10 +78,11 @@ class WorkflowLog:
         self._rows.append({"n": n, "tool": tool, "program": program, "status": "running"})
         return n
 
-    def step_finished(self, n: int, result: ToolResult, stopped: bool = False) -> None:
+    def step_finished(self, n: int, result: ToolResult, stopped: bool = False, refused: bool = False) -> None:
         """단계를 닫는다: done(성공) 또는 failed(output 은 {"error": …}).
 
         stopped 면(도구가 도는 동안 멈춤을 눌렀으면) 성공한 결과도 stopped 로 둔다. 출력은 그대로 저장한다.
+        refused 면(루프의 문이 실행하지 않았으면) 기록은 failed 그대로, 화면에 보낼 단계만 refused(「거절」).
         """
         status = ("stopped" if stopped else "done") if result.ok else "failed"
         output = result.output if result.ok else {"error": result.error}
@@ -88,7 +90,7 @@ class WorkflowLog:
         step.status = status
         step.output_json = json.dumps(json_safe(output), ensure_ascii=False)
         step.ms = result.ms
-        self._rows[n - 1]["status"] = status
+        self._rows[n - 1]["status"] = "refused" if refused and not result.ok else status
 
     def finish(self, status: str, *, tokens: int, cost: float | None) -> None:
         """실행을 닫는다. 아직 running 인 단계는 stopped(멈춤) 또는 failed 로. 실행 줄이 없으면 아무것도 안 한다."""
@@ -110,3 +112,14 @@ class WorkflowLog:
         """workflow 사건: {run_id, status(실행), steps: [{n, tool, program, status}], wait_reason(waiting 일 때 answer|approval)}."""
         return AgentEvent("workflow", {"run_id": self.run_id, "status": self.status, "steps": [dict(r) for r in self._rows],
                                        "wait_reason": self.wait_reason if self.status == "waiting" else None})
+
+
+def _screen_status(step: WorkflowStep) -> str:
+    """기록된 단계의 화면 상태: 문이 실행하지 않은 단계(gates.refused_by_gate)는 refused, 나머지는 기록 그대로."""
+    if step.status != "failed":
+        return step.status
+    try:
+        error = json.loads(step.output_json or "").get("error")
+    except (ValueError, AttributeError):
+        return step.status
+    return "refused" if gates.refused_by_gate(step.tool, error) else step.status

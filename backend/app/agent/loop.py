@@ -222,6 +222,8 @@ class _Turn:
         # 지금 도구를 실행하지 않은 까닭(같은 가져오기·확인 되풀이, 문 — 저장 단추·두 질문, 같은 실패 되풀이)
         self.refused: str | None = None
         self.ran = False  # 지금 도구를 실제로 실행했는가(거절한 호출은 실패 횟수에 넣지 않는다)
+        # 지금 호출을 문(gates)이 거절하는가 — 화면 사건에 refused: 창을 열지 않고 실패가 아닌 「거절」로 보인다
+        self.gated = False
         self.failures: dict[tuple[str, str], tuple[str, int]] = {}  # 이 턴: (도구, 인자) → (마지막 오류, 연달아 같은 오류 수)
         self.guard_refused: set[tuple[str, str]] = set()  # 이 턴에 되풀이 실패로 한 번 거절한 (도구, 인자)
         # 이 턴에 문(gates)이 거절하며 남긴 말 — 같은 문에 걸리는 호출이 또 오면(인자가 달라도) 그 말로 턴을 끝낸다
@@ -367,6 +369,7 @@ class _Turn:
                     if self._call_key(call) in self.guard_refused:  # 거절한 같은 호출이 또 왔다 — 모델을 더 부르지 않는다
                         self.outcome = self._repeat_stopped(call)
                         return
+                    self.gated = gate is not None
                     for event in self.start_tool(call, reply, text):
                         yield event
                     self.refused = self._import_again(call) or self._gate_refused(gate) or self._failing_again(call)
@@ -463,7 +466,9 @@ class _Turn:
         self.trace.attach_run(self.log.run_id)
         self.session.commit()
         start = {"run_id": self.log.run_id, "n": self.step_n, "call_id": call.id, "tool": call.name,
-                 "program": program, "arguments": call.arguments_text}
+                 "program": None if self.gated else program, "arguments": call.arguments_text}
+        if self.gated:  # 문이 실행하지 않을 호출: 그 프로그램 창을 열지 않는다(화면도 refused 면 열지 않는다)
+            start["refused"] = True
         return [self.log.event(), AgentEvent("tool_start", start)]
 
     def end_tool(self, call: _Call) -> list[AgentEvent]:
@@ -496,7 +501,7 @@ class _Turn:
         if self.ran:
             self.note_failure(call, result)
         stopped = result.ok and turns.stop_requested(self.chat_id)  # 도는 동안 멈춤을 눌렀다
-        self.log.step_finished(self.step_n, result, stopped)
+        self.log.step_finished(self.step_n, result, stopped, self.gated)  # 넷째: 문이 거절했는가(refused)
         for event in self.collected:
             chats.add_message(self.session, self.chat_id, "event", _storable({"type": event.type, "data": event.data}))
         self.collected = []
@@ -512,11 +517,12 @@ class _Turn:
                 {"error": json_safe(result.error) or "도구 실행에 실패했습니다.", "reflection": reflection},
                 ensure_ascii=False,
             )
+        refused = {"refused": True} if self.gated else {}  # 문이 실행하지 않았다 — 화면은 실패가 아닌 「거절」
         self.save("tool", {"kind": "tool_result", "tool_call_id": call.id, "name": call.name, "ok": result.ok,
-                           "content": tool_content})
+                           "content": tool_content, **refused})
         self.session.commit()
         end = {"run_id": self.log.run_id, "n": self.step_n, "call_id": call.id, "tool": call.name,
-               "ok": result.ok, "ms": result.ms, "error": json_safe(result.error)}
+               "ok": result.ok, "ms": result.ms, "error": json_safe(result.error), **refused}
         return [AgentEvent("tool_end", end), self.log.event()]
 
     async def _reject_duplicate_questionnaire(self) -> registry.ToolResult:

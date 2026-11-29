@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import { plannedGhostSteps, resolveToolTarget, useAgentView, type RibbonStep } from './agentView';
+import { describe, expect, it, vi } from 'vitest';
+import { plannedGhostSteps, resolveToolTarget, setAgentWindowSync, useAgentView, type RibbonStep } from './agentView';
+import { useWindows } from './windowStore';
 
 const labelOf = (tool: string, program: string | null) => {
   useAgentView.getState().onToolStart({ run_id: 1, n: 1, call_id: 'c1', tool, program, arguments: '{}' });
@@ -90,5 +91,47 @@ describe('import waiting for approval', () => {
     useAgentView.getState().reset();
     useAgentView.getState().onWorkflowEvent({ run_id: 51, status: 'waiting', wait_reason: 'answer', steps: [{ n: 1, tool: 'schedule.import', program: null, status: 'done' }] });
     expect(useAgentView.getState().ribbon.waitReason).toBe('answer');
+  });
+});
+
+// 시나리오 고침 1: 루프의 문(저장 단추·두 질문)이 실행하지 않은 호출(refused)은 창을 열지 않고, 리본에서 실패가 아닌 「거절」이다.
+describe('gate refusals', () => {
+  const submit = { run_id: 60, n: 2, call_id: 'c2', tool: 'out.submit_change', arguments: '{"draft_id":1}' };
+
+  function staged(start: Record<string, unknown>) {
+    const stage = vi.fn(() => 'w1');
+    useWindows.setState({ stageLayout: stage, stageFocus: stage });
+    useAgentView.getState().reset();
+    setAgentWindowSync(true);
+    try {
+      useAgentView.getState().onToolStart(start);
+    } finally {
+      setAgentWindowSync(false);
+    }
+    return stage;
+  }
+
+  it('a refused call opens no window, an ordinary call of the same tool does', () => {
+    expect(staged({ ...submit, program: null, refused: true })).not.toHaveBeenCalled();
+    expect(staged({ ...submit, program: 'approvals' })).toHaveBeenCalledWith('approvals', undefined);
+  });
+
+  it('a refused step ends as refused, not failed — an ordinary failure stays failed', () => {
+    useAgentView.getState().reset();
+    useAgentView.getState().onToolStart({ ...submit, n: 1, call_id: 'c1', tool: 'schedule.read', program: null });
+    useAgentView.getState().onToolStart({ ...submit, program: null, refused: true });
+    useAgentView.getState().onToolEnd({ n: 1, tool: 'schedule.read', ok: false });
+    useAgentView.getState().onToolEnd({ n: 2, tool: 'out.submit_change', ok: false, refused: true });
+    expect(useAgentView.getState().ribbon.steps.map((s) => s.status)).toEqual(['failed', 'refused']);
+  });
+
+  it('a workflow event keeps a refused step as refused', () => {
+    useAgentView.getState().reset();
+    useAgentView.getState().onWorkflowEvent({ run_id: 60, status: 'done', steps: [
+      { n: 1, tool: 'generate.run', program: null, status: 'done' },
+      { n: 2, tool: 'out.submit_change', program: 'approvals', status: 'refused' },
+    ] });
+    expect(useAgentView.getState().ribbon.steps.map((s) => s.status)).toEqual(['done', 'refused']);
+    expect(useAgentView.getState().ribbon.status).toBe('done');
   });
 });

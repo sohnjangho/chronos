@@ -24,6 +24,7 @@
 .ch-dot.is-running { background: var(--accent); }
 .ch-dot.is-failed { background: var(--danger); }
 .ch-dot.is-stopped { background: var(--border-strong); }
+.ch-dot.is-refused { background: var(--warning); }
 .ch-steps {
   display: flex;
   flex-direction: column;
