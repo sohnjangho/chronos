@@ -1,0 +1,131 @@
+"""초안 검토 계산: 저장 전 초안에서 작업을 빼고 시작·종료 날짜를 못 박는다. LLM·DB 를 쓰지 않는 순수 함수다.
+
+- 빼기: 뺀 작업의 선행 P·후행 S 를 `P → S (FS, 0)` 로 잇는다(같은 짝이 이미 있으면 더하지 않는다).
+  그 작업을 가리키던 start_on·milestone_by 조건(겹과 상관없이)도 뺀다.
+- 못 박기: 시작 = start_on, 종료 = milestone_by(입력 겹). edits 의 못 박기 두 칸은 고친 뒤의 전체 상태다
+  (날짜 = 못 박음, None = 풂, 없음 = 초안 그대로). 초안과 달라진 작업만 조건을 바꾼다.
+- 작업의 제약 칸(constraint)은 건드리지 않는다. SNET 은 조립(harness.assemble)이 넣는다.
+"""
+
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
+from datetime import date
+
+from pydantic import BaseModel, ConfigDict
+
+from app.core.model import Relation, Schedule
+from app.harness.conditions import Condition, validate_params
+
+REVIEW_SOURCE = "초안 검토"
+_PIN_KINDS = ("start_on", "milestone_by")  # (시작, 종료)
+
+
+class Edits(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    removed: list[str] = []
+    start_pins: dict[str, date | None] = {}
+    finish_pins: dict[str, date | None] = {}
+
+
+class ReviewError(Exception):
+    """검토 고침을 넣을 수 없다. message 는 사용자에게 그대로 보일 한국어 글."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.message = message
+
+
+@dataclass(frozen=True)
+class Applied:
+    schedule: Schedule
+    conditions: list[Condition]
+    notes: list[str]
+
+
+def draft_pins(conditions: Sequence[Condition]) -> tuple[dict[str, date], dict[str, date]]:
+    """입력 겹의 켜진 start_on / milestone_by 를 {작업 id: 날짜} 로. (시작, 종료)."""
+    start: dict[str, date] = {}
+    finish: dict[str, date] = {}
+    for c in conditions:
+        if c.layer == "input" and c.enabled and c.kind in _PIN_KINDS:
+            side = start if c.kind == "start_on" else finish
+            side[c.params["activity_id"]] = date.fromisoformat(c.params["date"])
+    return start, finish
+
+
+def edit_counts(edits: Edits) -> tuple[int, int]:
+    """(뺀 수, 못 박기를 바꾼 수). 승인 요약 줄에 쓴다."""
+    return len(edits.removed), len(edits.start_pins) + len(edits.finish_pins)
+
+
+def _check(schedule: Schedule, edits: Edits) -> None:
+    kinds = {a.id: a.kind for a in schedule.activities}
+    for aid in [*edits.removed, *edits.start_pins, *edits.finish_pins]:
+        if aid not in kinds:
+            raise ReviewError(f"없는 작업입니다: {aid}")
+    if any(kinds[aid] != "task" for aid in edits.removed):
+        raise ReviewError("시작·종료 마일스톤은 뺄 수 없습니다.")
+    if not any(k == "task" and aid not in edits.removed for aid, k in kinds.items()):
+        raise ReviewError("작업을 모두 뺄 수는 없습니다.")
+    for kind, pins in zip(_PIN_KINDS, (edits.start_pins, edits.finish_pins), strict=True):
+        for aid, day in pins.items():
+            problem = day and validate_params(kind, {"activity_id": aid, "date": day.isoformat()})
+            if problem:
+                raise ReviewError(problem)  # 1900~2199 밖이면 DATE_RANGE_MESSAGE
+
+
+def _points_to(c: Condition, aid: str) -> bool:
+    return c.kind in _PIN_KINDS and c.params.get("activity_id") == aid
+
+
+def _bridged(relations: tuple[Relation, ...], aid: str) -> tuple[Relation, ...]:
+    """aid 에 닿는 관계를 빼고 그 선행마다·후행마다 FS 0 으로 잇는다."""
+    preds = list(dict.fromkeys(r.pred for r in relations if r.succ == aid))
+    succs = list(dict.fromkeys(r.succ for r in relations if r.pred == aid))
+    kept = [r for r in relations if aid not in (r.pred, r.succ)]
+    have = {(r.pred, r.succ) for r in kept}
+    for p in preds:
+        for s in succs:
+            if (p, s) not in have:
+                kept.append(Relation(p, s, "FS", 0))
+                have.add((p, s))
+    return tuple(kept)
+
+
+def _remove(schedule: Schedule, conditions: list[Condition], aid: str,
+            notes: list[str]) -> tuple[Schedule, list[Condition]]:
+    name = next(a.name for a in schedule.activities if a.id == aid)
+    schedule = replace(schedule, activities=tuple(a for a in schedule.activities if a.id != aid),
+                       relations=_bridged(schedule.relations, aid))
+    notes.append(f"「{name}」을 빼고 앞·뒤 작업을 바로 이었습니다.")
+    dropped = sum(_points_to(c, aid) for c in conditions)
+    if dropped:
+        notes.append(f"「{name}」을 가리키던 조건 {dropped}개도 뺐습니다.")
+    return schedule, [c for c in conditions if not _points_to(c, aid)]
+
+
+def _pin(conditions: list[Condition], kind: str, aid: str, name: str, day: date | None) -> list[Condition]:
+    """aid 의 입력 겹 kind 조건을 지우고, 날짜가 있으면 검토 조건 하나를 넣는다."""
+    out = [c for c in conditions if not (c.layer == "input" and c.kind == kind and _points_to(c, aid))]
+    if day is not None:
+        iso = day.isoformat()
+        text = f"{name} {iso} 시작" if kind == "start_on" else f"{name} {iso}까지 끝"
+        out.append(Condition(f"in.{kind}.{aid}", "input", kind, {"activity_id": aid, "date": iso}, text,
+                             REVIEW_SOURCE))
+    return out
+
+
+def apply_review(schedule: Schedule, conditions: Sequence[Condition], edits: Edits) -> Applied:
+    """초안 일정·조건에 검토 고침을 넣은 결과. 넣을 수 없으면 ReviewError."""
+    _check(schedule, edits)
+    out, notes = list(conditions), []
+    drafts = draft_pins(conditions)
+    for aid in dict.fromkeys(edits.removed):
+        schedule, out = _remove(schedule, out, aid, notes)
+    names = {a.id: a.name for a in schedule.activities}
+    for kind, draft, pins in zip(_PIN_KINDS, drafts, (edits.start_pins, edits.finish_pins), strict=True):
+        for aid, day in pins.items():
+            if aid in names and draft.get(aid) != day:
+                out = _pin(out, kind, aid, names[aid], day)
+    return Applied(schedule, out, notes)
