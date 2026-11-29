@@ -54,9 +54,18 @@ def draft_pins(conditions: Sequence[Condition]) -> tuple[dict[str, date], dict[s
     return start, finish
 
 
-def edit_counts(edits: Edits) -> tuple[int, int]:
-    """(뺀 수, 못 박기를 바꾼 수). 승인 요약 줄에 쓴다."""
-    return len(edits.removed), len(edits.start_pins) + len(edits.finish_pins)
+def _changed_pins(conditions: Sequence[Condition], edits: Edits) -> list[tuple[str, str, date | None]]:
+    """초안 못 박기(draft_pins)와 값이 달라진 칸만 (종류, 작업 id, 날짜). 뺀 작업에 붙은 칸은 버린다."""
+    removed = set(edits.removed)
+    return [(kind, aid, day)
+            for kind, draft, pins in zip(_PIN_KINDS, draft_pins(conditions), (edits.start_pins, edits.finish_pins),
+                                         strict=True)
+            for aid, day in pins.items() if aid not in removed and draft.get(aid) != day]
+
+
+def edit_counts(conditions: Sequence[Condition], edits: Edits) -> tuple[int, int]:
+    """(뺀 작업 수, 초안과 달라진 못 박기 칸 수). 승인 요약 줄에 쓴다."""
+    return len(set(edits.removed)), len(_changed_pins(conditions, edits))
 
 
 def _check(schedule: Schedule, edits: Edits) -> None:
@@ -120,12 +129,10 @@ def apply_review(schedule: Schedule, conditions: Sequence[Condition], edits: Edi
     """초안 일정·조건에 검토 고침을 넣은 결과. 넣을 수 없으면 ReviewError."""
     _check(schedule, edits)
     out, notes = list(conditions), []
-    drafts = draft_pins(conditions)
+    changed = _changed_pins(conditions, edits)
     for aid in dict.fromkeys(edits.removed):
         schedule, out = _remove(schedule, out, aid, notes)
     names = {a.id: a.name for a in schedule.activities}
-    for kind, draft, pins in zip(_PIN_KINDS, drafts, (edits.start_pins, edits.finish_pins), strict=True):
-        for aid, day in pins.items():
-            if aid in names and draft.get(aid) != day:
-                out = _pin(out, kind, aid, names[aid], day)
+    for kind, aid, day in changed:
+        out = _pin(out, kind, aid, names[aid], day)
     return Applied(schedule, out, notes)

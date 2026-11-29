@@ -159,4 +159,15 @@ def test_result_computes(s):
 
 def test_edit_counts():
     d = date(2027, 3, 15)
-    assert edit_counts(Edits(removed=["X"], start_pins={"B": d}, finish_pins={"C": None})) == (1, 2)
+    assert edit_counts([], Edits(removed=["X", "X"], start_pins={"B": d}, finish_pins={"C": date(2027, 3, 31)})) == (1, 2)
+
+
+@pytest.mark.parametrize("day, changed", [(date(2027, 3, 15), 0), (date(2027, 3, 22), 1), (None, 1)])
+def test_edit_counts_compares_with_draft_pin(day, changed):
+    cs = [pin("start_on", "B", date(2027, 3, 15))]
+    assert edit_counts(cs, Edits(start_pins={"B": day})) == (0, changed)
+
+
+def test_edit_counts_skips_none_on_unpinned_and_pins_on_removed():
+    assert edit_counts([], Edits(finish_pins={"C": None})) == (0, 0)
+    assert edit_counts([], Edits(removed=["X"], start_pins={"X": date(2027, 3, 15)})) == (1, 0)
