@@ -1482,10 +1482,19 @@ async def test_generate_in_the_turn_that_asked_waits_for_the_answer(run, session
     assert session.scalars(select(WorkflowRun)).one().status == "waiting"
 
 
+def _must_cards(session, chat_id) -> list[dict]:
+    """대화에 저장된 두 질문 카드(event 메시지 card:mini_questions)."""
+    return [c["data"] for role, c in stored(session, chat_id)
+            if role == "event" and c["type"] == "card" and c["data"]["kind"] == "mini_questions"]
+
+
 async def test_a_refused_generate_asked_again_ends_the_turn_with_words_for_the_user(run, session, chat_id, monkeypatch):
-    """거절한 generate.run 을 모델이 또 부르면 — 인자를 바꿔 불러도 — 모델을 더 부르지 않고 턴을 끝낸다(LLM 2번).
-    실패로 끝나지 않고(done), 사용자는 도구 이름·「실패」 없이 사람에게 하는 말(GENERATE_STOPPED)만 본다."""
-    _gen_client(monkeypatch, FakeLiner())
+    """거절한 generate.run 을 모델이 묻지도 않고 또 부르면 — 인자를 바꿔 불러도 — 모델을 더 부르지 않고 턴을 끝낸다(LLM 2번).
+    묻겠다고만 하고 끝나지 않게 루프가 두 질문을 직접 연다(거절된 호출의 분야·정밀도로 ask.questionnaire 를 부른 것과 같다).
+    실패로 끝나지 않고(done), 사용자는 카드와 사람에게 하는 말(GENERATE_STOPPED)만 본다. 답한 다음 턴에는 생성이 돈다."""
+    gen = FakeLiner()
+    script(gen, WBS_OK, SCHED_OK)
+    _gen_client(monkeypatch, gen)
     again = [calls("generate.run", {**GEN_ARGS, "request": f"5층 사무동 {i}"}, call_id=f"c{i}") for i in range(14)]
     llm = ScriptedLlm([*again, reply("안 불림")])
     ev = await run(llm, "5층 사무동 일정 만들어 줘")
@@ -1493,9 +1502,37 @@ async def test_a_refused_generate_asked_again_ends_the_turn_with_words_for_the_u
     assert not any(e.type == "error" for e in ev) and ev[-1].type == "done"
     assert [e.data["text"] for e in ev if e.type == "text"] == [gates.GENERATE_STOPPED]
     assert gates.GENERATE_STOPPED == "일정을 만들기 전에 꼭 넣을 작업과 꼭 지킬 날짜를 먼저 여쭙니다."
+    cards = [e.data for e in ev if e.type == "card"]
+    assert [(c["kind"], c["title"], [q["id"] for q in c["questions"]]) for c in cards] == [
+        ("mini_questions", "일정 만들기 전 확인", ["must_activities", "must_dates"])]
+    assert types(ev).index("card") < types(ev).index("text")  # 카드가 먼저, 말이 끝
+    assert _must_cards(session, chat_id) == cards  # 대화에 저장됐다(다시 열어도 보이고, 다음 턴이 물은 것으로 안다)
     assert stored(session, chat_id)[-1] == ("assistant", {"kind": "text", "text": gates.GENERATE_STOPPED})
-    assert session.query(ScheduleDraft).count() == 0
+    assert session.query(ScheduleDraft).count() == 0 and gen.requests == []
     assert session.scalars(select(WorkflowRun)).one().status == "done"
+    assert [e.data for e in ev if e.type == "workflow"][-1]["status"] == "done"
+
+    ev = await run(ScriptedLlm([calls("generate.run", GEN_ARGS), reply("초안을 만들었습니다.")]), "카드 질문에 답합니다.")
+    assert _tool_ends(ev) == [("generate.run", True)] and session.query(ScheduleDraft).count() == 1
+
+
+@pytest.mark.parametrize("args", [
+    pytest.param({"level": "L3", "request": "5층 사무동"}, id="no_domain"),
+    pytest.param({**GEN_ARGS, "domain": "../farm"}, id="bad_domain"),
+    pytest.param({**GEN_ARGS, "level": "L9"}, id="bad_level"),
+])
+async def test_a_refused_generate_asked_again_ends_with_words_only_when_the_questions_cannot_be_opened(
+        run, session, chat_id, monkeypatch, args):
+    """거절된 generate.run 의 인자로 질문을 열 수 없으면(분야가 없거나 올바르지 않음) 카드 없이 말 한 줄로 끝난다(done)."""
+    _gen_client(monkeypatch, FakeLiner())
+    llm = ScriptedLlm([calls("generate.run", args), calls("generate.run", args, call_id="c2"), reply("안 불림")])
+    ev = await run(llm, "일정 만들어 줘")
+    assert len(llm.requests) == 2 and _tool_ends(ev) == [("generate.run", False)]
+    assert "card" not in types(ev) and _must_cards(session, chat_id) == []
+    assert [e.data["text"] for e in ev if e.type == "text"] == [gates.GENERATE_STOPPED]
+    assert not any(e.type == "error" for e in ev)
+    assert session.scalars(select(WorkflowRun)).one().status == "done"
+    assert session.query(QuestionnaireRecord).count() == 0
 
 
 async def test_generate_asked_again_after_opening_the_questions_ends_the_turn_waiting(run, session, monkeypatch):
@@ -1507,6 +1544,7 @@ async def test_generate_asked_again_after_opening_the_questions_ends_the_turn_wa
     assert len(llm.requests) == 3 and _tool_ends(ev) == [("generate.run", False), ("ask.questionnaire", True)]
     assert [e.data["text"] for e in ev if e.type == "text"] == [gates.GENERATE_STOPPED]
     assert not any(e.type == "error" for e in ev)
+    assert [e.data["title"] for e in ev if e.type == "card"] == ["꼭 지킬 것"]  # 모델이 연 카드 하나뿐 — 루프가 또 열지 않는다
     assert session.scalars(select(WorkflowRun)).one().status == "waiting"
 
 

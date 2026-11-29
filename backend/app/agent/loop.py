@@ -355,6 +355,9 @@ class _Turn:
                         return
                     gate = self._gate(call)
                     if gate is not None and gate[1] in self.gate_stops:  # 문이 거절한 일을 또 청했다 — 모델을 더 부르지 않는다
+                        if gate[0] == must_ask.GENERATE_NEEDS_ASK:  # 물으라고 했는데 묻지 않았다 — 루프가 두 질문을 연다
+                            async for event in self._ask_must(call):
+                                yield event
                         self.answer(gate[1])  # 실패가 아니다: 턴은 그대로 끝나고(done) 사용자는 이 말만 본다
                         yield AgentEvent("text", {"text": gate[1]})
                         return
@@ -621,6 +624,26 @@ class _Turn:
             return None
         self.gate_stops.add(gate[1])
         return gate[0]
+
+    async def _ask_must(self, call: _Call) -> AsyncIterator[AgentEvent]:
+        """두 질문을 낸 적 없이 generate.run 이 거듭 와 턴을 끝낼 때: 묻겠다는 말만 남지 않게 두 질문을 직접 연다 — 거절된
+        호출의 분야·정밀도로 ask.questionnaire(purpose generate, 질문 없음)를 부른 것과 같다(카드가 대화에 저장되고 다음 턴에
+        must_ask.asked 가 참이 된다). 분야가 없거나 올바르지 않아 열지 못하면 아무것도 내지 않는다(말 한 줄로 끝난다)."""
+        args = call.arguments if isinstance(call.arguments, dict) else {}
+        if not isinstance(args.get("domain"), str):
+            return
+        ask = {"purpose": "generate", "title": must_ask.ASK_TITLE, "domain": args["domain"], "level": args.get("level"),
+               "questions": []}
+        self.start(registry.call("ask.questionnaire", ask, self.tool_context()))
+        while (event := await self.waiting()) is not None:
+            yield event
+        result, self.task = self.task.result(), None
+        if not result.ok:
+            self.session.rollback()
+        for event in self.collected:
+            chats.add_message(self.session, self.chat_id, "event", _storable({"type": event.type, "data": event.data}))
+        self.collected = []
+        self.session.commit()
 
     async def _refuse(self, why: str) -> registry.ToolResult:
         return registry.ToolResult(ok=False, output=None, error=why, ms=0)

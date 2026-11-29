@@ -29,6 +29,8 @@ _MUST_IDS = frozenset({MUST_ACTIVITIES, MUST_DATES})
 GENERATE_NEEDS_ASK = ("새 일정을 만들기 전에 ask__questionnaire(purpose \"generate\")로 꼭 넣을 작업·꼭 지킬 날짜를 물어야 합니다. "
                       "이 호출은 실행하지 않았습니다. 지금 묻고 턴을 끝내세요.")
 GENERATE_SAME_TURN = "방금 연 질문에 사용자가 답한 뒤 다음 턴에 생성하세요. 이 호출은 실행하지 않았습니다. 턴을 끝내세요."
+# 모델이 묻지 않고 generate.run 을 거듭 불러 턴이 끝날 때 루프가 직접 여는 두 질문 카드의 제목
+ASK_TITLE = "일정 만들기 전 확인"
 
 
 def with_must(questions: Sequence[Question], prefill: Mapping[str, str] = {}) -> list[Question]:
