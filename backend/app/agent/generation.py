@@ -17,7 +17,9 @@ LLM 은 구조와 기간·선후 관계만 낸다. 날짜·여유·조건 통과
 것을 초안에 저장한다. 짚지 못한 날짜는 조건 없이 가정 줄(「묶지 못함」)로 남긴다.
 묶음은 한 번 지어지면 고정이다: 묶인 작업이 초안에 있는 한 뒤 회차의 pin_map 이 그 날짜를 빼거나 다른 작업을 짚어도 그대로
 둔다(고침이 묶음을 풀거나 옮겨 위반을 없애지 못하게). 묶였던 작업이 초안에서 없어지면 그 회차 pin_map 의 유효한 줄로 새로
-묶고(그 작업이 다음 고정), 그런 줄도 없으면 위반(in.pin.n)으로 센다.
+묶고(그 작업이 다음 고정), 그런 줄도 없으면 위반(in.pin.n)으로 센다. 고침 요청 글에는 지금 고정된 묶음을 알린다.
+가장 나은 초안: 사용자가 직접 청한 것을 잃은 위반(in.required.n · in.pin.n)이 적은 안이 먼저다 — 꼭 넣을 작업이나 못 박은
+날짜를 잃은 초안은 날짜를 며칠 어긴 초안보다 나쁘다. 그 수가 같으면 위반 수, 어긴 양 합, 나중 안 차례다.
 파일에서 가져온 행(fixed, Task 53)이 있으면 WBS 를 청하지 않고 그 행이 전부다: 파일 값이 LLM 답보다 앞서고, LLM 은
 빈 칸만 정한다(가정 출처 「추정」). 빈 칸이 없으면 LLM 을 부르지 않는다. 파일 날짜 제약은 fixed 가 넣는다.
 가져오기는 정밀도와 상관없이 주요 자원을 붙이지 않는다(파일에 없는 자원 맞춤이 파일 날짜를 옮기지 않게).
@@ -87,6 +89,9 @@ STOPPED_REASON = "중단했습니다."
 SHORTENED_SOURCE = "고침"  # 고침 회차가 줄인 기간을 적은 가정 줄의 출처
 PIN_SOURCE = "생성 질문"  # 꼭 지킬 날짜에서 온 못 박기 조건·가정 줄의 출처
 UNBOUND_PIN = "묶지 못함 — 초안 검토에서 직접 못 박아 주세요"
+# 사용자가 직접 청한 것을 잃은 위반의 id 머리(뒤에 항목 번호): 꼭 넣을 작업이 빠짐 · 못 박은 날짜가 묶였던 작업이 없어짐
+MISSING_REQUIRED_ID, LOST_PIN_ID = "in.required.", "in.pin."
+HELD_PINS_HEAD = "못 박을 날짜가 묶인 액티비티(바꾸거나 없앨 수 없다):"
 _PIN_KINDS = {"start": "start_on", "finish": "milestone_by"}  # 못 박을 날짜의 쪽(side) → 조건 종류
 
 
@@ -118,9 +123,15 @@ class GenResult:
     invalid: list[dict] = field(default_factory=list)
 
 
-def _rank(report: CheckReport) -> tuple[int, int]:
-    """좋은 초안 차례: 위반 수, 그다음 어긴 양(근무일·대수) 합(잴 수 없는 위반은 0)."""
-    return len(report.violations), sum(v.amount or 0 for v in report.violations)
+def _lost_request(v: Violation) -> bool:
+    """사용자가 직접 청한 것(꼭 넣을 작업·못 박은 날짜)을 잃은 위반인가."""
+    return v.condition_id.startswith((MISSING_REQUIRED_ID, LOST_PIN_ID))
+
+
+def _rank(report: CheckReport) -> tuple[int, int, int]:
+    """좋은 초안 차례(작을수록 좋다): 잃은 요청 수, 위반 수, 그다음 어긴 양(근무일·대수) 합(잴 수 없는 위반은 0)."""
+    violations = report.violations
+    return sum(map(_lost_request, violations)), len(violations), sum(v.amount or 0 for v in violations)
 
 
 @dataclass(frozen=True)
@@ -219,7 +230,8 @@ class _Loop:
             return await ask(self.llm, messages, SCHEDULE_SCHEMA, self.chat_session_id)
         draft = [a.model_dump() for a in self.draft.activities] if self.draft else None
         resources = [r.model_dump() for r in self.draft.resources] if self.draft and self.draft.resources else None
-        messages = repair_messages(self.pack, self.brief, wbs, draft, self.feedback, resources=resources)
+        feedback = self.feedback + held_note(self.held)
+        messages = repair_messages(self.pack, self.brief, wbs, draft, feedback, resources=resources)
         if self.fixed is not None:  # repair.md 의 「activities 전부」 를 덮는다: '?' 칸 행만
             messages[-1]["content"] += f"\n{REPAIR_NOTE}"
         return await ask(self.llm, messages, REPAIR_SCHEMA, self.chat_session_id)
@@ -274,7 +286,7 @@ class _Loop:
         scored = _Scored(len(self.rounds), schedule, report, fit_warnings(self.brief.level, self.wbs, count), kept,
                          conditions, pin_notes)
         if self.best is None or _rank(report) <= _rank(self.best.report):
-            self.best = scored  # 위반 수가 같으면 어긴 양 합이 작은 안, 그것도 같으면 나중 안
+            self.best = scored  # 잃은 요청 수·위반 수가 같으면 어긴 양 합이 작은 안, 그것도 같으면 나중 안
         self.feedback = self.repair_note(scored, cpm)
         return scored
 
@@ -400,7 +412,7 @@ def missing_required(required: Sequence[str], required_map: Sequence[dict], ids:
     for n, item in enumerate(required, start=1):
         mapped = _mapped(n, required_map)
         if not mapped or not set(mapped) <= ids:
-            out.append(Violation(f"in.required.{n}", f"요청한 작업 「{item}」이 초안에 없습니다.", (), None))
+            out.append(Violation(f"{MISSING_REQUIRED_ID}{n}", f"요청한 작업 「{item}」이 초안에 없습니다.", (), None))
     return out
 
 
@@ -431,8 +443,15 @@ def held_pin_map(pin_map: Sequence[dict], held: Mapping[int, str]) -> list[dict]
 def lost_pins(pins: Sequence[dict], held: Mapping[int, str], pin_map: Sequence[dict], ids: set[str]) -> list[Violation]:
     """앞서 묶였던 날짜 가운데 이 초안에서 묶을 곳이 없는 것: 묶였던 작업이 없어졌고 pin_map 에 유효한 새 줄도 없다.
     한 번도 묶인 적 없는 날짜는 위반이 아니다(가정 줄 「묶지 못함」으로만 남는다)."""
-    return [Violation(f"in.pin.{n}", f"못 박을 날짜 「{pin['text']}」을 묶었던 작업이 초안에서 없어졌습니다.", (), None)
+    return [Violation(f"{LOST_PIN_ID}{n}", f"못 박을 날짜 「{pin['text']}」을 묶었던 작업이 초안에서 없어졌습니다.", (), None)
             for n, pin in enumerate(pins, start=1) if n in held and _pin_target(n, pin_map, ids) is None]
+
+
+def held_note(held: Mapping[int, str]) -> str:
+    """고침 요청 글 끝에 붙일 단락: 지금 고정된 묶음(번호 차례). 묶인 것이 없으면 빈 글."""
+    if not held:
+        return ""
+    return "\n".join(["", HELD_PINS_HEAD, *(f"- {n}번 → {aid}" for n, aid in sorted(held.items()))])
 
 
 def pin_conditions(pins: Sequence[dict], pin_map: Sequence[dict], ids: set[str],
