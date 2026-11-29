@@ -26,15 +26,19 @@ LLM 은 구조와 기간·선후 관계만 낸다. 날짜·여유·조건 통과
 초안을 바탕으로(base — 초안 검토의 「에이전트에게 맞춰 달라고 하기」): 그 초안에 검토 수정(뺀 작업·못 박은 날짜)을 넣은 일정·조건에서
 고침 회차만 돈다. WBS·처음 초안을 청하지 않고, 첫 고침 글은 그 일정을 점검한 위반이다(위반이 없으면 LLM 을 부르지 않는다 —
 NothingToFix). 바탕 일정은 회차로 세지 않고 가장 나은 초안 후보도 아니다 — 결과는 늘 고친 초안의 새 줄이다(바탕 초안은 그대로 둔다).
-사용자가 검토에서 정한 것은 고정 입력이다: 뺀 작업을 답이 다시 내면 깨진 초안, 요청한 작업(초안에 짝지어 둔 id — 이 방식에서는
-LLM 의 required_map 을 읽지 않는다)이 없어지면 위반(in.required.n), 못 박은 날짜는 보통 조건이라 점검이 그대로 본다(묶음·pin_map
+사용자가 검토에서 정한 것은 고정 입력이다: 뺀 작업을 답이 다시 내면 깨진 초안, 요청한 작업(초안에 짝지어 둔 id — 짝이 있는
+항목은 LLM 의 required_map 을 읽지 않는다)이 없어지면 위반(in.required.n), 못 박은 날짜는 보통 조건이라 점검이 그대로 본다(묶음·pin_map
 없음). 못 박은 작업을 없앤 초안(「없는 액티비티를 가리킵니다」)도 요청을 잃은 것으로 순위에서 뒤로 간다. 바탕 일정 작업의
 제약(가져온 파일의 SNET·FNLT)은 고친 초안의 같은 id 작업이 그대로 지닌다. 새 초안에 남기는 요청 작업의 짝은 그 초안에 있는 id 만이다.
 고침 요청 글 끝에는 뺀 작업(다시 넣지 않는다)과 바탕 일정에 있는 요청한 작업(없애지 않는다)을 id·이름으로 미리 알린다.
+처음부터 짝이 없던 요청 작업(생성이 끝내 넣지 못한 것 — 바탕 일정에 짝이 하나도 없고 사용자가 검토에서 뺀 것도 아니다)은 보통
+생성처럼 다룬다: 번호(바탕 초안에 저장된 차례, 1부터)를 붙여 고침 글에 알리고(바탕 일정의 위반에도 넣는다 — 그것만 빠져도 맞출
+것이 있다), 답의 required_map 그 번호 줄의 id 가 고친 초안에 있으면 들어간 것(그 id 를 새 초안에 남긴다), 아니면 위반
+(in.required.n 「초안에 없습니다」)이다. 사용자가 검토에서 모두 뺀 요청 작업은 새 초안의 요청 목록에 남기지 않는다.
 """
 
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from datetime import date
 from typing import Literal
@@ -102,9 +106,11 @@ PIN_SOURCE = "생성 질문"  # 꼭 지킬 날짜에서 온 못 박기 조건·�
 UNBOUND_PIN = "묶지 못함 — 초안 검토에서 직접 못 박아 주세요"
 # 사용자가 직접 청한 것을 잃은 위반의 id 머리(뒤에 항목 번호): 꼭 넣을 작업이 빠짐 · 못 박은 날짜가 묶였던 작업이 없어짐
 MISSING_REQUIRED_ID, LOST_PIN_ID = "in.required.", "in.pin."
+MISSING_REQUIRED = "요청한 작업 「{}」이 초안에 없습니다."  # 꼭 넣을 작업이 빠진 위반의 글(초안 검토 화면도 이 글을 쓴다)
 HELD_PINS_HEAD = "못 박을 날짜가 묶인 액티비티(바꾸거나 없앨 수 없다):"
 REMOVED_HEAD = "검토에서 뺀 작업(다시 넣지 않는다):"
 REQUIRED_HEAD = "요청한 작업(없애지 않는다):"
+UNMATCHED_HEAD = "요청한 작업 가운데 초안에 짝이 없던 것(없으면 액티비티로 넣고, required_map 에 이 번호로 짝짓는다):"
 _PIN_KINDS = {"start": "start_on", "finish": "milestone_by"}  # 못 박을 날짜의 쪽(side) → 조건 종류
 
 
@@ -173,6 +179,7 @@ class _Base:
     removed: dict[str, str]  # 검토에서 뺀 작업 {id: 이름}
     required: list[dict]  # 요청한 작업 [{item, activity_ids}] — 저장된 차례 그대로, id 는 검토에서 빼지 않은 것만
     kept: dict[str, str]  # 그 가운데 바탕 일정에 있는 작업 {id: 이름} — 일정 순서
+    unmatched: frozenset[int] = frozenset()  # 처음부터 짝이 없던 항목의 번호(저장된 차례, 1부터) — LLM 이 새로 짝짓는다
 
     def constrain(self, schedule: Schedule) -> Schedule:
         """바탕 일정 작업의 제약(가져온 파일의 SNET·FNLT — LLM 이 내지 않는 칸)을 같은 id 의 작업에 그대로 둔다."""
@@ -180,9 +187,26 @@ class _Base:
         acts = tuple(replace(a, constraint=constraints[a.id]) if a.id in constraints else a for a in schedule.activities)
         return replace(schedule, activities=acts)
 
-    def kept_required(self, ids: set[str]) -> list[dict]:
-        """새 초안에 남길 짝 [{item, activity_ids}]: 저장된 차례 그대로, 그 초안에 있는 id 만(보통 생성의 kept_required 와 같은 계약)."""
-        return [{"item": r["item"], "activity_ids": [i for i in r["activity_ids"] if i in ids]} for r in self.required]
+    def asked(self) -> dict[int, str]:
+        """처음부터 짝이 없던 항목 {번호: 요청한 글}."""
+        return {n: self.required[n - 1]["item"] for n in sorted(self.unmatched)}
+
+    def missing(self, required_map: Sequence[dict], ids: set[str]) -> list[Violation]:
+        """처음부터 짝이 없던 항목 가운데 이 초안에도 없는 것 — 보통 생성과 같은 규칙(required_map 의 그 번호 줄이 짝지은 id 가
+        모두 초안에 있어야 들어간 것)."""
+        return [v for v in missing_required([r["item"] for r in self.required], required_map, ids)
+                if int(v.condition_id.removeprefix(MISSING_REQUIRED_ID)) in self.unmatched]
+
+    def kept_required(self, ids: set[str], required_map: Sequence[dict] = ()) -> list[dict]:
+        """새 초안에 남길 짝 [{item, activity_ids}]: 저장된 차례 그대로, 그 초안에 있는 id 만(보통 생성의 kept_required 와 같은 계약).
+        처음부터 짝이 없던 항목의 짝은 이 회차 required_map 의 그 번호 줄이다. 사용자가 검토에서 모두 뺀 항목(짝이 비었지만 처음부터
+        없던 것은 아니다)은 남기지 않는다 — 새 초안의 검토·맞춤이 사용자가 뺀 것을 빠진 요청으로 되묻지 않게."""
+        out = []
+        for n, r in enumerate(self.required, start=1):
+            mapped = _mapped(n, required_map) if n in self.unmatched else r["activity_ids"]
+            if n in self.unmatched or r["activity_ids"]:
+                out.append({"item": r["item"], "activity_ids": [i for i in mapped if i in ids]})
+        return out
 
 
 class _Loop:
@@ -220,6 +244,8 @@ class _Loop:
         except ScheduleError:  # 달력 조건이 일할 날을 없앤 경우(점검의 base.calendar 위반)
             cpm = None
         report = check_schedule(schedule, self.conditions)
+        absent = self.base.missing([], {a.id for a in schedule.activities})  # 처음부터 없던 요청 작업도 맞출 것이다
+        report = replace(report, violations=[*report.violations, *absent])
         self.feedback = self.repair_note(report, [], cpm)
         return bool(report.violations)
 
@@ -288,6 +314,7 @@ class _Loop:
         feedback = self.feedback + held_note(self.held)
         if self.base is not None:  # 사용자가 검토에서 정한 것을 미리 알린다
             feedback += listed_note(REMOVED_HEAD, self.base.removed) + listed_note(REQUIRED_HEAD, self.base.kept)
+            feedback += numbered_note(UNMATCHED_HEAD, self.base.asked())
         messages = repair_messages(self.pack, self.brief, wbs, draft, feedback, resources=resources)
         if self.fixed is not None:  # repair.md 의 「activities 전부」 를 덮는다: '?' 칸 행만
             messages[-1]["content"] += f"\n{REPAIR_NOTE}"
@@ -341,8 +368,9 @@ class _Loop:
         if self.base is None:
             missing = missing_required(self.brief.required, required_map, ids)
             kept = kept_required(self.brief.required, required_map, ids)
-        else:  # 짝은 바탕 초안의 것 — 이 회차의 required_map 은 읽지 않는다
-            missing, kept = dropped_required(self.base.required, ids), self.base.kept_required(ids)
+        else:  # 짝은 바탕 초안의 것 — 이 회차의 required_map 은 처음부터 짝이 없던 항목의 번호 줄만 읽는다
+            missing = [*dropped_required(self.base.required, ids), *self.base.missing(required_map, ids)]
+            kept = self.base.kept_required(ids, required_map)
         report = replace(report, violations=[*report.violations, *missing, *lost])  # 빠진 작업·잃은 묶음도 위반으로 센다
         self.record(count, len(report.violations))
         self.card("check")  # 점검을 마친 뒤: 이 회차의 결과가 rounds 에 들어 있다
@@ -481,7 +509,7 @@ def missing_required(required: Sequence[str], required_map: Sequence[dict], ids:
     for n, item in enumerate(required, start=1):
         mapped = _mapped(n, required_map)
         if not mapped or not set(mapped) <= ids:
-            out.append(Violation(f"{MISSING_REQUIRED_ID}{n}", f"요청한 작업 「{item}」이 초안에 없습니다.", (), None))
+            out.append(Violation(f"{MISSING_REQUIRED_ID}{n}", MISSING_REQUIRED.format(item), (), None))
     return out
 
 
@@ -492,9 +520,18 @@ def kept_required(required: Sequence[str], required_map: Sequence[dict], ids: se
             for n, item in enumerate(required, start=1)]
 
 
+def unmatched_required(required: Sequence[dict], removed: Collection[str], ids: Collection[str]) -> list[int]:
+    """요청한 작업 [{item, activity_ids}] 가운데 생성이 끝내 넣지 못한 항목의 번호(저장된 차례, 1부터): 짝지은 id 가 일정(ids —
+    검토 수정을 넣은 것)에 하나도 없고, 사용자가 검토에서 뺀(removed) 것도 아니다. 짝을 사용자가 뺀 항목은 사용자가 정한 것이라
+    세지 않는다. 초안 검토 화면과 초안을 바탕으로 고치는 생성이 같이 쓴다."""
+    return [n for n, r in enumerate(required, start=1)
+            if not any(i in ids or i in removed for i in r.get("activity_ids", ()))]
+
+
 def dropped_required(required: Sequence[dict], ids: set[str]) -> list[Violation]:
     """초안을 바탕으로 고칠 때: 바탕 초안에 짝지어 둔 요청 작업 [{item, activity_ids}] 가운데 고친 초안에서 없어진 것.
-    번호 n 은 저장된 차례(1부터). 짝이 빈 항목(검토에서 뺐거나 처음부터 짝이 없던 것)은 보지 않는다."""
+    번호 n 은 저장된 차례(1부터). 짝이 빈 항목은 보지 않는다(검토에서 뺀 것은 사용자가 정한 것, 처음부터 짝이 없던 것은
+    _Base.missing 이 required_map 으로 본다)."""
     return [Violation(f"{MISSING_REQUIRED_ID}{n}", f"요청한 작업 「{r['item']}」이 초안에서 없어졌습니다.", (), None)
             for n, r in enumerate(required, start=1) if r["activity_ids"] and not set(r["activity_ids"]) <= ids]
 
@@ -528,6 +565,13 @@ def held_note(held: Mapping[int, str]) -> str:
     if not held:
         return ""
     return "\n".join(["", HELD_PINS_HEAD, *(f"- {n}번 → {aid}" for n, aid in sorted(held.items()))])
+
+
+def numbered_note(head: str, items: Mapping[int, str]) -> str:
+    """고침 요청 글 끝에 붙일 단락: head 아래 항목 {번호: 글} 을 번호 차례로 한 줄씩. 없으면 빈 글."""
+    if not items:
+        return ""
+    return "\n".join(["", head, *(f"- {n}번 {item}" for n, item in sorted(items.items()))])
 
 
 def listed_note(head: str, activities: Mapping[str, str]) -> str:
@@ -680,8 +724,10 @@ async def _from_base(ctx: ToolContext, llm: LlmClient, row: ScheduleDraft, reque
     applied = apply_review(drafted, read_conditions(row.conditions_json)[0], edits)
     schedule, conditions = applied.schedule, applied.conditions
     removed = {a.id: a.name for a in drafted.activities if a.id in edits.removed}
-    required = [{"item": r["item"], "activity_ids": [i for i in r.get("activity_ids", ()) if i not in removed]}
-                for r in review["required"]]
+    unmatched = frozenset(unmatched_required(review["required"], removed, {a.id for a in schedule.activities}))
+    required = [{"item": r["item"],
+                 "activity_ids": [] if n in unmatched else [i for i in r.get("activity_ids", ()) if i not in removed]}
+                for n, r in enumerate(review["required"], start=1)]
     pack = resolve_pack(row.domain)
     s = replace(setting(pack, row.level, schedule.start, condition_tags(conditions), conditions=conditions),
                 calendar=schedule.calendar, resources=schedule.resources)
@@ -690,7 +736,7 @@ async def _from_base(ctx: ToolContext, llm: LlmClient, row: ScheduleDraft, reque
     brief = Brief(row.level, request, [], noted, effective, list(s.known_tags))
     living = {i for r in required for i in r["activity_ids"]}
     kept = {a.id: a.name for a in schedule.activities if a.id in living}
-    loop = _Loop(ctx, llm, pack, brief, s, conditions, [], base=_Base(schedule, removed, required, kept))
+    loop = _Loop(ctx, llm, pack, brief, s, conditions, [], base=_Base(schedule, removed, required, kept, unmatched))
     if not loop.start():
         raise NothingToFix
     return await _run(loop, noted, max_rounds)

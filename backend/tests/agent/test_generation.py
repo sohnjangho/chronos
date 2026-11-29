@@ -7,6 +7,8 @@ import pytest
 from sqlalchemy import func, select
 
 from app.agent.generation import (
+    REQUIRED_HEAD,
+    UNMATCHED_HEAD,
     GenRound,
     NothingToFix,
     generate,
@@ -15,6 +17,7 @@ from app.agent.generation import (
     lost_pins,
     missing_required,
     pin_conditions,
+    unmatched_required,
 )
 from app.agent.generation_steps import (
     DATE_RULE,
@@ -987,12 +990,104 @@ async def test_base_schedule_constraints_stay_on_the_same_activities(ctx, llm, l
 
 
 async def test_required_activity_removed_in_review_is_not_asked_back(ctx, llm, liner, session):
-    """사용자가 검토에서 뺀 요청 작업은 지키라고 하지 않는다 — 새 초안의 짝에는 남은 id 만(여기서는 없음)."""
+    """사용자가 검토에서 뺀 요청 작업은 지키라고 하지 않는다 — 고침 글에 「초안에 없습니다」도 번호 단락도 없고, 새 초안의
+    요청 목록에도 남기지 않는다(새 초안의 검토·맞춤이 사용자가 뺀 것을 빠진 요청으로 되묻지 않게)."""
     row = await reviewed(ctx, llm, liner, session, first=fire_draft(), edits=FRAME_PIN | {"removed": ["A9"]}, required=[FIRE])
     script(liner, sched(18))
     r = await fit(ctx, llm, row)
     assert r.ok and [x.violations for x in r.rounds] == [0]
-    assert review_of(get_draft(session, r.draft_id))["required"] == kept()
+    assert MISSING_FIRE not in user_text(liner, 2) and UNMATCHED_HEAD not in user_text(liner, 2)
+    assert review_of(get_draft(session, r.draft_id))["required"] == []
+
+
+async def test_only_a_required_item_removed_in_review_is_nothing_to_fix(ctx, llm, liner, session):
+    """다른 위반 없이 사용자가 요청 작업만 뺀 초안은 맞출 것이 없다 — LLM 을 부르지 않는다."""
+    row = await reviewed(ctx, llm, liner, session, first=fire_draft(), edits={"removed": ["A9"]}, required=[FIRE])
+    with pytest.raises(NothingToFix):
+        await fit(ctx, llm, row)
+    assert len(liner.requests) == 2
+
+
+# 바탕 방식에서도 처음부터 짝이 없던 요청 작업(생성이 끝내 넣지 못한 것)은 보통 생성처럼 다룬다: 고침 글에 번호로 싣고,
+# 답의 required_map 그 번호 줄을 읽어 그 id 가 초안에 있는지 코드가 본다.
+
+ASK_FIRE = f"{UNMATCHED_HEAD}\n- 1번 소방 완공검사"
+
+
+async def never_matched(ctx, llm, liner, session, edits: dict | None = None, first: dict | None = None,
+                        required: tuple[str, ...] = (FIRE,)) -> ScheduleDraft:
+    """요청한 작업(소방 완공검사)을 끝내 넣지 못한 초안 — 그 항목의 짝이 비어 있다(LLM 요청 2번)."""
+    row = await reviewed(ctx, llm, liner, session, first=first or sched() | {"required_map": []}, edits=edits or {},
+                         max_rounds=1, required=list(required))
+    assert [v["message"] for v in row.report_json["violations"]] == [MISSING_FIRE]
+    return row
+
+
+async def test_never_matched_required_item_is_asked_for_in_the_first_repair(ctx, llm, liner, session):
+    """다른 위반이 없어도 맞출 것이 있다(NothingToFix 가 아니다): 첫 고침 글이 그 작업을 위반 줄과 번호 단락으로 알리고,
+    넣고 그 번호로 짝지은 답이면 위반이 풀려 그 id 가 새 초안에 남는다."""
+    row = await never_matched(ctx, llm, liner, session)
+    assert review_of(row)["required"] == kept()
+    script(liner, with_fire(fire_map("A9")))
+    r = await fit(ctx, llm, row)
+    text = user_text(liner, 2)
+    assert f"- [in.required.1] {MISSING_FIRE}" in text and text.endswith(ASK_FIRE)
+    assert "반드시 포함할 작업:\n(없음)" in text  # 일감 글의 목록이 아니라 고침 글의 번호 단락으로 알린다
+    assert r.ok and r.rounds == [GenRound(1, 5, 0)] and r.conflict == [] and len(liner.requests) == 3
+    new = get_draft(session, r.draft_id)
+    assert review_of(new)["required"] == kept("A9") and new.report_json["violations"] == []
+
+
+async def test_never_matched_required_item_left_out_again_stays_a_violation(ctx, llm, liner, session):
+    """넣지 않은 답·없는 id 를 짝지은 답은 위반(in.required.n, 「초안에 없습니다」)으로 남는다 — 새 초안은 ok 가 아니다."""
+    row = await never_matched(ctx, llm, liner, session)
+    script(liner, sched(), sched() | {"required_map": fire_map("Z1")}, sched())
+    r = await fit(ctx, llm, row)
+    assert not r.ok and [x.violations for x in r.rounds] == [1, 1] and len(liner.requests) == 4  # 같은 위반 두 번 → 멈춤
+    assert r.conflict == ["in.required.1"] and r.report.violations == [Violation("in.required.1", MISSING_FIRE, (), None)]
+    assert f"- [in.required.1] {MISSING_FIRE}" in user_text(liner, 3) and user_text(liner, 3).endswith(ASK_FIRE)
+    new = get_draft(session, r.draft_id)
+    assert review_of(new)["required"] == kept()  # 짝은 여전히 비어 있다 — 다음 검토·맞춤이 다시 알린다
+    assert [v["condition_id"] for v in new.report_json["violations"]] == ["in.required.1"]
+
+
+async def test_never_matched_item_keeps_its_stored_number_and_matched_items_stay_code_only(ctx, llm, liner, session):
+    """번호는 저장된 차례 그대로(둘째 항목은 2번). 짝이 있던 항목(1번)은 여전히 코드만 본다 — 답의 required_map 1번 줄은 읽지 않는다."""
+    first = sched() | {"required_map": fire_map("A1020")}  # 1번 「골조」는 A1020, 2번 「소방 완공검사」는 짝 없음
+    row = await never_matched(ctx, llm, liner, session, first=first, required=("골조", FIRE))
+    assert [v["condition_id"] for v in row.report_json["violations"]] == ["in.required.2"]
+    script(liner, with_fire([*fire_map("Z1"), *fire_map("A9", n=2)]))
+    r = await fit(ctx, llm, row)
+    text = user_text(liner, 2)
+    assert f"- [in.required.2] {MISSING_FIRE}" in text and "in.required.1" not in text
+    assert text.endswith(f"{REQUIRED_HEAD}\n- A1020 1층 골조\n{UNMATCHED_HEAD}\n- 2번 소방 완공검사")
+    assert r.ok and review_of(get_draft(session, r.draft_id))["required"] == [
+        {"item": "골조", "activity_ids": ["A1020"]}, {"item": FIRE, "activity_ids": ["A9"]}]
+
+
+async def test_fit_that_left_out_a_never_matched_item_ranks_below_a_late_one(ctx, llm, liner, session):
+    """요청한 작업을 넣고 1일 늦은 초안이, 그 작업 없이 날짜만 맞춘 초안보다 낫다(잃은 요청으로 센다)."""
+    row = await never_matched(ctx, llm, liner, session, edits=FRAME_PIN)
+    script(liner, fire_draft(19), sched(18))
+    r = await fit(ctx, llm, row, max_rounds=2)
+    assert f"- [in.required.1] {MISSING_FIRE}" in user_text(liner, 2) and LATE_PIN in user_text(liner, 2)
+    assert not r.ok and [x.violations for x in r.rounds] == [1, 1] and r.conflict == ["in.milestone_by.A1020"]
+    assert review_of(get_draft(session, r.draft_id))["required"] == kept("A9")
+
+
+def test_repair_prompt_explains_the_unmatched_paragraph():
+    """고침 글 끝 단락(처음부터 짝이 없던 요청 작업)의 번호가 required_map 에 적을 번호라는 것을 고침 지시문이 알린다."""
+    head = UNMATCHED_HEAD.split("(")[0]
+    line = next((x for x in system_prompt("repair", load("construction")).splitlines() if head in x), "")
+    assert "required_map" in line and "번호" in line
+
+
+def test_unmatched_required_numbers():
+    """짝이 일정에 하나도 없고 검토에서 뺀 것도 아닌 항목의 번호(저장된 차례, 1부터)."""
+    required = [{"item": "가", "activity_ids": ["A"]}, {"item": "나", "activity_ids": []}, {"item": "다", "activity_ids": ["X"]},
+                {"item": "라", "activity_ids": ["Z"]}, {"item": "마"}, {"item": "바", "activity_ids": ["X", "A"]}]
+    assert unmatched_required(required, removed={"X"}, ids={"A", "B"}) == [2, 4, 5]
+    assert unmatched_required([], removed=set(), ids={"A"}) == []
 
 
 async def test_fit_that_deleted_a_pinned_activity_ranks_below_a_late_one(ctx, llm, liner, session):
