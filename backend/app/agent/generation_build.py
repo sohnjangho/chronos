@@ -380,3 +380,18 @@ def build(draft: DraftReply, nodes: Sequence[WbsIn], s: Setting) -> Schedule:
         relations=tuple(relations),
         resources=tuple(res_map.values()),
     )
+
+
+def as_draft(schedule: Schedule) -> DraftReply:
+    """일정 → 초안(LLM 이 내는 꼴: 액티비티·선후 관계·자원). build 의 거꾸로 — 이미 있는 일정을 고침 회차의 바탕으로 줄 때 쓴다."""
+    preds: dict[str, list[PredIn]] = {a.id: [] for a in schedule.activities}
+    for r in schedule.relations:
+        preds[r.succ].append(PredIn(pred=r.pred, type=r.type, lag=r.lag))
+    return DraftReply(
+        resources=[ResourceIn(id=r.id, name=r.name, unit=r.unit, capacity=r.capacity) for r in schedule.resources],
+        activities=[
+            ActIn(id=a.id, name=a.name, kind=a.kind, wbs=a.wbs, od=a.od, tags=list(a.tags),
+                  resources=list(a.resources), predecessors=preds[a.id])
+            for a in schedule.activities
+        ],
+    )

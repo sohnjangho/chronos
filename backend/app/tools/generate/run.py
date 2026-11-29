@@ -3,6 +3,8 @@
 초안은 schedule_drafts 에만 넣는다(그래서 mutates). 일정 저장(첫 버전)은 승인 뒤에 한다.
 끝나면 결과 카드 `AgentEvent("card", {"kind": "generation_result", …})` 를 한 번 낸다.
 초안을 하나도 못 만들었으면(멈춤은 빼고) 카드를 낸 뒤 ToolError 로 끝난다 — 워크플로우 단계가 실패로 남는다.
+base_draft_id(초안 검토의 「에이전트에게 맞춰 달라고 하기」)를 주면 이 대화의 그 초안(아직 저장을 요청하지 않은 것)에 검토 수정을 넣은
+일정에서 고침 회차만 돌아 새 초안을 만든다 — 분야·정밀도·조건·가정은 그 초안의 것이고 모델이 넘긴 것은 쓰지 않는다.
 """
 
 from datetime import date
@@ -12,7 +14,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 import app.tools.generate as package
 from app.agent.events import AgentEvent
-from app.agent.generation import GenResult, generate
+from app.agent.generation import GenResult, NothingToFix, generate
+from app.agent.review import ReviewError
 from app.core.cpm import ScheduleError
 from app.domains.loader import UnknownDomain
 from app.harness.conditions import Condition, ConditionFormatError, validate_params
@@ -20,7 +23,10 @@ from app.store import settings as settings_store
 from app.store.drafts import violation_json
 from app.store.schedules import run as run_schedule
 from app.tools.context import ToolContext, ToolError
+from app.tools.out.submit_change import open_draft
 from app.tools.registry import tool
+
+NOTHING_TO_FIX = "맞출 것이 없습니다 — 지킬 수 없는 날짜나 남은 위반이 없습니다."
 
 
 class FactIn(BaseModel):
@@ -59,6 +65,11 @@ class RunIn(BaseModel):
         default_factory=list, max_length=30,
         description="generate.extract_conditions 의 pending_pins(특정 작업에 못 박을 날짜 {text, side, date}) — "
                     "초안의 해당 작업에 묶어 그 날짜로 계산·점검한다",
+    )
+    base_draft_id: int | None = Field(
+        default=None,
+        description="바탕 초안(이 대화의 저장 전 초안). 주면 그 초안에 검토 수정(뺀 작업·못 박은 날짜)을 넣은 일정에서 "
+                    "지킬 수 없는 날짜·남은 위반만 고쳐 새 초안을 만든다 — 분야·정밀도·조건은 그 초안의 것을 쓴다",
     )
 
 
@@ -162,13 +173,15 @@ def result_card(out: RunOut, *, reviewable: bool = False) -> AgentEvent:
     "위반이면 고쳐 다시(최대 5회, 같은 위반이 두 회차 이어지면 멈춘다). 입력은 generate.extract_conditions 의 결과(facts·conditions·assumptions·required, pending_pins 는 pins 로). "
     "단계마다 생성 카드가 대화에 보인다. 초안은 저장 전 상태(draft_id)이고, 일정 저장은 승인 뒤에 한다. "
     "한도까지 못 맞추거나 LLM 호출이 중간에 실패하면 ok=false 와 그때까지 가장 나은 안, 부딪히는 조건(conflict)을 준다. "
-    "ok 는 자동 점검한 조건만의 결과입니다. uncheckable 의 조건은 점검하지 않았으니 통과로 말하지 마세요.",
+    "ok 는 자동 점검한 조건만의 결과입니다. uncheckable 의 조건은 점검하지 않았으니 통과로 말하지 마세요. "
+    "base_draft_id 를 주면 새로 만들지 않고 그 초안(검토 수정 포함)을 바탕으로 고치기만 해 새 초안을 낸다.",
     mutates=True,
 )
 async def run(args: RunIn, ctx: ToolContext) -> RunOut:
     ctx.require_editor()  # 현장 관리자는 새 일정을 만들 수 없다(F4) — LLM 을 부르기 전에
-    inputs = _inputs(args.conditions)
-    pins = _pins(args.pins)
+    base = open_draft(ctx, args.base_draft_id) if args.base_draft_id is not None else None
+    # 바탕 초안이 있으면 조건·못 박을 날짜는 그 초안의 것 — 모델이 넘긴 것은 읽지 않는다
+    inputs, pins = ([], []) if base is not None else (_inputs(args.conditions), _pins(args.pins))
     max_rounds = int(settings_store.get_agent_config(ctx.session)["max_check_retries"]) if ctx.session is not None else 5
     try:
         result = await generate(
@@ -183,9 +196,14 @@ async def run(args: RunIn, ctx: ToolContext) -> RunOut:
             max_rounds=max_rounds,
             required=args.required,
             pins=pins,
+            base=base,
         )
     except UnknownDomain:
         raise ToolError(f"올바르지 않은 분야입니다: {args.domain}") from None
+    except NothingToFix:
+        raise ToolError(NOTHING_TO_FIX) from None
+    except ReviewError as e:
+        raise ToolError(e.message) from None
     out = _out(result)
     ctx.emit(result_card(out, reviewable=out.draft_id is not None))  # 초안이 있을 때만 검토 단추
     if result.draft_id is None and not ctx.stop_requested():  # 초안이 하나도 없다 — 워크플로우에 실패로 남긴다

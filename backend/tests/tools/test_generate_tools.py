@@ -1,14 +1,22 @@
 import dataclasses
 import json
+from datetime import UTC, datetime
 
 import httpx
 import pytest
 
 import app.tools.generate as generate_tools
 from app.llm.client import LlmClient
-from app.store.drafts import get_draft, review_of
+from app.store import approvals, chats
+from app.store.drafts import get_draft, review_of, set_edits
 from app.store.tables import ScheduleDraft
 from app.tools.generate.extract_conditions import EXTRACT_SCHEMA
+from app.tools.out.submit_change import (
+    NO_DRAFT_MESSAGE,
+    OTHER_CHAT_DRAFT_MESSAGE,
+    USED_DRAFT_MESSAGE,
+    WAITING_DRAFT_MESSAGE,
+)
 from app.tools.registry import call, list_tools
 from tests.gen_doubles import (
     FINISH,
@@ -545,3 +553,98 @@ async def test_extract_output_feeds_run(ctx, liner):
     args = run_args(conditions=first.output["conditions"], facts=first.output["facts"])
     r = await call("generate.run", args, ctx)
     assert r.ok and r.output["ok"] and r.output["finish"] == FINISH
+
+
+# ── generate.run(base_draft_id): 초안을 바탕으로 고침 회차만 — 검토 창의 [에이전트에게 맞춰 달라고 하기] ──
+
+FRAME_PIN = {"removed": [], "start_pins": {}, "finish_pins": {"A1020": "2027-04-02"}}  # 골조(04-05 종료)를 04-02 까지로
+NOTHING_TO_FIX = "맞출 것이 없습니다 — 지킬 수 없는 날짜나 남은 위반이 없습니다."
+
+
+@pytest.fixture
+def cx(ctx, session):
+    """대화가 있는 문맥(초안은 그 대화의 것이 된다)."""
+    return dataclasses.replace(ctx, chat_session_id=chats.create_chat(session, user_id=ctx.user.id).id)
+
+
+async def base_draft(cx, liner, session, edits: dict = FRAME_PIN) -> int:
+    """이 대화의 바탕 초안(LLM 요청 2번)에 검토 수정을 둔다."""
+    script(liner, WBS_OK, SCHED_OK)
+    did = (await call("generate.run", run_args(conditions=[]), cx)).output["draft_id"]
+    set_edits(session, get_draft(session, did), edits)
+    return did
+
+
+async def test_run_from_a_base_draft_repairs_it_and_ignores_the_models_other_inputs(cx, liner, session, events):
+    """base_draft_id: 분야·정밀도는 그 초안의 것이고 모델이 넘긴 conditions·required·pins 는 쓰지 않는다(읽지도 않는다)."""
+    did = await base_draft(cx, liner, session)
+    script(liner, sched(18))
+    args = {"domain": "software", "level": "L1", "request": "맞춰 줘", "base_draft_id": did, "conditions": [{"id": "x"}],
+            "required": ["없는 작업"], "pins": [{"text": "x", "side": "finish", "date": "9999-01-01"}],
+            "facts": [{"label": "착공일", "value": "2030-01-01", "source": "프롬프트"}]}
+    r = await call("generate.run", args, cx)
+    assert r.ok, r.error
+    out = r.output
+    assert out["ok"] and out["draft_id"] != did and len(liner.requests) == 3 and out["violations"] == []
+    assert out["rounds"] == [{"n": 1, "activity_count": 4, "violations": 0}] and out["finish"] == "2027-04-02"
+    new = get_draft(session, out["draft_id"])
+    assert (new.domain, new.level, new.chat_session_id) == ("construction", "L3", cx.chat_session_id)
+    assert review_of(new) == {"required": [], "edits": {}}
+    card = events[-1].data
+    assert (card["kind"], card["draft_id"], card["reviewable"]) == ("generation_result", out["draft_id"], True)
+    assert review_of(get_draft(session, did))["edits"] == FRAME_PIN  # 바탕 초안은 그대로(아직 open)
+
+
+async def test_run_from_a_base_draft_with_nothing_to_fix_calls_no_llm(cx, liner, session, events):
+    did = await base_draft(cx, liner, session, edits={})
+    cards = len(events)
+    r = await call("generate.run", {**run_args(), "base_draft_id": did}, cx)
+    assert not r.ok and r.error == NOTHING_TO_FIX
+    assert len(liner.requests) == 2 and session.query(ScheduleDraft).count() == 1 and len(events) == cards
+
+
+def _used(session, did: int) -> None:
+    get_draft(session, did).used_at = datetime.now(UTC)
+
+
+def _waiting(session, did: int) -> None:
+    approvals.create(session, kind="first_save", title="사무동", reasons_json=["first_save"], schedule_id=None,
+                     draft_id=did, base_version=0, summary_json={}, diff_json=[], snapshot_json={}, conditions_json=[],
+                     changes_json=[], status="pending", request="사무동", chat_session_id=None,
+                     requested_by="에이전트", requested_kind="agent")
+
+
+def _other_chat(session, did: int) -> None:
+    get_draft(session, did).chat_session_id = chats.create_chat(session, user_id=1).id
+
+
+@pytest.mark.parametrize(("close", "message"), [
+    (_used, USED_DRAFT_MESSAGE), (_waiting, WAITING_DRAFT_MESSAGE), (_other_chat, OTHER_CHAT_DRAFT_MESSAGE),
+], ids=["used", "waiting", "other_chat"])
+async def test_run_refuses_a_base_draft_that_is_not_this_chats_open_draft(cx, liner, session, close, message):
+    """저장했거나 승인을 기다리거나 다른 대화의 초안은 바탕으로 쓰지 않는다 — out.submit_change 와 같은 글, LLM 은 부르지 않는다."""
+    did = await base_draft(cx, liner, session)
+    close(session, did)
+    session.commit()
+    r = await call("generate.run", {**run_args(), "base_draft_id": did}, cx)
+    assert not r.ok and r.error == message and len(liner.requests) == 2 and session.query(ScheduleDraft).count() == 1
+
+
+async def test_run_refuses_a_missing_base_draft(cx, liner, session):
+    r = await call("generate.run", {**run_args(), "base_draft_id": 99}, cx)
+    assert not r.ok and r.error == NO_DRAFT_MESSAGE and liner.requests == []
+
+
+async def test_run_refuses_a_base_draft_whose_review_edits_cannot_apply(cx, liner, session):
+    did = await base_draft(cx, liner, session, edits={"removed": ["없는작업"], "start_pins": {}, "finish_pins": {}})
+    r = await call("generate.run", {**run_args(), "base_draft_id": did}, cx)
+    assert not r.ok and r.error == "없는 작업입니다: 없는작업" and len(liner.requests) == 2
+
+
+def test_agent_is_told_what_to_do_with_the_fit_button_text():
+    """검토 창의 [에이전트에게 맞춰 달라고 하기]가 보내는 글과 그때 부를 호출이 지시문에 있다(화면의 fitText 와 같은 글)."""
+    from app.agent.generation_steps import PROMPTS
+
+    system = (PROMPTS / "system.md").read_text(encoding="utf-8")
+    line = next(x for x in system.splitlines() if "`초안(#n)의 지킬 수 없는 날짜와 남은 위반을 맞춰 줘.`" in x)
+    assert "generate__run(base_draft_id=n" in line and "턴을 끝낸다" in line

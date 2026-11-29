@@ -125,6 +125,7 @@ def _computed(session: Session, row: ScheduleDraft, edits: Edits) -> ReviewOut:
         chat_session_id=row.chat_session_id, domain=row.domain, level=row.level, title=_title(session, row),
         wbs=list(row.schedule_json["wbs"]), rows=rows, summary=summary,
         violations=[v.message for v in report.violations], notes=applied.notes, edits=edits,
+        newer_draft_id=drafts.newer_draft_id(session, row),
     )
 
 

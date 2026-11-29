@@ -17,7 +17,7 @@ from app.harness.conditions import Condition
 from app.store import approvals
 from app.store.drafts import get_draft, review_of
 from app.store.schedules import NotFound, from_json, load
-from app.store.tables import Approval
+from app.store.tables import Approval, ScheduleDraft
 from app.tools.context import ToolContext, ToolError, explained_schedule_errors
 from app.tools.registry import tool
 
@@ -57,17 +57,23 @@ class SubmitOut(BaseModel):
     reasons: list[str]  # 승인이 필요한 사유(app.agent.approval.Reason)
 
 
-def _from_draft(ctx: ToolContext, args: SubmitIn) -> Proposal:
+def open_draft(ctx: ToolContext, draft_id: int) -> ScheduleDraft:
+    """이 대화의 초안이고 아직 저장하지도 승인을 기다리지도 않는 것. 아니면 ToolError."""
     try:
-        draft = get_draft(ctx.session, args.draft_id)
+        draft = get_draft(ctx.session, draft_id)
     except NotFound:
         raise ToolError(NO_DRAFT_MESSAGE) from None
     if draft.chat_session_id != ctx.chat_session_id:  # 둘 다 없으면(대화 밖) 같다고 본다
         raise ToolError(OTHER_CHAT_DRAFT_MESSAGE)
     if draft.used_at is not None:
         raise ToolError(USED_DRAFT_MESSAGE)
-    if approvals.pending_for_draft(ctx.session, args.draft_id):
+    if approvals.pending_for_draft(ctx.session, draft_id):
         raise ToolError(WAITING_DRAFT_MESSAGE)
+    return draft
+
+
+def _from_draft(ctx: ToolContext, args: SubmitIn) -> Proposal:
+    draft = open_draft(ctx, args.draft_id)
     after, conditions = from_json(draft.schedule_json), list(draft.conditions_json)
     edits = Edits(**review_of(draft)["edits"])
     drafted = [Condition.from_dict(c) for c in conditions]

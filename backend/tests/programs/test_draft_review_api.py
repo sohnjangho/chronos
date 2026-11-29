@@ -238,6 +238,33 @@ def test_start_pin_on_fnlt_activity_notes_it_is_not_computed(client, session, ad
     assert b["start_note"] == "이 작업은 파일의 종료 기한이 있어 시작 못 박기가 계산에 들어가지 않습니다"
 
 
+def _same_chat_draft(session, d: int) -> int:
+    row = drafts.get_draft(session, d)
+    return drafts.create_draft(
+        session, chat_session_id=row.chat_session_id, domain=row.domain, level=row.level, schedule=net(),
+        conditions=[], report=CheckReport([], [], []), assumptions=[],
+    )
+
+
+def test_newer_draft_of_the_same_chat_is_reported(client, session, admin):
+    """그 대화에서 이 초안 뒤에 만든 초안 가운데 가장 새것(맞춰 달라고 한 결과). 다른 대화의 초안은 세지 않는다."""
+    d = make_draft(session)
+    assert client.get(url(d), headers=admin).json()["newer_draft_id"] is None
+    make_draft(session)  # 다른 대화의 더 새로운 초안
+    assert client.get(url(d), headers=admin).json()["newer_draft_id"] is None
+    _same_chat_draft(session, d)
+    newest = _same_chat_draft(session, d)
+    assert client.get(url(d), headers=admin).json()["newer_draft_id"] == newest
+    assert client.get(url(newest), headers=admin).json()["newer_draft_id"] is None
+    assert client.put(url(d), json={"removed": ["X"]}, headers=admin).json()["newer_draft_id"] == newest
+
+
+def test_draft_without_a_chat_has_no_newer_draft(client, session, admin):
+    d = make_draft(session, owner_id=None)
+    make_draft(session, owner_id=None)
+    assert client.get(url(d), headers=admin).json()["newer_draft_id"] is None
+
+
 def test_activity_log_names():
     assert feature_name("PUT", "/api/drafts/{draft_id}/review") == "초안 검토"
     assert feature_name("GET", "/api/drafts/{draft_id}/review") == "초안 검토 보기"

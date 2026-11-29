@@ -23,6 +23,12 @@ LLM 은 구조와 기간·선후 관계만 낸다. 날짜·여유·조건 통과
 파일에서 가져온 행(fixed, Task 53)이 있으면 WBS 를 청하지 않고 그 행이 전부다: 파일 값이 LLM 답보다 앞서고, LLM 은
 빈 칸만 정한다(가정 출처 「추정」). 빈 칸이 없으면 LLM 을 부르지 않는다. 파일 날짜 제약은 fixed 가 넣는다.
 가져오기는 정밀도와 상관없이 주요 자원을 붙이지 않는다(파일에 없는 자원 맞춤이 파일 날짜를 옮기지 않게).
+초안을 바탕으로(base — 초안 검토의 「에이전트에게 맞춰 달라고 하기」): 그 초안에 검토 수정(뺀 작업·못 박은 날짜)을 넣은 일정·조건에서
+고침 회차만 돈다. WBS·처음 초안을 청하지 않고, 첫 고침 글은 그 일정을 점검한 위반이다(위반이 없으면 LLM 을 부르지 않는다 —
+NothingToFix). 바탕 일정은 회차로 세지 않고 가장 나은 초안 후보도 아니다 — 결과는 늘 고친 초안의 새 줄이다(바탕 초안은 그대로 둔다).
+사용자가 검토에서 정한 것은 고정 입력이다: 뺀 작업을 답이 다시 내면 깨진 초안, 요청한 작업(초안에 짝지어 둔 id — 이 방식에서는
+LLM 의 required_map 을 읽지 않는다)이 없어지면 위반(in.required.n), 못 박은 날짜는 보통 조건이라 점검이 그대로 본다(묶음·pin_map
+없음). 못 박은 작업을 없앤 초안(「없는 액티비티를 가리킵니다」)도 요청을 잃은 것으로 순위에서 뒤로 간다.
 """
 
 import logging
@@ -41,6 +47,7 @@ from app.agent.generation_build import (
     DraftReply,
     Setting,
     WbsIn,
+    as_draft,
     build,
     condition_tags,
     cycle_ids,
@@ -62,6 +69,7 @@ from app.agent.generation_steps import (
     schedule_messages,
     wbs_messages,
 )
+from app.agent.review import Edits, apply_review
 from app.core.cpm import CpmResult, ScheduleError
 from app.core.model import Schedule
 from app.domains.loader import DomainPack, is_specialty_domain, resolve_pack
@@ -69,11 +77,12 @@ from app.files.schedule_import import REPAIR_NOTE, ImportedRows
 from app.harness.assemble import assemble
 from app.harness.checks import CheckReport, Violation
 from app.harness.checks import check as check_schedule
-from app.harness.conditions import Condition
+from app.harness.conditions import Condition, read_conditions
 from app.llm.client import LlmClient, LlmFailed, LlmNotReady, LlmReply
 from app.store import my_rules
-from app.store.drafts import create_draft
-from app.store.schedules import run
+from app.store.drafts import create_draft, review_of
+from app.store.schedules import from_json, run
+from app.store.tables import ScheduleDraft
 from app.tools.context import ToolContext
 
 logger = logging.getLogger(__name__)
@@ -92,11 +101,16 @@ UNBOUND_PIN = "묶지 못함 — 초안 검토에서 직접 못 박아 주세요
 # 사용자가 직접 청한 것을 잃은 위반의 id 머리(뒤에 항목 번호): 꼭 넣을 작업이 빠짐 · 못 박은 날짜가 묶였던 작업이 없어짐
 MISSING_REQUIRED_ID, LOST_PIN_ID = "in.required.", "in.pin."
 HELD_PINS_HEAD = "못 박을 날짜가 묶인 액티비티(바꾸거나 없앨 수 없다):"
+REMOVED_HEAD = "검토에서 뺀 작업(다시 넣지 않는다):"
 _PIN_KINDS = {"start": "start_on", "finish": "milestone_by"}  # 못 박을 날짜의 쪽(side) → 조건 종류
 
 
 class _Stopped(Exception):
     """사용자가 멈춤을 눌렀다(LLM 을 부르기 전에 ctx.stop_requested 로 안다)."""
+
+
+class NothingToFix(Exception):
+    """바탕 초안(검토 수정을 넣은 것)에 지킬 수 없는 날짜도 남은 위반도 없다 — LLM 을 부르지 않았다."""
 
 
 @dataclass(frozen=True)
@@ -123,17 +137,6 @@ class GenResult:
     invalid: list[dict] = field(default_factory=list)
 
 
-def _lost_request(v: Violation) -> bool:
-    """사용자가 직접 청한 것(꼭 넣을 작업·못 박은 날짜)을 잃은 위반인가."""
-    return v.condition_id.startswith((MISSING_REQUIRED_ID, LOST_PIN_ID))
-
-
-def _rank(report: CheckReport) -> tuple[int, int, int]:
-    """좋은 초안 차례(작을수록 좋다): 잃은 요청 수, 위반 수, 그다음 어긴 양(근무일·대수) 합(잴 수 없는 위반은 0)."""
-    violations = report.violations
-    return sum(map(_lost_request, violations)), len(violations), sum(v.amount or 0 for v in violations)
-
-
 @dataclass(frozen=True)
 class _Scored:
     """점검까지 마친 초안."""
@@ -147,9 +150,30 @@ class _Scored:
     pin_notes: list[dict]  # 묶지 못한(또는 뒤의 것에 밀린) 못 박을 날짜의 가정 줄
 
 
+def _rank(scored: _Scored) -> tuple[int, int, int]:
+    """좋은 초안 차례(작을수록 좋다): 잃은 요청 수, 위반 수, 그다음 어긴 양(근무일·대수) 합(잴 수 없는 위반은 0).
+    잃은 요청 = 사용자가 직접 청한 것을 잃은 위반: 꼭 넣을 작업이 빠짐 · 못 박은 날짜가 묶였던 작업이 없어짐 · 못 박기 조건이
+    가리키는 작업이 초안에 없음(「없는 액티비티를 가리킵니다」)."""
+    ids = {a.id for a in scored.schedule.activities}
+    gone = {c.id for c in scored.conditions if c.kind in _PIN_KINDS.values() and c.params.get("activity_id") not in ids}
+    violations = scored.report.violations
+    lost = sum(v.condition_id.startswith((MISSING_REQUIRED_ID, LOST_PIN_ID)) or v.condition_id in gone for v in violations)
+    return lost, len(violations), sum(v.amount or 0 for v in violations)
+
+
+@dataclass(frozen=True)
+class _Base:
+    """초안을 바탕으로 고칠 때의 고정 입력 — 사용자가 초안 검토에서 정한 것(고침 회차가 되돌릴 수 없다)."""
+
+    schedule: Schedule  # 검토 수정을 넣은 일정(고칠 바탕)
+    removed: dict[str, str]  # 검토에서 뺀 작업 {id: 이름}
+    required: list[dict]  # 요청한 작업 [{item, activity_ids}] — 저장된 차례 그대로, id 는 검토에서 빼지 않은 것만
+
+
 class _Loop:
     def __init__(self, ctx: ToolContext, llm: LlmClient, pack: DomainPack, brief: Brief, s: Setting,
-                 conditions: list[Condition], notes: list[str], fixed: ImportedRows | None = None) -> None:
+                 conditions: list[Condition], notes: list[str], fixed: ImportedRows | None = None,
+                 base: _Base | None = None) -> None:
         self.ctx, self.llm, self.pack, self.brief, self.setting = ctx, llm, pack, brief, s
         self.conditions = conditions
         self.notes = notes  # 생성 전에 정한 알림(뺀 조건 등)
@@ -167,6 +191,22 @@ class _Loop:
         self.repeated = False  # 같은 위반이 두 회차 이어져 멈췄다
         self.first_od: dict[str, int] | None = None  # 처음 만든(읽은) 초안의 작업 기간 {id: od}
         self.held: dict[int, str] = {}  # 못 박을 날짜 번호 → 묶인 액티비티 id(한 번 묶이면 그 작업이 초안에 있는 한 고정)
+        self.base = base  # 초안을 바탕으로 고칠 때(있으면 start 가 고칠 바탕과 첫 고침 글을 둔다)
+
+    def start(self) -> bool:
+        """바탕 일정을 고칠 바탕(WBS·초안)으로 두고, 점검한 위반을 첫 고침 글로 둔다. 위반이 없으면(고칠 것이 없다) False.
+        바탕 일정은 회차로 세지 않고 가장 나은 초안 후보도 아니다 — 생성 카드도 내지 않는다(고칠 것이 없으면 아무것도 남지 않게)."""
+        schedule = self.base.schedule
+        self.wbs = [WbsIn(code=n.code, name=n.name, parent=n.parent) for n in schedule.wbs]
+        self.draft, self.drafted = as_draft(schedule), True
+        self.first_od = {a.id: a.od for a in schedule.activities if a.kind == "task"}
+        try:
+            cpm = run(schedule, [c.to_dict() for c in self.conditions])
+        except ScheduleError:  # 달력 조건이 일할 날을 없앤 경우(점검의 base.calendar 위반)
+            cpm = None
+        report = check_schedule(schedule, self.conditions)
+        self.feedback = self.repair_note(report, [], cpm)
+        return bool(report.violations)
 
     def card(self, stage: GenStage) -> None:
         rounds = [asdict(r) for r in self.rounds]
@@ -230,7 +270,7 @@ class _Loop:
             return await ask(self.llm, messages, SCHEDULE_SCHEMA, self.chat_session_id)
         draft = [a.model_dump() for a in self.draft.activities] if self.draft else None
         resources = [r.model_dump() for r in self.draft.resources] if self.draft and self.draft.resources else None
-        feedback = self.feedback + held_note(self.held)
+        feedback = self.feedback + held_note(self.held) + removed_note(self.base.removed if self.base else {})
         messages = repair_messages(self.pack, self.brief, wbs, draft, feedback, resources=resources)
         if self.fixed is not None:  # repair.md 의 「activities 전부」 를 덮는다: '?' 칸 행만
             messages[-1]["content"] += f"\n{REPAIR_NOTE}"
@@ -254,6 +294,7 @@ class _Loop:
             if self.fixed is not None:
                 reply = self.fixed.merge(reply)  # 파일 값으로 덮는다(빈 칸 행이 빠졌으면 DraftProblem)
             self.draft, self.wbs = read_draft(reply, self.wbs or [], check_connectivity=self.fixed is None)
+            self.keep_removed(self.draft)
         except DraftProblem as problem:
             if problem.draft is not None:
                 self.draft = problem.draft
@@ -278,17 +319,26 @@ class _Loop:
             self.broken(problem)
             self.card("check")
             return None
-        missing = missing_required(self.brief.required, required_map, ids)
+        if self.base is None:
+            missing = missing_required(self.brief.required, required_map, ids)
+            kept = kept_required(self.brief.required, required_map, ids)
+        else:  # 짝은 바탕 초안의 것 — 이 회차의 required_map 은 읽지 않는다
+            missing, kept = dropped_required(self.base.required, ids), self.base.required
         report = replace(report, violations=[*report.violations, *missing, *lost])  # 빠진 작업·잃은 묶음도 위반으로 센다
         self.record(count, len(report.violations))
         self.card("check")  # 점검을 마친 뒤: 이 회차의 결과가 rounds 에 들어 있다
-        kept = kept_required(self.brief.required, required_map, ids)
         scored = _Scored(len(self.rounds), schedule, report, fit_warnings(self.brief.level, self.wbs, count), kept,
                          conditions, pin_notes)
-        if self.best is None or _rank(report) <= _rank(self.best.report):
+        if self.best is None or _rank(scored) <= _rank(self.best):
             self.best = scored  # 잃은 요청 수·위반 수가 같으면 어긴 양 합이 작은 안, 그것도 같으면 나중 안
-        self.feedback = self.repair_note(scored, cpm)
+        self.feedback = self.repair_note(report, scored.warnings, cpm)
         return scored
+
+    def keep_removed(self, draft: DraftReply) -> None:
+        """초안을 바탕으로 고칠 때: 검토에서 뺀 작업의 id 를 답이 다시 냈으면 DraftProblem(깨진 초안)."""
+        back = [a.id for a in draft.activities if self.base is not None and a.id in self.base.removed]
+        if back:
+            raise DraftProblem(f"검토에서 뺀 작업을 다시 넣었습니다: {', '.join(back)}", len(draft.activities), draft=draft)
 
     def measure(self, schedule: Schedule, count: int,
                 conditions: list[Condition]) -> tuple[CpmResult | None, CheckReport]:
@@ -306,14 +356,14 @@ class _Loop:
             raise DraftProblem(msg, count)
         return cpm, report
 
-    def repair_note(self, scored: _Scored, cpm: CpmResult | None) -> str:
-        lines = ["지킬 조건을 어긴 곳:", *(f"- [{v.condition_id}] {_described(v)}" for v in scored.report.violations)]
+    def repair_note(self, report: CheckReport, warnings: list[str], cpm: CpmResult | None) -> str:
+        lines = ["지킬 조건을 어긴 곳:", *(f"- [{v.condition_id}] {_described(v)}" for v in report.violations)]
         if cpm is not None:
             path = " → ".join(cpm.critical_path)
             deadline_label = self.pack.terms.get("deadline", "완료")
             lines.append(f"코드가 계산한 결과: {deadline_label} {cpm.finish.isoformat()}, 크리티컬 패스 {path}")
         self.violation_note = "\n".join(lines)
-        fresh = [w for w in scored.warnings if w not in self.sent]
+        fresh = [w for w in warnings if w not in self.sent]
         if not fresh:
             return self.violation_note
         self.sent.update(fresh)
@@ -423,6 +473,13 @@ def kept_required(required: Sequence[str], required_map: Sequence[dict], ids: se
             for n, item in enumerate(required, start=1)]
 
 
+def dropped_required(required: Sequence[dict], ids: set[str]) -> list[Violation]:
+    """초안을 바탕으로 고칠 때: 바탕 초안에 짝지어 둔 요청 작업 [{item, activity_ids}] 가운데 고친 초안에서 없어진 것.
+    번호 n 은 저장된 차례(1부터). 짝이 빈 항목(검토에서 뺐거나 처음부터 짝이 없던 것)은 보지 않는다."""
+    return [Violation(f"{MISSING_REQUIRED_ID}{n}", f"요청한 작업 「{r['item']}」이 초안에서 없어졌습니다.", (), None)
+            for n, r in enumerate(required, start=1) if r["activity_ids"] and not set(r["activity_ids"]) <= ids]
+
+
 def _pin_target(n: int, pin_map: Sequence[dict], ids: set[str]) -> str | None:
     """pin_map 에서 n 번 날짜를 짚은 액티비티 id: 초안에 있는 id 를 가리킨 첫 줄. 없으면 None."""
     return next((row["activity_id"] for row in pin_map if row["n"] == n and row["activity_id"] in ids), None)
@@ -452,6 +509,13 @@ def held_note(held: Mapping[int, str]) -> str:
     if not held:
         return ""
     return "\n".join(["", HELD_PINS_HEAD, *(f"- {n}번 → {aid}" for n, aid in sorted(held.items()))])
+
+
+def removed_note(removed: Mapping[str, str]) -> str:
+    """고침 요청 글 끝에 붙일 단락: 사용자가 초안 검토에서 뺀 작업(id 와 이름). 없으면 빈 글."""
+    if not removed:
+        return ""
+    return "\n".join(["", REMOVED_HEAD, *(f"- {aid} {name}" for aid, name in removed.items())])
 
 
 def pin_conditions(pins: Sequence[dict], pin_map: Sequence[dict], ids: set[str],
@@ -526,6 +590,7 @@ async def generate(
     fixed: ImportedRows | None = None,
     required: Sequence[str] = (),
     pins: Sequence[dict] = (),
+    base: ScheduleDraft | None = None,
 ) -> GenResult:
     """요청·알고 있는 것·입력 조건·가정으로 일정 초안을 만든다(모듈 설명글 참고).
 
@@ -539,7 +604,12 @@ async def generate(
     pins(꼭 지킬 날짜 [{text, side: "start"|"finish", date}])는 LLM 이 짚은 액티비티의 못 박기 조건이 되어 계산·점검에 들어가고
     초안의 조건으로 남는다. 짚지 못한 것은 가정 줄로 남는다(가져오기에는 주지 않는다). 한 번 묶인 날짜는 그 작업이 초안에
     있는 한 고정이고, 그 작업이 없어져 묶을 곳이 없으면 위반(in.pin.n)이다.
+    base(바탕 초안)를 주면 그 초안에 검토 수정을 넣은 일정에서 고침 회차만 돌아 새 초안을 만든다(모듈 설명글 참고). 분야·정밀도·
+    조건·가정·요청한 작업은 그 초안의 것을 쓰고 request·max_rounds 밖의 인자는 쓰지 않는다. 고칠 것이 없으면 NothingToFix,
+    검토 수정을 넣을 수 없으면 ReviewError.
     """
+    if base is not None:
+        return await _from_base(ctx, llm, base, request, max_rounds)
     pack = resolve_pack(domain)
     inputs, notes = _for_level(level, inputs)
     if fixed is None and not is_specialty_domain(domain):
@@ -569,7 +639,10 @@ async def generate(
     effective = [c for c in conditions if c.layer not in ("base", "domain") and c.enabled]
     brief = Brief(level, request, [dict(f) for f in facts], noted, effective, list(s.known_tags), list(required),
                   list(pins))
-    loop = _Loop(ctx, llm, pack, brief, s, conditions, notes, fixed)
+    return await _run(_Loop(ctx, llm, pack, brief, s, conditions, notes, fixed), noted, max_rounds)
+
+
+async def _run(loop: _Loop, noted: list[dict], max_rounds: int) -> GenResult:
     try:
         await loop.run(max_rounds)
     except (LlmNotReady, LlmFailed) as error:
@@ -577,3 +650,26 @@ async def generate(
     except _Stopped:
         return loop.result(noted, stopped=True)
     return loop.result(noted)
+
+
+async def _from_base(ctx: ToolContext, llm: LlmClient, row: ScheduleDraft, request: str, max_rounds: int) -> GenResult:
+    """바탕 초안(row)에 검토 수정을 넣은 일정·조건에서 고침 회차만 돈다. 시작일·달력·자원은 그 일정의 것을 쓰고,
+    분야 프로필을 새로 합성하지 않는다(LLM 호출은 고침뿐)."""
+    review = review_of(row)
+    edits = Edits(**review["edits"])
+    drafted = from_json(row.schedule_json)
+    applied = apply_review(drafted, read_conditions(row.conditions_json)[0], edits)
+    schedule, conditions = applied.schedule, applied.conditions
+    removed = {a.id: a.name for a in drafted.activities if a.id in edits.removed}
+    required = [{"item": r["item"], "activity_ids": [i for i in r.get("activity_ids", ()) if i not in removed]}
+                for r in review["required"]]
+    pack = resolve_pack(row.domain)
+    s = replace(setting(pack, row.level, schedule.start, condition_tags(conditions), conditions=conditions),
+                calendar=schedule.calendar, resources=schedule.resources)
+    noted = [dict(a) for a in row.assumptions_json]
+    effective = [c for c in conditions if c.layer not in ("base", "domain") and c.enabled]
+    brief = Brief(row.level, request, [], noted, effective, list(s.known_tags))
+    loop = _Loop(ctx, llm, pack, brief, s, conditions, [], base=_Base(schedule, removed, required))
+    if not loop.start():
+        raise NothingToFix
+    return await _run(loop, noted, max_rounds)

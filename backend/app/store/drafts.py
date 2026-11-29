@@ -6,6 +6,7 @@
 
 from collections.abc import Sequence
 
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.model import Schedule
@@ -70,6 +71,15 @@ def get_draft(session: Session, draft_id: int) -> ScheduleDraft:
     if row is None:
         raise NotFound(draft_id)
     return row
+
+
+def newer_draft_id(session: Session, row: ScheduleDraft) -> int | None:
+    """같은 대화에서 이 초안 뒤에 만든 초안 가운데 가장 새것의 id. 없거나 초안에 대화가 없으면 None."""
+    if row.chat_session_id is None:
+        return None
+    newer = select(func.max(ScheduleDraft.id)).where(ScheduleDraft.chat_session_id == row.chat_session_id,
+                                                     ScheduleDraft.id > row.id)
+    return session.scalar(newer)
 
 
 def review_of(row: ScheduleDraft) -> dict:

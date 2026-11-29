@@ -2,10 +2,12 @@ import json
 from datetime import date, timedelta
 
 import httpx
+import pytest
 from sqlalchemy import func, select
 
 from app.agent.generation import (
     GenRound,
+    NothingToFix,
     generate,
     held_pin_map,
     kept_required,
@@ -23,7 +25,7 @@ from app.agent.generation_steps import (
 from app.core.cpm import compute
 from app.domains.loader import levels_prompt, load
 from app.harness.checks import Violation
-from app.store.drafts import get_draft, review_of
+from app.store.drafts import get_draft, review_of, set_edits
 from app.store.schedules import run, to_json
 from app.store.tables import LlmCall, ScheduleDraft, ScheduleVersion
 from tests.gen_doubles import (
@@ -793,6 +795,184 @@ def test_draft_prompts_explain_pin_map():
     for name in ("schedule", "repair"):
         line = next(x for x in system_prompt(name, pack).splitlines() if "pin_map" in x)
         assert "'못 박을 날짜'" in line and "번호" in line and "`{n" in line and "text" not in line
+
+
+# ── 초안을 바탕으로 고침 회차만(base) — 검토 창의 [에이전트에게 맞춰 달라고 하기] ────────────────
+
+FRAME_PIN = {"removed": [], "start_pins": {}, "finish_pins": {"A1020": "2027-04-02"}}  # 골조(04-05 종료)를 04-02 까지로
+LATE_PIN = "- [in.milestone_by.A1020] A1020 종료가 기한보다 2일 늦습니다. (A1020)"
+FORM = act("A1015", "기초 거푸집", "1.1.1", 10, ["A1000"])
+FIRE_ACT = act("A9", FIRE, "1.1.1", 2, ["A1000"])
+REMOVED_FORM = "검토에서 뺀 작업(다시 넣지 않는다):\n- A1015 기초 거푸집"
+READDED_FORM = "앞 답이 깨졌습니다: 검토에서 뺀 작업을 다시 넣었습니다: A1015"
+DROPPED_FIRE = "요청한 작업 「소방 완공검사」이 초안에서 없어졌습니다."
+
+
+def with_form(frame_od: int = 20) -> dict:
+    """기초 거푸집(A1015)이 철근 배근과 나란히 든 초안."""
+    return sched(frame_od, frame_preds=("A1010", "A1015"), extra=[FORM])
+
+
+def fire_draft(frame_od: int = 20) -> dict:
+    """소방 완공검사(A9)가 든 초안(짝은 required_map 1번)."""
+    return sched(frame_od, frame_preds=("A1010", "A9"), extra=[FIRE_ACT]) | {"required_map": fire_map("A9")}
+
+
+async def reviewed(ctx, llm, liner, session, first: dict = SCHED_OK, edits: dict = FRAME_PIN, **more) -> ScheduleDraft:
+    """바탕 초안: 보통 생성으로 만든 초안(LLM 요청 2번)에 검토 창이 저장하는 꼴로 고침(edits)을 둔다."""
+    script(liner, WBS_OK, first)
+    row = get_draft(session, (await gen(ctx, llm, **more)).draft_id)
+    set_edits(session, row, edits)
+    return row
+
+
+async def fit(ctx, llm, row: ScheduleDraft, max_rounds: int = 5):
+    return await generate(ctx, llm, domain=row.domain, level=row.level, request="맞춰 줘", max_rounds=max_rounds, base=row)
+
+
+async def test_base_draft_runs_repair_only(ctx, llm, liner, session):
+    """검토 수정(골조 종료를 04-02 로 못 박음 — 2일 늦음)을 넣은 일정에서 고침만 돈다: WBS·처음 초안 요청이 없다."""
+    row = await reviewed(ctx, llm, liner, session)
+    script(liner, sched(18))
+    r = await fit(ctx, llm, row)
+    assert len(liner.requests) == 3 and system_text(liner, 2) == system_prompt("repair", load("construction"))
+    assert liner.bodies[2]["response_format"]["json_schema"]["schema"] == REPAIR_SCHEMA
+    text = user_text(liner, 2)
+    assert LATE_PIN in text and "요청: 맞춰 줘" in text and "[in.milestone_by.A1020 · milestone_by" in text  # 못 박기는 조건이다
+    assert '{"id":"A1020","name":"1층 골조","kind":"task","wbs":"1.2.1","od":20' in text.split("지금 초안: ")[1]
+    assert "못 박을 날짜가 묶인 액티비티" not in text and "검토에서 뺀 작업" not in text
+    assert r.ok and r.rounds == [GenRound(1, 4, 0)] and r.draft_id != row.id and drafts(session) == 2
+    assert run(r.schedule, [c.to_dict() for c in r.conditions]).rows["A1020"].ef == date(2027, 4, 2)
+
+
+async def test_base_draft_of_a_general_domain_makes_no_profile_call(ctx, llm, liner, session):
+    """전문 팩이 없는 분야의 초안도 고침 요청만 보낸다 — 분야 프로필을 다시 합성하지 않는다. 새 초안은 그 분야 그대로."""
+    row = await reviewed(ctx, llm, liner, session)
+    row.domain = "rnd"
+    session.commit()
+    script(liner, sched(18))
+    r = await fit(ctx, llm, row)
+    assert r.ok and len(liner.requests) == 3 and get_draft(session, r.draft_id).domain == "rnd"
+    assert liner.bodies[2]["response_format"]["json_schema"]["schema"] == REPAIR_SCHEMA
+
+
+async def test_fitted_draft_is_a_new_row_with_the_edits_baked_in(ctx, llm, liner, session):
+    """새 초안: 같은 분야·정밀도·대화, 검토 수정은 일정·조건에 녹아 있고 edits 는 빈다. 바탕 초안은 그대로다."""
+    row = await reviewed(ctx, llm, liner, session, assumptions=[{"label": "층수", "value": "5층", "source": "가정"}])
+    before = (dict(row.schedule_json), list(row.conditions_json), list(row.assumptions_json))
+    script(liner, sched(18))
+    new = get_draft(session, (await fit(ctx, llm, row)).draft_id)
+    assert (new.domain, new.level, new.chat_session_id) == (row.domain, row.level, row.chat_session_id)
+    assert review_of(new) == {"required": [], "edits": {}} and new.report_json["violations"] == []
+    pin = next(c for c in new.conditions_json if c["id"] == "in.milestone_by.A1020")
+    assert pin["params"] == {"activity_id": "A1020", "date": "2027-04-02"} and pin["source"] == "초안 검토"
+    assert [c["id"] for c in new.conditions_json][:-1] == [c["id"] for c in row.conditions_json]
+    assert new.assumptions_json == [*row.assumptions_json, {
+        "label": "A1020 1층 골조 기간", "value": "조건을 맞추려 20일 → 18일(근무일)로 줄였습니다 — 확인 필요", "source": "고침"}]
+    session.refresh(row)
+    assert (row.schedule_json, row.conditions_json, row.assumptions_json) == before
+    assert review_of(row)["edits"] == FRAME_PIN and row.used_at is None
+
+
+async def test_base_draft_keeps_review_removals(ctx, llm, liner, session):
+    """검토에서 뺀 작업은 고칠 바탕에 없고, 고침 글에 「다시 넣지 않는다」 목록으로 간다. 새 초안에도 없다."""
+    row = await reviewed(ctx, llm, liner, session, first=with_form(), edits=FRAME_PIN | {"removed": ["A1015"]})
+    script(liner, sched(18))
+    r = await fit(ctx, llm, row)
+    text = user_text(liner, 2)
+    assert text.endswith(REMOVED_FORM) and "A1015" not in text.split("지금 초안: ")[1].split("\n")[0]
+    assert r.ok and "A1015" not in {a.id for a in r.schedule.activities}
+    assert "A1015" not in {a["id"] for a in get_draft(session, r.draft_id).schedule_json["activities"]}
+
+
+async def test_readding_a_removed_activity_is_a_broken_round(ctx, llm, liner, session):
+    """고침 답이 뺀 작업의 id 를 다시 내면 그 회차는 깨진 초안(-1)이고, 까닭이 다음 고침으로 간다."""
+    row = await reviewed(ctx, llm, liner, session, first=with_form(), edits=FRAME_PIN | {"removed": ["A1015"]})
+    script(liner, with_form(18), sched(18))
+    r = await fit(ctx, llm, row)
+    assert [x.violations for x in r.rounds] == [-1, 0] and r.ok and len(liner.requests) == 4
+    assert READDED_FORM in user_text(liner, 3) and user_text(liner, 3).endswith(REMOVED_FORM)
+    assert "A1015" not in {a.id for a in r.schedule.activities}
+
+
+async def test_readded_activity_alone_leaves_no_draft(ctx, llm, liner, session):
+    row = await reviewed(ctx, llm, liner, session, first=with_form(), edits=FRAME_PIN | {"removed": ["A1015"]})
+    script(liner, with_form(18), with_form(18))
+    r = await fit(ctx, llm, row, max_rounds=2)
+    assert not r.ok and r.draft_id is None and [x.violations for x in r.rounds] == [-1, -1] and drafts(session) == 1
+
+
+async def test_required_activity_dropped_by_the_repair_is_a_violation(ctx, llm, liner, session):
+    """요청한 작업(짝지은 id)이 고친 초안에서 없어지면 위반(in.required.n)으로 고침 회차에 간다 — LLM 의 required_map 은 읽지 않는다."""
+    row = await reviewed(ctx, llm, liner, session, first=fire_draft(), required=[FIRE])
+    script(liner, sched(18) | {"required_map": fire_map("A1010")}, fire_draft(18) | {"required_map": []})
+    r = await fit(ctx, llm, row)
+    assert [x.violations for x in r.rounds] == [1, 0] and r.ok
+    assert f"- [in.required.1] {DROPPED_FIRE}" in user_text(liner, 3)
+    assert review_of(get_draft(session, r.draft_id))["required"] == kept("A9")
+
+
+async def test_fit_that_lost_a_required_activity_ranks_below_a_late_one(ctx, llm, liner, session):
+    """요청한 작업을 두고 1일 늦은 초안이, 그 작업을 없애 날짜를 맞춘 초안보다 낫다."""
+    row = await reviewed(ctx, llm, liner, session, first=fire_draft(), required=[FIRE])
+    script(liner, fire_draft(19), sched(18))
+    r = await fit(ctx, llm, row, max_rounds=2)
+    assert not r.ok and [x.violations for x in r.rounds] == [1, 1] and r.conflict == ["in.milestone_by.A1020"]
+    assert "A9" in {a.id for a in r.schedule.activities} and r.report.violations[0].amount == 1
+
+
+async def test_required_activity_removed_in_review_is_not_asked_back(ctx, llm, liner, session):
+    """사용자가 검토에서 뺀 요청 작업은 지키라고 하지 않는다 — 새 초안의 짝에는 남은 id 만(여기서는 없음)."""
+    row = await reviewed(ctx, llm, liner, session, first=fire_draft(), edits=FRAME_PIN | {"removed": ["A9"]}, required=[FIRE])
+    script(liner, sched(18))
+    r = await fit(ctx, llm, row)
+    assert r.ok and [x.violations for x in r.rounds] == [0]
+    assert review_of(get_draft(session, r.draft_id))["required"] == kept()
+
+
+async def test_fit_that_deleted_a_pinned_activity_ranks_below_a_late_one(ctx, llm, liner, session):
+    """못 박은 작업을 없앤 초안(「없는 액티비티를 가리킵니다」 — 어긴 양 0)이 그 작업을 두고 1일 늦은 초안을 제치지 못한다."""
+    row = await reviewed(ctx, llm, liner, session)
+    script(liner, sched(19), renamed())
+    r = await fit(ctx, llm, row, max_rounds=2)
+    assert not r.ok and [x.violations for x in r.rounds] == [1, 1] and r.conflict == ["in.milestone_by.A1020"]
+    assert "A1020" in {a.id for a in r.schedule.activities} and [v.amount for v in r.report.violations] == [1]
+
+
+async def test_nothing_to_fix_calls_no_llm(ctx, llm, liner, session):
+    """바탕 초안(검토 수정 포함)에 위반이 없으면 LLM 을 부르지 않고 초안도 만들지 않는다."""
+    on_time = {"removed": [], "start_pins": {}, "finish_pins": {"A1020": "2027-04-05"}}
+    for edits in ({}, on_time):
+        row = await reviewed(ctx, llm, liner, session, edits=edits)
+        asked, made = len(liner.requests), drafts(session)
+        with pytest.raises(NothingToFix):
+            await fit(ctx, llm, row)
+        assert len(liner.requests) == asked and drafts(session) == made
+
+
+async def test_base_draft_that_cannot_be_computed_is_still_repaired(ctx, llm, liner, session):
+    """바탕 일정이 계산되지 않아도(한 해 내내 타설 금지 — 일할 날이 없다) 점검한 위반을 첫 고침 글로 주고 고친다."""
+    never = input_condition("in.blocked_period.타설", "blocked_period",
+                            {"start_md": [1, 1], "end_md": [12, 31], "tag": "타설"}, "한 해 내내 타설 금지")
+    pour = sched(extra=[act("A1015", "기초 타설", "1.1.1", 3, ["A1000"], tags=["타설"])], frame_preds=("A1010", "A1015"))
+    row = await reviewed(ctx, llm, liner, session, first=pour, edits={}, inputs=[never], max_rounds=1)
+    assert [v["condition_id"] for v in row.report_json["violations"]] == ["base.calendar"]
+    script(liner, SCHED_OK)
+    r = await fit(ctx, llm, row)
+    text = user_text(liner, 2)
+    assert "- [base.calendar] " in text and "코드가 계산한 결과" not in text
+    assert r.ok and r.rounds == [GenRound(1, 4, 0)]
+
+
+async def test_fit_no_better_than_the_base_still_makes_a_draft_and_says_so(ctx, llm, liner, session):
+    """고친 초안이 바탕보다 낫지 않아도(같은 2일 늦음이 두 회차) 가장 나은 고친 초안을 새 줄로 만들고 까닭을 알린다.
+    바탕 초안의 위반은 회차로 세지 않는다 — 첫 고침 답이 바탕과 같아도 한 번 더 고친다."""
+    row = await reviewed(ctx, llm, liner, session)
+    script(liner, sched(20), sched(20), sched(18))
+    r = await fit(ctx, llm, row)
+    assert not r.ok and [x.violations for x in r.rounds] == [1, 1] and len(liner.requests) == 4
+    assert r.draft_id not in (None, row.id) and r.conflict == ["in.milestone_by.A1020"]
+    assert r.reason == "같은 위반이 두 회차 이어져 고치기를 멈췄습니다. 조건을 모두 맞추지 못했습니다."
 
 
 class WatchingLiner(FakeLiner):

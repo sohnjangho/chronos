@@ -23,6 +23,7 @@ from app.agent.workflow_log import WorkflowLog
 from app.llm.client import LlmClient
 from app.store import approvals as approvals_store
 from app.store import chats
+from app.store import drafts as drafts_store
 from app.store import questionnaires as qstore
 from app.store.files import raw_path
 from app.store.messages import FIELD_READ_ONLY_MESSAGE
@@ -49,6 +50,7 @@ from tests.gen_doubles import (
     SCHED_OK,
     START_FACT,
     WBS_OK,
+    sched,
     script,
 )
 from tests.llm_doubles import FakeLiner, add_connection, chat_body
@@ -1625,3 +1627,45 @@ async def test_the_agents_own_must_questions_do_not_open_the_gate(run, session, 
     ev = await run(llm, "답했습니다. 만들어 주세요.")
     assert _tool_ends(ev) == [("generate.run", False)] and _refusal(llm)["error"] == GENERATE_NEEDS_ASK
     assert session.query(ScheduleDraft).count() == 0 and gen.requests == []
+
+
+# ══ 맞춰 달라고 하기: 초안을 바탕으로 다시 만드는 호출(base_draft_id)만 두 질문 없이 ═══════════
+
+FIT_TEXT = "초안(#{})의 지킬 수 없는 날짜와 남은 위반을 맞춰 줘."
+
+
+async def _unmet_draft(session, admin_user, chat_id, gen: FakeLiner) -> int:
+    """이 대화의 초안(두 질문은 나간 적 없다)에 검토 창이 골조 종료를 지킬 수 없는 날(2일 늦음)로 못 박아 둔 것."""
+    script(gen, WBS_OK, SCHED_OK)
+    ctx = ToolContext(session=session, user=admin_user, schedule_id=None, emit=lambda e: None, chat_session_id=chat_id)
+    made = await generate(ctx, LlmClient(session, transport=gen.transport), domain="construction", level="L3",
+                          request="5층 사무동", facts=[START_FACT])
+    drafts_store.set_edits(session, session.get(ScheduleDraft, made.draft_id),
+                           {"removed": [], "start_pins": {}, "finish_pins": {"A1020": "2027-04-02"}})
+    return made.draft_id
+
+
+async def test_fit_request_turn_is_exempt_from_must_questions(run, session, admin_user, chat_id, monkeypatch):
+    """검토 창의 [에이전트에게 맞춰 달라고 하기] 글로 온 턴: generate.run(base_draft_id) 는 두 질문 없이 실행되고 새 초안이 생긴다."""
+    gen = FakeLiner()
+    did = await _unmet_draft(session, admin_user, chat_id, gen)
+    _gen_client(monkeypatch, gen)
+    script(gen, sched(18))
+    llm = ScriptedLlm([calls("generate.run", {**GEN_ARGS, "base_draft_id": did}), reply("새 초안을 만들었습니다.")])
+    ev = await run(llm, FIT_TEXT.format(did))
+    assert _tool_ends(ev) == [("generate.run", True)] and len(gen.requests) == 3
+    new = session.scalars(select(ScheduleDraft).order_by(ScheduleDraft.id.desc())).first()
+    assert new.id != did and new.chat_session_id == chat_id and new.report_json["violations"] == []
+    card = [e.data for e in ev if e.type == "card" and e.data["kind"] == "generation_result"][-1]
+    assert card["draft_id"] == new.id and card["reviewable"] is True
+
+
+async def test_fit_request_turn_does_not_exempt_a_plain_generate(run, session, admin_user, chat_id, monkeypatch):
+    """면제는 호출의 인자(base_draft_id)에 붙는다 — 같은 글로 온 턴이라도 바탕 초안 없는 generate.run 은 두 질문 문에 걸린다."""
+    gen = FakeLiner()
+    did = await _unmet_draft(session, admin_user, chat_id, gen)
+    _gen_client(monkeypatch, gen)
+    llm = ScriptedLlm([calls("generate.run", GEN_ARGS), reply("먼저 여쭙겠습니다.")])
+    ev = await run(llm, FIT_TEXT.format(did))
+    assert _tool_ends(ev) == [("generate.run", False)] and _refusal(llm)["error"] == GENERATE_NEEDS_ASK
+    assert len(gen.requests) == 2 and session.query(ScheduleDraft).count() == 1
