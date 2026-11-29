@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { makeScale, x } from '../../shared/gantt/scale';
 import DraftReview from './DraftReview';
-import { ReviewGantt } from './ReviewGantt';
+import { rangeOf, ReviewGantt } from './ReviewGantt';
 import { visibleRows } from './rows';
 import { REVIEW, setup } from './testKit';
 
@@ -12,7 +12,8 @@ const ALL = visibleRows(REVIEW, { collapsed: new Set(), query: '', changedOnly: 
 /** 시험 자료(REVIEW) 전체의 날짜 범위: 가장 이른 2027-01-04 ~ 가장 늦은 2029-01-18. */
 const SCALE = makeScale('2027-01-04', '2029-01-18', W);
 
-const chart = () => render(<ReviewGantt rows={ALL} width={W} />).container;
+const RANGE = rangeOf(REVIEW.rows);
+const chart = () => render(<ReviewGantt rows={ALL} range={RANGE} width={W} />).container;
 const line = (c: Element, id: string) => c.querySelector(`[data-row="${id}"]`)!;
 
 afterEach(() => vi.unstubAllGlobals());
@@ -73,7 +74,7 @@ describe('더 시험', () => {
   });
 
   it('줄이 없으면 아무 줄도 그리지 않는다', () => {
-    const { container } = render(<ReviewGantt rows={[]} width={W} />);
+    const { container } = render(<ReviewGantt rows={[]} range={RANGE} width={W} />);
     expect(container.querySelectorAll('[data-row]')).toHaveLength(0);
   });
 
@@ -88,5 +89,20 @@ describe('더 시험', () => {
     await userEvent.type(screen.getByRole('searchbox', { name: '작업 찾기' }), '없는 작업');
     expect(await screen.findByText('보일 작업이 없습니다.')).toBeInTheDocument();
     expect(rows()).toHaveLength(0);
+  });
+
+  it('「고친 것만」으로 줄을 줄여도 막대·못 박은 날의 가로 자리는 그대로다(눈금 = 초안 전체 기간)', async () => {
+    setup();
+    const { container } = render(<DraftReview windowId="w1" params={{ id: '7', session: '3' }} />);
+    await screen.findByRole('list', { name: '작업 목록' });
+    const spot = () => {
+      const bar = container.querySelector('.dr-gantt [data-row="A3"] [data-forecast]')!;
+      const pin = container.querySelector('.dr-gantt [data-row="A3"] [data-pin="start"]')!;
+      return { x: bar.getAttribute('x'), w: bar.getAttribute('width'), pin: pin.getAttribute('x1') };
+    };
+    const before = spot();
+    await userEvent.click(screen.getByRole('checkbox', { name: '고친 것만' }));
+    expect(container.querySelector('.dr-gantt [data-row="A1"]')).toBeNull();
+    expect(spot()).toEqual(before);
   });
 });

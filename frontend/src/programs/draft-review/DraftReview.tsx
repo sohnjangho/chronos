@@ -247,7 +247,7 @@ export default function DraftReview({ windowId, params }: ProgramProps) {
       <Tools query={query} changedOnly={changedOnly} onQuery={setQuery} onChanged={setChangedOnly} />
       <div className="dr-main">
         <ReviewList rows={rows} collapsed={collapsed} readOnly={readOnly} onCollapse={collapse} onToggle={toggle} onPin={review.pin} />
-        <GanttColumn rows={rows} />
+        <GanttColumn rows={rows} all={data.rows} />
       </div>
       <NotesBand data={data} error={error ?? check.notice} />
       {asking && !readOnly && (

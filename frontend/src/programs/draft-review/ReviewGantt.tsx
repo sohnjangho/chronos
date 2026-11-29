@@ -1,7 +1,7 @@
 // 초안 검토 창 오른쪽 간트(읽기 전용, 시안 B). 목록과 같은 줄(VisibleRow)을 같은 차례·같은 높이(ROW_H)로 그린다.
 // 지금 막대(크리티컬 · 여유 있음) · 날짜가 바뀐 줄은 고치기 전 자리 점선 · 뺀 줄은 점선만 · 못 박은 날은 세로 표시.
 // 날짜 → px 는 shared/gantt 눈금만 쓴다. 날짜 계산은 서버가 한다.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Band, Ghost, GhostMilestone, Milestone, ROW_H, TrackBar, Weekends } from '../../shared/gantt/Bars';
 import Header, { HEADER_H } from '../../shared/gantt/Header';
 import { barRect, makeScale, weekends, x, type Scale } from '../../shared/gantt/scale';
@@ -17,10 +17,15 @@ const FALLBACK_W = 600;
 const span = (r: Row) => `${shortDate(r.start)}~${shortDate(r.finish)}`;
 const baseSpan = (r: Row) => `${shortDate(r.base_start)}~${shortDate(r.base_finish)}`;
 
-/** 보이는 액티비티 줄의 고치기 전·후 날짜를 모두 담는 범위. 액티비티 줄이 없으면 null. */
-function rangeOf(rows: VisibleRow[]): { start: string; end: string } | null {
+export type Range = { start: string; end: string };
+
+/**
+ * 초안 전체(걸러내기 전 모든 줄)의 고치기 전·후 날짜를 모두 담는 범위. 줄이 없으면 null.
+ * 눈금을 이것으로 정해, 묶음 접기·찾기·「고친 것만」으로 줄이 바뀌어도 막대의 가로 자리가 움직이지 않는다.
+ */
+export function rangeOf(rows: Row[]): Range | null {
   const dates = rows
-    .flatMap((v) => (v.type === 'activity' ? [v.row.base_start, v.row.base_finish, v.row.start, v.row.finish] : []))
+    .flatMap((r) => [r.base_start, r.base_finish, r.start, r.finish])
     .filter((d): d is string => d !== null)
     .sort();
   return dates.length ? { start: dates[0], end: dates[dates.length - 1] } : null;
@@ -78,7 +83,7 @@ function ActivityMarks({ row, scale, y }: { row: Row; scale: Scale; y: number })
   );
 }
 
-/** 간트 본문: 줄마다 <g data-row>(묶음 줄은 바탕 띠, 액티비티 줄은 표시). scale 이 없으면(액티비티 줄 없음) 띠만. */
+/** 간트 본문: 줄마다 <g data-row>(묶음 줄은 바탕 띠, 액티비티 줄은 표시). scale 이 없으면(날짜 범위 없음) 띠만. */
 function Body({ rows, scale, width }: { rows: VisibleRow[]; scale: Scale | null; width: number }) {
   const h = rows.length * ROW_H;
   return (
@@ -99,9 +104,11 @@ function Body({ rows, scale, width }: { rows: VisibleRow[]; scale: Scale | null;
   );
 }
 
-/** 목록 옆 간트. 머리는 목록 머리줄과 같은 높이(HEADER_H)로 위에 붙어 있다(세로 스크롤은 목록과 같이). */
-export function ReviewGantt({ rows, width }: { rows: VisibleRow[]; width: number }) {
-  const range = rangeOf(rows);
+/**
+ * 목록 옆 간트. rows = 보이는 줄, range = 눈금 기간(초안 전체 — rangeOf). 머리는 목록 머리줄과 같은 높이(HEADER_H)로
+ * 위에 붙어 있다(세로 스크롤은 목록과 같이).
+ */
+export function ReviewGantt({ rows, range, width }: { rows: VisibleRow[]; range: Range | null; width: number }) {
   const scale = range ? makeScale(range.start, range.end, width) : null;
   return (
     <div className="dr-chart">
@@ -113,8 +120,9 @@ export function ReviewGantt({ rows, width }: { rows: VisibleRow[]; width: number
   );
 }
 
-/** 오른쪽 칸: 칸 폭을 재서(창 크기를 바꾸면 다시) 간트를 그 폭에 꼭 맞춘다. ResizeObserver 가 없으면 처음 값. */
-export default function GanttColumn({ rows }: { rows: VisibleRow[] }) {
+/** 오른쪽 칸: 칸 폭을 재서(창 크기를 바꾸면 다시) 간트를 그 폭에 꼭 맞춘다. ResizeObserver 가 없으면 처음 값. all = 초안의 모든 줄(눈금 기간). */
+export default function GanttColumn({ rows, all }: { rows: VisibleRow[]; all: Row[] }) {
+  const range = useMemo(() => rangeOf(all), [all]);
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(FALLBACK_W);
   useEffect(() => {
@@ -128,7 +136,7 @@ export default function GanttColumn({ rows }: { rows: VisibleRow[] }) {
   }, []);
   return (
     <div ref={ref} className="dr-gantt">
-      <ReviewGantt rows={rows} width={width} />
+      <ReviewGantt rows={rows} range={range} width={width} />
     </div>
   );
 }
