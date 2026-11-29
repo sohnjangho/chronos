@@ -1660,13 +1660,50 @@ async def test_fit_request_turn_is_exempt_from_must_questions(run, session, admi
     assert card["draft_id"] == new.id and card["reviewable"] is True
 
 
-async def test_fit_request_turn_does_not_exempt_a_plain_generate(run, session, admin_user, chat_id, monkeypatch):
-    """면제는 호출의 인자(base_draft_id)에 붙는다 — 같은 글로 온 턴이라도 바탕 초안 없는 generate.run 은 두 질문 문에 걸린다."""
+@pytest.mark.parametrize("given", [{}, {"base_draft_id": None}, {"base_draft_id": 999}, {"base_draft_id": "x"}])
+async def test_fit_button_turn_fills_the_base_draft_of_its_button(run, session, admin_user, chat_id, monkeypatch, given):
+    """I4: 맞춰 달라고 하기 단추 글로 온 턴의 generate.run 은 모델이 base_draft_id 를 빼거나 다른 값을 넣어도 루프가 그 글의
+    초안 id 로 채운다 — 두 질문 문이 돌려보내지 않고 그 초안을 바탕으로 고치기만 한다(가져오기 단추가 confirmed 를 채우듯).
+    기록(단계 입력·tool_start·대화에 남는 호출)에도 실제로 부른 인자가 남는다."""
+    gen = FakeLiner()
+    did = await _unmet_draft(session, admin_user, chat_id, gen)
+    _gen_client(monkeypatch, gen)
+    script(gen, sched(18))
+    llm = ScriptedLlm([calls("generate.run", {**GEN_ARGS, **given}), reply("새 초안을 만들었습니다.")])
+    ev = await run(llm, FIT_TEXT.format(did))
+    assert _tool_ends(ev) == [("generate.run", True)] and len(gen.requests) == 3  # 고침 요청 하나뿐 — 새로 만들지 않았다
+    new = session.scalars(select(ScheduleDraft).order_by(ScheduleDraft.id.desc())).first()
+    assert new.id != did and new.report_json["violations"] == []
+    assert next(c for c in new.conditions_json if c["id"] == "in.milestone_by.A1020")["source"] == "초안 검토"
+    step = session.scalars(select(WorkflowStep).order_by(WorkflowStep.id.desc())).first()
+    assert json.loads(step.input_json)["base_draft_id"] == did
+    assert json.loads(next(e.data["arguments"] for e in ev if e.type == "tool_start"))["base_draft_id"] == did
+    recorded = next(c for role, c in stored(session, chat_id) if role == "assistant" and c["kind"] == "tool_calls")
+    assert json.loads(recorded["tool_calls"][0]["arguments"])["base_draft_id"] == did
+    assert not any(e.type == "questionnaire" or (e.type == "card" and e.data["kind"] == "mini_questions") for e in ev)
+
+
+async def test_fit_button_turn_leaves_a_right_base_draft_and_other_tools_alone(run, session, admin_user, chat_id, monkeypatch):
+    """모델이 그 초안 id 를 바로 넣었으면 인자 글을 고쳐 쓰지 않고, 다른 도구의 인자에는 손대지 않는다."""
+    gen = FakeLiner()
+    did = await _unmet_draft(session, admin_user, chat_id, gen)
+    _gen_client(monkeypatch, gen)
+    script(gen, sched(18))
+    asked = {"text": "5층 사무동"}
+    llm = ScriptedLlm([calls("generate.extract_conditions", asked), calls("generate.run", {**GEN_ARGS, "base_draft_id": did}),
+                       reply("새 초안을 만들었습니다.")])
+    ev = await run(llm, FIT_TEXT.format(did))
+    starts = [json.loads(e.data["arguments"]) for e in ev if e.type == "tool_start"]
+    assert starts == [asked, {**GEN_ARGS, "base_draft_id": did}]
+
+
+async def test_a_plain_turn_does_not_fill_a_base_draft(run, session, admin_user, chat_id, monkeypatch):
+    """단추 글이 아닌 턴의 generate.run 은 그대로다 — 바탕 초안 없이 두 질문 문에 걸린다."""
     gen = FakeLiner()
     did = await _unmet_draft(session, admin_user, chat_id, gen)
     _gen_client(monkeypatch, gen)
     llm = ScriptedLlm([calls("generate.run", GEN_ARGS), reply("먼저 여쭙겠습니다.")])
-    ev = await run(llm, FIT_TEXT.format(did))
+    ev = await run(llm, f"초안(#{did})을 좀 더 맞춰 줄 수 있어?")
     assert _tool_ends(ev) == [("generate.run", False)] and _refusal(llm)["error"] == GENERATE_NEEDS_ASK
     assert len(gen.requests) == 2 and session.query(ScheduleDraft).count() == 1
 

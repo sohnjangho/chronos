@@ -4,12 +4,15 @@ import pytest
 
 from app.agent.gates import (
     SAVE_NEEDS_BUTTON,
+    SAVE_STOPPED,
+    fit_draft_of,
     generate_refusal,
     is_button_text,
     save_draft_of,
     save_refusal,
 )
 from app.agent.must_ask import GENERATE_NEEDS_ASK, GENERATE_SAME_TURN
+from app.programs.devconsole import service as devconsole
 
 
 def test_save_draft_of():
@@ -26,6 +29,29 @@ def test_save_draft_of():
 ])
 def test_save_draft_of_takes_only_the_whole_button_text(text, draft):
     assert save_draft_of(text) == draft
+
+
+@pytest.mark.parametrize(("text", "draft"), [
+    ("초안(#12)의 지킬 수 없는 날짜와 남은 위반을 맞춰 줘.", "12"),
+    ("  초안(#12)의 지킬 수 없는 날짜와 남은 위반을 맞춰 줘\n", "12"),
+    ("초안(#12)의 지킬 수 없는 날짜와 남은 위반을 맞춰 줘. 준공도 당겨 줘", None),  # 글 전체가 단추 글이어야 한다
+    ("초안(#12)을 이대로 저장 요청해 줘.", None),  # 저장 단추 글은 아니다
+    ("", None),
+    (None, None),
+])
+def test_fit_draft_of_takes_only_the_whole_button_text(text, draft):
+    assert fit_draft_of(text) == draft
+
+
+def test_save_refusal_text_tells_the_model_how_to_help_when_the_card_has_no_buttons():
+    """M3: 단추가 없는 카드(배포 전 카드·가져오기 카드)의 초안이면 모델이 검토 창을 열어 줄 수 있다 — 모델에게 주는 글에만
+    도구 이름을 싣고, 사용자에게 보이는 말은 그대로 평범한 한 문장이다."""
+    assert "단추가 없으면" in SAVE_NEEDS_BUTTON and 'ui__open_window(program "draft-review"' in SAVE_NEEDS_BUTTON
+    assert "params {id" in SAVE_NEEDS_BUTTON and "session" in SAVE_NEEDS_BUTTON
+    assert "이 호출은 실행하지 않았습니다." in SAVE_NEEDS_BUTTON and "턴을 끝내세요" in SAVE_NEEDS_BUTTON
+    assert SAVE_STOPPED == "초안은 [초안 검토]에서 확인하거나 [이대로 저장 요청]을 눌러 저장을 요청합니다."
+    # 개발 콘솔은 단계 오류 글을 이 길이로 자른 뒤 이 글과 견줘 「저장 거절」로 표시한다 — 넘으면 그 표시가 사라진다
+    assert len(SAVE_NEEDS_BUTTON) <= devconsole._ERROR_LIMIT
 
 
 @pytest.mark.parametrize(("button", "name", "args", "refused"), [

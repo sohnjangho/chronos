@@ -214,6 +214,8 @@ class _Turn:
         self.wait_reason: str | None = None  # 기다리는 까닭: answer(질문 답) | approval(승인함) — workflow 사건에 싣는다
         self.import_file: str | None = None  # 이 턴이 가져오기 단추로 온 파일 id(IMPORT_BUTTON)
         self.save_draft: str | None = None  # 이 턴이 저장 단추로 온 초안 id(gates.SAVE_BUTTON)
+        # 이 턴이 맞춰 달라고 하기 단추로 온 초안 id(gates.FIT_BUTTON) — 이 턴의 generate.run 은 그 초안을 바탕으로 부른다
+        self.fit_draft: str | None = None
         self.retry_turn = False  # 승인 거부 뒤 다시 짜기 턴(approval_id 로 시작) — 두 질문을 다시 묻지 않는다
         # 이 턴에 성공한 schedule.import: ("checked", 파일, 시트) | ("imported"·"asked"·"no_draft", 파일)
         self.import_seen: set[tuple] = set()
@@ -243,6 +245,7 @@ class _Turn:
         button = IMPORT_BUTTON.fullmatch((text or "").strip())
         self.import_file = button.group(1) if button else None
         self.save_draft = gates.save_draft_of(text)
+        self.fit_draft = gates.fit_draft_of(text)
         self.retry_turn = approval_id is not None
         chat = chats.get_chat(self.session, self.chat_id)
         picked = image_turn.picked(self.session, file_ids)
@@ -438,10 +441,13 @@ class _Turn:
         for c in reply.tool_calls:
             self.calls_seen += 1
             arguments, text_args = json_safe(c.arguments), json_safe(arguments_text(c.arguments, c.raw_arguments))
+            filled = arguments
             if self._button_import(json_safe(c.name), arguments):  # 단추로 온 가져오기(I1): 기록에도 실제로 부를 인자
                 filled = self._button_arguments(arguments)
-                if filled != arguments:
-                    arguments, text_args = filled, json.dumps(filled, ensure_ascii=False)
+            elif self._button_fit(json_safe(c.name), arguments):  # 단추로 온 맞춤: 그 글의 초안이 바탕이다(기록에도)
+                filled = {**arguments, "base_draft_id": int(self.fit_draft)}
+            if filled != arguments:
+                arguments, text_args = filled, json.dumps(filled, ensure_ascii=False)
             calls.append(_Call(json_safe(c.id) or f"call_{self.calls_seen}", json_safe(c.name), arguments, text_args))
         tool_calls = [{"id": c.id, "name": c.name, "arguments": c.arguments_text} for c in calls]
         self.save("assistant", {"kind": "tool_calls", "text": text, "tool_calls": tool_calls})
@@ -525,6 +531,11 @@ class _Turn:
         """가져오기 단추로 온 턴의 그 파일 schedule.import 다(I1)."""
         return (self.import_file is not None and name == "schedule.import" and isinstance(arguments, dict)
                 and str(arguments.get("file_id")) == self.import_file)
+
+    def _button_fit(self, name: str, arguments: object) -> bool:
+        """맞춰 달라고 하기 단추로 온 턴의 generate.run 이다 — 모델이 base_draft_id 를 빼거나 다른 값을 넣어도 그 글의 초안
+        id 로 부른다(두 질문 문이 「묻고 나서」로 돌려보내지 않게)."""
+        return self.fit_draft is not None and name == "generate.run" and isinstance(arguments, dict)
 
     def _button_arguments(self, arguments: dict) -> dict:
         """단추로 온 가져오기의 인자: confirmed 는 true, 모델이 뺀 시트·열 대응·분야·정밀도는 이 대화의 확인 카드 값(I1).
