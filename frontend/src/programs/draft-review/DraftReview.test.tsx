@@ -302,46 +302,48 @@ describe('에이전트에게 맞춰 달라고 하기', () => {
     vi.useFakeTimers();
     fireEvent.click(fitButton());
     const before = gets();
-    await tick(6000);
+    await tick(9000);
+    expect(gets()).toBe(before + 1); // 5초마다
+    await tick(1000);
     expect(gets()).toBe(before + 2);
     state.view = { ...state.view, newer_draft_id: 9 };
-    await tick(3000);
+    await tick(5000);
     expect(gets()).toBe(before + 3);
     expect(screen.getByText('새 초안이 만들어졌습니다')).toBeVisible();
     expect(screen.queryByText('에이전트가 맞추는 중입니다')).toBeNull();
     expect(box('실증특례 심의')).toBeEnabled();
     expect(fitButton()).toBeEnabled();
-    await tick(9000);
+    await tick(15000);
     expect(gets()).toBe(before + 3);
     fireEvent.click(screen.getByRole('button', { name: '새 초안 보기' }));
     expect(openSpy).toHaveBeenLastCalledWith('draft-review', { id: '9', session: '3' });
   });
 
-  test('5분 동안 새 초안이 없으면 다시 고칠 수 있고 아래 띠에 안내 글', async () => {
+  test('20분 동안 새 초안이 없으면 다시 고칠 수 있고 아래 띠에 안내 글', async () => {
     setup();
     await renderReview();
     vi.useFakeTimers();
     fireEvent.click(fitButton());
     const before = gets();
-    await tick(297000);
-    expect(gets()).toBe(before + 99);
+    await tick(1195000);
+    expect(gets()).toBe(before + 239);
     expect(box('실증특례 심의')).toBeDisabled();
-    await tick(3000);
+    await tick(5000);
     expect(box('실증특례 심의')).toBeEnabled();
     expect(fitButton()).toBeEnabled();
     expect(within(screen.getByRole('region', { name: '알림' })).getByText('새 초안이 만들어지지 않았습니다. 대화 창을 확인해 주세요.')).toBeVisible();
     expect(screen.queryByText('새 초안이 만들어졌습니다')).toBeNull();
     const after = gets();
-    await tick(9000);
+    await tick(15000);
     expect(gets()).toBe(after);
   });
 
-  test('5분 뒤에야 생긴 새 초안이 다음 읽기에 보이면 띠가 뜨고 「만들어지지 않았습니다」 글은 사라진다', async () => {
+  test('20분 뒤에야 생긴 새 초안이 다음 읽기에 보이면 띠가 뜨고 「만들어지지 않았습니다」 글은 사라진다', async () => {
     const state = setup();
     await renderReview();
     vi.useFakeTimers();
     fireEvent.click(fitButton());
-    await tick(300000);
+    await tick(1200000);
     const band = () => screen.queryByRole('region', { name: '알림' });
     expect(within(band()!).getByRole('alert')).toHaveTextContent('새 초안이 만들어지지 않았습니다.');
     state.view = { ...state.view, newer_draft_id: 9 };
@@ -358,7 +360,7 @@ describe('에이전트에게 맞춰 달라고 하기', () => {
     fireEvent.click(fitButton());
     const before = gets();
     view.unmount();
-    await tick(9000);
+    await tick(15000);
     expect(gets()).toBe(before);
   });
 
@@ -371,10 +373,10 @@ describe('에이전트에게 맞춰 달라고 하기', () => {
     vi.useFakeTimers();
     fireEvent.click(fitButton());
     expect(screen.queryByText('새 초안이 만들어졌습니다')).toBeNull();
-    await tick(3000);
+    await tick(5000);
     expect(box('실증특례 심의')).toBeDisabled();
     state.view = { ...state.view, newer_draft_id: 9 };
-    await tick(3000);
+    await tick(5000);
     expect(box('실증특례 심의')).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: '새 초안 보기' }));
     expect(openSpy).toHaveBeenLastCalledWith('draft-review', { id: '9', session: '3' });

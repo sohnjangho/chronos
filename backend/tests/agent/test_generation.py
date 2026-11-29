@@ -806,6 +806,7 @@ FIRE_ACT = act("A9", FIRE, "1.1.1", 2, ["A1000"])
 REMOVED_FORM = "검토에서 뺀 작업(다시 넣지 않는다):\n- A1015 기초 거푸집"
 READDED_FORM = "앞 답이 깨졌습니다: 검토에서 뺀 작업을 다시 넣었습니다: A1015"
 DROPPED_FIRE = "요청한 작업 「소방 완공검사」이 초안에서 없어졌습니다."
+KEEP_FIRE = "요청한 작업(없애지 않는다):\n- A9 소방 완공검사"
 
 
 def with_form(frame_od: int = 20) -> dict:
@@ -909,7 +910,31 @@ async def test_required_activity_dropped_by_the_repair_is_a_violation(ctx, llm, 
     r = await fit(ctx, llm, row)
     assert [x.violations for x in r.rounds] == [1, 0] and r.ok
     assert f"- [in.required.1] {DROPPED_FIRE}" in user_text(liner, 3)
+    assert user_text(liner, 2).endswith(KEEP_FIRE) and user_text(liner, 3).endswith(KEEP_FIRE)
     assert review_of(get_draft(session, r.draft_id))["required"] == kept("A9")
+
+
+async def test_repair_text_names_the_required_activities_up_front(ctx, llm, liner, session):
+    """고침 글에 요청한 작업(초안에 살아 있는 짝 — 초안 순서, 겹침 없이)을 미리 알린다. 뺀 작업 단락과 같은 자리다."""
+    both = sched(frame_preds=("A1010", "A1015", "A9"), extra=[FORM, FIRE_ACT])
+    maps = {"required_map": [{"n": 1, "activity_ids": ["A1020", "A9"]}, {"n": 2, "activity_ids": ["A9", "A1015"]}]}
+    row = await reviewed(ctx, llm, liner, session, first=both | maps, edits=FRAME_PIN | {"removed": ["A1015"]},
+                         required=[FIRE, "거푸집"])
+    script(liner, sched(18, frame_preds=("A1010", "A9"), extra=[FIRE_ACT]))
+    r = await fit(ctx, llm, row)
+    assert r.ok and user_text(liner, 2).endswith(f"{REMOVED_FORM}\n요청한 작업(없애지 않는다):\n- A9 소방 완공검사\n- A1020 1층 골조")
+
+
+async def test_repair_text_has_no_required_paragraph_without_living_required_activities(ctx, llm, liner, session):
+    """요청한 작업이 없거나(1) 사용자가 검토에서 모두 뺐으면(2) 단락을 붙이지 않는다."""
+    row = await reviewed(ctx, llm, liner, session)
+    script(liner, sched(18))
+    await fit(ctx, llm, row)
+    assert "요청한 작업(없애지 않는다)" not in user_text(liner, 2)
+    row = await reviewed(ctx, llm, liner, session, first=fire_draft(), edits=FRAME_PIN | {"removed": ["A9"]}, required=[FIRE])
+    script(liner, sched(18))
+    await fit(ctx, llm, row)
+    assert "요청한 작업(없애지 않는다)" not in user_text(liner, 5) and "검토에서 뺀 작업" in user_text(liner, 5)
 
 
 async def test_fit_that_lost_a_required_activity_ranks_below_a_late_one(ctx, llm, liner, session):

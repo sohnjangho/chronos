@@ -642,9 +642,13 @@ async def test_run_refuses_a_base_draft_whose_review_edits_cannot_apply(cx, line
 
 
 def test_agent_is_told_what_to_do_with_the_fit_button_text():
-    """검토 창의 [에이전트에게 맞춰 달라고 하기]가 보내는 글과 그때 부를 호출이 지시문에 있다(화면의 fitText 와 같은 글)."""
+    """검토 창의 [에이전트에게 맞춰 달라고 하기]가 보내는 글과 그때 부를 호출이 지시문에 있다. 그 글은 서버가 단추 글로
+    알아보는 글(gates.FIT_BUTTON — 화면의 fitText 가 이 정규식과 맞는지 본다)과 같다."""
+    from app.agent.gates import FIT_BUTTON
     from app.agent.generation_steps import PROMPTS
 
+    sentence = "초안(#n)의 지킬 수 없는 날짜와 남은 위반을 맞춰 줘."
     system = (PROMPTS / "system.md").read_text(encoding="utf-8")
-    line = next(x for x in system.splitlines() if "`초안(#n)의 지킬 수 없는 날짜와 남은 위반을 맞춰 줘.`" in x)
+    line = next(x for x in system.splitlines() if f"`{sentence}`" in x)
     assert "generate__run(base_draft_id=n" in line and "턴을 끝낸다" in line
+    assert FIT_BUTTON.fullmatch(sentence.replace("#n", "#12")).group(1) == "12"

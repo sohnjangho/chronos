@@ -1669,3 +1669,22 @@ async def test_fit_request_turn_does_not_exempt_a_plain_generate(run, session, a
     ev = await run(llm, FIT_TEXT.format(did))
     assert _tool_ends(ev) == [("generate.run", False)] and _refusal(llm)["error"] == GENERATE_NEEDS_ASK
     assert len(gen.requests) == 2 and session.query(ScheduleDraft).count() == 1
+
+
+async def test_the_approval_request_skips_the_fit_button_text_too(run, session, chat_id, monkeypatch):
+    """요청 → 생성 → [에이전트에게 맞춰 달라고 하기] → [저장 요청]: 승인 건의 요청 글은 단추 글들이 아니라 처음 요청이다."""
+    asked_must(session, chat_id)
+    gen = FakeLiner()
+    script(gen, WBS_OK, SCHED_OK, sched(18))
+    _gen_client(monkeypatch, gen)
+    await run(ScriptedLlm([calls("generate.run", GEN_ARGS), reply("초안을 만들었습니다.")]), "5층 사무동 일정 만들어 줘")
+    did = session.query(ScheduleDraft).one().id
+    drafts_store.set_edits(session, session.get(ScheduleDraft, did),
+                           {"removed": [], "start_pins": {}, "finish_pins": {"A1020": "2027-04-02"}})
+    fit = ScriptedLlm([calls("generate.run", {**GEN_ARGS, "base_draft_id": did}), reply("새 초안을 만들었습니다.")])
+    await run(fit, FIT_TEXT.format(did))
+    new = session.scalars(select(ScheduleDraft.id).order_by(ScheduleDraft.id.desc())).first()
+    assert new != did
+    save = ScriptedLlm([calls("out.submit_change", {"draft_id": new, "title": "사무동"}), reply("승인함에서 승인을 기다립니다.")])
+    await run(save, _save_text(new))
+    assert [(a.draft_id, a.request) for a in _approvals(session)] == [(new, "5층 사무동 일정 만들어 줘")]

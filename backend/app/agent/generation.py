@@ -29,6 +29,7 @@ NothingToFix). 바탕 일정은 회차로 세지 않고 가장 나은 초안 후
 사용자가 검토에서 정한 것은 고정 입력이다: 뺀 작업을 답이 다시 내면 깨진 초안, 요청한 작업(초안에 짝지어 둔 id — 이 방식에서는
 LLM 의 required_map 을 읽지 않는다)이 없어지면 위반(in.required.n), 못 박은 날짜는 보통 조건이라 점검이 그대로 본다(묶음·pin_map
 없음). 못 박은 작업을 없앤 초안(「없는 액티비티를 가리킵니다」)도 요청을 잃은 것으로 순위에서 뒤로 간다.
+고침 요청 글 끝에는 뺀 작업(다시 넣지 않는다)과 바탕 일정에 있는 요청한 작업(없애지 않는다)을 id·이름으로 미리 알린다.
 """
 
 import logging
@@ -102,6 +103,7 @@ UNBOUND_PIN = "묶지 못함 — 초안 검토에서 직접 못 박아 주세요
 MISSING_REQUIRED_ID, LOST_PIN_ID = "in.required.", "in.pin."
 HELD_PINS_HEAD = "못 박을 날짜가 묶인 액티비티(바꾸거나 없앨 수 없다):"
 REMOVED_HEAD = "검토에서 뺀 작업(다시 넣지 않는다):"
+REQUIRED_HEAD = "요청한 작업(없애지 않는다):"
 _PIN_KINDS = {"start": "start_on", "finish": "milestone_by"}  # 못 박을 날짜의 쪽(side) → 조건 종류
 
 
@@ -168,6 +170,7 @@ class _Base:
     schedule: Schedule  # 검토 수정을 넣은 일정(고칠 바탕)
     removed: dict[str, str]  # 검토에서 뺀 작업 {id: 이름}
     required: list[dict]  # 요청한 작업 [{item, activity_ids}] — 저장된 차례 그대로, id 는 검토에서 빼지 않은 것만
+    kept: dict[str, str]  # 그 가운데 바탕 일정에 있는 작업 {id: 이름} — 일정 순서
 
 
 class _Loop:
@@ -270,7 +273,9 @@ class _Loop:
             return await ask(self.llm, messages, SCHEDULE_SCHEMA, self.chat_session_id)
         draft = [a.model_dump() for a in self.draft.activities] if self.draft else None
         resources = [r.model_dump() for r in self.draft.resources] if self.draft and self.draft.resources else None
-        feedback = self.feedback + held_note(self.held) + removed_note(self.base.removed if self.base else {})
+        feedback = self.feedback + held_note(self.held)
+        if self.base is not None:  # 사용자가 검토에서 정한 것을 미리 알린다
+            feedback += listed_note(REMOVED_HEAD, self.base.removed) + listed_note(REQUIRED_HEAD, self.base.kept)
         messages = repair_messages(self.pack, self.brief, wbs, draft, feedback, resources=resources)
         if self.fixed is not None:  # repair.md 의 「activities 전부」 를 덮는다: '?' 칸 행만
             messages[-1]["content"] += f"\n{REPAIR_NOTE}"
@@ -511,11 +516,11 @@ def held_note(held: Mapping[int, str]) -> str:
     return "\n".join(["", HELD_PINS_HEAD, *(f"- {n}번 → {aid}" for n, aid in sorted(held.items()))])
 
 
-def removed_note(removed: Mapping[str, str]) -> str:
-    """고침 요청 글 끝에 붙일 단락: 사용자가 초안 검토에서 뺀 작업(id 와 이름). 없으면 빈 글."""
-    if not removed:
+def listed_note(head: str, activities: Mapping[str, str]) -> str:
+    """고침 요청 글 끝에 붙일 단락: head 아래 액티비티 {id: 이름} 을 한 줄씩. 없으면 빈 글."""
+    if not activities:
         return ""
-    return "\n".join(["", REMOVED_HEAD, *(f"- {aid} {name}" for aid, name in removed.items())])
+    return "\n".join(["", head, *(f"- {aid} {name}" for aid, name in activities.items())])
 
 
 def pin_conditions(pins: Sequence[dict], pin_map: Sequence[dict], ids: set[str],
@@ -669,7 +674,9 @@ async def _from_base(ctx: ToolContext, llm: LlmClient, row: ScheduleDraft, reque
     noted = [dict(a) for a in row.assumptions_json]
     effective = [c for c in conditions if c.layer not in ("base", "domain") and c.enabled]
     brief = Brief(row.level, request, [], noted, effective, list(s.known_tags))
-    loop = _Loop(ctx, llm, pack, brief, s, conditions, [], base=_Base(schedule, removed, required))
+    living = {i for r in required for i in r["activity_ids"]}
+    kept = {a.id: a.name for a in schedule.activities if a.id in living}
+    loop = _Loop(ctx, llm, pack, brief, s, conditions, [], base=_Base(schedule, removed, required, kept))
     if not loop.start():
         raise NothingToFix
     return await _run(loop, noted, max_rounds)

@@ -14,10 +14,9 @@ import './review.css';
 
 const STATUS_LABEL = { open: '저장 전', waiting: '승인 대기', saved: '저장됨' } as const;
 const FOLD = 3;
-const CHECK_FOR = 60000;
-const NOT_RECEIVED = '저장 요청이 접수되지 않았습니다. 대화 창을 확인하고 다시 눌러 주세요.';
-const FIT_FOR = 300000;
-const NOT_MADE = '새 초안이 만들어지지 않았습니다. 대화 창을 확인해 주세요.';
+// 대화로 보낸 글의 결과를 기다리는 간격·한도: 저장 요청은 3초마다 1분, 맞춰 달라고 하기는 5초마다 20분(고침은 여러 회차라 오래 걸린다)
+const SAVE_WAIT = { every: 3000, limit: 60000, late: '저장 요청이 접수되지 않았습니다. 대화 창을 확인하고 다시 눌러 주세요.' };
+const FIT_WAIT = { every: 5000, limit: 1200000, late: '새 초안이 만들어지지 않았습니다. 대화 창을 확인해 주세요.' };
 const NO_CHAT = '이 초안을 만든 대화가 없습니다';
 const NOTHING_TO_FIT = '지킬 수 없는 날짜나 남은 위반이 없습니다';
 
@@ -217,9 +216,9 @@ export default function DraftReview({ windowId, params }: ProgramProps) {
   const [changedOnly, setChangedOnly] = useState(false);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [asking, setAsking] = useState<Row | null>(null);
-  // 대화로 보낸 글의 결과: 저장 요청은 상태가 open 에서 바뀔 때까지(1분), 맞춰 달라고 하기는 더 새로운 초안이 생길 때까지(5분)
-  const check = useSentCheck(data?.status, review.reload, CHECK_FOR, NOT_RECEIVED);
-  const fit = useSentCheck(data?.newer_draft_id, review.reload, FIT_FOR, NOT_MADE);
+  // 대화로 보낸 글의 결과: 저장 요청은 상태가 open 에서 바뀔 때까지, 맞춰 달라고 하기는 더 새로운 초안이 생길 때까지
+  const check = useSentCheck(data?.status, review.reload, SAVE_WAIT);
+  const fit = useSentCheck(data?.newer_draft_id, review.reload, FIT_WAIT);
   const sent = check.checking ? 'save' : fit.checking ? 'fit' : null;
   const title = data?.title;
   useEffect(() => {

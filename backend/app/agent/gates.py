@@ -7,6 +7,8 @@
 
 일정 생성: `generate.run` 은 이 대화에서 「꼭 넣을 작업·꼭 지킬 날짜」 두 질문(app.agent.must_ask)이 나간 다음 턴부터 실행한다.
 승인 거부 뒤 다시 짜기 턴과 초안을 바탕으로 다시 만드는 호출(base_draft_id)은 다시 묻지 않는다.
+
+단추 글(저장 요청 · 맞춰 달라고 하기)은 사용자가 쓴 요청이 아니다 — 승인 건의 「요청」 글을 고를 때 건너뛴다(is_button_text).
 """
 
 import re
@@ -15,6 +17,8 @@ from app.agent.must_ask import GENERATE_NEEDS_ASK, GENERATE_SAME_TURN
 
 # 결과 카드 [이대로 저장 요청]·초안 검토 창 [저장 요청]이 대화로 보내는 글(초안 id 포함)
 SAVE_BUTTON = re.compile(r"초안\(#(\d+)\)을 이대로 저장 요청해 줘\.?")
+# 초안 검토 창 [에이전트에게 맞춰 달라고 하기]가 대화로 보내는 글(초안 id 포함) — 지시문(prompts/system.md)이 할 일을 알린다
+FIT_BUTTON = re.compile(r"초안\(#(\d+)\)의 지킬 수 없는 날짜와 남은 위반을 맞춰 줘\.?")
 # 모델에게 돌려주는 글
 SAVE_NEEDS_BUTTON = ("초안은 사용자가 [초안 검토]에서 확인하거나 [이대로 저장 요청]을 눌러야 저장을 요청할 수 있습니다. "
                      "이 호출은 실행하지 않았습니다. 초안 결과를 짧게 알리고 턴을 끝내세요.")
@@ -27,6 +31,12 @@ def save_draft_of(text: str | None) -> str | None:
     """턴을 시작한 글이 저장 단추 글이면 그 초안 id 글자, 아니면 None."""
     button = SAVE_BUTTON.fullmatch((text or "").strip())
     return button.group(1) if button else None
+
+
+def is_button_text(text: str | None) -> bool:
+    """글 전체가 정해진 단추 글(저장 요청 · 맞춰 달라고 하기)인가."""
+    stripped = (text or "").strip()
+    return any(button.fullmatch(stripped) for button in (SAVE_BUTTON, FIT_BUTTON))
 
 
 def save_refusal(button_draft: str | None, name: str, arguments: object) -> str | None:

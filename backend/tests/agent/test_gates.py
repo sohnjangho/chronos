@@ -5,6 +5,7 @@ import pytest
 from app.agent.gates import (
     SAVE_NEEDS_BUTTON,
     generate_refusal,
+    is_button_text,
     save_draft_of,
     save_refusal,
 )
@@ -60,3 +61,18 @@ def test_generate_refusal_only_guards_generate_run_and_lets_a_remake_of_a_draft_
     assert generate_refusal("generate.run", remake, asked=False, asked_this_turn=False, exempt=False) is None
     assert generate_refusal("generate.run", remake, asked=True, asked_this_turn=True, exempt=False) is None
     assert generate_refusal("generate.run", None, asked=False, asked_this_turn=False, exempt=False) == GENERATE_NEEDS_ASK
+
+
+@pytest.mark.parametrize(("text", "button"), [
+    ("초안(#12)을 이대로 저장 요청해 줘.", True),
+    ("초안(#12)의 지킬 수 없는 날짜와 남은 위반을 맞춰 줘.", True),
+    ("  초안(#12)의 지킬 수 없는 날짜와 남은 위반을 맞춰 줘\n", True),  # 앞뒤 공백·마침표 없음
+    ("초안(#12)의 지킬 수 없는 날짜와 남은 위반을 맞춰 줘. 준공도 당겨 줘", False),  # 글 전체가 단추 글이어야 한다
+    ("초안(#)의 지킬 수 없는 날짜와 남은 위반을 맞춰 줘.", False),
+    ("5층 사무동 일정 만들어 줘", False),
+    ("", False),
+    (None, False),
+])
+def test_is_button_text_knows_the_save_and_fit_buttons(text, button):
+    """정해진 단추 글(저장 요청 · 맞춰 달라고 하기)은 사용자의 요청 글이 아니다 — 승인 건의 요청 칸이 건너뛴다."""
+    assert is_button_text(text) is button
