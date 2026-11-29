@@ -9,6 +9,7 @@ from app.agent.must_ask import (
     MUST_QUESTIONS,
     asked,
     with_must,
+    without_must,
 )
 from app.store import chats
 from app.store import questionnaires as qstore
@@ -52,6 +53,12 @@ def test_with_must_appends_and_replaces_same_ids():
     out = with_must([_q("scope"), own, _q("floors")])
     assert [q.id for q in out] == ["scope", "floors", "must_activities", "must_dates"]
     assert out[2:] == list(MUST_QUESTIONS)
+
+
+def test_without_must_drops_only_the_two_ids():
+    own = Question(id="must_dates", group="날짜", question="언제까지인가요?", assumption="모름")
+    assert [q.id for q in without_must([_q("scope"), own, MUST_QUESTIONS[0], _q("floors")])] == ["scope", "floors"]
+    assert without_must([]) == []
 
 
 def test_with_must_prefill():

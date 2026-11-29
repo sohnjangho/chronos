@@ -67,15 +67,15 @@ class AskOut(RootModel[CardOut | OpenedOut]):
     """card 면 {mode, questions}, 질문지면 {mode, id, total}."""
 
 
-def _problems(args: AskIn) -> list[str]:
+def _problems(args: AskIn, questions: list[Question]) -> list[str]:
     problems = []
     if args.domain is not None and not is_valid_domain_id(args.domain):
         problems.append(f"올바르지 않은 분야입니다: {args.domain}")
-    if args.purpose == "generate" and args.domain is None and len(args.questions) > CARD_LIMIT:
+    if args.purpose == "generate" and args.domain is None and len(questions) > CARD_LIMIT:
         problems.append(
             "분야(주제)가 아직 확정되지 않았습니다(domain=null). 먼저 1~2개 질문(카드 모드)으로 어떤 일정인지 확인한 뒤, 다음 턴에 해당 분야에 맞춘 질문지를 여세요."
         )
-    return problems + store.question_problems(args.questions)
+    return problems + store.question_problems(questions)
 
 
 @tool(
@@ -89,10 +89,11 @@ def _problems(args: AskIn) -> list[str]:
 def make_questionnaire(args: AskIn, ctx: ToolContext) -> AskOut:
     if args.purpose == "generate":  # 새 일정 만들기의 질문지 — 현장 관리자는 새 일정을 만들 수 없다(F4)
         ctx.require_editor()
-    problems = _problems(args)  # 에이전트가 낸 질문만 본다(질문 수 한도도 그 질문에만 건다)
+    # 에이전트가 두 질문의 id 로 만든 질문은 붙이든 안 붙이든 늘 버린다 — 그 id 는 코드가 붙인 것만 대화에 나간다
+    questions = must_ask.without_must(args.questions)
+    problems = _problems(args, questions)  # 에이전트가 낸 질문만 본다(질문 수 한도도 그 질문에만 건다)
     if problems:
         raise ToolError(" / ".join(problems))
-    questions = args.questions
     if (args.must and args.purpose == "generate" and args.domain is not None
             and not must_ask.asked(ctx.session, ctx.chat_session_id)):
         questions = must_ask.with_must(questions, args.must_prefill)

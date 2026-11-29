@@ -1592,3 +1592,36 @@ async def test_a_field_account_is_told_it_cannot_generate_not_to_ask_first(sessi
     ev = [e async for e in run_turn(session, field, field_chat, "일정 만들어 줘", NO_UI, llm=client)]
     assert [e.data["error"] for e in ev if e.type == "tool_end"] == [FIELD_READ_ONLY_MESSAGE]
     assert _refusal(llm)["reflection"] == loop.ROLE_REFUSED
+
+
+def _own(qid: str) -> dict:
+    """에이전트가 직접 만든 질문(두 질문의 id 를 흉내 낸 것 포함)."""
+    return {"id": qid, "group": "확인", "question": f"{qid} 는 괜찮나요?", "assumption": "괜찮음"}
+
+
+OWN_MUST = [_own("must_activities"), _own("must_dates")]
+
+
+@pytest.mark.parametrize("ask", [
+    pytest.param({"purpose": "generate", "title": "확인", "questions": OWN_MUST}, id="no_domain"),
+    pytest.param({"purpose": "generate", "title": "확인", "questions": [_own("topic"), _own("must_dates")]}, id="no_domain_mixed"),
+    pytest.param({"purpose": "clarify", "title": "확인", "domain": "construction", "questions": OWN_MUST}, id="other_purpose"),
+    pytest.param({"purpose": "generate", "title": "확인", "domain": "construction", "must": False,
+                  "questions": [_own("scope"), *OWN_MUST]}, id="import_flag_card"),
+    pytest.param({"purpose": "generate", "title": "확인", "domain": "construction", "must": False,
+                  "questions": [_own("a"), _own("b"), _own("c"), *OWN_MUST]}, id="import_flag_sheet"),
+])
+async def test_the_agents_own_must_questions_do_not_open_the_gate(run, session, chat_id, monkeypatch, ask):
+    """에이전트가 must_* id 로 직접 만든 질문은 대화에 나가지 않는다 — 분야 없는 카드·다른 목적의 카드·숨긴 칸 must=false
+    어느 길로도 두 질문 문을 지날 수 없다. 다음 턴의 generate.run 은 거절된다."""
+    gen = FakeLiner()
+    script(gen, WBS_OK, SCHED_OK)
+    _gen_client(monkeypatch, gen)
+    await run(ScriptedLlm([calls("ask.questionnaire", ask), reply("확인해 주세요.")]), "5층 사무동 일정 만들어 줘")
+    out_ids = {q["id"] for card in _must_cards(session, chat_id) for q in card["questions"]}
+    out_ids |= {q["id"] for row in session.scalars(select(QuestionnaireRecord)) for q in row.questions_json}
+    assert not out_ids & {"must_activities", "must_dates"}
+    llm = ScriptedLlm([calls("generate.run", GEN_ARGS), reply("먼저 여쭙겠습니다.")])
+    ev = await run(llm, "답했습니다. 만들어 주세요.")
+    assert _tool_ends(ev) == [("generate.run", False)] and _refusal(llm)["error"] == GENERATE_NEEDS_ASK
+    assert session.query(ScheduleDraft).count() == 0 and gen.requests == []

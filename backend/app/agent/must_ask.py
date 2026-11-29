@@ -1,6 +1,6 @@
 """두 질문 항상 묻기: 새 일정을 만들 때 「꼭 들어가야 하는 작업」「꼭 지켜야 하는 날짜」는 늘 묻는다.
 
-질문 글은 코드의 상수다(에이전트가 만들지 않는다). ask.questionnaire 가 일정 만들기(purpose generate) 질문 끝에 붙이고
+질문 글은 코드의 상수다(에이전트가 만들지 않는다 — 같은 id 로 만든 질문은 늘 버린다). ask.questionnaire 가 일정 만들기(purpose generate) 질문 끝에 붙이고
 (with_must), 루프는 이 대화에서 두 질문이 나간 적이 없으면 generate.run 을 실행하지 않는다(asked · gates.generate_refusal).
 답으로 무엇을 하는지(필수 작업·못 박는 날짜)는 생성 쪽이 정한다.
 """
@@ -33,10 +33,15 @@ GENERATE_SAME_TURN = "방금 연 질문에 사용자가 답한 뒤 다음 턴에
 ASK_TITLE = "일정 만들기 전 확인"
 
 
+def without_must(questions: Sequence[Question]) -> list[Question]:
+    """두 질문의 id 를 쓴 질문을 뺀 것. 에이전트가 그 id 로 만든 질문은 늘 버린다 — 두 id 는 with_must 로만 대화에 나간다
+    (그래야 asked 가 「코드가 붙인 두 질문이 나갔다」는 뜻이다)."""
+    return [q for q in questions if q.id not in _MUST_IDS]
+
+
 def with_must(questions: Sequence[Question], prefill: Mapping[str, str] = {}) -> list[Question]:
     """같은 id 의 질문은 버리고 두 상수 질문(prefill 을 넣은 것 — 빈 글은 없는 것)을 끝에 붙인다."""
-    own = [q for q in questions if q.id not in _MUST_IDS]
-    return own + [q.model_copy(update={"prefill": prefill.get(q.id) or None}) for q in MUST_QUESTIONS]
+    return without_must(questions) + [q.model_copy(update={"prefill": prefill.get(q.id) or None}) for q in MUST_QUESTIONS]
 
 
 def _has_both(questions: object) -> bool:

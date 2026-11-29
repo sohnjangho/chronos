@@ -261,6 +261,24 @@ async def test_no_append_when_domain_null(ctx, events):
     assert events[0].data["questions"] == [q("topic")]
 
 
+@pytest.mark.parametrize("extra", [
+    pytest.param({"domain": None}, id="no_domain"),
+    pytest.param({"purpose": "clarify"}, id="other_purpose"),
+    pytest.param({"must": False}, id="import_flag"),
+])
+async def test_the_agents_own_must_questions_never_go_out(ctx, events, session, extra):
+    """두 id 가 대화에 나가는 길은 코드가 붙이는 것(with_must)뿐이다 — 붙이지 않는 경우에도 에이전트가 낸 must_* 질문은 버린다."""
+    r = await call("ask.questionnaire", ask([q("must_activities"), q("topic"), q("must_dates")], **extra), ctx)
+    assert r.ok and r.output == {"mode": "card", "questions": [q("topic")]}
+    assert events == [AgentEvent("card", {"kind": "mini_questions", "title": "일정 만들기 질문", "questions": [q("topic")]})]
+    sheet_extra = {"purpose": "clarify"} if "domain" in extra else extra  # 분야 없는 일정 만들기는 3개 이상을 받지 않는다
+    sheet = await call("ask.questionnaire", ask([q("a"), q("must_dates"), q("b"), q("c")], **sheet_extra), ctx)
+    assert sheet.ok and sheet.output["total"] == 3
+    assert [x["id"] for x in session.get(QuestionnaireRecord, sheet.output["id"]).questions_json] == ["a", "b", "c"]
+    only = await call("ask.questionnaire", ask([q("must_activities"), q("must_dates")], **extra), ctx)
+    assert (only.ok, only.error) == (False, "질문이 없습니다.")
+
+
 async def test_no_append_for_other_purposes(ctx):
     r = await call("ask.questionnaire", ask([q("cause")], purpose="delay"), ctx)
     assert r.ok and r.output == {"mode": "card", "questions": [q("cause")]}
