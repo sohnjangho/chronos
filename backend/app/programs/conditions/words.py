@@ -40,6 +40,8 @@ def condition_text(kind: str, params: dict, resources: Sequence[Resource]) -> st
         return f"{dated[kind]} {_dot(p['date'])}"
     if kind == "milestone_by":
         return f"{p['activity_id']} 기한 {_dot(p['date'])}"
+    if kind == "start_on":
+        return f"{p['activity_id']} 시작 못 박기 {_dot(p['date'])}"
     if kind == "min_gap":
         unit = "달력일" if p.get("unit") == "calendar_days" else "근무일"
         return f"'{p['after_tag']}' 뒤 {unit} {p['days']}일 비우기"

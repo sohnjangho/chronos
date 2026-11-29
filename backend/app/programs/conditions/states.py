@@ -22,14 +22,14 @@ def _editable(c: Condition, user: User) -> bool | str:
 
 
 def _used_by(c: Condition, schedule: Schedule) -> list[str] | None:
-    """조건이 걸리는 액티비티 id(일정 차례). 자원·꼬리표·마일스톤 조건만, 나머지는 None."""
+    """조건이 걸리는 액티비티 id(일정 차례). 자원·꼬리표·마일스톤·시작 못 박기 조건만, 나머지는 None."""
     p = c.params
     if c.kind == "resource_cap":
         return [a.id for a in schedule.activities if p.get("resource_id") in a.resources]
     tag = p.get("tag") if c.kind == "blocked_period" else p.get("after_tag") if c.kind == "min_gap" else None
     if tag is not None:
         return [a.id for a in schedule.activities if tag in a.tags]
-    if c.kind == "milestone_by":
+    if c.kind in ("milestone_by", "start_on"):
         return [a.id for a in schedule.activities if a.id == p.get("activity_id")]
     return None
 

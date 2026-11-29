@@ -447,6 +447,17 @@ def test_i6_a_changed_value_regenerates_the_condition_text(client, admin, sid):
     assert rows["in.safety"]["text"] == "안전 우선으로 여유 있게"  # 값이 없는 조건과 바꾸지 않은 조건은 글 그대로
 
 
+def test_start_on_names_its_activity_and_a_changed_date_regenerates_the_text(client, admin, session):
+    """시작 못 박기(start_on)도 걸리는 액티비티를 알리고, 날짜를 바꾸면 글이 새 날짜를 말한다. D 는 원래 07.19 시작."""
+    pin = cond("in.start_on.D", "input", "start_on", {"activity_id": "D", "date": "2027-08-02"}, "마감 8월 2일 시작", "초안 검토")
+    sid = store(session, office(), conditions=[*CONDITIONS, pin])
+    row = _rows(client.get(_url(sid), headers=admin).json())["in.start_on.D"]
+    assert (row["used_by"], row["state"], row["text"]) == (["D"], "passed", "마감 8월 2일 시작")
+    later = [{"id": "in.start_on.D", "params": {"activity_id": "D", "date": "2027-08-09"}}]
+    shown = _rows(_post(client, admin, sid, "preview", later).json()["conditions"])["in.start_on.D"]
+    assert (shown["text"], shown["used_by"]) == ("D 시작 못 박기 2027.08.09", ["D"])
+
+
 def _broken(session, sid) -> None:
     """저장된 지금 버전의 조건만 고쳐 계산이 안 되게 한다(골조 꼬리표의 모든 날을 막음)."""
     block = cond("in.block", "input", "blocked_period", {"start_md": [1, 1], "end_md": [12, 31], "tag": "골조"}, "", "문서")
