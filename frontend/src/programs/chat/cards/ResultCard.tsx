@@ -30,9 +30,8 @@ function openGantt(sid: number, name: string) {
 /**
  * 생성이 만든 초안(reviewable)의 지금 상태. 카드가 뜰 때와 이 대화의 턴이 끝날 때마다 다시 읽는다. 읽기 실패·초안 아님은 null.
  */
-function useDraftStatus(draftId: number | null, sessionId: number | null) {
+function useDraftStatus(draftId: number | null, streaming: boolean) {
   const [review, setReview] = useState<Review | null>(null);
-  const streaming = useChat((s) => sessionId !== null && s.threads[sessionId]?.streaming === true);
   useEffect(() => {
     if (draftId === null || streaming) return;
     let live = true;
@@ -45,8 +44,13 @@ function useDraftStatus(draftId: number | null, sessionId: number | null) {
   return review;
 }
 
-/** 초안 상태에 맞는 단추: open → [초안 검토]·[이대로 저장 요청] · waiting → [승인함에서 보기] · saved → [간트차트 열기]. */
-function DraftActions({ review, ctx, name }: { review: Review; ctx: CardCtx; name: string }) {
+const ANSWERING = '에이전트가 답하는 중입니다. 끝난 뒤 눌러 주세요.';
+
+/**
+ * 초안 상태에 맞는 단추: open → [초안 검토]·[이대로 저장 요청] · waiting → [승인함에서 보기] · saved → [간트차트 열기].
+ * 대화가 답하는 중에는 보내기가 거절되므로 [이대로 저장 요청]을 끈다.
+ */
+function DraftActions({ review, ctx, name, answering }: { review: Review; ctx: CardCtx; name: string; answering: boolean }) {
   const id = review.draft_id;
   const sid = review.schedule_id;
   const session = review.chat_session_id ?? ctx.sessionId;
@@ -55,7 +59,7 @@ function DraftActions({ review, ctx, name }: { review: Review; ctx: CardCtx; nam
       {review.status === 'open' && (
         <>
           <Button onClick={() => useWindows.getState().open('draft-review', { id: String(id), ...(session !== null && { session: String(session) }) })}>초안 검토</Button>
-          <Button variant="primary" onClick={() => void ctx.sendText(saveText(id))}>
+          <Button variant="primary" disabled={answering} title={answering ? ANSWERING : undefined} onClick={() => void ctx.sendText(saveText(id))}>
             이대로 저장 요청
           </Button>
         </>
@@ -84,7 +88,9 @@ export default function ResultCard({ data, ctx }: CardProps) {
   const finish = dotDate(data.finish);
   const sid = asNum(data.schedule_id);
   const titleName = asText(data.title) || (sid !== null ? `일정 ${sid}` : '새 일정');
-  const review = useDraftStatus(data.reviewable === true ? asNum(data.draft_id) : null, ctx.sessionId);
+  const sessionId = ctx.sessionId;
+  const answering = useChat((s) => sessionId !== null && s.threads[sessionId]?.streaming === true);
+  const review = useDraftStatus(data.reviewable === true ? asNum(data.draft_id) : null, answering);
   return (
     <Card title="결과" tone={ok ? undefined : 'warn'} extra={ok ? undefined : <Badge tone="warning">초안에 문제가 남음</Badge>}>
       {asText(data.reason) && <p className="ch-wrap">{asText(data.reason)}</p>}
@@ -116,7 +122,7 @@ export default function ResultCard({ data, ctx }: CardProps) {
         </ul>
       )}
       {review ? (
-        <DraftActions review={review} ctx={ctx} name={titleName} />
+        <DraftActions review={review} ctx={ctx} name={titleName} answering={answering} />
       ) : (
         sid !== null && (
           <div className="ch-actions">

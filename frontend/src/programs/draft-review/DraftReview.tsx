@@ -12,6 +12,9 @@ import './review.css';
 
 const STATUS_LABEL = { open: '저장 전', waiting: '승인 대기', saved: '저장됨' } as const;
 const FOLD = 3;
+const CHECK_EVERY = 3000;
+const CHECK_FOR = 60000;
+const NOT_RECEIVED = '저장 요청이 접수되지 않았습니다. 대화 창을 확인하고 다시 눌러 주세요.';
 
 const positiveId = (v: string | undefined) => (v && /^[1-9]\d*$/.test(v) ? Number(v) : null);
 
@@ -91,6 +94,36 @@ function ConfirmStrip({ row, onYes, onNo }: { row: Row; onYes(): void; onNo(): v
   );
 }
 
+/**
+ * 저장 요청을 보낸 뒤: 서버 상태를 3초마다 다시 읽는다. waiting·saved 가 오면 멈추고(그 상태의 읽기 전용 화면),
+ * 60초 동안 open 이면 멈추고 다시 고칠 수 있게 하며 안내 글을 둔다. 창이 닫히면 타이머를 지운다.
+ */
+function useSaveCheck(status: Review['status'] | undefined, reload: () => void) {
+  const [checking, setChecking] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const settled = checking && status !== undefined && status !== 'open';
+  useEffect(() => {
+    if (settled) setChecking(false);
+  }, [settled]);
+  useEffect(() => {
+    if (!checking || settled) return;
+    const every = setInterval(reload, CHECK_EVERY);
+    const giveUp = setTimeout(() => {
+      setChecking(false);
+      setNotice(NOT_RECEIVED);
+    }, CHECK_FOR);
+    return () => {
+      clearInterval(every);
+      clearTimeout(giveUp);
+    };
+  }, [checking, settled, reload]);
+  const start = () => {
+    setNotice(null);
+    setChecking(true);
+  };
+  return { checking, notice, start };
+}
+
 interface FootProps {
   data: Review;
   sent: boolean;
@@ -105,7 +138,7 @@ function Footer({ data, sent, busy, session, onReset, onSave }: FootProps) {
   const e = data.edits;
   const untouched = !e.removed.length && !Object.keys(e.start_pins).length && !Object.keys(e.finish_pins).length;
   const sid = data.schedule_id;
-  const note = sent && data.status === 'open' ? '저장을 요청했습니다 — 대화에서 이어집니다.' : data.status === 'waiting' ? '승인을 기다리는 초안입니다. 고칠 수 없습니다.' : data.status === 'saved' ? '저장된 초안입니다.' : null;
+  const note = sent && data.status === 'open' ? '저장 요청을 보냈습니다 — 확인하는 중' : data.status === 'waiting' ? '승인을 기다리는 초안입니다. 고칠 수 없습니다.' : data.status === 'saved' ? '저장된 초안입니다.' : null;
   return (
     <div className="dr-foot">
       {note && (
@@ -176,7 +209,8 @@ export default function DraftReview({ windowId, params }: ProgramProps) {
   const [changedOnly, setChangedOnly] = useState(false);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [asking, setAsking] = useState<Row | null>(null);
-  const [sent, setSent] = useState(false);
+  const check = useSaveCheck(data?.status, review.reload);
+  const sent = check.checking;
   const title = data?.title;
   useEffect(() => {
     useWindows.getState().setTitle(windowId, title ? `초안 검토 — ${title}` : '초안 검토');
@@ -196,8 +230,7 @@ export default function DraftReview({ windowId, params }: ProgramProps) {
   const save = () => {
     if (session === null) return;
     useWindows.getState().open('chat', { session: String(session), ask: saveText(data.draft_id) });
-    setSent(true);
-    review.reload();
+    check.start();
   };
   return (
     <div className="dr-root">
@@ -214,7 +247,7 @@ export default function DraftReview({ windowId, params }: ProgramProps) {
         <ReviewList rows={rows} collapsed={collapsed} readOnly={readOnly} onCollapse={collapse} onToggle={toggle} onPin={review.pin} />
         <div className="dr-gantt" aria-hidden="true" />
       </div>
-      <NotesBand data={data} error={error} />
+      <NotesBand data={data} error={error ?? check.notice} />
       {asking && !readOnly && (
         <ConfirmStrip
           row={asking}

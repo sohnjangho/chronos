@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { ROW_H } from '../../shared/gantt/Bars';
@@ -21,7 +21,10 @@ const list = () => screen.getByRole('list', { name: '작업 목록' });
 /** 보이는 액티비티 줄의 id(WBS 묶음 줄은 data-id 가 없다). */
 const shown = () => within(list()).queryAllByRole('listitem').flatMap((li) => li.getAttribute('data-id') ?? []);
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 describe('지시서 시험', () => {
   test('요약 띠에 완료 전→후와 수가 보인다', async () => {
@@ -154,6 +157,56 @@ describe('지시서 시험', () => {
     expect(openSpy).toHaveBeenCalledWith('chat', { session: '3', ask: '초안(#7)을 이대로 저장 요청해 줘.' });
     await waitFor(() => expect(box('실증특례 심의')).toBeDisabled());
     expect(screen.queryByRole('button', { name: '저장 요청' })).toBeNull();
+  });
+});
+
+describe('저장 요청이 접수됐는지 서버 상태로 확인한다', () => {
+  const tick = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+
+  test('보낸 뒤 확인하는 중에는 입력이 꺼지고, waiting 이 오면 그 읽기 전용 화면으로 바뀌고 다시 읽기를 멈춘다', async () => {
+    const state = setup();
+    await renderReview();
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByRole('button', { name: '저장 요청' }));
+    expect(screen.getByText('저장 요청을 보냈습니다 — 확인하는 중')).toBeVisible();
+    expect(box('실증특례 심의')).toBeDisabled();
+    const before = gets();
+    state.view = { ...state.view, status: 'waiting' };
+    await tick(3000);
+    expect(gets()).toBe(before + 1);
+    expect(screen.getByRole('button', { name: '승인함에서 보기' })).toBeVisible();
+    expect(screen.queryByText('저장 요청을 보냈습니다 — 확인하는 중')).toBeNull();
+    await tick(9000);
+    expect(gets()).toBe(before + 1);
+  });
+
+  test('60초 동안 open 이면 다시 고칠 수 있고 아래 띠에 안내 글', async () => {
+    setup();
+    await renderReview();
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByRole('button', { name: '저장 요청' }));
+    const before = gets();
+    await tick(30000);
+    expect(gets()).toBe(before + 10);
+    expect(box('실증특례 심의')).toBeDisabled();
+    await tick(30000);
+    expect(box('실증특례 심의')).toBeEnabled();
+    expect(screen.getByRole('button', { name: '저장 요청' })).toBeEnabled();
+    expect(within(screen.getByRole('region', { name: '알림' })).getByText('저장 요청이 접수되지 않았습니다. 대화 창을 확인하고 다시 눌러 주세요.')).toBeVisible();
+    const after = gets();
+    await tick(9000);
+    expect(gets()).toBe(after);
+  });
+
+  test('창이 닫히면 더 부르지 않는다', async () => {
+    setup();
+    const view = await renderReview();
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByRole('button', { name: '저장 요청' }));
+    const before = gets();
+    view.unmount();
+    await tick(9000);
+    expect(gets()).toBe(before);
   });
 });
 

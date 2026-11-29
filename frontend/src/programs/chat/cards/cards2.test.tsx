@@ -255,6 +255,19 @@ describe('scenario, rule and additions', () => {
       expect(draftReads()).toBe(2);
     });
 
+    test('에이전트가 답하는 중이면 [이대로 저장 요청]은 꺼지고 까닭이 보인다([초안 검토]는 켜 둔다)', async () => {
+      routes['/api/drafts/7/review'] = review();
+      renderCard('card', RESULT);
+      await screen.findByRole('button', { name: '초안 검토' });
+      act(() => useChat.setState({ threads: { 1: { ...emptyThread(), streaming: true } } }));
+      const save = screen.getByRole('button', { name: '이대로 저장 요청' });
+      expect(save).toBeDisabled();
+      expect(save).toHaveAttribute('title', '에이전트가 답하는 중입니다. 끝난 뒤 눌러 주세요.');
+      expect(screen.getByRole('button', { name: '초안 검토' })).toBeEnabled();
+      act(() => useChat.setState({ threads: { 1: { ...emptyThread(), streaming: false } } }));
+      await waitFor(() => expect(screen.getByRole('button', { name: '이대로 저장 요청' })).toBeEnabled());
+    });
+
     test('읽기에 실패하면 단추 없이 지금 모양', async () => {
       routes['/api/drafts/7/review'] = () => json(404, { code: 'not_found', message: '초안을 찾을 수 없습니다.', detail: null });
       renderCard('card', RESULT);
