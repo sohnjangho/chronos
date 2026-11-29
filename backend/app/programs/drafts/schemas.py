@@ -55,3 +55,4 @@ class ReviewOut(BaseModel):
     notes: list[str]
     edits: Edits
     newer_draft_id: int | None  # 같은 대화에서 이 초안 뒤에 만든 가장 새 초안(에이전트가 맞춰 만든 것 등), 없으면 None
+    chat_running: bool  # 이 초안의 대화에서 지금 턴이 돌고 있는가(대화 상세의 running 과 같은 출처). 대화가 없으면 false

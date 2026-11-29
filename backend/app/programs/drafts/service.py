@@ -1,15 +1,22 @@
 """초안 검토: 초안에 둔 고침(review_json.edits)을 넣어 날짜·위반을 코드로 다시 계산한다. LLM 을 부르지 않는다.
 
 날짜는 store.schedules.run(화면 날짜), 위반 글·늦은 근무일은 harness.checks.check 의 것을 쓴다
-(위반 글의 작업 id 만 「이름」(id) 로 바꾼다).
+(위반 글 맨 앞의 작업 id 만 「이름」(id) 로 바꾼다).
+조건이 아니라서 점검에 없는 것 둘도 알린다: 생성이 끝내 넣지 못한 요청 작업(위반 띠), 작업에 묶지 못한 못 박을 날짜(알림 띠).
 """
 
-import re
 from collections.abc import Sequence
 from datetime import date
 
 from sqlalchemy.orm import Session
 
+from app.agent import turns
+from app.agent.generation import (
+    MISSING_REQUIRED,
+    PIN_SOURCE,
+    UNBOUND_PIN,
+    unmatched_required,
+)
 from app.agent.review import Edits, ReviewError, apply_review, draft_pins
 from app.core.calendar import WorkCalendar
 from app.core.cpm import CpmResult
@@ -25,6 +32,7 @@ from app.store.tables import ScheduleDraft, ScheduleRecord, User
 NOT_FOUND_MESSAGE = "초안을 찾을 수 없습니다."
 CLOSED_MESSAGE = "이미 저장을 요청한 초안입니다."
 FNLT_NOTE = "이 작업은 파일의 종료 기한이 있어 시작 못 박기가 계산에 들어가지 않습니다"
+UNBOUND_PIN_NOTE = "{}은 작업에 묶지 못했습니다 — 해당 작업에 직접 못 박아 주세요."  # {} = 가정 줄의 이름(못 박을 날짜 「…」)
 
 
 def _owner(session: Session, row: ScheduleDraft) -> int | None:
@@ -73,12 +81,24 @@ def _late(conditions: list[Condition], report: CheckReport) -> dict[tuple[str, s
 
 
 def _named(message: str, ids: Sequence[str], names: dict[str, str]) -> str:
-    """위반 글 안의 작업 id(앞뒤가 영문·숫자·_ 가 아닌 자리)를 「이름」(id) 로. 이름을 모르는 id 는 그대로."""
-    known = sorted((i for i in dict.fromkeys(ids) if i in names), key=len, reverse=True)
-    if not known:
+    """위반 글의 맨 앞 낱말이 작업 id 면(점검 글의 꼴 「{id} 종료가 …」·「{id} 시작이 …」) 그것만 「이름」(id) 로 바꾼다.
+    글 속의 다른 자리(늦은 일수 같은 숫자)는 건드리지 않는다. 이름을 모르는 id·그 밖의 글은 그대로."""
+    head, space, rest = message.partition(" ")
+    if not space or head not in ids or head not in names:
         return message
-    pattern = re.compile(rf"(?<![A-Za-z0-9_])({'|'.join(map(re.escape, known))})(?![A-Za-z0-9_])")
-    return pattern.sub(lambda m: f"「{names[m[1]]}」({m[1]})", message)
+    return f"「{names[head]}」({head}) {rest}"
+
+
+def _missing_required(required: Sequence[dict], removed: Sequence[str], ids: set[str]) -> list[str]:
+    """생성이 끝내 넣지 못한 요청 작업마다 위반 글 한 줄(생성 루프의 in.required.n 과 같은 글). 사용자가 이 검토에서 뺀 것은 아니다."""
+    return [MISSING_REQUIRED.format(required[n - 1]["item"]) for n in unmatched_required(required, set(removed), ids)]
+
+
+def _unbound_pins(assumptions: Sequence[dict]) -> list[str]:
+    """생성이 작업에 묶지 못한 못 박을 날짜(가정 줄 「묶지 못함」)마다 여기서 직접 못 박으라는 알림 한 줄."""
+    return [UNBOUND_PIN_NOTE.format(a.get("label", "")) for a in assumptions
+            if a.get("source") == PIN_SOURCE and a.get("value") == UNBOUND_PIN]
+
 
 def _start_note(cal: WorkCalendar, a: Activity, pin: date | None, start: date | None) -> str | None:
     if pin is None:
@@ -125,6 +145,8 @@ def _computed(session: Session, row: ScheduleDraft, edits: Edits) -> ReviewOut:
     required = {aid for item in review["required"] for aid in item.get("activity_ids", ())}
     rows = _rows(schedule, edits, required, base, after, pins, _late(applied.conditions, report))
     names = {a.id: a.name for a in applied.schedule.activities}  # 위반 글에는 고친 뒤 일정의 작업 이름
+    violations = [_named(v.message, v.activity_ids, names) for v in report.violations]
+    chat_id = row.chat_session_id
     summary = SummaryOut(
         base_finish=base.finish, finish=after.finish,
         finish_shift=WorkCalendar(schedule.calendar).workdays_between(base.finish, after.finish),
@@ -136,9 +158,11 @@ def _computed(session: Session, row: ScheduleDraft, edits: Edits) -> ReviewOut:
         draft_id=row.id, status=status_of(session, row), schedule_id=row.schedule_id,
         chat_session_id=row.chat_session_id, domain=row.domain, level=row.level, title=_title(session, row),
         wbs=list(row.schedule_json["wbs"]), rows=rows, summary=summary,
-        violations=[_named(v.message, v.activity_ids, names) for v in report.violations], notes=applied.notes,
+        violations=[*violations, *_missing_required(review["required"], edits.removed, set(names))],
+        notes=[*_unbound_pins(row.assumptions_json or ()), *applied.notes],
         edits=edits,
         newer_draft_id=drafts.newer_draft_id(session, row),
+        chat_running=chat_id is not None and turns.is_running(chat_id),
     )
 
 

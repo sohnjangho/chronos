@@ -6,6 +6,8 @@ from datetime import UTC, date, datetime
 import pytest
 from sqlalchemy import select
 
+from app.agent import turns
+from app.agent.generation import PIN_SOURCE, UNBOUND_PIN
 from app.core.model import Activity, Constraint, Relation, WbsNode
 from app.harness.checks import CheckReport
 from app.harness.conditions import DATE_RANGE_MESSAGE, Condition
@@ -41,12 +43,13 @@ def start_on(aid: str, day: str) -> dict:
             "params": {"activity_id": aid, "date": day}, "text": f"{aid} {day} 시작", "source": "생성 질문"}
 
 
-def make_draft(session, owner_id: int | None = 1, conditions: tuple[dict, ...] = (), schedule=None) -> int:
+def make_draft(session, owner_id: int | None = 1, conditions: tuple[dict, ...] = (), schedule=None,
+               required: list[dict] = REQUIRED, assumptions: tuple[dict, ...] = ()) -> int:
     chat_id = None if owner_id is None else chats.create_chat(session, user_id=owner_id, schedule_id=None).id
     return drafts.create_draft(
         session, chat_session_id=chat_id, domain="rnd", level="L3", schedule=schedule or net(),
         conditions=[Condition.from_dict(d) for d in assembled(*conditions)],
-        report=CheckReport([], [], []), assumptions=[], required=REQUIRED,
+        report=CheckReport([], [], []), assumptions=list(assumptions), required=required,
     )
 
 
@@ -140,18 +143,37 @@ def test_unmet_start_pin_reports_late_days(client, session, admin):
 def test_violation_names_only_the_matching_id(client, session, admin):
     """A10 과 A100 이 섞여도 각 위반 글은 자기 작업 이름만 받는다."""
     s = make([task("A10", 3), task("A100", 2)], [Relation("A10", "A100")])
-    d = make_draft(session, schedule=s)
+    d = make_draft(session, schedule=s, required=[])
     body = client.put(url(d), json={"finish_pins": {"A10": "2027-03-02", "A100": "2027-03-03"}}, headers=admin).json()
     assert sorted(body["violations"]) == ["「작업 A100」(A100) 종료가 기한보다 2일 늦습니다.",
                                           "「작업 A10」(A10) 종료가 기한보다 1일 늦습니다."]
 
 
 
-def test_named_matches_whole_ids_only():
-    names = {"A10": "기초 철근 배근", "A100": "지붕"}
-    assert _named("A100 다음 A10 이 늦습니다.", ("A10",), names) == "A100 다음 「기초 철근 배근」(A10) 이 늦습니다."
-    assert _named("A10의 종료가 늦습니다.", ("A10",), names) == "「기초 철근 배근」(A10)의 종료가 늦습니다."
+def test_named_replaces_only_the_leading_id():
+    """점검 글은 「{id} 종료가 …」·「{id} 시작이 …」 꼴이다 — 글 맨 앞 낱말이 그 id 일 때만 바꾸고 그 밖은 그대로 둔다."""
+    names = {"A10": "기초 철근 배근", "A100": "지붕", "10": "기초"}
+    assert _named("A10 종료가 기한보다 2일 늦습니다.", ("A10",), names) == "「기초 철근 배근」(A10) 종료가 기한보다 2일 늦습니다."
+    assert _named("A100 다음 A10 이 늦습니다.", ("A10",), names) == "A100 다음 A10 이 늦습니다."  # 맨 앞이 아니면 그대로
+    assert _named("A100 종료가 늦습니다.", ("A10", "A100"), names) == "「지붕」(A100) 종료가 늦습니다."
+    assert _named("A10의 종료가 늦습니다.", ("A10",), names) == "A10의 종료가 늦습니다."  # 맨 앞 낱말이 id 가 아니다
     assert _named("ZZ 가 늦습니다.", ("ZZ",), names) == "ZZ 가 늦습니다."  # 이름을 못 찾으면 그대로
+
+
+def test_named_keeps_the_numbers_of_a_numeric_id():
+    """id 가 숫자(가져온 파일의 10)여도 글 속의 같은 숫자(늦은 일수)는 건드리지 않는다."""
+    names = {"10": "기초"}
+    assert _named("10 종료가 기한보다 10일 늦습니다.", ("10",), names) == "「기초」(10) 종료가 기한보다 10일 늦습니다."
+    assert _named("10 시작이 못 박은 날보다 10일 늦습니다.", ("10",), names) == "「기초」(10) 시작이 못 박은 날보다 10일 늦습니다."
+
+
+def test_violation_of_a_numeric_id_keeps_its_day_count(client, session, admin):
+    """가져온 파일처럼 id 가 숫자(10)인 작업이 10일 늦어도 일수는 그대로다."""
+    s = make([task("10", 15)], [])
+    d = make_draft(session, schedule=s, required=[])
+    body = client.put(url(d), json={"finish_pins": {"10": "2027-03-05"}}, headers=admin).json()
+    assert body["violations"] == ["「작업 10」(10) 종료가 기한보다 10일 늦습니다."]
+
 
 def test_violation_without_an_id_stays(client, session, admin):
     body = client.get(url(make_draft(session, conditions=(finish_by("2027-03-05"),))), headers=admin).json()
@@ -285,6 +307,66 @@ def test_draft_without_a_chat_has_no_newer_draft(client, session, admin):
     d = make_draft(session, owner_id=None)
     make_draft(session, owner_id=None)
     assert client.get(url(d), headers=admin).json()["newer_draft_id"] is None
+
+
+# ── 요청한 작업이 초안에 없음 · 묶지 못한 못 박을 날짜(I1) · 대화의 턴이 도는지(I3) ──────────────
+
+MISSING_PERMIT = "요청한 작업 「인허가」이 초안에 없습니다."
+
+
+def test_required_item_without_a_match_is_shown_as_a_violation(client, session, admin):
+    """생성이 끝내 넣지 못한 요청 작업(짝이 비었거나 짝지은 id 가 초안에 없다)은 위반 띠에 보인다. 짝이 있는 항목은 아니다."""
+    required = [{"item": "인허가", "activity_ids": []}, {"item": "골조", "activity_ids": ["A"]},
+                {"item": "소방 검사", "activity_ids": ["ZZ"]}]
+    body = client.get(url(make_draft(session, required=required)), headers=admin).json()
+    assert body["violations"] == [MISSING_PERMIT, "요청한 작업 「소방 검사」이 초안에 없습니다."]
+    assert body["summary"]["unmet"] == 0  # 못 박은 날짜가 아니다
+
+
+def test_missing_required_line_comes_after_the_check_violations(client, session, admin):
+    d = make_draft(session, required=[{"item": "인허가", "activity_ids": []}])
+    body = client.put(url(d), json={"finish_pins": {"B": "2027-03-05"}}, headers=admin).json()
+    assert body["violations"] == ["「작업 B」(B) 종료가 기한보다 2일 늦습니다.", MISSING_PERMIT]
+
+
+def test_required_item_removed_in_this_review_is_not_a_violation(client, session, admin):
+    """사용자가 이 검토에서 뺀 요청 작업은 사용자가 정한 것이다 — 「초안에 없습니다」 줄이 없다."""
+    d = make_draft(session)  # 인허가 = B
+    assert client.get(url(d), headers=admin).json()["violations"] == []
+    assert client.put(url(d), json={"removed": ["B"]}, headers=admin).json()["violations"] == []
+
+
+def test_unbound_pin_assumption_is_shown_as_a_note(client, session, admin):
+    """생성이 작업에 묶지 못한 못 박을 날짜(가정 줄 「묶지 못함」)는 여기서 직접 못 박으라는 알림으로 보인다."""
+    lines = ({"label": "못 박을 날짜 「심의 3월 15일 시작」", "value": UNBOUND_PIN, "source": PIN_SOURCE},
+             {"label": "층수", "value": "5층", "source": "가정"},
+             {"label": "못 박을 날짜 「골조 4월 5일까지」", "value": "같은 작업(B 작업 B)의 종료에 「…」도 묶여 뒤의 것만 못 박았습니다",
+              "source": PIN_SOURCE})
+    d = make_draft(session, assumptions=lines)
+    note = "못 박을 날짜 「심의 3월 15일 시작」은 작업에 묶지 못했습니다 — 해당 작업에 직접 못 박아 주세요."
+    assert client.get(url(d), headers=admin).json()["notes"] == [note]
+    body = client.put(url(d), json={"removed": ["X"]}, headers=admin).json()
+    assert body["notes"] == [note, "「작업 X」을 빼고 앞·뒤 작업을 바로 이었습니다."]
+    assert body["violations"] == []
+
+
+def test_chat_running_follows_the_turn_of_the_drafts_chat(client, session, admin):
+    """그 초안의 대화에서 턴이 도는 동안만 chat_running 이 참이다(대화 상세의 running 과 같은 출처)."""
+    d = make_draft(session)
+    chat_id = drafts.get_draft(session, d).chat_session_id
+    assert client.get(url(d), headers=admin).json()["chat_running"] is False
+    held = turns.claim(chat_id)
+    try:
+        assert client.get(url(d), headers=admin).json()["chat_running"] is True
+        assert client.get(f"/api/chat/sessions/{chat_id}", headers=admin).json()["running"] is True
+        assert client.put(url(d), json={"removed": ["X"]}, headers=admin).json()["chat_running"] is True
+    finally:
+        turns.release(chat_id, held)
+    assert client.get(url(d), headers=admin).json()["chat_running"] is False
+
+
+def test_draft_without_a_chat_is_never_chat_running(client, session, admin):
+    assert client.get(url(make_draft(session, owner_id=None)), headers=admin).json()["chat_running"] is False
 
 
 def test_activity_log_names():
