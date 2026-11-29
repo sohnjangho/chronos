@@ -10,7 +10,7 @@ import type { VisibleRow } from './rows';
 export const shortDate = (iso: string | null) => (iso ? iso.replace(/^\d\d(\d\d)-0?(\d+)-0?(\d+)$/, '$1.$2.$3') : '—');
 
 const POP_W = 280;
-const POP_H = 150;
+const POP_H = 165; // 날짜 고르개 높이(FHD 에서 잰 163px, 안내 글 두 줄)
 const MILESTONE_NOTE = '시작·종료 마일스톤은 뺄 수 없습니다';
 const LAST_TASK_NOTE = '작업을 모두 뺄 수는 없습니다';
 
@@ -127,10 +127,13 @@ export default function ReviewList({ rows, collapsed, readOnly, onCollapse, onTo
     const view = el?.closest<HTMLElement>('.dr-main');
     const visibleBottom = el && view ? view.getBoundingClientRect().bottom - el.getBoundingClientRect().top : Infinity;
     const fitsBelow = below + POP_H <= visibleBottom || below - ROW_H - POP_H < 0;
+    // 낮은 창에서 위·아래 어느 쪽에도 다 들어가지 않으면 보이는 칸(머리줄 아래 ~ 상자 아래) 안으로 당긴다 — 단추가 잘리지 않게
+    const visibleTop = el && view ? view.getBoundingClientRect().top + HEADER_H - el.getBoundingClientRect().top : 0;
+    const top = Math.max(visibleTop, Math.min(fitsBelow ? below : below - ROW_H - POP_H, visibleBottom - POP_H));
     const left = Math.max(0, Math.min(e.currentTarget.offsetLeft, (el?.clientWidth ?? POP_W) - POP_W - 8));
     const pinned = side === 'start' ? row.start_pin : row.finish_pin;
     const current = side === 'start' ? row.start : row.finish;
-    setPop({ id: row.id, name: row.name, side, pinned, initial: pinned ?? current ?? '', top: fitsBelow ? below : below - ROW_H - POP_H, left });
+    setPop({ id: row.id, name: row.name, side, pinned, initial: pinned ?? current ?? '', top, left });
   };
   return (
     <div className="dr-list">

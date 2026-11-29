@@ -560,3 +560,39 @@ describe('그 밖', () => {
     expect([manifest.id, manifest.name, manifest.kind, manifest.noLauncher, manifest.defaultSize]).toEqual(['draft-review', '초안 검토', 'system', true, { w: 1400, h: 860 }]);
   });
 });
+
+describe('날짜 고르개 자리', () => {
+  const POP_MIN_H = 160; // FHD 에서 잰 날짜 고르개 높이(163px)보다 조금 작게
+  /** 목록 상자(.dr-main)는 화면 y 0~boxH, 목록 몸통은 머리줄(HEADER_H 60) 아래에서 시작. 「스택 설계」 줄은 몸통 위에서 90px. */
+  function layout(boxH: number) {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const r = (top: number, bottom: number) => ({ top, bottom, left: 0, right: 600, width: 600, height: bottom - top, x: 0, y: top, toJSON: () => ({}) });
+      if (this.classList.contains('dr-main')) return r(0, boxH) as DOMRect;
+      if (this.classList.contains('dr-list-body')) return r(60, 60 + 6 * ROW_H) as DOMRect;
+      return r(0, 0) as DOMRect;
+    });
+    vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.dataset.id === 'A1' ? 90 : 0;
+    });
+  }
+  const popTop = () => parseFloat(screen.getByRole('dialog', { name: '스택 설계 시작 못 박기' }).style.top);
+
+  afterEach(() => vi.restoreAllMocks());
+
+  test('넉넉한 창에서는 그 줄 바로 아래에 연다', async () => {
+    layout(800);
+    setup();
+    await renderReview();
+    await userEvent.click(screen.getByRole('button', { name: '스택 설계 시작' }));
+    expect(popTop()).toBe(90 + ROW_H);
+  });
+
+  test('낮은 창(1280×800)에서 위·아래 어느 쪽에도 다 들어가지 않으면 보이는 칸 안으로 당겨 단추가 잘리지 않는다', async () => {
+    layout(300); // 몸통에서 보이는 칸은 0~240
+    setup();
+    await renderReview();
+    await userEvent.click(screen.getByRole('button', { name: '스택 설계 시작' }));
+    expect(popTop()).toBeGreaterThanOrEqual(0);
+    expect(popTop() + POP_MIN_H).toBeLessThanOrEqual(240);
+  });
+});
