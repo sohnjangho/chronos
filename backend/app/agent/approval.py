@@ -207,6 +207,8 @@ def _value(c: Condition, schedule: Schedule) -> str:
         return p["date"]
     if c.kind == "milestone_by":
         return f"{p['activity_id']} {p['date']}"
+    if c.kind == "start_on":
+        return f"{p['activity_id']} {p['date']} 시작"
     if c.kind == "calendar":
         return f"주 {p['days_per_week']}일"
     if c.kind == "blocked_period":

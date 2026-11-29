@@ -114,6 +114,18 @@ def _milestone_by(c: Condition, x: _Ctx) -> Violation | None:
     return Violation(c.id, f"{aid} 종료가 기한보다 {days}일 늦습니다.", (aid,), days)
 
 
+def _start_on(c: Condition, x: _Ctx) -> Violation | None:
+    """시작이 못 박은 날보다 늦은가. 못 박은 날이 쉬는 날이면 다음 근무일부터 늦은 것으로 본다."""
+    aid, day = c.params["activity_id"], x.cal.next_workday(_day(c.params["date"]))
+    row = x.lv.cpm.rows.get(aid)
+    if row is None:
+        return Violation(c.id, "없는 액티비티를 가리킵니다.", (), None)
+    if row.es <= day:
+        return None
+    days = _late_by(x, day, row.es)
+    return Violation(c.id, f"{aid} 시작이 못 박은 날보다 {days}일 늦습니다.", (aid,), days)
+
+
 def _start_after(c: Condition, x: _Ctx) -> Violation | None:
     """시작 가능일보다 먼저 놓인 액티비티(실적 등). 양 = 가장 이른 것이 시작 가능일까지 모자란 근무일."""
     allowed = _day(c.params["date"])
@@ -236,6 +248,7 @@ _CHECKS = {
     "finish_by": _finish_by,
     "start_after": _start_after,
     "milestone_by": _milestone_by,
+    "start_on": _start_on,
     "resource_cap": _resource_cap,
     "blocked_period": _blocked_period,
     "min_gap": _min_gap,

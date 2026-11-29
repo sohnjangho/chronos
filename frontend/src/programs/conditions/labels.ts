@@ -26,7 +26,7 @@ export const LAYERS: { layer: Layer; title: string; lock?: string; note: string 
 /** 조건 종류의 묶음(많은 조건을 훑어보게). 차례대로 보인다. */
 export const GROUPS: { label: string; kinds: string[] }[] = [
   { label: '자원', kinds: ['resource_cap'] },
-  { label: '날짜', kinds: ['finish_by', 'start_after', 'milestone_by'] },
+  { label: '날짜', kinds: ['finish_by', 'start_after', 'milestone_by', 'start_on'] },
   { label: '달력·금지 기간', kinds: ['calendar', 'blocked_period'] },
   { label: '간격·기간', kinds: ['min_gap', 'max_duration', 'duration_per_unit'] },
   { label: '말로 된 조건', kinds: ['text_only'] },
@@ -70,6 +70,8 @@ export function condLabel(c: Cond, resources: Resources): string {
       return `시작 가능일 ${dot(p.date)}`;
     case 'milestone_by':
       return `${String(p.activity_id ?? '')} 기한 ${dot(p.date)}`;
+    case 'start_on':
+      return `${String(p.activity_id ?? '')} 시작 못 박기 ${dot(p.date)}`;
     case 'min_gap':
       return `'${String(p.after_tag ?? '')}' 뒤 ${p.unit === 'calendar_days' ? '달력일' : '근무일'} ${String(p.days)}일 비우기`;
     case 'max_duration':
@@ -89,7 +91,7 @@ export function unitOf(c: Cond, resources: Resources): string {
 /** 바꿀 수 있는 값의 칸 이름(없으면 null). 날짜는 'date', 수는 'capacity'·'days', 근무 요일은 'days_per_week'. */
 export function paramKey(kind: string): string | null {
   if (kind === 'resource_cap') return 'capacity';
-  if (kind === 'finish_by' || kind === 'start_after' || kind === 'milestone_by') return 'date';
+  if (kind === 'finish_by' || kind === 'start_after' || kind === 'milestone_by' || kind === 'start_on') return 'date';
   if (kind === 'min_gap' || kind === 'max_duration') return 'days';
   return kind === 'calendar' ? 'days_per_week' : null;
 }
@@ -100,6 +102,7 @@ export function fieldLabel(c: Cond, label: string): string {
   if (c.kind === 'finish_by') return '완료 기한 날짜';
   if (c.kind === 'start_after') return '시작 가능일 날짜';
   if (c.kind === 'milestone_by') return `${String(c.params.activity_id ?? '')} 기한 날짜`;
+  if (c.kind === 'start_on') return `${String(c.params.activity_id ?? '')} 시작 날짜`;
   if (c.kind === 'calendar') return '근무 요일';
   return `${label} 일수`;
 }

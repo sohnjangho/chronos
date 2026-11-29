@@ -19,7 +19,9 @@ from app.harness.conditions import (
 )
 
 # 같은 대상을 두고 겨루는 종류와 그 대상 칸. blocked_period 는 따로(꼬리표가 같고 기간이 겹칠 때).
-_TARGET_PARAM = {"resource_cap": "resource_id", "milestone_by": "activity_id", "min_gap": "after_tag"}
+_TARGET_PARAM = {
+    "resource_cap": "resource_id", "milestone_by": "activity_id", "min_gap": "after_tag", "start_on": "activity_id",
+}
 # 일정에 하나만 있는 조건: 종류만 같아도 겨룬다.
 _SINGLETONS = frozenset({"finish_by", "start_after", "calendar", "max_duration"})
 _COMPETING = frozenset({*_TARGET_PARAM, *_SINGLETONS, "blocked_period"})
@@ -102,7 +104,7 @@ def assemble(
     - BASE_RULES 가 맨 앞에 늘 그대로 들어간다. 받은 목록에서 기본 규칙 id 인 조건은 버린다.
     - 같은 id 가 여러 번 있으면 마지막 것만 쓴다(인자 순서로 이어 붙인 목록에서). 앞의 것은 받은 그대로
       제자리에 남고 겨루지도 넣지도 않는다(check 가 invalid 로 알린다).
-    - 켜져 있고 형식이 맞는 조건끼리 겨룬다. 열쇠: resource_cap·milestone_by·min_gap 은 (종류, 대상),
+    - 켜져 있고 형식이 맞는 조건끼리 겨룬다. 열쇠: resource_cap·milestone_by·min_gap·start_on 은 (종류, 대상),
       finish_by·start_after·calendar·max_duration 은 종류만, blocked_period 는 꼬리표가 같고 기간이 겹칠 때.
       우선순위: 인자 순서(분야 < 내 규칙 < 입력), 같은 겹 안에서는 목록에서 뒤에 있는 것.
       다만 blocked_period 는 같은 겹 안에서는 서로 덮지 않는다(철마다 따로 둘 수 있다).
@@ -164,6 +166,20 @@ def _start_after(s: Schedule, params: dict) -> Schedule:
     return replace(s, start=max(s.start, date.fromisoformat(params["date"])))
 
 
+def _with_snet(a: Activity, day: date) -> Activity:
+    """SNET 을 건다. 이미 있는 조건은 더 이른 SNET 일 때만 바꾼다(FNLT 는 그대로 둔다)."""
+    if a.constraint is None or (a.constraint.type == "SNET" and a.constraint.date < day):
+        return replace(a, constraint=Constraint("SNET", day))
+    return a
+
+
+def _start_on(s: Schedule, params: dict) -> Schedule:
+    """그 액티비티에 SNET. 없는 액티비티면 바뀌는 것이 없다."""
+    aid, day = params["activity_id"], date.fromisoformat(params["date"])
+    acts = tuple(_with_snet(a, day) if a.id == aid else a for a in s.activities)
+    return replace(s, activities=acts)
+
+
 def _resource_cap(s: Schedule, params: dict) -> Schedule:
     rid, capacity = params["resource_id"], params["capacity"]
     resources = tuple(replace(r, capacity=capacity) if r.id == rid else r for r in s.resources)
@@ -187,6 +203,7 @@ def _blocked_period(s: Schedule, params: dict) -> Schedule:
 _APPLY = {
     "finish_by": _finish_by,
     "start_after": _start_after,
+    "start_on": _start_on,
     "resource_cap": _resource_cap,
     "calendar": _calendar,
     "blocked_period": _blocked_period,
@@ -198,6 +215,7 @@ def apply_to_schedule(schedule: Schedule, conditions: Sequence[Condition]) -> Sc
 
     finish_by → FNLT(종료 마일스톤, 없으면 후행 없는 액티비티. 더 늦은 FNLT 만 바꾸고 SNET 은 그대로)
     · start_after → Schedule.start(늦어지기만) · resource_cap → Resource.capacity
+    · start_on → 그 액티비티에 SNET(더 이른 SNET 만 바꾸고 FNLT 는 그대로)
     · calendar → 근무 요일, 공휴일은 합침("KR" 은 2026~2028년 자료가 있다)
     · blocked_period → CalendarSpec.blocked 에 덧붙임(같은 것이 있으면 그대로).
     꺼진 조건, 기본 규칙 id 인 조건, 형식이 틀린 조건, 뒤에 같은 id 가 다시 있는 조건은 넣지 않는다.

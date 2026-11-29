@@ -34,6 +34,7 @@ PARAM_KEYS: dict[str, frozenset[str]] = {
     "finish_by": frozenset({"date"}),
     "start_after": frozenset({"date"}),
     "milestone_by": frozenset({"activity_id", "date"}),
+    "start_on": frozenset({"activity_id", "date"}),
     "resource_cap": frozenset({"resource_id", "capacity"}),
     "calendar": frozenset({"days_per_week", "holidays"}),
     "blocked_period": frozenset({"start_md", "end_md", "tag"}),

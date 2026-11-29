@@ -1,7 +1,7 @@
 """조건 하나(Condition)와 언제나 들어가는 기본 규칙(BASE_RULES), 그리고 조건 형식 검사.
 
 params 는 JSON 그대로의 모양이다(날짜는 ISO 글자, start_md·end_md 는 정수 두 개의 목록).
-- finish_by {date} · start_after {date} · milestone_by {activity_id, date}
+- finish_by {date} · start_after {date} · milestone_by {activity_id, date} · start_on {activity_id, date}
 - resource_cap {resource_id, capacity} · calendar {days_per_week, holidays: "KR" | [ISO 날짜…]}
 - blocked_period {start_md, end_md, tag} · min_gap {after_tag, days, unit?: "workdays" | "calendar_days"}
 - max_duration {days} · text_only {} · duration_per_unit (모양이 정해지지 않았다. 자동 점검하지 않는다)
@@ -21,7 +21,7 @@ from typing import Literal, get_args
 Layer = Literal["base", "domain", "mine", "input"]
 Kind = Literal[
     "no_cycle", "no_dangling", "calendar", "valid", "finish_by", "start_after", "milestone_by",
-    "resource_cap", "blocked_period", "min_gap", "duration_per_unit", "max_duration", "text_only",
+    "resource_cap", "blocked_period", "min_gap", "duration_per_unit", "max_duration", "text_only", "start_on",
 ]
 # source: "기본 규칙" | "분야 규칙" | "내 규칙" | "프롬프트" | "질문지" | "문서"
 _LAYERS = frozenset(get_args(Layer))
@@ -178,6 +178,7 @@ _PARAMS: dict[str, tuple[tuple[str, _Check, bool], ...]] = {
     "finish_by": (("date", _DATE, True),),
     "start_after": (("date", _DATE, True),),
     "milestone_by": (("activity_id", _NAME, True), ("date", _DATE, True)),
+    "start_on": (("activity_id", _NAME, True), ("date", _DATE, True)),
     "resource_cap": (("resource_id", _NAME, True), ("capacity", _COUNT, True)),
     "calendar": (("days_per_week", _DAYS_PER_WEEK, True), ("holidays", _HOLIDAYS, True)),
     "blocked_period": (("start_md", _MONTH_DAY, True), ("end_md", _MONTH_DAY, True), ("tag", _NAME, True)),
@@ -188,7 +189,7 @@ _PARAMS: dict[str, tuple[tuple[str, _Check, bool], ...]] = {
 
 def _dates(kind: str, params: dict) -> list[date]:
     """꼴 검사를 마친 params 의 날짜들(범위 검사용)."""
-    if kind in ("finish_by", "start_after", "milestone_by"):
+    if kind in ("finish_by", "start_after", "milestone_by", "start_on"):
         return [date.fromisoformat(params["date"])]
     if kind == "calendar" and isinstance(params["holidays"], list):
         return [date.fromisoformat(h) for h in params["holidays"]]
