@@ -42,6 +42,7 @@
    - 인허가 법정 처리 기간(`legal`), 자재·장비 공급 리드타임(`business`), R&D 시험·인증 기준(`web`/`scholar`) 등 외부 기준값이 필요하면 `evidence__search` 로 조회해 `assumptions` 에 `evidence_ids` 와 함께 넣는다.
    - `generate__run` 에 `extract` 결과(`facts`, `conditions`, `assumptions`)를 넘겨 초안을 만든다.
    - `generate__extract_conditions` 의 `required`(꼭 넣을 작업 — 요청과 꼭 넣을 작업 질문의 답에서 읽은 것)도 `generate__run` 의 `required` 로 그대로 넘긴다(없으면 `[]`).
+   - `generate__extract_conditions` 의 `pending_pins`(특정 작업에 못 박을 날짜 — 요청과 꼭 지킬 날짜 질문의 답에서 읽은 것)도 `generate__run` 의 `pins` 로 그대로 넘긴다(없으면 `[]`).
    - 결과를 짧게 요약한다(완료 예정일, 액티비티 수, 크리티컬 액티비티 수, 주요 자원, 가정한 것, 남은 위반, 점검하지 않은 조건 수).
    - 초안이 생기면 결과를 짧게 요약하고 턴을 끝낸다. 사용자의 글이 `초안(#n)을 이대로 저장 요청해 줘.` 이면 `out__submit_change(draft_id=n, title=짧은 제목)` 을 부른다. 그 밖에는 draft_id 로 저장을 요청하지 않는다.
 

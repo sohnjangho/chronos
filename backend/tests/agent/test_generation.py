@@ -4,7 +4,13 @@ from datetime import date, timedelta
 import httpx
 from sqlalchemy import func, select
 
-from app.agent.generation import GenRound, generate, kept_required, missing_required
+from app.agent.generation import (
+    GenRound,
+    generate,
+    kept_required,
+    missing_required,
+    pin_conditions,
+)
 from app.agent.generation_steps import (
     DATE_RULE,
     REPAIR_SCHEMA,
@@ -16,7 +22,7 @@ from app.core.cpm import compute
 from app.domains.loader import levels_prompt, load
 from app.harness.checks import Violation
 from app.store.drafts import get_draft, review_of
-from app.store.schedules import to_json
+from app.store.schedules import run, to_json
 from app.store.tables import LlmCall, ScheduleDraft, ScheduleVersion
 from tests.gen_doubles import (
     CRANE_CAP,
@@ -521,6 +527,154 @@ def test_draft_prompts_explain_required_map():
     for name in ("schedule", "repair"):
         line = next(x for x in system_prompt(name, pack).splitlines() if "required_map" in x)
         assert "번호" in line and "`{n" in line and "item" not in line
+
+
+# ── 꼭 지킬 날짜(pins → pin_map → 못 박기 조건) ───────────────────────
+
+REVIEW = {"text": "심의 3월 15일 시작", "side": "start", "date": date(2027, 3, 15)}
+FRAME_BY = {"text": "골조 4월 5일까지", "side": "finish", "date": date(2027, 4, 5)}
+UNBOUND = "묶지 못함 — 초안 검토에서 직접 못 박아 주세요"
+
+
+def pinned(*ids: str, frame_od: int = 20) -> dict:
+    """LLM 이 낸 pin_map 을 붙인 초안: 차례대로 1번·2번… 날짜를 그 액티비티에 짚는다."""
+    return sched(frame_od) | {"pin_map": [{"n": n, "activity_id": i} for n, i in enumerate(ids, start=1)]}
+
+
+def pin_lines(assumptions: list[dict]) -> list[dict]:
+    return [a for a in assumptions if a["label"].startswith("못 박을 날짜")]
+
+
+def unbound(pin: dict) -> dict:
+    return {"label": f"못 박을 날짜 「{pin['text']}」", "value": UNBOUND, "source": "생성 질문"}
+
+
+async def test_pin_becomes_condition_and_moves_dates(ctx, llm, liner):
+    script(liner, WBS_OK, pinned("A1020"))
+    r = await gen(ctx, llm, pins=[REVIEW])
+    c = next(c for c in r.conditions if c.id == "in.start_on.A1020")
+    assert (c.layer, c.kind, c.source, c.text) == ("input", "start_on", "생성 질문", "심의 3월 15일 시작")
+    assert c.params == {"activity_id": "A1020", "date": "2027-03-15"}
+    assert compute(r.schedule).rows["A1020"].es == date(2027, 3, 13)  # 못 박기 전: 앞 작업이 끝난 다음 근무일(토요일)
+    assert run(r.schedule, [x.to_dict() for x in r.conditions]).rows["A1020"].es == date(2027, 3, 15)
+    assert r.ok and "in.start_on.A1020" in r.report.passed and pin_lines(r.assumptions) == []
+    assert all(a.constraint is None for a in r.schedule.activities)  # SNET 은 조립이 넣는다 — 초안 일정에는 없다
+
+
+async def test_finish_pin_violation_goes_to_repair(ctx, llm, liner):
+    script(liner, WBS_OK, pinned("A1020", frame_od=23), pinned("A1020"))
+    r = await gen(ctx, llm, pins=[FRAME_BY])
+    assert [x.violations for x in r.rounds] == [1, 0] and r.ok and r.conflict == []
+    assert "- [in.milestone_by.A1020] A1020 종료가 기한보다 3일 늦습니다. (A1020)" in user_text(liner, 2)
+    c = next(c for c in r.conditions if c.id == "in.milestone_by.A1020")
+    assert c.params == {"activity_id": "A1020", "date": "2027-04-05"} and c.source == "생성 질문"
+
+
+async def test_pin_violation_left_at_the_end_is_reported(ctx, llm, liner, session):
+    script(liner, WBS_OK, pinned("A1020", frame_od=23), pinned("A1020", frame_od=23))
+    r = await gen(ctx, llm, pins=[FRAME_BY])
+    assert not r.ok and r.conflict == ["in.milestone_by.A1020"] and [x.violations for x in r.rounds] == [1, 1]
+    row = get_draft(session, r.draft_id)
+    assert [v["condition_id"] for v in row.report_json["violations"]] == ["in.milestone_by.A1020"]
+
+
+async def test_unbound_pin_is_reported_as_assumption(ctx, llm, liner, session):
+    """LLM 이 짚지 않은 날짜는 조건이 되지 않고 가정 줄로 남는다(위반도 아니다 — 고침 회차로 가지 않는다)."""
+    script(liner, WBS_OK, pinned())
+    r = await gen(ctx, llm, pins=[REVIEW])
+    assert r.ok and [x.violations for x in r.rounds] == [0] and len(liner.requests) == 2
+    assert pin_lines(r.assumptions) == [unbound(REVIEW)]
+    assert not [c for c in r.conditions if c.kind in ("start_on", "milestone_by")]
+    assert pin_lines(get_draft(session, r.draft_id).assumptions_json) == [unbound(REVIEW)]
+
+
+async def test_missing_or_malformed_pin_map_is_read_as_empty(ctx, llm, liner):
+    """pin_map 칸이 없거나 모양이 틀리면 깨진 초안(-1)이 아니라 짚지 않은 것으로 읽는다. 번호 없이 글만 있는 줄도 읽지 않는다."""
+    bad_maps = (None, "A1020", [{"text": REVIEW["text"], "activity_id": "A1020"}], [{"n": 1, "activity_id": ["A1020"]}],
+                [{"n": 1, "activity_id": "Z9"}], [{"n": 2, "activity_id": "A1020"}], [{"n": 0, "activity_id": "A1020"}])
+    for bad in (SCHED_OK, *(sched() | {"pin_map": m} for m in bad_maps)):
+        script(liner, WBS_OK, bad)
+        r = await gen(ctx, llm, pins=[REVIEW])
+        assert r.ok and [x.violations for x in r.rounds] == [0] and pin_lines(r.assumptions) == [unbound(REVIEW)]
+
+
+async def test_pin_is_matched_by_number_and_the_first_valid_row_wins(ctx, llm, liner):
+    rows = ["글", {"n": 1, "activity_id": "Z9"}, {"n": 1, "text": "건축 심의 착수", "activity_id": "A1020"},
+            {"n": 1, "activity_id": "A1010"}]
+    script(liner, WBS_OK, sched() | {"pin_map": rows})
+    r = await gen(ctx, llm, pins=[REVIEW])
+    pins = [c for c in r.conditions if c.kind == "start_on"]
+    assert [c.id for c in pins] == ["in.start_on.A1020"] and pins[0].text == REVIEW["text"]  # 조건 글은 사용자가 쓴 말
+
+
+async def test_draft_stores_pin_conditions(ctx, llm, liner, session):
+    script(liner, WBS_OK, pinned("A1020", "A1010"))
+    by_april = input_condition("in.finish_by", "finish_by", {"date": "2027-04-30"}, "준공 2027-04-30까지")
+    r = await gen(ctx, llm, inputs=[by_april], pins=[REVIEW, FRAME_BY])
+    stored = get_draft(session, r.draft_id).conditions_json
+    assert r.ok and [c["id"] for c in stored] == [c.id for c in r.conditions]
+    assert [c["id"] for c in stored][-3:] == ["in.finish_by", "in.start_on.A1020", "in.milestone_by.A1010"]
+    start = next(c for c in stored if c["id"] == "in.start_on.A1020")
+    assert (start["layer"], start["source"], start["enabled"]) == ("input", "생성 질문", True)
+    assert start["params"] == {"activity_id": "A1020", "date": "2027-03-15"}
+
+
+async def test_best_draft_keeps_its_own_pin_conditions(ctx, llm, liner, session):
+    """회차마다 그 초안의 pin_map 으로 조건을 다시 만든다 — 저장하는 것은 가장 나은 초안의 것이다."""
+    script(liner, WBS_OK, pinned("A1020", frame_od=23), pinned("A1010", frame_od=23))
+    r = await gen(ctx, llm, pins=[FRAME_BY])
+    assert r.ok and [x.violations for x in r.rounds] == [1, 0]
+    ids = [c["id"] for c in get_draft(session, r.draft_id).conditions_json]
+    assert "in.milestone_by.A1010" in ids and "in.milestone_by.A1020" not in ids
+
+
+async def test_pins_in_brief(ctx, llm, liner):
+    script(liner, WBS_OK, pinned("A1020", "A1010"), WBS_OK, SCHED_OK)
+    await gen(ctx, llm, pins=[REVIEW, FRAME_BY])
+    listed = ("못 박을 날짜(해당 작업을 pin_map 에 번호로 짚는다):\n1. 심의 3월 15일 시작 — 시작 2027-03-15\n"
+              "2. 골조 4월 5일까지 — 종료 2027-04-05")
+    assert all(listed in user_text(liner, n) for n in (0, 1))  # WBS·스케줄 초안 요청 모두
+    await gen(ctx, llm)
+    assert "못 박을 날짜(해당 작업을 pin_map 에 번호로 짚는다):\n(없음)" in user_text(liner, 3)
+
+
+def test_pin_conditions_bind_by_number():
+    ids, names = {"A1", "A2"}, {"A1": "건축 심의", "A2": "골조"}
+    rows = [{"n": 2, "activity_id": "A2"}, {"n": 1, "activity_id": "A1"}, {"n": 3, "activity_id": "A1"}]
+    conditions, notes = pin_conditions([REVIEW, FRAME_BY], rows, ids, names)
+    assert [(c.id, c.kind, c.params["date"], c.text) for c in conditions] == [
+        ("in.start_on.A1", "start_on", "2027-03-15", "심의 3월 15일 시작"),
+        ("in.milestone_by.A2", "milestone_by", "2027-04-05", "골조 4월 5일까지"),
+    ]
+    assert notes == [] and all((c.layer, c.source, c.enabled) == ("input", "생성 질문", True) for c in conditions)
+    assert pin_conditions([], rows, ids, names) == ([], [])
+    assert pin_conditions([REVIEW, FRAME_BY], [], ids, names) == ([], [unbound(REVIEW), unbound(FRAME_BY)])
+
+
+def test_later_pin_on_the_same_activity_and_side_wins():
+    """두 날짜가 같은 작업의 같은 쪽에 묶이면 뒤에 적힌 것만 조건이 되고, 앞의 것은 가정 줄로 알린다(같은 id 조건은 하나)."""
+    late = {"text": "심의 3월 22일 시작", "side": "start", "date": date(2027, 3, 22)}
+    rows = [{"n": 1, "activity_id": "A1"}, {"n": 2, "activity_id": "A1"}, {"n": 3, "activity_id": "A1"}]
+    conditions, notes = pin_conditions([REVIEW, late, FRAME_BY], rows, {"A1"}, {"A1": "건축 심의"})
+    assert [(c.id, c.params["date"], c.text) for c in conditions] == [
+        ("in.start_on.A1", "2027-03-22", "심의 3월 22일 시작"), ("in.milestone_by.A1", "2027-04-05", "골조 4월 5일까지"),
+    ]
+    assert notes == [{"label": "못 박을 날짜 「심의 3월 15일 시작」", "source": "생성 질문",
+                      "value": "같은 작업(A1 건축 심의)의 시작에 「심의 3월 22일 시작」도 묶여 뒤의 것만 못 박았습니다"}]
+
+
+def test_schemas_always_ask_for_pin_map():
+    for schema in (SCHEDULE_SCHEMA, REPAIR_SCHEMA):
+        assert "pin_map" in schema["required"]
+        row = schema["properties"]["pin_map"]["items"]
+        assert row["properties"] == {"n": {"type": "integer"}, "activity_id": {"type": "string"}}  # 글(text)·날짜는 받지 않는다
+
+
+def test_draft_prompts_explain_pin_map():
+    pack = load("construction")
+    for name in ("schedule", "repair"):
+        line = next(x for x in system_prompt(name, pack).splitlines() if "pin_map" in x)
+        assert "'못 박을 날짜'" in line and "번호" in line and "`{n" in line and "text" not in line
 
 
 class WatchingLiner(FakeLiner):

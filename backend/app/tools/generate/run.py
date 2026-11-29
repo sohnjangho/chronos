@@ -32,6 +32,14 @@ class FactIn(BaseModel):
     evidence_ids: list[int] = Field(default_factory=list, description="받친 근거(evidence__search 의 evidence_id)")
 
 
+class PinIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: str
+    side: Literal["start", "finish"]
+    date: date
+
+
 class RunIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -46,6 +54,11 @@ class RunIn(BaseModel):
     required: list[str] = Field(
         default_factory=list, max_length=30,
         description="generate.extract_conditions 의 required(꼭 넣을 작업 이름) — 초안에 없으면 위반으로 세고 고친다",
+    )
+    pins: list[PinIn] = Field(
+        default_factory=list, max_length=30,
+        description="generate.extract_conditions 의 pending_pins(특정 작업에 못 박을 날짜 {text, side, date}) — "
+                    "초안의 해당 작업에 묶어 그 날짜로 계산·점검한다",
     )
 
 
@@ -138,7 +151,7 @@ def result_card(out: RunOut, *, reviewable: bool = False) -> AgentEvent:
 @tool(
     "generate.run",
     "일정 초안을 만든다: WBS → 액티비티(기간·선후 관계) → 코드가 날짜·크리티컬 패스 계산 → 조건 점검 → "
-    "위반이면 고쳐 다시(최대 5회, 같은 위반이 두 회차 이어지면 멈춘다). 입력은 generate.extract_conditions 의 결과(facts·conditions·assumptions·required). "
+    "위반이면 고쳐 다시(최대 5회, 같은 위반이 두 회차 이어지면 멈춘다). 입력은 generate.extract_conditions 의 결과(facts·conditions·assumptions·required, pending_pins 는 pins 로). "
     "단계마다 생성 카드가 대화에 보인다. 초안은 저장 전 상태(draft_id)이고, 일정 저장은 승인 뒤에 한다. "
     "한도까지 못 맞추거나 LLM 호출이 중간에 실패하면 ok=false 와 그때까지 가장 나은 안, 부딪히는 조건(conflict)을 준다. "
     "ok 는 자동 점검한 조건만의 결과입니다. uncheckable 의 조건은 점검하지 않았으니 통과로 말하지 마세요.",
@@ -160,6 +173,7 @@ async def run(args: RunIn, ctx: ToolContext) -> RunOut:
             assumptions=[a.model_dump() for a in args.assumptions],
             max_rounds=max_rounds,
             required=args.required,
+            pins=[p.model_dump() for p in args.pins],
         )
     except UnknownDomain:
         raise ToolError(f"올바르지 않은 분야입니다: {args.domain}") from None

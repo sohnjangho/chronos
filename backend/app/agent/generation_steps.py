@@ -17,6 +17,7 @@ PROMPTS = Path(__file__).parent / "prompts"
 DATE_RULE = "날짜는 계산하지 않는다 — 기간(근무일)과 선후 관계만 낸다"
 HARD_TIMEOUT_S = 240  # WBS·초안·고침(긴 JSON 답)
 _NONE = "(없음)"
+PIN_SIDES = {"start": "시작", "finish": "종료"}  # 못 박을 날짜의 쪽(side) → 부르는 말
 
 
 def strict_object(props: dict) -> dict:
@@ -53,9 +54,16 @@ _REQUIRED_MAP = {
     "type": "array",
     "items": strict_object({"n": {"type": "integer"}, "activity_ids": {"type": "array", "items": _STR}}),
 }
+# 못 박을 날짜(번호 n — Brief 가 붙인 번호)마다 그 날짜가 가리키는 액티비티 id 하나(판단은 LLM, 날짜는 받지 않는다 — 코드가 가진 것을 쓴다). 없으면 []
+_PIN_MAP = {"type": "array", "items": strict_object({"n": {"type": "integer"}, "activity_id": _STR})}
 WBS_SCHEMA = strict_object({"wbs": _WBS_LIST})
 SCHEDULE_SCHEMA = strict_object(
-    {"resources": {"type": "array", "items": _RESOURCE}, "activities": _ACTIVITIES, "required_map": _REQUIRED_MAP}
+    {
+        "resources": {"type": "array", "items": _RESOURCE},
+        "activities": _ACTIVITIES,
+        "required_map": _REQUIRED_MAP,
+        "pin_map": _PIN_MAP,
+    }
 )
 # 고침: WBS 를 바꿀 때만 새 WBS 전체, 아니면 null
 REPAIR_SCHEMA = strict_object(
@@ -64,6 +72,7 @@ REPAIR_SCHEMA = strict_object(
         "resources": {"type": "array", "items": _RESOURCE},
         "activities": _ACTIVITIES,
         "required_map": _REQUIRED_MAP,
+        "pin_map": _PIN_MAP,
     }
 )
 
@@ -88,6 +97,11 @@ def _items(rows: Sequence[dict]) -> list[str]:
     return [f"- {r['label']}: {r['value']} ({r['source']})" for r in rows] or [_NONE]
 
 
+def pin_line(n: int, pin: dict) -> str:
+    """못 박을 날짜 한 줄: 번호. 사용자가 쓴 말 — 시작|종료 날짜."""
+    return f"{n}. {pin['text']} — {PIN_SIDES[pin['side']]} {pin['date'].isoformat()}"
+
+
 def condition_line(c: Condition) -> str:
     if not c.checkable:
         return f"- {c.text} [{c.id} · 자동 점검 안 됨]"
@@ -106,12 +120,15 @@ class Brief:
     conditions: list[Condition]
     tags: list[str]  # 액티비티에 달 수 있는 꼬리표
     required: Sequence[str] = ()  # 꼭 넣을 작업(사용자가 쓴 이름) — 글에는 번호(1부터)를 붙이고 LLM 은 그 번호로 짝짓는다
+    pins: Sequence[dict] = ()  # 못 박을 날짜 [{text, side(start|finish), date}] — 글에는 번호(1부터)를 붙이고 LLM 은 그 번호로 작업을 짚는다
 
     def text(self) -> str:
         lines = [level_line(self.level), f"요청: {self.request}", "알고 있는 것:", *_items(self.facts)]
         lines += ["가정한 것:", *_items(self.assumptions), "지킬 조건:"]
         lines += [condition_line(c) for c in self.conditions] or [_NONE]
         lines += ["반드시 포함할 작업:", *([f"{n}. {item}" for n, item in enumerate(self.required, start=1)] or [_NONE])]
+        lines.append("못 박을 날짜(해당 작업을 pin_map 에 번호로 짚는다):")
+        lines += [pin_line(n, pin) for n, pin in enumerate(self.pins, start=1)] or [_NONE]
         lines.append("쓸 수 있는 꼬리표(tags): " + (", ".join(self.tags) or _NONE))
         return "\n".join(lines)
 

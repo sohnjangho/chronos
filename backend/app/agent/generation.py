@@ -11,13 +11,17 @@ LLM 은 구조와 기간·선후 관계만 낸다. 날짜·여유·조건 통과
 꼭 넣을 작업(required): LLM 이 스케줄 답의 required_map 에 항목 번호(요청한 차례, 1부터)마다 그 작업인 액티비티 id 를
 적는다(이름이 달라도 된다 — 글자를 견주지 않는다). 코드는 그 id 가 초안에 있는지만 본다 — 빠진 항목은 조건 위반과
 똑같이 세고 고침 회차로 간다(조건으로 저장하지는 않는다).
+꼭 지킬 날짜(pins): LLM 이 스케줄 답의 pin_map 에 항목 번호(1부터)마다 그 날짜가 가리키는 액티비티 id 하나를 적는다. 코드는
+그 id 가 초안에 있는지 보고 못 박기 조건(시작 start_on · 종료 milestone_by, 입력 겹, 출처 「생성 질문」)을 만든다 — 날짜는 받은
+것만 쓴다. 회차마다 「조건 + 그 초안에 묶인 못 박기」로 계산·점검하고(어기면 다른 위반과 같이 고침 회차로), 가장 나은 초안의
+것을 초안에 저장한다. 짚지 못한 날짜는 조건 없이 가정 줄(「묶지 못함」)로 남긴다.
 파일에서 가져온 행(fixed, Task 53)이 있으면 WBS 를 청하지 않고 그 행이 전부다: 파일 값이 LLM 답보다 앞서고, LLM 은
 빈 칸만 정한다(가정 출처 「추정」). 빈 칸이 없으면 LLM 을 부르지 않는다. 파일 날짜 제약은 fixed 가 넣는다.
 가져오기는 정밀도와 상관없이 주요 자원을 붙이지 않는다(파일에 없는 자원 맞춤이 파일 날짜를 옮기지 않게).
 """
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from datetime import date
 from typing import Literal
@@ -43,6 +47,7 @@ from app.agent.generation_build import (
     uses_resources,
 )
 from app.agent.generation_steps import (
+    PIN_SIDES,
     REPAIR_SCHEMA,
     SCHEDULE_SCHEMA,
     WBS_SCHEMA,
@@ -77,6 +82,9 @@ NO_DRAFT_REASON = "일정 초안을 만들지 못했습니다. 다시 시도해 
 OUT_OF_RANGE = "날짜 계산이 범위를 넘었습니다(기간·lag 가 너무 큽니다)."
 STOPPED_REASON = "중단했습니다."
 SHORTENED_SOURCE = "고침"  # 고침 회차가 줄인 기간을 적은 가정 줄의 출처
+PIN_SOURCE = "생성 질문"  # 꼭 지킬 날짜에서 온 못 박기 조건·가정 줄의 출처
+UNBOUND_PIN = "묶지 못함 — 초안 검토에서 직접 못 박아 주세요"
+_PIN_KINDS = {"start": "start_on", "finish": "milestone_by"}  # 못 박을 날짜의 쪽(side) → 조건 종류
 
 
 class _Stopped(Exception):
@@ -95,7 +103,7 @@ class GenResult:
     ok: bool
     draft_id: int | None
     schedule: Schedule | None  # 맞춤 전 일정(조건도 넣지 않은 것). 화면 날짜는 run(schedule, conditions)
-    conditions: list[Condition]  # 조립된 목록(기본 규칙 + 분야 규칙 + 내 규칙 + 입력 조건)
+    conditions: list[Condition]  # 조립된 목록(기본 규칙 + 분야 규칙 + 내 규칙 + 입력 조건) + 돌려준 초안에 묶인 못 박기
     report: CheckReport | None
     rounds: list[GenRound]
     assumptions: list[dict]  # [{label, value, source}]
@@ -121,6 +129,8 @@ class _Scored:
     report: CheckReport
     warnings: list[str]
     required: list[dict]  # 꼭 넣을 작업마다 짝지은 액티비티 [{item(요청한 글), activity_ids}] — 초안에 있는 id 만
+    conditions: list[Condition]  # 이 초안을 계산·점검한 조건(조립된 목록 + 이 초안에 묶인 못 박기)
+    pin_notes: list[dict]  # 묶지 못한(또는 뒤의 것에 밀린) 못 박을 날짜의 가정 줄
 
 
 class _Loop:
@@ -129,7 +139,6 @@ class _Loop:
         self.ctx, self.llm, self.pack, self.brief, self.setting = ctx, llm, pack, brief, s
         self.conditions = conditions
         self.notes = notes  # 생성 전에 정한 알림(뺀 조건 등)
-        self.stored = [c.to_dict() for c in conditions]
         self.chat_session_id: int | None = getattr(ctx, "chat_session_id", None)  # 문맥이 대화 id 를 가질 때만
         self.rounds: list[GenRound] = []
         self.fixed = fixed  # 파일에서 가져온 행(있으면 그 WBS 를 쓰고, 파일 값이 LLM 답보다 앞선다)
@@ -211,11 +220,11 @@ class _Loop:
             messages[-1]["content"] += f"\n{REPAIR_NOTE}"
         return await ask(self.llm, messages, REPAIR_SCHEMA, self.chat_session_id)
 
-    def compute(self, schedule: Schedule) -> CpmResult | None:
+    def compute(self, schedule: Schedule, conditions: list[Condition]) -> CpmResult | None:
         """화면과 같은 계산(조건을 넣고 자원 맞춤까지). 깨졌으면 None(점검이 까닭을 알린다)."""
         self.card("compute")
         try:
-            cpm = run(schedule, self.stored)
+            cpm = run(schedule, [c.to_dict() for c in conditions])
         except ScheduleError:
             return None
         self.card("critical")
@@ -224,6 +233,7 @@ class _Loop:
     def score(self, reply: LlmReply) -> _Scored | None:
         """초안을 읽고 계산·점검한다. 깨졌으면 None 이고 그 까닭이 다음 고침으로 간다."""
         required_map = read_required_map(reply) if self.fixed is None else []  # 가져오기는 이 칸을 읽지 않는다
+        pin_map = read_pin_map(reply) if self.fixed is None else []  # 이 칸도 읽지 않는다
         try:
             if self.fixed is not None:
                 reply = self.fixed.merge(reply)  # 파일 값으로 덮는다(빈 칸 행이 빠졌으면 DraftProblem)
@@ -239,29 +249,34 @@ class _Loop:
         if self.first_od is None:
             self.first_od = {a.id: a.od for a in schedule.activities if a.kind == "task"}
         count = len(schedule.activities)
+        names = {a.id: a.name for a in schedule.activities}
+        ids = set(names)
+        pinned, pin_notes = pin_conditions(self.brief.pins, pin_map, ids, names)
+        conditions = [*self.conditions, *pinned]  # 이 회차의 조건: 계산과 점검이 같은 것을 쓴다
         try:
-            cpm, report = self.measure(schedule, count)
+            cpm, report = self.measure(schedule, count, conditions)
         except DraftProblem as problem:
             self.broken(problem)
             self.card("check")
             return None
-        ids = {a.id for a in schedule.activities}
         missing = missing_required(self.brief.required, required_map, ids)
         report = replace(report, violations=[*report.violations, *missing])  # 빠진 작업도 위반으로 센다
         self.record(count, len(report.violations))
         self.card("check")  # 점검을 마친 뒤: 이 회차의 결과가 rounds 에 들어 있다
         kept = kept_required(self.brief.required, required_map, ids)
-        scored = _Scored(len(self.rounds), schedule, report, fit_warnings(self.brief.level, self.wbs, count), kept)
+        scored = _Scored(len(self.rounds), schedule, report, fit_warnings(self.brief.level, self.wbs, count), kept,
+                         conditions, pin_notes)
         if self.best is None or _rank(report) <= _rank(self.best.report):
             self.best = scored  # 위반 수가 같으면 어긴 양 합이 작은 안, 그것도 같으면 나중 안
         self.feedback = self.repair_note(scored, cpm)
         return scored
 
-    def measure(self, schedule: Schedule, count: int) -> tuple[CpmResult | None, CheckReport]:
+    def measure(self, schedule: Schedule, count: int,
+                conditions: list[Condition]) -> tuple[CpmResult | None, CheckReport]:
         """계산과 점검. 날짜 셈이 넘치거나(OverflowError·ValueError) 구조 규칙을 어기면 DraftProblem."""
         try:
-            cpm = self.compute(schedule)
-            report = check_schedule(schedule, self.conditions)
+            cpm = self.compute(schedule, conditions)
+            report = check_schedule(schedule, conditions)
         except (OverflowError, ValueError):
             raise DraftProblem(OUT_OF_RANGE, count) from None
         base = [v for v in report.violations if v.condition_id in BROKEN_RULES]
@@ -301,8 +316,9 @@ class _Loop:
         if best is not None and self.fixed is not None:  # 추정한 칸(출처 「추정」)
             assumptions = [*assumptions, *self.fixed.estimates(best.schedule)]
         if best is not None:
-            assumptions = [*assumptions, *self.shortened(best.schedule)]
-        base ={"conditions": self.conditions, "rounds": self.rounds, "assumptions": assumptions}
+            assumptions = [*assumptions, *best.pin_notes, *self.shortened(best.schedule)]
+        conditions = best.conditions if best is not None else self.conditions  # 가장 나은 초안의 못 박기까지
+        base ={"conditions": conditions, "rounds": self.rounds, "assumptions": assumptions}
         if best is None:
             if not stopped and failure is None:
                 logger.warning(
@@ -317,10 +333,10 @@ class _Loop:
         ok = not best.report.violations
         draft_id = create_draft(
             self.ctx.session, chat_session_id=self.chat_session_id, domain=self.pack.id, level=self.brief.level,
-            schedule=best.schedule, conditions=self.conditions, report=best.report, assumptions=assumptions,
+            schedule=best.schedule, conditions=conditions, report=best.report, assumptions=assumptions,
             required=best.required,
         )
-        uncheckable, invalid = _unchecked(best.report, self.conditions)
+        uncheckable, invalid = _unchecked(best.report, conditions)
         return GenResult(
             ok=ok, draft_id=draft_id, schedule=best.schedule, report=best.report,
             warnings=[*self.notes, *best.warnings], conflict=[] if ok else [v.condition_id for v in best.report.violations],
@@ -335,17 +351,33 @@ class _MapRow(BaseModel):
     activity_ids: list[str]
 
 
-def read_required_map(reply: LlmReply) -> list[dict]:
-    """LLM 답의 required_map [{n, activity_ids}] — n 은 Brief 가 「반드시 포함할 작업」에 붙인 번호(1부터).
-    칸이 없거나 목록이 아니면 []. 모양이 틀린 줄(번호 없이 글만 있는 옛 꼴 등)은 읽지 않는다 — 그 항목은 빠진 것으로 센다."""
-    raw = reply.parsed.get("required_map") if isinstance(reply.parsed, dict) else None
+class _PinRow(BaseModel):
+    n: int
+    activity_id: str
+
+
+def _map_rows(reply: LlmReply, key: str, shape: type[BaseModel]) -> list[dict]:
+    """LLM 답의 key 칸에서 shape 에 맞는 줄만. 칸이 없거나 목록이 아니면 []."""
+    raw = reply.parsed.get(key) if isinstance(reply.parsed, dict) else None
     rows = []
     for row in raw if isinstance(raw, list) else ():
         try:
-            rows.append(_MapRow.model_validate(row).model_dump())
+            rows.append(shape.model_validate(row).model_dump())
         except ValidationError:
             continue
     return rows
+
+
+def read_required_map(reply: LlmReply) -> list[dict]:
+    """LLM 답의 required_map [{n, activity_ids}] — n 은 Brief 가 「반드시 포함할 작업」에 붙인 번호(1부터).
+    칸이 없거나 목록이 아니면 []. 모양이 틀린 줄(번호 없이 글만 있는 옛 꼴 등)은 읽지 않는다 — 그 항목은 빠진 것으로 센다."""
+    return _map_rows(reply, "required_map", _MapRow)
+
+
+def read_pin_map(reply: LlmReply) -> list[dict]:
+    """LLM 답의 pin_map [{n, activity_id}] — n 은 Brief 가 「못 박을 날짜」에 붙인 번호(1부터).
+    칸이 없거나 목록이 아니면 []. 모양이 틀린 줄은 읽지 않는다 — 그 날짜는 짚지 않은 것으로 본다."""
+    return _map_rows(reply, "pin_map", _PinRow)
 
 
 def _mapped(n: int, required_map: Sequence[dict]) -> list[str]:
@@ -370,6 +402,31 @@ def kept_required(required: Sequence[str], required_map: Sequence[dict], ids: se
     초안에 있는 id 만."""
     return [{"item": item, "activity_ids": [i for i in _mapped(n, required_map) if i in ids]}
             for n, item in enumerate(required, start=1)]
+
+
+def pin_conditions(pins: Sequence[dict], pin_map: Sequence[dict], ids: set[str],
+                   names: Mapping[str, str]) -> tuple[list[Condition], list[dict]]:
+    """꼭 지킬 날짜 [{text, side, date}] → (못 박기 조건, 가정 줄). 항목 n(1부터)을 pin_map 이 초안에 있는 액티비티에 짚었으면
+    (같은 번호가 여러 줄이면 초안에 있는 id 를 가리킨 첫 줄) 시작은 start_on, 종료는 milestone_by 조건이 된다(입력 겹, 출처
+    「생성 질문」, 글은 사용자가 쓴 말, id 는 초안 검토가 못 박기로 읽는 `in.<kind>.<액티비티 id>`). 짚지 못한 항목은 조건 없이
+    가정 줄로 남긴다. 두 항목이 같은 작업의 같은 쪽에 묶이면 뒤에 적힌 것만 조건이 되고 앞의 것은 가정 줄로 알린다(같은 id 의
+    조건을 둘 만들지 않는다). 어느 액티비티인지는 LLM 이 정하고(이름·글자는 견주지 않는다), 날짜는 받은 것만 쓴다."""
+    bound: dict[str, Condition] = {}
+    notes: list[dict] = []
+    for n, pin in enumerate(pins, start=1):
+        aid = next((row["activity_id"] for row in pin_map if row["n"] == n and row["activity_id"] in ids), None)
+        if aid is None:
+            notes.append({"label": f"못 박을 날짜 「{pin['text']}」", "value": UNBOUND_PIN, "source": PIN_SOURCE})
+            continue
+        kind = _PIN_KINDS[pin["side"]]
+        cid = f"in.{kind}.{aid}"
+        if cid in bound:
+            side = PIN_SIDES[pin["side"]]
+            value = f"같은 작업({aid} {names[aid]})의 {side}에 「{pin['text']}」도 묶여 뒤의 것만 못 박았습니다"
+            notes.append({"label": f"못 박을 날짜 「{bound[cid].text}」", "value": value, "source": PIN_SOURCE})
+        params = {"activity_id": aid, "date": pin["date"].isoformat()}
+        bound[cid] = Condition(cid, "input", kind, params, pin["text"], PIN_SOURCE)
+    return list(bound.values()), notes
 
 
 def _described(v: Violation) -> str:
@@ -418,6 +475,7 @@ async def generate(
     max_rounds: int = 5,
     fixed: ImportedRows | None = None,
     required: Sequence[str] = (),
+    pins: Sequence[dict] = (),
 ) -> GenResult:
     """요청·알고 있는 것·입력 조건·가정으로 일정 초안을 만든다(모듈 설명글 참고).
 
@@ -428,6 +486,8 @@ async def generate(
     fixed(파일에서 가져온 행)를 주면 그 행으로 초안을 만든다(모듈 설명글 참고).
     required(꼭 넣을 작업 이름)는 초안에 없으면 위반(in.required.n)이 되고, 짝지은 액티비티는 초안의 검토 칸에 남는다
     (가져오기에는 주지 않는다).
+    pins(꼭 지킬 날짜 [{text, side: "start"|"finish", date}])는 LLM 이 짚은 액티비티의 못 박기 조건이 되어 계산·점검에 들어가고
+    초안의 조건으로 남는다. 짚지 못한 것은 가정 줄로 남는다(가져오기에는 주지 않는다).
     """
     pack = resolve_pack(domain)
     inputs, notes = _for_level(level, inputs)
@@ -456,7 +516,8 @@ async def generate(
     if fixed is not None:
         s = replace(s, resources=(), allow_resources=False)  # 가져오기: 자원 자동 붙이기 끄기(모든 정밀도)
     effective = [c for c in conditions if c.layer not in ("base", "domain") and c.enabled]
-    brief = Brief(level, request, [dict(f) for f in facts], noted, effective, list(s.known_tags), list(required))
+    brief = Brief(level, request, [dict(f) for f in facts], noted, effective, list(s.known_tags), list(required),
+                  list(pins))
     loop = _Loop(ctx, llm, pack, brief, s, conditions, notes, fixed)
     try:
         await loop.run(max_rounds)

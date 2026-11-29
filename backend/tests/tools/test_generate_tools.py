@@ -132,7 +132,8 @@ async def test_extract_request_is_light_strict_and_carries_answers_and_assumed(c
         assumed=[{"question": "타워크레인 몇 대?", "assumption": "1대로 가정"}],
     )
     r = await call("generate.extract_conditions", args, ctx)
-    assert r.ok and r.output == {"conditions": [], "facts": [], "assumptions": [], "unknown": [], "dropped": [], "required": []}
+    assert r.ok and r.output == {"conditions": [], "facts": [], "assumptions": [], "unknown": [], "dropped": [], "required": [],
+                                 "pending_pins": []}
     body = liner.last_body
     assert body["routing_strategy"] == "cost"  # light
     assert body["response_format"]["json_schema"] == {"name": "result", "schema": EXTRACT_SCHEMA, "strict": True}
@@ -302,6 +303,72 @@ def test_agent_is_told_to_pass_required_on_to_run():
     assert all("required" in specs[name].description for name in ("generate.extract_conditions", "generate.run"))
 
 
+def pin(text: str, side: str, day: str) -> dict:
+    """LLM 이 내는(그리고 도구가 돌려주는) 못 박을 날짜 한 줄."""
+    return {"text": text, "side": side, "date": day}
+
+
+async def test_extract_returns_pending_pins(ctx, liner):
+    """특정 작업의 날짜: 연도가 원문에 있는 것만 다듬어(공백·빈 글·겹친 것) 돌려준다. 칸이 없는 답은 []."""
+    asked = extracted() | {"pending_pins": [
+        pin(" 심의 2027년 3월 15일 시작 ", "start", "2027-03-15"), pin("골조 2027년 9월 30일까지", "finish", "2027-09-30"),
+        pin("심의 2027년 3월 15일 시작", "start", "2027-03-15"), pin("  ", "start", "2027-03-16"),
+    ]}
+    script(liner, asked, extracted(), extracted() | {"pending_pins": [pin(f"작업 {n} 시작", "start", "2027-03-15") for n in range(40)]})
+    r = await call("generate.extract_conditions", extract_args(), ctx)
+    assert r.ok, r.error
+    assert r.output["pending_pins"] == [pin("심의 2027년 3월 15일 시작", "start", "2027-03-15"),
+                                        pin("골조 2027년 9월 30일까지", "finish", "2027-09-30")]
+    assert r.output["unknown"] == [] and r.output["dropped"] == [] and r.output["conditions"] == []
+    assert (await call("generate.extract_conditions", extract_args(), ctx)).output["pending_pins"] == []
+    capped = (await call("generate.extract_conditions", extract_args(), ctx)).output["pending_pins"]
+    assert [p["text"] for p in capped] == [f"작업 {n} 시작" for n in range(30)]  # generate.run 이 받는 한도와 같다
+
+
+async def test_extract_pin_without_year_is_unknown(ctx, liner):
+    """연도가 원문에 없는 날짜(LLM 이 지어낸 연도)는 못 박지 않고 unknown 으로 남긴다 — 답·가정에 연도가 있으면 쓴다."""
+    reply = extracted(unknown=["주요 자원 대수"]) | {"pending_pins": [pin("심의 3월 15일 시작", "start", "2028-03-15")]}
+    script(liner, reply, reply)
+    r = await call("generate.extract_conditions", extract_args(), ctx)
+    assert r.ok and r.output["pending_pins"] == [] and r.output["dropped"] == []
+    assert r.output["unknown"] == ["주요 자원 대수", "못 박을 날짜의 연도: 「심의 3월 15일 시작」"]
+    assumed = [{"question": "꼭 지켜야 하는 날짜가 있나요?", "assumption": "심의 2028-03-15 시작"}]
+    r = await call("generate.extract_conditions", extract_args(assumed=assumed), ctx)
+    assert r.output["pending_pins"] == [pin("심의 3월 15일 시작", "start", "2028-03-15")] and r.output["unknown"] == ["주요 자원 대수"]
+
+
+async def test_extract_drops_pin_with_a_bad_date(ctx, liner):
+    script(liner, extracted() | {"pending_pins": [pin("심의 시작", "start", "2027-02-30"), pin("골조 끝", "finish", "3월 15일"),
+                                                  pin("검사 2027년 4월 1일까지", "finish", "2027-04-01")]})
+    r = await call("generate.extract_conditions", extract_args(), ctx)
+    assert r.output["pending_pins"] == [pin("검사 2027년 4월 1일까지", "finish", "2027-04-01")] and r.output["unknown"] == []
+    assert r.output["dropped"] == [{"kind": "pin", "reason": "'date' 칸 값이 올바르지 않습니다: 날짜(YYYY-MM-DD)"}] * 2
+
+
+def test_extract_asks_for_pending_pins():
+    from app.agent.generation_steps import system_prompt
+    from app.agent.must_ask import MUST_QUESTIONS
+    from app.domains.loader import load
+
+    row = EXTRACT_SCHEMA["properties"]["pending_pins"]["items"]
+    assert "pending_pins" in EXTRACT_SCHEMA["required"] and row["required"] == ["text", "side", "date"]
+    assert row["properties"]["side"] == {"type": "string", "enum": ["start", "finish"]}
+    line = next(x for x in system_prompt("extract", load("construction")).splitlines() if x.startswith("- pending_pins:"))
+    asked = MUST_QUESTIONS[1].question.split(" (")[0]  # 질문 글(예시 앞까지)은 코드 상수와 같다
+    assert f"「{asked}」" in line and "finish_by" in line and "빈 목록 `[]`" in line
+    assert "못 박을 날짜의 연도: 「" in line  # 연도 없는 날짜는 unknown 으로
+
+
+def test_agent_is_told_to_pass_pending_pins_on_to_run():
+    """extract 가 읽은 못 박을 날짜는 에이전트가 generate__run 의 pins 로 넘겨야 생성 루프에 닿는다."""
+    from app.agent.generation_steps import PROMPTS
+
+    line = next(x for x in (PROMPTS / "system.md").read_text(encoding="utf-8").splitlines() if "`pending_pins`" in x)
+    assert "`generate__extract_conditions` 의 `pending_pins`" in line and "`generate__run` 의 `pins` 로" in line
+    specs = {t.name: t for t in list_tools()}
+    assert "pending_pins" in specs["generate.extract_conditions"].description and "pins" in specs["generate.run"].description
+
+
 def run_args(**over) -> dict:
     finish_by = {"id": "in.finish_by", "layer": "input", "kind": "finish_by", "params": {"date": FINISH},
                  "text": f"{FINISH} 준공", "source": "프롬프트"}
@@ -359,6 +426,45 @@ async def test_run_passes_required_to_the_loop(ctx, liner, session, events):
 async def test_run_takes_at_most_30_required(ctx, liner):
     r = await call("generate.run", run_args(required=[f"작업 {n}" for n in range(31)]), ctx)
     assert not r.ok and r.error.startswith("입력 형식 오류: required: List should have at most 30 items") and liner.requests == []
+
+
+async def test_run_binds_pins_and_reports_their_violations(ctx, liner, session, events):
+    """generate.run 의 pins: LLM 이 짚은 작업의 못 박기 조건이 되어 초안에 남고, 어기면 결과 카드의 위반으로 센다."""
+    start = {"text": "골조 3월 15일 시작", "side": "start", "date": "2027-03-15"}
+    script(liner, WBS_OK, SCHED_OK | {"pin_map": [{"n": 1, "activity_id": "A1020"}]})
+    r = await call("generate.run", run_args(conditions=[], pins=[start]), ctx)
+    assert r.ok, r.error
+    assert r.output["ok"] and r.output["finish"] == "2027-04-06"  # 못 박은 시작(03-15)으로 계산한 준공 — 안 박으면 04-05
+    stored = get_draft(session, r.output["draft_id"]).conditions_json
+    assert stored[-1] == {"id": "in.start_on.A1020", "layer": "input", "kind": "start_on", "text": "골조 3월 15일 시작",
+                          "params": {"activity_id": "A1020", "date": "2027-03-15"}, "source": "생성 질문", "enabled": True,
+                          "overridden_by": None, "checkable": True}
+    by = {"text": "골조 4월 5일까지", "side": "finish", "date": "2027-04-05"}
+    late = SCHED_LATE_BY_1 | {"pin_map": [{"n": 1, "activity_id": "A1020"}]}
+    script(liner, WBS_OK, late, late)
+    r = await call("generate.run", run_args(conditions=[], pins=[by]), ctx)
+    violation = {"condition_id": "in.milestone_by.A1020", "message": "A1020 종료가 기한보다 1일 늦습니다.",
+                 "activity_ids": ["A1020"], "amount": 1}
+    assert not r.output["ok"] and r.output["violations"] == [violation] and r.output["conflict"] == ["in.milestone_by.A1020"]
+    card = [e.data for e in events if e.type == "card" and e.data["kind"] == "generation_result"][-1]
+    assert card["ok"] is False and card["violations"] == [violation]
+
+
+async def test_run_reports_unbound_pins_as_assumptions(ctx, liner):
+    script(liner, WBS_OK, SCHED_OK)
+    r = await call("generate.run", run_args(pins=[{"text": "심의 3월 15일 시작", "side": "start", "date": "2027-03-15"}]), ctx)
+    assert r.output["ok"] and r.output["assumptions"] == [{
+        "label": "못 박을 날짜 「심의 3월 15일 시작」", "value": "묶지 못함 — 초안 검토에서 직접 못 박아 주세요",
+        "source": "생성 질문", "evidence_ids": []}]
+
+
+async def test_run_takes_at_most_30_pins_of_the_right_shape(ctx, liner):
+    one = {"text": "심의 시작", "side": "start", "date": "2027-03-15"}
+    r = await call("generate.run", run_args(pins=[one] * 31), ctx)
+    assert not r.ok and r.error.startswith("입력 형식 오류: pins: List should have at most 30 items")
+    for bad in (one | {"side": "middle"}, one | {"date": "3월 15일"}, one | {"activity_id": "A1020"}):
+        assert not (await call("generate.run", run_args(pins=[bad]), ctx)).ok
+    assert liner.requests == []
 
 
 async def test_run_rejects_unreadable_condition(ctx):

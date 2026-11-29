@@ -9,6 +9,8 @@ LLM 이 낸 날짜(YYYY-MM-DD)는 그 연도가 원문(요청·질문지 답·�
 시작일(start_after 조건, 없으면 시작·착공일 사실) + 기간 − 1일, 달력 날 기준(주 = 7일, 개월 = 같은 날짜).
 시작일을 모르면 조건을 만들지 않고 unknown 에 남긴다.
 꼭 넣을 작업(required)은 LLM 이 읽은 이름을 다듬기만 한다(공백·빈 것·겹친 것, 최대 MAX_REQUIRED 개).
+특정 작업의 날짜(pending_pins)는 액티비티가 아직 없어 조건으로 만들지 않고 {text, side, date} 로 낸다 — 생성 루프가 작업에 묶는다.
+날짜는 위와 같이 그 연도가 원문에 있어야 쓴다. 없으면 버리고 unknown 에 남긴다(에이전트가 묻거나 가정한다).
 """
 
 import calendar
@@ -40,6 +42,7 @@ YEARLESS_MESSAGE = "원문에 연도가 없는 날짜는 쓰지 않습니다."
 AFTER_START_MESSAGE = "시작일로부터의 기간이 올바르지 않습니다."
 UNITS = ("일", "주", "개월")
 MAX_REQUIRED = 30  # generate.run 이 받는 한도(RunIn.required)와 같다
+MAX_PINS = 30  # generate.run 이 받는 한도(RunIn.pins)와 같다
 # 종류마다 params 로 옮길 칸(LLM 답의 칸 이름 그대로)
 _PARAM_FIELDS = {
     "start_after": ("date",),
@@ -72,6 +75,7 @@ _CONDITION = strict_object({
     "days": _NULL_INT,
     "after_start": {"anyOf": [_AFTER_START, {"type": "null"}]},
 })
+_PIN = strict_object({"text": _STR, "side": {"type": "string", "enum": ["start", "finish"]}, "date": _STR})
 EXTRACT_SCHEMA = strict_object({
     "conditions": {"type": "array", "items": _CONDITION},
     "facts": {"type": "array", "items": strict_object(
@@ -80,6 +84,7 @@ EXTRACT_SCHEMA = strict_object({
     "assumptions": {"type": "array", "items": strict_object({"label": _STR, "value": _STR})},
     "unknown": {"type": "array", "items": _STR},
     "required": {"type": "array", "items": _STR},
+    "pending_pins": {"type": "array", "items": _PIN},
 })
 
 
@@ -120,6 +125,14 @@ class DroppedOut(BaseModel):
     reason: str
 
 
+class PinOut(BaseModel):
+    """특정 작업에 못 박을 날짜(어느 액티비티인지는 아직 모른다). side: 그 날 시작 | 그 날까지 끝."""
+
+    text: str  # 사용자가 쓴 말
+    side: Literal["start", "finish"]
+    date: date
+
+
 class ExtractOut(BaseModel):
     conditions: list[dict]  # Condition.to_dict() 모양, 겹 input
     facts: list[FactOut]
@@ -127,6 +140,7 @@ class ExtractOut(BaseModel):
     unknown: list[str]
     dropped: list[DroppedOut]
     required: list[str]  # 꼭 넣을 작업 이름(사용자가 쓴 말) — generate.run 의 required 로 넘긴다
+    pending_pins: list[PinOut]  # 특정 작업에 못 박을 날짜 — generate.run 의 pins 로 넘긴다
 
 
 class _AfterStart(BaseModel):
@@ -157,12 +171,19 @@ class _Labeled(BaseModel):
     value: str
 
 
+class _ProposedPin(BaseModel):
+    text: str
+    side: Literal["start", "finish"]
+    date: str
+
+
 class _Reply(BaseModel):
     conditions: list[_Proposed] = []
     facts: list[FactOut] = []
     assumptions: list[_Labeled] = []
     unknown: list[str] = []
     required: list[str] = []
+    pending_pins: list[_ProposedPin] = []
 
 
 def _params(p: _Proposed, pack: DomainPack) -> dict:
@@ -306,6 +327,25 @@ def required_from(items: list[str]) -> list[str]:
     return [name for name in names if name][:MAX_REQUIRED]
 
 
+def pins_from(proposed: list[_ProposedPin], sources: str) -> tuple[list[PinOut], list[DroppedOut], list[str]]:
+    """(못 박을 날짜, 버린 것, 더 모르는 것). 글의 앞뒤 공백을 떼고 빈 글·겹친 것을 버린다(먼저 나온 차례, 최대 MAX_PINS 개).
+    날짜 꼴·범위가 틀리면 버리고(kind "pin"), 연도가 원문에 없으면 쓰지 않고 unknown 에 남긴다."""
+    kept: dict[tuple[str, str, str], PinOut] = {}
+    dropped: list[DroppedOut] = []
+    unknown: list[str] = []
+    for p in proposed:
+        text = p.text.strip()
+        if not text:
+            continue
+        if problem := validate_params("finish_by", {"date": p.date}):  # 날짜 칸 하나만 보는 하네스 검사를 빌린다
+            dropped.append(DroppedOut(kind="pin", reason=problem))
+        elif _year_problem([p.date], sources):
+            unknown.append(f"못 박을 날짜의 연도: 「{text}」")
+        else:
+            kept.setdefault((text, p.side, p.date), PinOut(text=text, side=p.side, date=p.date))
+    return list(kept.values())[:MAX_PINS], dropped, unknown
+
+
 def _user_text(args: ExtractIn, pack: DomainPack) -> str:
     lines = [level_line(args.level), f"요청(프롬프트): {args.text}", "질문지 답:"]
     lines += [f"- {a.question} → {a.answer}" for a in args.answers] or ["(없음)"]
@@ -344,8 +384,9 @@ async def _ask(args: ExtractIn, pack: DomainPack, ctx: ToolContext) -> _Reply:
 @tool(
     "generate.extract_conditions",
     "일정 요청·질문지 답·가정으로 넘긴 질문에서 입력 조건(준공 기한·착공·달력·금지 기간·자원 대수·최대 기간·글 조건)과 "
-    "사실(facts)·가정(assumptions)·꼭 넣을 작업(required)을 뽑는다. 형식이 틀린 조건, 원문에 연도가 없는 날짜, 개략 일정(L1·L2)의 "
-    "자원 조건은 버리고 dropped 에 까닭을 남긴다. "
+    "사실(facts)·가정(assumptions)·꼭 넣을 작업(required)·특정 작업에 못 박을 날짜(pending_pins)를 뽑는다. "
+    "형식이 틀린 조건, 원문에 연도가 없는 날짜, 개략 일정(L1·L2)의 자원 조건은 버리고 dropped 에 까닭을 남긴다"
+    "(연도가 없는 못 박을 날짜는 unknown 에 남긴다). "
     "unknown 은 고른 정밀도에 꼭 있어야 하는데 아직 모르는 것 — 물을지(두 번째 질문) 가정할지 정할 때 쓴다. "
     "결과를 그대로 generate.run 에 넘긴다.",
 )
@@ -358,11 +399,13 @@ async def extract_conditions(args: ExtractIn, ctx: ToolContext) -> ExtractOut:
     reply = await _ask(args, pack, ctx)
     facts, dropped_facts = facts_from(reply.facts, _sources(args))
     conditions, dropped, unknown = conditions_from(reply.conditions, pack, args, facts)
+    pins, dropped_pins, unknown_pins = pins_from(reply.pending_pins, _sources(args))
     return ExtractOut(
         conditions=conditions,
         facts=facts,
         assumptions=[FactOut(label=a.label, value=a.value, source="가정") for a in reply.assumptions],
-        unknown=[*reply.unknown, *unknown],
-        dropped=dropped + dropped_facts,
+        unknown=[*reply.unknown, *unknown, *unknown_pins],
+        dropped=dropped + dropped_facts + dropped_pins,
         required=required_from(reply.required),
+        pending_pins=pins,
     )
