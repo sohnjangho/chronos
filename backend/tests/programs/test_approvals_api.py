@@ -338,14 +338,15 @@ def test_agent_turn_submits_a_draft_and_the_approval_card_is_kept(client, admin,
     scripted._script.clear()
     scripted.push(calls("out.submit_change", {"draft_id": did, "title": "사무동 신축"}),
                   reply("승인함에서 승인을 기다립니다."))
-    r = client.post(f"/api/chat/sessions/{chat_id}/messages", json={"text": "저장해 줘", "ui": {}}, headers=admin)
+    save = f"초안(#{did})을 이대로 저장 요청해 줘."  # 초안 저장 요청은 저장 단추 글로 온 턴에서만 실행된다(app.agent.gates)
+    r = client.post(f"/api/chat/sessions/{chat_id}/messages", json={"text": save, "ui": {}}, headers=admin)
     assert "event: approval\n" in r.text
     messages = client.get(f"/api/chat/sessions/{chat_id}", headers=admin).json()["messages"]
     event = next(m for m in messages if m["role"] == "event")
     aid = event["content"]["data"]["id"]
     assert event["content"]["type"] == "approval" and set(event["content"]["data"]) == {"id", "title", "reasons", "summary"}
     item = client.get(f"/api/approvals/{aid}", headers=admin).json()
-    assert (item["status"], item["request"], item["chat_session_id"]) == ("pending", "저장해 줘", chat_id)
+    assert (item["status"], item["request"], item["chat_session_id"]) == ("pending", save, chat_id)
 
 
 # ══ Fix round 1 ════════════════════════════════════════════════════

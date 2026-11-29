@@ -13,7 +13,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 
 import app.tools.generate as generate_tools
-from app.agent import context, loop, turns
+from app.agent import context, gates, loop, turns
 from app.agent.context import UiContext, build_context
 from app.agent.events import AgentEvent, json_safe, to_sse
 from app.agent.generation import generate
@@ -26,11 +26,13 @@ from app.store.files import raw_path
 from app.store.messages import FIELD_READ_ONLY_MESSAGE
 from app.store.questionnaires import Question
 from app.store.tables import (
+    Approval,
     ChatMessage,
     FileRow,
     LlmCall,
     QuestionnaireRecord,
     ScheduleDraft,
+    SkillRow,
     TraceEvent,
     User,
     WorkflowRun,
@@ -38,6 +40,7 @@ from app.store.tables import (
 )
 from app.tools import registry
 from app.tools.context import ToolContext, ToolError
+from tests.approval_doubles import make_draft
 from tests.gen_doubles import (
     FINISH_BY,
     SCHED_LATE_BY_3,
@@ -1258,3 +1261,120 @@ def test_the_card_button_sends_the_text_the_loop_recognizes():
     sent = re.search(r"send\(`([^`]+)`\)", CARD_TSX.read_text(encoding="utf-8")).group(1)
     assert loop.IMPORT_BUTTON.fullmatch(sent.replace("${fileId}", "7")).group(1) == "7"
     assert loop.IMPORT_BUTTON.fullmatch("이 파일로 일정 초안을 만들어 줘(#7)") is None
+
+
+# ══ 초안 뒤 멈춤: 저장 단추 글로 온 턴에서만 out.submit_change(draft_id) ═══════════
+
+
+def _save_text(draft_id: int) -> str:
+    """결과 카드의 [이대로 저장 요청]·초안 검토 창의 [저장 요청]이 보내는 글(gates.SAVE_BUTTON)."""
+    return f"초안(#{draft_id})을 이대로 저장 요청해 줘."
+
+
+def _approvals(session) -> list[Approval]:
+    session.expire_all()
+    return list(session.scalars(select(Approval)))
+
+
+def _result_card(ev: list[AgentEvent]) -> dict:
+    return next(e.data for e in ev if e.type == "card" and e.data["kind"] == "generation_result")
+
+
+async def test_submit_draft_is_refused_outside_button_turn(run, session, monkeypatch):
+    """모델이 generate.run 뒤 같은 턴에 submit(draft_id) 를 불러도 실행하지 않는다 — 요청에 「저장까지 해줘」가 있어도.
+    승인 건은 생기지 않고 모델에게는 SAVE_NEEDS_BUTTON 이 돌아간다. 초안에서 멈춘 턴은 승인 대기가 아니다."""
+    gen = FakeLiner()
+    script(gen, WBS_OK, SCHED_OK)
+    _gen_client(monkeypatch, gen)
+    llm = ScriptedLlm([
+        calls("generate.run", GEN_ARGS),
+        calls("out.submit_change", {"draft_id": 1, "title": "5층 사무동"}, call_id="call_2"),
+        reply("초안을 만들었습니다. [초안 검토]에서 확인해 주세요."),
+    ])
+    ev = await run(llm, "5층 사무동 일정 만들고 저장까지 해줘")
+    assert session.scalars(select(ScheduleDraft)).one().id == 1
+    assert _tool_ends(ev) == [("generate.run", True), ("out.submit_change", False)]
+    assert _approvals(session) == [] and "approval" not in types(ev)
+    refused = json.loads(llm.last_body["messages"][-1]["content"])
+    assert refused == {"error": gates.SAVE_NEEDS_BUTTON, "reflection": gates.SAVE_NEEDS_BUTTON}
+    assert ev[-1].type == "done" and not any(e.type == "error" for e in ev)
+    assert session.scalars(select(WorkflowRun)).one().status == "done"
+
+
+async def test_a_saved_skill_with_submit_in_its_steps_does_not_get_past_the_button(run, session, admin_user, chat_id):
+    """저장해 둔 스킬의 도구 순서에 submit 이 들어 있어도 같다 — 단추 글이 아닌 턴이면 실행하지 않는다."""
+    did = make_draft(session, chat_session_id=chat_id)
+    session.add(SkillRow(name="사무동 일정 저장", description="생성 뒤 저장", triggers_json=["사무동"],
+                         steps_json=[{"tool": "generate.run"}, {"tool": "out.submit_change"}], created_by=admin_user.id))
+    session.commit()
+    llm = ScriptedLlm([calls("out.submit_change", {"draft_id": did, "title": "사무동"}), reply("초안 검토에서 확인해 주세요.")])
+    ev = await run(llm, "사무동 일정 저장 다시 해 줘")
+    assert "`out.submit_change`" in llm.bodies[0]["messages"][0]["content"]  # 스킬의 도구 순서가 지시문에 붙었다
+    assert _tool_ends(ev) == [("out.submit_change", False)] and _approvals(session) == []
+
+
+async def test_a_refused_draft_submit_asked_again_ends_the_turn_with_words_for_the_user(run, session, chat_id):
+    """거절한 같은 저장 요청을 모델이 또 부르면 모델을 더 부르지 않고 턴을 끝낸다(LLM 2번). 사용자에게 보이는 까닭은
+    모델에게 준 글(SAVE_NEEDS_BUTTON)이 아니라 사람에게 하는 말(SAVE_STOPPED)이다."""
+    did = make_draft(session, chat_session_id=chat_id)
+    args = {"draft_id": did, "title": "사무동"}
+    llm = ScriptedLlm([calls("out.submit_change", args, call_id=f"c{i}") for i in range(5)] + [reply("안 불림")])
+    ev = await run(llm, "저장까지 해 줘")
+    assert len(llm.requests) == 2 and _tool_ends(ev) == [("out.submit_change", False)]
+    err = next(e.data for e in ev if e.type == "error")
+    assert (err["code"], err["tool"]) == ("repeated_failure", "out.submit_change")
+    assert err["message"] == ("「out.submit_change」 — 같은 요청이 같은 까닭으로 거듭 실패해 멈췄습니다. 까닭: "
+                              "초안은 [초안 검토]에서 확인하거나 [이대로 저장 요청]을 눌러 저장을 요청합니다.")
+    assert _approvals(session) == []
+
+
+async def test_button_turn_submits_draft(run, session, monkeypatch):
+    """생성 턴 → 단추 글 턴: 승인 건은 두 번째 턴에서만 생기고, 그 턴은 승인 대기로 끝난다."""
+    gen = FakeLiner()
+    script(gen, WBS_OK, SCHED_OK)
+    _gen_client(monkeypatch, gen)
+    await run(ScriptedLlm([calls("generate.run", GEN_ARGS), reply("초안을 만들었습니다.")]), "5층 사무동 일정 만들어 줘")
+    did = session.scalars(select(ScheduleDraft)).one().id
+    assert _approvals(session) == []
+    llm = ScriptedLlm([calls("out.submit_change", {"draft_id": did, "title": "5층 사무동"}), reply("승인함에서 승인을 기다립니다.")])
+    ev = await run(llm, _save_text(did))
+    assert _tool_ends(ev) == [("out.submit_change", True)] and types(ev).count("approval") == 1
+    assert [a.draft_id for a in _approvals(session)] == [did]
+    assert [e.data for e in ev if e.type == "workflow"][-1]["status"] == "waiting"
+
+
+async def test_button_turn_submits_only_the_draft_of_its_button(run, session, chat_id):
+    """단추 글의 초안 id 와 다른 초안은 그 턴에서도 저장을 요청하지 않는다."""
+    mine, other = make_draft(session, chat_session_id=chat_id), make_draft(session, chat_session_id=chat_id)
+    llm = ScriptedLlm([calls("out.submit_change", {"draft_id": other, "title": "다른 초안"}), reply("그 초안은 검토에서 확인해 주세요.")])
+    ev = await run(llm, _save_text(mine))
+    assert _tool_ends(ev) == [("out.submit_change", False)] and _approvals(session) == []
+    assert json.loads(llm.last_body["messages"][-1]["content"])["error"] == gates.SAVE_NEEDS_BUTTON
+
+
+async def test_generation_card_is_reviewable_and_import_card_is_not(run, session, monkeypatch):
+    """generate.run 의 결과 카드에만 reviewable 이 실린다(카드가 [초안 검토]·[이대로 저장 요청]을 띄운다).
+    가져오기 카드에는 없다 — 가져오기는 지금처럼 바로 승인함으로 간다."""
+    gen = FakeLiner()
+    script(gen, WBS_OK, SCHED_OK)
+    _gen_client(monkeypatch, gen)
+    ev = await run(ScriptedLlm([calls("generate.run", GEN_ARGS), reply("초안을 만들었습니다.")]), "일정 만들어 줘")
+    card = _result_card(ev)
+    assert card["reviewable"] is True and isinstance(card["draft_id"], int)
+    fid = _put_csv(session, IMPORT_CSV)
+    importing = {"file_id": fid, "confirmed": True, "domain": "construction", "level": "L2", "columns": IMPORT_COLUMNS}
+    ev = await run(ScriptedLlm([calls("schedule.import", importing), reply("승인함에서 승인을 기다립니다.")]), _button_text(fid))
+    assert "reviewable" not in _result_card(ev)
+
+
+async def test_an_import_still_submits_its_own_draft_without_the_save_button(run, session, monkeypatch):
+    """schedule.import 가 도구 안에서 부르는 out.submit_change 는 루프의 문을 거치지 않는다 — 저장 단추 글이 아닌 턴에서도
+    초안과 승인 건이 하나씩 생긴다(지금 그대로)."""
+    _gen_client(monkeypatch, FakeLiner())
+    fid = _put_csv(session, IMPORT_CSV)
+    importing = {"file_id": fid, "confirmed": True, "domain": "construction", "level": "L2", "columns": IMPORT_COLUMNS}
+    ev = await run(ScriptedLlm([calls("schedule.import", importing), reply("승인함에서 승인을 기다립니다.")]), _button_text(fid))
+    assert _tool_ends(ev) == [("schedule.import", True)] and types(ev).count("approval") == 1
+    did = session.scalars(select(ScheduleDraft)).one().id
+    assert [a.draft_id for a in _approvals(session)] == [did]
+    assert session.scalars(select(WorkflowRun)).one().status == "waiting"

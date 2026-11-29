@@ -1,6 +1,7 @@
 """서버 끝에서 끝까지: 대화로 일정을 만들고, 조건을 바꾸고, 되돌린다(가짜 Liner = ScriptedLlm).
 
-로그인 → 대화 "5층 사무동 공정표 만들어 줘…" → 질문지 → 답·제출 → 생성(3회차 통과) → 승인 건 → 승인
+로그인 → 대화 "5층 사무동 공정표 만들어 줘…" → 질문지 → 답·제출 → 생성(3회차 통과, 초안에서 멈춤)
+→ [이대로 저장 요청] 글 → 승인 건 → 승인
 → 버전 1(처음 계획) → 조건 미리 보기(크레인 2대) → 확정 → 승인 → 버전 2 → 버전 1로 되돌리기 → 버전 3.
 
 생성 대본: 기초 철근 배근과 기초 거푸집이 나란히(둘 다 타워크레인) → 1층 골조 → 준공. 크레인 1대면
@@ -98,7 +99,7 @@ def _login(client) -> dict[str, str]:
 
 
 def _ask_and_answer(client, h, liner) -> int:
-    """대화 → 질문지 → 답·제출 → 대화 이어 가기(생성·승인 건). 승인 건 id 를 준다."""
+    """대화 → 질문지 → 답·제출 → 대화 이어 가기(생성, 초안에서 멈춤) → 저장 단추 글(승인 건). 승인 건 id 를 준다."""
     chat_id = _ok(client.post("/api/chat/sessions", json={}, headers=h))["id"]
     liner.push(calls("ask.questionnaire", ASK), reply("질문지를 열었습니다. 답을 채워 제출해 주세요."))
     events = _send(client, h, chat_id, text=PROMPT)
@@ -111,14 +112,21 @@ def _ask_and_answer(client, h, liner) -> int:
     liner.push(
         calls("generate.run", RUN),
         json_reply(WBS_OK), json_reply(_draft(23)), json_reply(_draft(21)), json_reply(_draft(20)),
-        calls("out.submit_change", {"title": "5층 사무동 신축 일정 저장", "draft_id": 1}, call_id="call_2"),
-        reply("승인함에 올렸습니다."),
+        reply("초안을 만들었습니다. [초안 검토]에서 확인하거나 [이대로 저장 요청]을 눌러 주세요."),
     )
     events = _send(client, h, chat_id, questionnaire_id=qid)
     card = next(d for name, d in events if name == "card" and d.get("kind") == "generation_result")
     assert (card["ok"], card["draft_id"], card["finish"]) == (True, 1, FINISH_V1)
+    assert card["reviewable"] is True and not [name for name, _ in events if name == "approval"]  # 초안에서 멈춘다
     run_out = _tool_result(liner, "generate.run")
     assert [r["violations"] for r in run_out["rounds"]] == [1, 1, 0]  # 3회차 통과
+
+    # 결과 카드의 [이대로 저장 요청]이 보내는 글 — 이 턴에서만 초안 저장 요청이 실행된다
+    liner.push(
+        calls("out.submit_change", {"title": "5층 사무동 신축 일정 저장", "draft_id": 1}, call_id="call_2"),
+        reply("승인함에 올렸습니다."),
+    )
+    events = _send(client, h, chat_id, text="초안(#1)을 이대로 저장 요청해 줘.")
     return next(d["id"] for name, d in events if name == "approval")
 
 

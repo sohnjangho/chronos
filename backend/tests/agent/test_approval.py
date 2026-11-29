@@ -6,6 +6,7 @@ import pytest
 
 from app.agent.approval import Decision, assess, decide
 from app.agent.context import system_prompt
+from app.agent.gates import save_draft_of
 from app.core.model import Activity, Relation, WbsNode
 from app.harness.checks import CheckReport, Violation
 from tests.approval_doubles import OK, crane, finish_by, net
@@ -218,9 +219,13 @@ def test_first_save_summary_and_diff(s):
 # ── 지시문 ──────────────────────────────────────────────────────────
 
 
-def test_system_prompt_teaches_submitting_and_not_claiming_a_save():
+def test_system_prompt_teaches_stopping_after_the_draft_and_not_claiming_a_save():
     text = system_prompt()
-    assert "out__submit_change 에 draft_id 와 짧은 제목" in text
+    assert "초안이 생기면 결과를 짧게 요약하고 턴을 끝낸다." in text
+    assert "`초안(#n)을 이대로 저장 요청해 줘.` 이면 `out__submit_change(draft_id=n, title=짧은 제목)` 을 부른다." in text
+    assert "그 밖에는 draft_id 로 저장을 요청하지 않는다." in text
+    assert "넘겨 저장을 요청한다" not in text  # 예전 줄: 초안이 생기면 같은 턴에 바로 저장 요청
+    assert save_draft_of("초안(#n)을 이대로 저장 요청해 줘.".replace("n", "7")) == "7"  # 지시문의 글 = 루프가 알아보는 글
     assert "저장했다고 말하지 않는다" in text and "out.submit_change" not in text
 
 

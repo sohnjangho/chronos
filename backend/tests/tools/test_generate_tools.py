@@ -321,6 +321,7 @@ async def test_run_llm_down(ctx, liner, session, events):
     assert session.query(ScheduleDraft).count() == 0
     card = next(e.data for e in events if e.type == "card" and e.data["kind"] == "generation_result")
     assert card["ok"] is False and card["draft_id"] is None and "늦습니다" in card["reason"]
+    assert "reviewable" not in card  # 검토할 초안이 없다
 
 
 async def test_run_stopped_before_any_draft_is_not_a_failure(ctx, liner, session):
@@ -359,7 +360,7 @@ async def test_run_reports_unchecked_conditions_and_result_card(ctx, liner, even
     assert card == [{
         "kind": "generation_result", "ok": True, "draft_id": out["draft_id"], "finish": FINISH,
         "activity_count": 4, "critical_count": 4, "assumptions": [], "violations": [],
-        "uncheckable_count": 4, "invalid_count": 0, "conflict": [], "reason": None,
+        "uncheckable_count": 4, "invalid_count": 0, "conflict": [], "reason": None, "reviewable": True,
     }]
     spec = {t.name: t for t in list_tools()}["generate.run"]
     assert "ok 는 자동 점검한 조건만의 결과입니다. uncheckable 의 조건은 점검하지 않았으니 통과로 말하지 마세요." in spec.description

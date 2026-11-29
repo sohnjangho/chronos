@@ -16,6 +16,7 @@ export const STEP_SIGNALS: Record<string, SignalInfo> = {
   evidence_fresh: { label: '새 근거 검색 (Liner)', short: '새 검색', place: 'tool' },
   vision_tool: { label: '도구가 그림 읽기 모델을 부름', short: '그림 읽기', place: 'tool' },
   role_blocked: { label: '역할 규칙으로 도구 거절', short: '역할 거절', place: 'tool', warn: true },
+  save_refused: { label: '저장 단추 턴이 아닌 초안 저장 요청 거절', short: '저장 거절', place: 'tool', warn: true },
   import_confirmed: { label: '가져오기 단추로 확인', short: '단추 확인', place: 'check' },
   import_refused: { label: '같은 가져오기 되풀이 거절', short: '되풀이 거절', place: 'check', warn: true },
   repair_stopped: { label: '같은 위반 반복 → 고치기 멈춤', short: '반복 위반 멈춤', place: 'check', warn: true },
@@ -35,6 +36,6 @@ export const STEP_SIGNALS: Record<string, SignalInfo> = {
 export const OUTREACH_SIGNALS = Object.keys(STEP_SIGNALS).filter((f) => STEP_SIGNALS[f].place === 'outreach');
 
 /** 거절 신호 — 실행 추적의 결과 칸이 「실패」 대신 「거절」로 까닭을 보인다. */
-export const REFUSAL_SIGNALS = new Set(['role_blocked', 'import_refused']);
+export const REFUSAL_SIGNALS = new Set(['role_blocked', 'import_refused', 'save_refused']);
 
 export const signalsAt = (lit: string[], place: SignalPlace) => lit.filter((f) => STEP_SIGNALS[f]?.place === place);

@@ -28,7 +28,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
-from app.agent import loop, turns
+from app.agent import gates, loop, turns
 from app.agent.context import wire
 from app.agent.generation import REPEAT_REASON
 from app.agent.loop import MAX_STEPS
@@ -303,6 +303,8 @@ def step_signals(step: WorkflowStep, button_file: str | None) -> list[str]:
             signals.append("import_confirmed")
     if refused:
         signals.append("import_refused")
+    if step.tool == "out.submit_change" and error == gates.SAVE_NEEDS_BUTTON:  # 저장 단추 턴이 아니라 루프가 실행하지 않았다
+        signals.append("save_refused")
     draft = out.get("draft")
     reasons = (out.get("reason"), draft.get("reason") if isinstance(draft, dict) else None)
     if step.tool in ("generate.run", "schedule.import") and REPEAT_REASON in reasons:

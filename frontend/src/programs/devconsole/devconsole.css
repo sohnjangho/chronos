@@ -470,6 +470,7 @@
 }
 .dc-sig.is-role_blocked,
 .dc-sig.is-import_refused,
+.dc-sig.is-save_refused,
 .dc-sig.is-repair_stopped { border-color: var(--warning); }
 
 /* 11-23 신호 배지 칸(구조 그림의 곁 칸 줄 · 흐름도 노드 오른쪽) */

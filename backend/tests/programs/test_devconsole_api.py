@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import select
 
 import app.tools.generate as generate_tools
-from app.agent import loop, turns
+from app.agent import gates, loop, turns
 from app.agent.generation import LIMIT_REASON, REPEAT_REASON
 from app.agent.trace import CONTEXT_PARTS
 from app.llm.client import LlmClient
@@ -760,6 +760,20 @@ def test_a_repeated_import_is_marked_refused_with_the_loops_reason(client, admin
     body = get_turn(client, admin, turn)
     tool = next(t for t in body["timeline"] if t["kind"] == "tool")
     assert (tool["signals"], tool["ok"], tool["error"]) == (["import_refused"], False, why)
+
+
+def test_a_draft_submit_outside_the_save_button_turn_is_marked_refused(client, admin, session):
+    """루프가 저장 단추 턴이 아니라서 실행하지 않은 초안 저장 요청은 save_refused — 가져오기 되풀이 거절과 섞이지 않는다.
+    도구가 스스로 거절한 것(이미 쓰인 초안 등)은 켜지 않는다."""
+    turn = signal_turn(session, [
+        {"tool": "out.submit_change", "status": "failed", "output_json": out(error=gates.SAVE_NEEDS_BUTTON)},
+        {"tool": "out.submit_change", "status": "failed", "output_json": out(error="이미 저장을 요청한 초안입니다.")},
+    ])
+    body = get_turn(client, admin, turn)
+    assert tool_signals(body) == [["save_refused"], []]
+    tool = next(t for t in body["timeline"] if t["kind"] == "tool")
+    assert (tool["ok"], tool["error"]) == (False, gates.SAVE_NEEDS_BUTTON)
+    assert "save_refused" in body["structure"]["edges_lit"]
 
 
 def test_repair_stopped_lights_when_generation_stopped_on_repeated_violations(client, admin, session):

@@ -27,7 +27,7 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.agent import image_turn, turns
+from app.agent import gates, image_turn, turns
 from app.agent.context import (
     UiContext,
     arguments_text,
@@ -211,12 +211,15 @@ class _Turn:
         self.waiting_for_user = False
         self.wait_reason: str | None = None  # 기다리는 까닭: answer(질문 답) | approval(승인함) — workflow 사건에 싣는다
         self.import_file: str | None = None  # 이 턴이 가져오기 단추로 온 파일 id(IMPORT_BUTTON)
+        self.save_draft: str | None = None  # 이 턴이 저장 단추로 온 초안 id(gates.SAVE_BUTTON)
         # 이 턴에 성공한 schedule.import: ("checked", 파일, 시트) | ("imported"·"asked"·"no_draft", 파일)
         self.import_seen: set[tuple] = set()
-        self.refused: str | None = None  # 지금 도구를 실행하지 않은 까닭(같은 가져오기·확인 되풀이, 같은 실패 되풀이)
+        # 지금 도구를 실행하지 않은 까닭(같은 가져오기·확인 되풀이, 저장 단추 턴이 아닌 초안 저장 요청, 같은 실패 되풀이)
+        self.refused: str | None = None
         self.ran = False  # 지금 도구를 실제로 실행했는가(거절한 호출은 실패 횟수에 넣지 않는다)
         self.failures: dict[tuple[str, str], tuple[str, int]] = {}  # 이 턴: (도구, 인자) → (마지막 오류, 연달아 같은 오류 수)
-        self.guard_refused: set[tuple[str, str]] = set()  # 이 턴에 되풀이 실패로 한 번 거절한 (도구, 인자)
+        self.guard_refused: set[tuple[str, str]] = set()  # 이 턴에 되풀이 실패·저장 단추 문으로 한 번 거절한 (도구, 인자)
+        self.stop_reasons: dict[tuple[str, str], str] = {}  # 거절한 호출이 또 와 턴을 끝낼 때 사용자에게 보일 까닭(문이 거절한 것)
         self.hidden: frozenset[str] = frozenset()  # 이 턴에 모델에게 보이지 않는 도구(권한 — policy.hidden_tools)
 
     # ── 시작·끝 ──
@@ -235,6 +238,7 @@ class _Turn:
             _close_generate_questions(self.session, self.chat_id)
         button = IMPORT_BUTTON.fullmatch((text or "").strip())
         self.import_file = button.group(1) if button else None
+        self.save_draft = gates.save_draft_of(text)
         chat = chats.get_chat(self.session, self.chat_id)
         picked = image_turn.picked(self.session, file_ids)
         content = _user_content(self.session, text, questionnaire_id, approval_id) | image_turn.refs(picked)
@@ -349,7 +353,7 @@ class _Turn:
                         return
                     for event in self.start_tool(call, reply, text):
                         yield event
-                    self.refused = self._import_again(call) or self._failing_again(call)
+                    self.refused = self._import_again(call) or self._save_refused(call) or self._failing_again(call)
                     self.ran = False
                     if call.name == "ask.questionnaire" and self.asked_questionnaire:
                         self.start(self._reject_duplicate_questionnaire())
@@ -553,7 +557,8 @@ class _Turn:
 
     def _repeat_stopped(self, call: _Call) -> _Outcome:
         """거절한 같은 호출이 또 와서 턴을 끝낸다(끝 까닭 repeated_failure). 글은 코드가 쓴다 — 도구와 마지막 실패 까닭."""
-        error, _ = self.failures.get(self._call_key(call), ("", 0))
+        key = self._call_key(call)
+        error = self.stop_reasons.get(key) or self.failures.get(key, ("", 0))[0]
         message = (ROLE_STOPPED if error in ROLE_ERRORS else REPEAT_STOPPED).format(call.name, error)
         return _Outcome("failed", {"code": "repeated_failure", "message": message, "tool": call.name})
 
@@ -586,6 +591,16 @@ class _Turn:
         if call.arguments.get("confirmed") is not True and ("checked", fid, call.arguments.get("sheet")) in self.import_seen:
             return CHECK_AGAIN.format(fid)
         return None
+
+    def _save_refused(self, call: _Call) -> str | None:
+        """저장 단추로 온 턴이 아닌 초안 저장 요청이면 실행하지 않을 까닭(gates.save_refusal). 아니면 None.
+        거절했다고 적어 둔다 — 모델이 같은 호출을 또 하면 턴을 끝내고, 사용자에게는 모델용 글 대신 gates.SAVE_STOPPED 를 보인다."""
+        why = gates.save_refusal(self.save_draft, call.name, call.arguments)
+        if why is not None:
+            key = self._call_key(call)
+            self.guard_refused.add(key)
+            self.stop_reasons[key] = gates.SAVE_STOPPED
+        return why
 
     async def _refuse(self, why: str) -> registry.ToolResult:
         return registry.ToolResult(ok=False, output=None, error=why, ms=0)

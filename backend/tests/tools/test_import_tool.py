@@ -293,6 +293,7 @@ async def test_import_goes_to_approvals(ctx, events, llm, session):
     assert "기초_공정.csv" in row.title
     types = [e.type for e in events]
     assert types[-1] == "approval" and {"kind": "generation_result"}.items() <= events[-2].data.items()
+    assert "reviewable" not in events[-2].data  # 가져오기 카드는 검토 단추를 띄우지 않는다(바로 승인함)
 
 
 async def test_llm_dates_are_ignored(ctx, llm, session):

@@ -119,13 +119,16 @@ def _out(r: GenResult) -> RunOut:
     )
 
 
-def result_card(out: RunOut) -> AgentEvent:
-    """대화에 보일 결과 카드: 준공·액티비티 수·크리티컬 수·가정·위반과 점검하지 않은 조건 수."""
+def result_card(out: RunOut, *, reviewable: bool = False) -> AgentEvent:
+    """대화에 보일 결과 카드: 준공·액티비티 수·크리티컬 수·가정·위반과 점검하지 않은 조건 수.
+    reviewable(generate.run 이 초안을 만들었을 때만): 카드가 [초안 검토]·[이대로 저장 요청] 단추를 띄운다 — 가져오기 카드에는
+    싣지 않는다(바로 승인함)."""
     data = out.model_dump(mode="json")
     keys = ("ok", "draft_id", "finish", "activity_count", "critical_count", "assumptions", "violations")
     card = {"kind": "generation_result", **{k: data[k] for k in keys}}
     card |= {"uncheckable_count": len(out.uncheckable), "invalid_count": len(out.invalid)}
-    return AgentEvent("card", card | {"conflict": data["conflict"], "reason": data["reason"]})
+    card |= {"conflict": data["conflict"], "reason": data["reason"]}
+    return AgentEvent("card", card | ({"reviewable": True} if reviewable else {}))
 
 
 @tool(
@@ -156,7 +159,7 @@ async def run(args: RunIn, ctx: ToolContext) -> RunOut:
     except UnknownDomain:
         raise ToolError(f"올바르지 않은 분야입니다: {args.domain}") from None
     out = _out(result)
-    ctx.emit(result_card(out))
+    ctx.emit(result_card(out, reviewable=out.draft_id is not None))  # 초안이 있을 때만 검토 단추
     if result.draft_id is None and not ctx.stop_requested():  # 초안이 하나도 없다 — 워크플로우에 실패로 남긴다
         raise ToolError(result.reason or "일정 초안을 만들지 못했습니다.")
     return out

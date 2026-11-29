@@ -249,6 +249,17 @@ describe('실행 추적 — 11-23 신호', () => {
     expect(within(refused).getByText('역할 거절')).toBeVisible();
   });
 
+  test('a draft submit the loop held back for the save button shows 거절 with its reason', async () => {
+    const d = done();
+    const why = '초안은 사용자가 [초안 검토]에서 확인하거나 [이대로 저장 요청]을 눌러야 저장을 요청할 수 있습니다.';
+    d.timeline = d.timeline.map((t) =>
+      t.label === 'harness.check' ? { ...t, label: 'out.submit_change', ok: false, error: why, signals: ['save_refused'] } : t,
+    );
+    const refused = row(await traceList(d), 'out.submit_change');
+    expect(within(refused).getByText(`거절: ${why}`)).toBeVisible();
+    expect(within(refused).getByText('저장 거절')).toBeVisible();
+  });
+
   test('an info.call row shows its arguments and result as recorded (no key is ever recorded)', async () => {
     const d = done();
     const args = '{"connection_id": 2, "path": "/getRestDeInfo", "params": {"solYear": "2027"}}';

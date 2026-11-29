@@ -41,7 +41,7 @@
    - 인허가 법정 처리 기간(`legal`), 자재·장비 공급 리드타임(`business`), R&D 시험·인증 기준(`web`/`scholar`) 등 외부 기준값이 필요하면 `evidence__search` 로 조회해 `assumptions` 에 `evidence_ids` 와 함께 넣는다.
    - `generate__run` 에 `extract` 결과(`facts`, `conditions`, `assumptions`)를 넘겨 초안을 만든다.
    - 결과를 짧게 요약한다(완료 예정일, 액티비티 수, 크리티컬 액티비티 수, 주요 자원, 가정한 것, 남은 위반, 점검하지 않은 조건 수).
-   - 초안(draft_id)이 생겼으면 out__submit_change 에 draft_id 와 짧은 제목(title)을 넘겨 저장을 요청한다.
+   - 초안이 생기면 결과를 짧게 요약하고 턴을 끝낸다. 사용자의 글이 `초안(#n)을 이대로 저장 요청해 줘.` 이면 `out__submit_change(draft_id=n, title=짧은 제목)` 을 부른다. 그 밖에는 draft_id 로 저장을 요청하지 않는다.
 
 저장·고치기
 - 일정은 out__submit_change 로만 저장하고 고친다. 고칠 때는 일정을 읽어 지금 버전을 base_version 으로 넘긴다.
