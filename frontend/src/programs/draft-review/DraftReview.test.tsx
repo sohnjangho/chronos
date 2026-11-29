@@ -1,11 +1,12 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { useApprovals } from '../../os/approvals';
 import { ROW_H } from '../../shared/gantt/Bars';
 import { json } from '../../test-helpers';
 import DraftReview from './DraftReview';
 import manifest from './index';
-import { gets, openSpy, puts, replyToPut, REVIEW, setup } from './testKit';
+import { fetchMock, gets, openSpy, puts, replyToPut, REVIEW, setup } from './testKit';
 
 const PARAMS = { id: '7', session: '3' };
 
@@ -160,8 +161,74 @@ describe('지시서 시험', () => {
   });
 });
 
+/** 그 초안의 대화에서 턴이 도는 중(오래 기다리는 시험은 턴이 계속 도는 것으로 둔다). */
+const RUNNING = { chat_running: true };
+const NOT_RECEIVED = '저장 요청이 접수되지 않았습니다. 대화 창을 확인하고 다시 눌러 주세요.';
+const NOT_MADE = '새 초안이 만들어지지 않았습니다. 대화 창을 확인해 주세요.';
+
 describe('저장 요청이 접수됐는지 서버 상태로 확인한다', () => {
   const tick = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+
+  test('턴이 돌다가 끝났는데 아직 open 이면 한도를 기다리지 않고 곧바로 풀고 안내 글', async () => {
+    const state = setup(RUNNING);
+    await renderReview();
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByRole('button', { name: '저장 요청' }));
+    await tick(6000);
+    expect(box('실증특례 심의')).toBeDisabled(); // 턴이 도는 동안은 기다린다
+    state.view = { ...state.view, chat_running: false };
+    const before = gets();
+    await tick(3000);
+    expect(box('실증특례 심의')).toBeEnabled();
+    expect(screen.getByRole('button', { name: '저장 요청' })).toBeEnabled();
+    expect(screen.getByRole('alert')).toHaveTextContent(NOT_RECEIVED);
+    await tick(60000);
+    expect(gets()).toBe(before + 1);
+  });
+
+  test('보낸 뒤 처음 두 번의 읽기에 턴이 돌지 않으면(요청이 턴을 시작하지 못했다) 곧바로 풀고 안내 글', async () => {
+    setup();
+    await renderReview();
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByRole('button', { name: '저장 요청' }));
+    const before = gets();
+    await tick(3000);
+    expect(box('실증특례 심의')).toBeDisabled(); // 한 번으로는 풀지 않는다
+    expect(screen.queryByRole('alert')).toBeNull();
+    await tick(3000);
+    expect(box('실증특례 심의')).toBeEnabled();
+    expect(screen.getByRole('alert')).toHaveTextContent(NOT_RECEIVED);
+    await tick(60000);
+    expect(gets()).toBe(before + 2);
+  });
+
+  test('첫 읽기에는 돌지 않다가 다음 읽기에 턴이 돌면 계속 기다리고, 그 턴이 끝나면 푼다', async () => {
+    const state = setup();
+    await renderReview();
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByRole('button', { name: '저장 요청' }));
+    await tick(3000);
+    state.view = { ...state.view, chat_running: true };
+    await tick(30000);
+    expect(box('실증특례 심의')).toBeDisabled();
+    expect(screen.queryByRole('alert')).toBeNull();
+    state.view = { ...state.view, chat_running: false };
+    await tick(3000);
+    expect(box('실증특례 심의')).toBeEnabled();
+    expect(screen.getByRole('alert')).toHaveTextContent(NOT_RECEIVED);
+  });
+
+  test('턴이 끝난 읽기에 이미 waiting 이면 안내 글 없이 승인 대기 화면', async () => {
+    const state = setup(RUNNING);
+    await renderReview();
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByRole('button', { name: '저장 요청' }));
+    await tick(3000);
+    state.view = { ...state.view, chat_running: false, status: 'waiting' };
+    await tick(3000);
+    expect(screen.getByRole('button', { name: '승인함에서 보기' })).toBeVisible();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
 
   test('보낸 뒤 확인하는 중에는 입력이 꺼지고, waiting 이 오면 그 읽기 전용 화면으로 바뀌고 다시 읽기를 멈춘다', async () => {
     const state = setup();
@@ -181,7 +248,7 @@ describe('저장 요청이 접수됐는지 서버 상태로 확인한다', () =>
   });
 
   test('60초 동안 open 이면 다시 고칠 수 있고 아래 띠에 안내 글', async () => {
-    setup();
+    setup(RUNNING);
     await renderReview();
     vi.useFakeTimers();
     fireEvent.click(screen.getByRole('button', { name: '저장 요청' }));
@@ -216,7 +283,7 @@ describe('저장 요청이 접수됐는지 서버 상태로 확인한다', () =>
 
   test('늦게 도착한 옛 GET 은 그 뒤에 보낸 PUT 결과를 덮지 않는다', async () => {
     let hold: ((r: Response) => void) | null = null;
-    const state = setup({}, { '/api/drafts/7/review': () => (hold ? new Promise<Response>((res) => void (hold = res)) : json(200, state.view)) });
+    const state = setup(RUNNING, { '/api/drafts/7/review': () => (hold ? new Promise<Response>((res) => void (hold = res)) : json(200, state.view)) });
     await renderReview();
     vi.useFakeTimers();
     fireEvent.click(screen.getByRole('button', { name: '저장 요청' }));
@@ -295,8 +362,72 @@ describe('에이전트에게 맞춰 달라고 하기', () => {
     expect(screen.queryByRole('button', { name: '저장 요청' })).toBeNull();
   });
 
+  test('턴이 돌다가 끝났는데 새 초안이 없으면 20분을 기다리지 않고 곧바로 풀고 안내 글', async () => {
+    const state = setup(RUNNING);
+    await renderReview();
+    vi.useFakeTimers();
+    fireEvent.click(fitButton());
+    await tick(60000);
+    expect(screen.getByText('에이전트가 맞추는 중입니다')).toBeVisible();
+    state.view = { ...state.view, chat_running: false };
+    const before = gets();
+    await tick(5000);
+    expect(screen.queryByText('에이전트가 맞추는 중입니다')).toBeNull();
+    expect(box('실증특례 심의')).toBeEnabled();
+    expect(fitButton()).toBeEnabled();
+    expect(within(screen.getByRole('region', { name: '알림' })).getByRole('alert')).toHaveTextContent(NOT_MADE);
+    expect(screen.queryByText('새 초안이 만들어졌습니다')).toBeNull();
+    await tick(1200000);
+    expect(gets()).toBe(before + 1);
+  });
+
+  test('보낸 뒤 처음 두 번의 읽기에 턴이 돌지 않으면(대화가 요청을 받지 못했다) 곧바로 풀고 안내 글', async () => {
+    setup();
+    await renderReview();
+    vi.useFakeTimers();
+    fireEvent.click(fitButton());
+    const before = gets();
+    await tick(5000);
+    expect(screen.getByText('에이전트가 맞추는 중입니다')).toBeVisible();
+    await tick(5000);
+    expect(box('실증특례 심의')).toBeEnabled();
+    expect(screen.getByRole('alert')).toHaveTextContent(NOT_MADE);
+    await tick(1200000);
+    expect(gets()).toBe(before + 2);
+  });
+
+  test('턴이 끝난 읽기에 새 초안이 함께 오면 안내 글 없이 새 초안 띠', async () => {
+    const state = setup(RUNNING);
+    await renderReview();
+    vi.useFakeTimers();
+    fireEvent.click(fitButton());
+    await tick(5000);
+    state.view = { ...state.view, chat_running: false, newer_draft_id: 9 };
+    await tick(5000);
+    expect(screen.getByText('새 초안이 만들어졌습니다')).toBeVisible();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(box('실증특례 심의')).toBeEnabled();
+  });
+
+  test('턴이 끝나 풀린 뒤 다시 맞춰 달라고 하면 처음부터 다시 센다', async () => {
+    const state = setup(RUNNING);
+    await renderReview();
+    vi.useFakeTimers();
+    fireEvent.click(fitButton());
+    await tick(5000);
+    state.view = { ...state.view, chat_running: false };
+    await tick(5000);
+    expect(screen.getByRole('alert')).toHaveTextContent(NOT_MADE);
+    fireEvent.click(fitButton());
+    expect(screen.queryByRole('alert')).toBeNull();
+    await tick(5000);
+    expect(box('실증특례 심의')).toBeDisabled(); // 앞 기다림에서 본 「돌았다」를 이어 쓰지 않는다
+    await tick(5000);
+    expect(screen.getByRole('alert')).toHaveTextContent(NOT_MADE);
+  });
+
   test('새 초안이 생기면 다시 읽기를 멈추고 띠의 [새 초안 보기]가 그 초안으로 창을 바꾼다', async () => {
-    const state = setup();
+    const state = setup(RUNNING);
     await renderReview();
     expect(screen.queryByText('새 초안이 만들어졌습니다')).toBeNull();
     vi.useFakeTimers();
@@ -320,7 +451,7 @@ describe('에이전트에게 맞춰 달라고 하기', () => {
   });
 
   test('20분 동안 새 초안이 없으면 다시 고칠 수 있고 아래 띠에 안내 글', async () => {
-    setup();
+    setup(RUNNING);
     await renderReview();
     vi.useFakeTimers();
     fireEvent.click(fitButton());
@@ -339,7 +470,7 @@ describe('에이전트에게 맞춰 달라고 하기', () => {
   });
 
   test('20분 뒤에야 생긴 새 초안이 다음 읽기에 보이면 띠가 뜨고 「만들어지지 않았습니다」 글은 사라진다', async () => {
-    const state = setup();
+    const state = setup(RUNNING);
     await renderReview();
     vi.useFakeTimers();
     fireEvent.click(fitButton());
@@ -354,7 +485,7 @@ describe('에이전트에게 맞춰 달라고 하기', () => {
   });
 
   test('맞추는 중에 [그만 기다리기]를 누르면 안내 글 없이 곧바로 다시 고칠 수 있고 더 읽지 않는다', async () => {
-    setup();
+    setup(RUNNING);
     await renderReview();
     vi.useFakeTimers();
     fireEvent.click(fitButton());
@@ -379,11 +510,8 @@ describe('에이전트에게 맞춰 달라고 하기', () => {
     expect(screen.queryByRole('button', { name: '그만 기다리기' })).toBeNull();
   });
 
-  const NOT_RECEIVED = '저장 요청이 접수되지 않았습니다. 대화 창을 확인하고 다시 눌러 주세요.';
-  const NOT_MADE = '새 초안이 만들어지지 않았습니다. 대화 창을 확인해 주세요.';
-
   test('저장 요청이 한도에 걸린 뒤 맞춰 달라고 하면 저장 안내 글은 지워지고, 맞춤도 한도에 걸리면 맞춤 안내 글이 보인다', async () => {
-    setup();
+    setup(RUNNING);
     await renderReview();
     vi.useFakeTimers();
     fireEvent.click(screen.getByRole('button', { name: '저장 요청' }));
@@ -397,7 +525,7 @@ describe('에이전트에게 맞춰 달라고 하기', () => {
   });
 
   test('맞춤이 한도에 걸린 뒤 저장 요청이 접수되면 승인 대기 화면에 맞춤 안내 글이 남지 않는다', async () => {
-    const state = setup();
+    const state = setup(RUNNING);
     await renderReview();
     vi.useFakeTimers();
     fireEvent.click(fitButton());
@@ -501,11 +629,27 @@ describe('그 밖', () => {
     expect(within(list()).getByRole('button', { name: /기타/ })).toHaveTextContent('1');
   });
 
-  test('[처음 초안으로 되돌리기]는 빈 고침을 보낸다', async () => {
+  test('[처음 초안으로 되돌리기]는 확인 띠에서 한 번 묻고, [되돌리기]를 눌러야 빈 고침을 보낸다', async () => {
     setup();
     await renderReview();
     await userEvent.click(screen.getByRole('button', { name: '처음 초안으로 되돌리기' }));
+    const ask = screen.getByRole('group', { name: '되돌리기 확인' });
+    expect(ask).toHaveTextContent('검토에서 고친 것을 모두 지웁니다. 되돌릴까요?');
+    expect(puts()).toEqual([]);
+    await userEvent.click(within(ask).getByRole('button', { name: '그대로 두기' }));
+    expect(screen.queryByRole('group', { name: '되돌리기 확인' })).toBeNull();
+    expect(puts()).toEqual([]);
+    await userEvent.click(screen.getByRole('button', { name: '처음 초안으로 되돌리기' }));
+    await userEvent.click(within(screen.getByRole('group', { name: '되돌리기 확인' })).getByRole('button', { name: '되돌리기' }));
     await waitFor(() => expect(puts()).toEqual([{ removed: [], start_pins: {}, finish_pins: {} }]));
+    expect(screen.queryByRole('group', { name: '되돌리기 확인' })).toBeNull();
+  });
+
+  test('고친 것이 없으면 [처음 초안으로 되돌리기]가 꺼져 있어 묻지도 않는다', async () => {
+    setup({ edits: { removed: [], start_pins: {}, finish_pins: {} } });
+    await renderReview();
+    expect(screen.getByRole('button', { name: '처음 초안으로 되돌리기' })).toBeDisabled();
+    expect(screen.queryByRole('group', { name: '되돌리기 확인' })).toBeNull();
   });
 
   test('다시 열린 창이 이미 저장된 초안이면 읽기 전용이고 간트차트를 연다', async () => {
@@ -558,6 +702,84 @@ describe('그 밖', () => {
 
   test('manifest: Dock 에 올리지 않는 시스템 창', () => {
     expect([manifest.id, manifest.name, manifest.kind, manifest.noLauncher, manifest.defaultSize]).toEqual(['draft-review', '초안 검토', 'system', true, { w: 1400, h: 860 }]);
+  });
+});
+
+describe('승인 결정 뒤·다시 열 때 서버 상태를 다시 읽는다', () => {
+  const decided = () => act(() => useApprovals.setState((s) => ({ ticks: s.ticks + 1 })));
+
+  test('승인 대기 창은 승인 건을 다시 읽을 때(결정 직후·30초마다) 다시 읽어, 거부됐으면 다시 고칠 수 있다', async () => {
+    const state = setup({ status: 'waiting' });
+    await renderReview();
+    expect(box('실증특례 심의')).toBeDisabled();
+    const before = gets();
+    state.view = { ...state.view, status: 'open' };
+    decided();
+    await waitFor(() => expect(box('실증특례 심의')).toBeEnabled());
+    expect(gets()).toBe(before + 1);
+    expect(screen.getByRole('button', { name: '저장 요청' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: '승인함에서 보기' })).toBeNull();
+  });
+
+  test('승인 대기 창은 승인되면 저장된 초안 화면으로 바뀐다', async () => {
+    const state = setup({ status: 'waiting' });
+    await renderReview();
+    state.view = { ...state.view, status: 'saved', schedule_id: 12 };
+    decided();
+    expect(await screen.findByRole('button', { name: '간트차트 열기' })).toBeVisible();
+  });
+
+  test('저장 전(open)·저장된(saved) 창은 승인 건이 바뀌어도 다시 읽지 않는다', async () => {
+    setup();
+    const view = await renderReview();
+    const before = gets();
+    decided();
+    decided();
+    expect(gets()).toBe(before);
+    view.unmount();
+    setup({ status: 'saved', schedule_id: 12 });
+    await renderReview();
+    const saved = gets();
+    decided();
+    expect(gets()).toBe(saved);
+  });
+
+  test('같은 초안으로 창을 다시 열면(새 params 객체) 다시 읽는다 — 같은 객체로 다시 그릴 때는 읽지 않는다', async () => {
+    const state = setup({ status: 'waiting' });
+    const view = await renderReview();
+    const before = gets();
+    view.rerender(<DraftReview windowId="w1" params={PARAMS} />);
+    expect(gets()).toBe(before);
+    state.view = { ...state.view, status: 'open' };
+    view.rerender(<DraftReview windowId="w1" params={{ ...PARAMS }} />);
+    await waitFor(() => expect(box('실증특례 심의')).toBeEnabled());
+    expect(gets()).toBe(before + 1);
+  });
+
+  test('고침을 보내는 중에 같은 초안으로 다시 열리면 따로 읽지 않는다(돌아올 PUT 결과가 가장 새것이다)', async () => {
+    const state = setup();
+    const view = await renderReview();
+    let release: (r: Response) => void = () => {};
+    replyToPut((() => new Promise<Response>((res) => void (release = res))) as never);
+    fireEvent.click(box('실증특례 심의'));
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    const before = gets();
+    view.rerender(<DraftReview windowId="w1" params={{ ...PARAMS }} />);
+    await act(async () => {});
+    expect(gets()).toBe(before);
+    const removed = { ...state.view, rows: state.view.rows.map((r) => (r.id === 'A3' ? { ...r, removed: true, start: null, finish: null } : r)) };
+    await act(async () => release(json(200, removed)));
+    await waitFor(() => expect(box('실증특례 심의')).not.toBeChecked());
+  });
+
+  test('다른 초안으로 바뀔 때는 한 번만 읽는다', async () => {
+    setup({}, { '/api/drafts/8/review': () => json(200, { ...REVIEW, draft_id: 8 }) });
+    const view = await renderReview();
+    const reads = () => fetchMock.mock.calls.filter(([url]) => String(url) === '/api/drafts/8/review').length;
+    view.rerender(<DraftReview windowId="w1" params={{ id: '8', session: '3' }} />);
+    await waitFor(() => expect(reads()).toBe(1));
+    await act(async () => {});
+    expect(reads()).toBe(1);
   });
 });
 

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useApprovals } from '../../os/approvals';
 import { ApiError } from '../../shared/api';
 import { reviewApi, type Edits, type Review } from './reviewApi';
 
@@ -24,8 +25,10 @@ export interface ReviewState {
  * 초안 하나의 검토 화면. 고칠 때마다 서버의 지금 고침(edits)에 그 한 칸만 바꿔 PUT 하고, 돌아온 계산으로 다시 그린다
  * (날짜는 늘 서버가 계산한다). 보내는 동안(busy)에는 다른 고침을 받지 않는다.
  * 409(이미 저장을 요청함)면 다시 읽어 읽기 전용으로, 422 면 그 글을 error 에 두고 화면은 서버의 마지막 상태 그대로.
+ * 고치지 않아도 다시 읽는 때: 승인 대기(waiting)인 동안 승인 건이 다시 읽힐 때(os/approvals 의 ticks — 30초마다·결정 직후.
+ * 저장 전·저장된 초안은 읽지 않는다) · 같은 초안으로 창이 다시 열릴 때(opened — 창의 params 객체가 바뀜).
  */
-export function useReview(draftId: number): ReviewState {
+export function useReview(draftId: number, opened?: unknown): ReviewState {
   const [data, setData] = useState<Review | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -57,6 +60,24 @@ export function useReview(draftId: number): ReviewState {
     setError(null);
     void reload();
   }, [draftId, reload]);
+
+  // 승인·거부 뒤: 승인 대기 화면이 옛 상태로 남지 않게
+  const ticks = useApprovals((s) => s.ticks);
+  const seenTicks = useRef(ticks);
+  useEffect(() => {
+    if (seenTicks.current === ticks) return;
+    seenTicks.current = ticks;
+    if (dataRef.current?.status === 'waiting') void reload();
+  }, [ticks, reload]);
+
+  // 같은 초안으로 다시 열림(카드의 [초안 검토]를 또 누름). 다른 초안으로 바뀔 때는 위의 처음 읽기가 읽는다.
+  // 고침을 보내는 중이면 읽지 않는다 — 돌아올 PUT 결과가 가장 새것이다(먼저 온 GET 이 그것을 버리지 않게)
+  const opening = useRef({ opened, draftId });
+  useEffect(() => {
+    const last = opening.current;
+    opening.current = { opened, draftId };
+    if (last.opened !== opened && last.draftId === draftId && !busyRef.current) void reload();
+  }, [opened, draftId, reload]);
 
   const send = useCallback(
     async (make: (edits: Edits) => Edits) => {

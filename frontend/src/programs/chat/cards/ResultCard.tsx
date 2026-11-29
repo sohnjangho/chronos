@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useApprovals } from '../../../os/approvals';
 import { useCurrentSchedule } from '../../../os/currentSchedule';
 import { useWindows } from '../../../os/windowStore';
 import { reviewApi, saveText, type Review } from '../../../shared/draftReview';
@@ -29,22 +30,38 @@ function openGantt(sid: number, name: string) {
 
 /**
  * 생성이 만든 초안(reviewable)의 지금 상태. 카드가 뜰 때와 이 대화의 턴이 끝날 때마다 다시 읽는다. 읽기 실패·초안 아님은 null.
+ * 승인 대기(waiting)인 동안에는 승인 건이 다시 읽힐 때(os/approvals 의 ticks — 30초마다·결정 직후)도 다시 읽는다 — 승인함에서
+ * 결정해도 대화의 턴은 돌지 않는다. 저장 전·저장된 초안은 그때 읽지 않는다. 읽기에 실패했으면 failed 이고 retry 로 다시 읽는다.
  */
 function useDraftStatus(draftId: number | null, streaming: boolean) {
   const [review, setReview] = useState<Review | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [again, setAgain] = useState(0); // 다시 읽으라는 신호: [다시 확인] · 승인 대기 중에 승인 건이 다시 읽힘
+  const waiting = useRef(false);
+  waiting.current = review?.status === 'waiting';
+  const ticks = useApprovals((s) => s.ticks);
+  const seenTicks = useRef(ticks);
+  useEffect(() => {
+    if (seenTicks.current === ticks) return;
+    seenTicks.current = ticks;
+    if (waiting.current) setAgain((n) => n + 1);
+  }, [ticks]);
   useEffect(() => {
     if (draftId === null || streaming) return;
     let live = true;
-    reviewApi.get(draftId).then(
-      (r) => live && setReview(r),
-      () => live && setReview(null),
-    );
+    const done = (r: Review | null) => {
+      if (!live) return;
+      setReview(r);
+      setFailed(r === null);
+    };
+    reviewApi.get(draftId).then(done, () => done(null));
     return () => void (live = false);
-  }, [draftId, streaming]);
-  return review;
+  }, [draftId, streaming, again]);
+  return { review, failed, retry: () => setAgain((n) => n + 1) };
 }
 
 const ANSWERING = '에이전트가 답하는 중입니다. 끝난 뒤 눌러 주세요.';
+const STATUS_UNREAD = '초안의 지금 상태를 읽지 못했습니다';
 
 /**
  * 초안 상태에 맞는 단추: open → [초안 검토]·[이대로 저장 요청] · waiting → [승인함에서 보기] · saved → [간트차트 열기].
@@ -90,7 +107,7 @@ export default function ResultCard({ data, ctx }: CardProps) {
   const titleName = asText(data.title) || (sid !== null ? `일정 ${sid}` : '새 일정');
   const sessionId = ctx.sessionId;
   const answering = useChat((s) => sessionId !== null && s.threads[sessionId]?.streaming === true);
-  const review = useDraftStatus(data.reviewable === true ? asNum(data.draft_id) : null, answering);
+  const { review, failed, retry } = useDraftStatus(data.reviewable === true ? asNum(data.draft_id) : null, answering);
   return (
     <Card title="결과" tone={ok ? undefined : 'warn'} extra={ok ? undefined : <Badge tone="warning">초안에 문제가 남음</Badge>}>
       {asText(data.reason) && <p className="ch-wrap">{asText(data.reason)}</p>}
@@ -124,11 +141,18 @@ export default function ResultCard({ data, ctx }: CardProps) {
       {review ? (
         <DraftActions review={review} ctx={ctx} name={titleName} answering={answering} />
       ) : (
-        sid !== null && (
+        (sid !== null || failed) && (
           <div className="ch-actions">
-            <Button variant="primary" onClick={() => openGantt(sid, titleName)}>
-              간트차트 열기
-            </Button>
+            {sid !== null && (
+              <Button variant="primary" onClick={() => openGantt(sid, titleName)}>
+                간트차트 열기
+              </Button>
+            )}
+            {failed && (
+              <Button title={STATUS_UNREAD} onClick={retry}>
+                다시 확인
+              </Button>
+            )}
           </div>
         )
       )}

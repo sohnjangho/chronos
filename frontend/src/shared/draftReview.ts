@@ -71,6 +71,8 @@ export interface Review {
   edits: Edits;
   /** 같은 대화에서 이 초안 뒤에 만든 가장 새 초안(에이전트가 맞춰 만든 것 등). 없으면 null. */
   newer_draft_id: number | null;
+  /** 이 초안의 대화에서 지금 턴이 돌고 있는가(대화 상세의 running 과 같은 출처). 대화가 없으면 false. */
+  chat_running: boolean;
 }
 
 /** 저장 요청 단추 글. 서버 문(backend/app/agent/gates.py 의 SAVE_BUTTON)이 이 글로 온 턴에서만 저장을 요청한다. */

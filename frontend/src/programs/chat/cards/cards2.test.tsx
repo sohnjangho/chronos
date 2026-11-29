@@ -2,6 +2,7 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { useApprovals } from '../../../os/approvals';
 import { json } from '../../../test-helpers';
 import { useChat } from '../chatStore';
 import { emptyThread } from '../thread';
@@ -268,12 +269,74 @@ describe('scenario, rule and additions', () => {
       await waitFor(() => expect(screen.getByRole('button', { name: '이대로 저장 요청' })).toBeEnabled());
     });
 
-    test('읽기에 실패하면 단추 없이 지금 모양', async () => {
-      routes['/api/drafts/7/review'] = () => json(404, { code: 'not_found', message: '초안을 찾을 수 없습니다.', detail: null });
+    test('읽기에 실패하면 [다시 확인]만 보이고, 눌러 다시 읽히면 상태에 맞는 단추가 뜬다', async () => {
+      routes['/api/drafts/7/review'] = () => json(500, { code: 'internal_error', message: '처리 중 문제가 생겼습니다.', detail: null });
       renderCard('card', RESULT);
-      await waitFor(() => expect(draftReads()).toBe(1));
-      expect(screen.queryByRole('button')).toBeNull();
+      const retry = await screen.findByRole('button', { name: '다시 확인' });
+      expect(screen.getAllByRole('button')).toEqual([retry]);
       expect(screen.getByText(/액티비티/)).toBeVisible();
+      await userEvent.click(retry);
+      await waitFor(() => expect(draftReads()).toBe(2));
+      expect(screen.getByRole('button', { name: '다시 확인' })).toBeVisible(); // 또 실패하면 그대로
+      routes['/api/drafts/7/review'] = review();
+      await userEvent.click(screen.getByRole('button', { name: '다시 확인' }));
+      expect(await screen.findByRole('button', { name: '초안 검토' })).toBeVisible();
+      expect(screen.queryByRole('button', { name: '다시 확인' })).toBeNull();
+      expect(draftReads()).toBe(3);
+    });
+
+    test('읽히는 카드와 초안이 아닌 카드에는 [다시 확인]이 없다', async () => {
+      routes['/api/drafts/7/review'] = review();
+      const view = renderCard('card', RESULT);
+      await screen.findByRole('button', { name: '초안 검토' });
+      expect(screen.queryByRole('button', { name: '다시 확인' })).toBeNull();
+      view.unmount();
+      renderCard('card', { ...RESULT, reviewable: undefined });
+      expect(screen.queryByRole('button', { name: '다시 확인' })).toBeNull();
+    });
+
+    const decided = () => act(() => useApprovals.setState((s) => ({ ticks: s.ticks + 1 })));
+
+    test('승인 대기 카드는 승인 건을 다시 읽을 때(결정 직후·30초마다) 다시 읽어, 거부됐으면 다시 두 단추', async () => {
+      routes['/api/drafts/7/review'] = review({ status: 'waiting' });
+      renderCard('card', RESULT);
+      await screen.findByRole('button', { name: '승인함에서 보기' });
+      expect(draftReads()).toBe(1);
+      decided(); // 아직 결정 전 — 다시 읽어도 그대로
+      await waitFor(() => expect(draftReads()).toBe(2));
+      expect(screen.getByRole('button', { name: '승인함에서 보기' })).toBeVisible();
+      routes['/api/drafts/7/review'] = review();
+      decided();
+      expect(await screen.findByRole('button', { name: '초안 검토' })).toBeVisible();
+      expect(screen.getByRole('button', { name: '이대로 저장 요청' })).toBeEnabled();
+      expect(screen.queryByRole('button', { name: '승인함에서 보기' })).toBeNull();
+      expect(draftReads()).toBe(3);
+    });
+
+    test('승인 대기 카드는 승인되면 [간트차트 열기]로 바뀐다', async () => {
+      routes['/api/drafts/7/review'] = review({ status: 'waiting' });
+      renderCard('card', RESULT);
+      await screen.findByRole('button', { name: '승인함에서 보기' });
+      routes['/api/drafts/7/review'] = review({ status: 'saved', schedule_id: 12 });
+      decided();
+      await userEvent.click(await screen.findByRole('button', { name: '간트차트 열기' }));
+      expect(openSpy).toHaveBeenCalledWith('gantt', { id: '12' });
+      expect(screen.queryByRole('button', { name: '승인함에서 보기' })).toBeNull();
+    });
+
+    test('저장 전(open)·저장된(saved) 카드는 승인 건이 바뀌어도 다시 읽지 않는다', async () => {
+      routes['/api/drafts/7/review'] = review();
+      const view = renderCard('card', RESULT);
+      await screen.findByRole('button', { name: '초안 검토' });
+      decided();
+      decided();
+      expect(draftReads()).toBe(1);
+      view.unmount();
+      routes['/api/drafts/7/review'] = review({ status: 'saved', schedule_id: 12 });
+      renderCard('card', RESULT);
+      await screen.findByRole('button', { name: '간트차트 열기' });
+      decided();
+      expect(draftReads()).toBe(2);
     });
   });
 

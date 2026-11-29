@@ -14,7 +14,8 @@ import './review.css';
 
 const STATUS_LABEL = { open: '저장 전', waiting: '승인 대기', saved: '저장됨' } as const;
 const FOLD = 3;
-// 대화로 보낸 글의 결과를 기다리는 간격·한도: 저장 요청은 3초마다 1분, 맞춰 달라고 하기는 5초마다 20분(고침은 여러 회차라 오래 걸린다)
+// 대화로 보낸 글의 결과를 기다리는 간격·한도: 저장 요청은 3초마다 1분, 맞춰 달라고 하기는 5초마다 20분(고침은 여러 회차라 오래 걸린다).
+// late 는 결과 없이 멈출 때의 안내 글 — 한도를 넘겼을 때와 그 대화의 턴이 끝났는데 결과가 없을 때 같이 쓴다
 const SAVE_WAIT = { every: 3000, limit: 60000, late: '저장 요청이 접수되지 않았습니다. 대화 창을 확인하고 다시 눌러 주세요.' };
 const FIT_WAIT = { every: 5000, limit: 1200000, late: '새 초안이 만들어지지 않았습니다. 대화 창을 확인해 주세요.' };
 const NO_CHAT = '이 초안을 만든 대화가 없습니다';
@@ -83,15 +84,21 @@ function NotesBand({ data, error }: { data: Review; error: string | null }) {
   );
 }
 
-/** 꼭 넣으라고 한 작업을 뺄 때 창 안에서 한 번 묻는다. */
-function ConfirmStrip({ row, onYes, onNo }: { row: Row; onYes(): void; onNo(): void }) {
+/** 창 안에서 한 번 묻는 띠: 꼭 넣으라고 한 작업을 뺄 때(row) · 검토에서 고친 것을 모두 지울 때(row 가 null). */
+function ConfirmStrip({ row, onYes, onNo }: { row: Row | null; onYes(): void; onNo(): void }) {
   return (
-    <div className="dr-confirm" role="group" aria-label="빼기 확인">
-      <span className="dr-confirm-text" title={row.name}>
-        <b>{row.name}</b> — 생성 때 꼭 넣으라고 한 작업입니다. 뺄까요?
+    <div className="dr-confirm" role="group" aria-label={row ? '빼기 확인' : '되돌리기 확인'}>
+      <span className="dr-confirm-text" title={row?.name}>
+        {row ? (
+          <>
+            <b>{row.name}</b> — 생성 때 꼭 넣으라고 한 작업입니다. 뺄까요?
+          </>
+        ) : (
+          '검토에서 고친 것을 모두 지웁니다. 되돌릴까요?'
+        )}
       </span>
       <Button variant="danger" onClick={onYes}>
-        빼기
+        {row ? '빼기' : '되돌리기'}
       </Button>
       <Button onClick={onNo}>그대로 두기</Button>
     </div>
@@ -135,6 +142,7 @@ const footNote = (status: Review['status'], sent: FootProps['sent']) => {
 /**
  * 바닥: 왼쪽 간트 범례 · open 이면 [처음 초안으로 되돌리기]·[에이전트에게 맞춰 달라고 하기]·[저장 요청], 아니면
  * 「승인함에서 보기」/「간트차트 열기」만. 맞춰 달라고 하기는 지킬 수 없는 날짜나 남은 위반이 있을 때만 켜진다.
+ * [처음 초안으로 되돌리기]는 고친 것이 있을 때만 켜지고, 누르면 확인 띠에서 한 번 묻는다(onReset).
  * 맞추는 중에는 [그만 기다리기]만 — 에이전트가 초안을 만들지 못해도 창이 한도까지 잠기지 않게.
  */
 function Footer({ data, sent, busy, session, onReset, onFit, onStopFit, onSave }: FootProps) {
@@ -214,17 +222,18 @@ function Loading({ error, onRetry }: { error: string | null; onRetry(): void }) 
  */
 export default function DraftReview({ windowId, params }: ProgramProps) {
   const draftId = positiveId(params?.id) ?? 0;
-  const review = useReview(draftId);
+  const review = useReview(draftId, params);
   const { data, error, busy } = review;
   const [query, setQuery] = useState('');
   const [changedOnly, setChangedOnly] = useState(false);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
-  const [asking, setAsking] = useState<Row | null>(null);
+  const [asking, setAsking] = useState<Row | 'reset' | null>(null); // 확인 띠: 뺄 요청 작업 · 처음 초안으로 되돌리기
   // 대화로 보낸 글의 결과: 저장 요청은 상태가 open 에서 바뀔 때까지, 맞춰 달라고 하기는 더 새로운 초안이 생길 때까지.
+  // 그 대화의 턴이 끝났는데 그대로면 한도를 기다리지 않고 푼다(useSentCheck).
   // 기다림의 안내 글은 창에 하나(가장 나중 것) — 어느 기다림이든 시작하면 지우고, 상태·새 초안이 바뀌어도 지운다.
   const [notice, setNotice] = useState<string | null>(null);
-  const check = useSentCheck(data?.status, review.reload, SAVE_WAIT, setNotice);
-  const fit = useSentCheck(data?.newer_draft_id, review.reload, FIT_WAIT, setNotice);
+  const check = useSentCheck(data?.status, data, review.reload, SAVE_WAIT, setNotice);
+  const fit = useSentCheck(data?.newer_draft_id, data, review.reload, FIT_WAIT, setNotice);
   const sent = check.checking ? 'save' : fit.checking ? 'fit' : null;
   const closed = data ? data.status !== 'open' : false;
   const stopFit = fit.stop;
@@ -275,16 +284,17 @@ export default function DraftReview({ windowId, params }: ProgramProps) {
       <NotesBand data={data} error={error ?? notice} />
       {asking && !readOnly && (
         <ConfirmStrip
-          row={asking}
+          row={asking === 'reset' ? null : asking}
           onYes={() => {
-            review.toggle(asking.id);
+            if (asking === 'reset') review.reset();
+            else review.toggle(asking.id);
             setAsking(null);
           }}
           onNo={() => setAsking(null)}
         />
       )}
       {data.newer_draft_id !== null && sent !== 'fit' && <NewerStrip id={data.newer_draft_id} session={session} />}
-      <Footer data={data} sent={sent} busy={busy} session={session} onReset={review.reset} onFit={askFit} onStopFit={stopFit} onSave={save} />
+      <Footer data={data} sent={sent} busy={busy} session={session} onReset={() => setAsking('reset')} onFit={askFit} onStopFit={stopFit} onSave={save} />
     </div>
   );
 }
