@@ -8,6 +8,7 @@ from app.agent.gates import (
     fit_draft_of,
     generate_refusal,
     is_button_text,
+    is_not_a_request,
     save_draft_of,
     save_refusal,
 )
@@ -102,3 +103,16 @@ def test_generate_refusal_only_guards_generate_run_and_lets_a_remake_of_a_draft_
 def test_is_button_text_knows_the_save_and_fit_buttons(text, button):
     """정해진 단추 글(저장 요청 · 맞춰 달라고 하기)은 사용자의 요청 글이 아니다 — 승인 건의 요청 칸이 건너뛴다."""
     assert is_button_text(text) is button
+
+
+@pytest.mark.parametrize(("text", "skipped"), [
+    ("초안(#12)을 이대로 저장 요청해 줘.", True),
+    ("카드 질문에 답합니다.\n- 꼭 들어가야 하는 작업이 있나요?: 문화재 조사", True),  # 질문 카드의 답 글
+    ("카드 질문에 답합니다.", True),
+    ("카드 질문에 답합니다만 착공은 3월로 해 줘", False),
+    ("5층 사무동 일정 만들어 줘", False),
+    (None, False),
+])
+def test_is_not_a_request_skips_buttons_and_card_answers(text, skipped):
+    """승인 건의 「요청」 칸은 단추 글과 질문 카드의 답 글을 건너뛴다(사용자가 쓴 요청 글만)."""
+    assert is_not_a_request(text) is skipped

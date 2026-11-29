@@ -10,7 +10,8 @@
 (FIT_BUTTON)로 온 턴의 generate.run 에는 루프가 그 글의 초안 id 를 base_draft_id 로 채운다(모델이 빼거나 다른 값을 넣어도 —
 loop.record_calls) — 그래서 맞춰 달라는 요청이 두 질문 문에 걸려 되돌아가지 않는다.
 
-단추 글(저장 요청 · 맞춰 달라고 하기)은 사용자가 쓴 요청이 아니다 — 승인 건의 「요청」 글을 고를 때 건너뛴다(is_button_text).
+단추 글(저장 요청 · 맞춰 달라고 하기)과 두 질문 카드의 답 글(CARD_ANSWER)은 사용자가 쓴 요청이 아니다 — 승인 건의 「요청」
+글을 고를 때 건너뛴다(is_not_a_request).
 """
 
 import re
@@ -21,6 +22,8 @@ from app.agent.must_ask import GENERATE_NEEDS_ASK, GENERATE_SAME_TURN
 SAVE_BUTTON = re.compile(r"초안\(#(\d+)\)을 이대로 저장 요청해 줘\.?")
 # 초안 검토 창 [에이전트에게 맞춰 달라고 하기]가 대화로 보내는 글(초안 id 포함) — 지시문(prompts/system.md)이 할 일을 알린다
 FIT_BUTTON = re.compile(r"초안\(#(\d+)\)의 지킬 수 없는 날짜와 남은 위반을 맞춰 줘\.?")
+# 질문 카드(MiniQuestionsCard.answerText)가 대화로 보내는 답 글의 첫 줄(뒤에 「- 질문: 답」 줄들이 온다)
+CARD_ANSWER = re.compile(r"카드 질문에 답합니다\.(?:\n|$)")
 # 모델에게 돌려주는 글. 단추가 없는 카드(예전 카드·파일에서 가져온 초안)면 모델이 검토 창을 열어 줄 길도 알린다.
 # 200자를 넘기지 않는다 — 개발 콘솔이 단계 오류 글을 200자로 자른 뒤 이 글과 견준다(devconsole.service._ERROR_LIMIT)
 SAVE_NEEDS_BUTTON = ("초안은 사용자가 [초안 검토]에서 확인하거나 [이대로 저장 요청]을 눌러야 저장을 요청할 수 있습니다. "
@@ -47,6 +50,11 @@ def is_button_text(text: str | None) -> bool:
     """글 전체가 정해진 단추 글(저장 요청 · 맞춰 달라고 하기)인가."""
     stripped = (text or "").strip()
     return any(button.fullmatch(stripped) for button in (SAVE_BUTTON, FIT_BUTTON))
+
+
+def is_not_a_request(text: str | None) -> bool:
+    """사용자가 쓴 요청이 아닌 정해진 글인가: 단추 글 또는 질문 카드의 답 글."""
+    return is_button_text(text) or CARD_ANSWER.match((text or "").strip()) is not None
 
 
 def save_refusal(button_draft: str | None, name: str, arguments: object) -> str | None:

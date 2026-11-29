@@ -1373,6 +1373,21 @@ async def test_button_turn_submits_draft(run, session, chat_id, monkeypatch):
     assert [e.data for e in ev if e.type == "workflow"][-1]["status"] == "waiting"
 
 
+async def test_the_approval_request_is_the_users_request_not_the_card_answers_or_the_button(run, session, chat_id, monkeypatch):
+    """요청 → 두 질문 카드의 답 글(MiniQuestionsCard) → 생성 → 저장 단추 글: 승인 건의 「요청」은 처음 요청 글이다."""
+    gen = FakeLiner()
+    script(gen, WBS_OK, SCHED_OK)
+    _gen_client(monkeypatch, gen)
+    asked = "5층 사무동 신축 일정 만들어 줘. 착공은 2027년 3월"
+    await run(ScriptedLlm([calls("ask.questionnaire", MUST_ASK), reply("두 가지만 확인해 주세요.")]), asked)
+    answers = "카드 질문에 답합니다.\n- 꼭 들어가야 하는 작업이 있나요?: 문화재 조사\n- 꼭 지켜야 하는 날짜가 있나요?: 답하지 않음 (가정: 없음)"
+    await run(ScriptedLlm([calls("generate.run", GEN_ARGS), reply("초안을 만들었습니다.")]), answers)
+    did = session.scalars(select(ScheduleDraft)).one().id
+    llm = ScriptedLlm([calls("out.submit_change", {"draft_id": did, "title": "5층 사무동"}), reply("승인함에서 승인을 기다립니다.")])
+    await run(llm, _save_text(did))
+    assert [a.request for a in _approvals(session)] == [asked]
+
+
 async def test_button_turn_submits_only_the_draft_of_its_button(run, session, chat_id):
     """단추 글의 초안 id 와 다른 초안은 그 턴에서도 저장을 요청하지 않는다."""
     mine, other = make_draft(session, chat_session_id=chat_id), make_draft(session, chat_session_id=chat_id)
