@@ -63,14 +63,9 @@ def status_of(session: Session, row: ScheduleDraft) -> DraftStatus:
 
 
 def _title(session: Session, row: ScheduleDraft) -> str:
-    """저장됐으면 그 일정 이름, 아니면 대화 제목(없으면 빈 글)."""
+    """저장됐으면 그 일정 이름, 아니면 「초안 #id」(대화 제목은 요청 글 전체라 창 제목으로 쓰지 않는다)."""
     saved = session.get(ScheduleRecord, row.schedule_id) if row.schedule_id is not None else None
-    if saved is not None:
-        return saved.name
-    try:
-        return chats.get_chat(session, row.chat_session_id).title if row.chat_session_id is not None else ""
-    except chats.NotFound:
-        return ""
+    return saved.name if saved is not None else f"초안 #{row.id}"
 
 
 def _late(conditions: list[Condition], report: CheckReport) -> dict[tuple[str, str], int]:

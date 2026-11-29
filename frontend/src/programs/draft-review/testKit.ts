@@ -34,7 +34,7 @@ export const REVIEW: Review = {
   chat_session_id: 3,
   domain: 'rnd',
   level: 'L3',
-  title: '가상 · 100kW급 수소 연료전지 실증 과제',
+  title: '초안 #7',
   wbs: [
     { code: '1', name: '연구개발', parent: null },
     { code: '2', name: '인허가·실증', parent: null },

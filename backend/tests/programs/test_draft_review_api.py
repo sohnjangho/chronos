@@ -236,6 +236,15 @@ def test_rejected_draft_is_open_again(client, session, admin):
     assert client.put(url(d), json={"removed": ["X"]}, headers=admin).status_code == 200
 
 
+def test_unsaved_draft_is_titled_by_its_number_not_the_chat_title(client, session, admin):
+    """저장 전 초안의 이름은 「초안 #id」 — 대화 제목(요청 글 전체)이 창 제목·머리에 들어가지 않는다."""
+    d = make_draft(session)
+    row = drafts.get_draft(session, d)
+    chats.get_chat(session, row.chat_session_id).title = "5층 사무동 신축 일정 만들고 저장까지 해 줘. 착공은 2027년 3월"
+    session.commit()
+    assert client.get(url(d), headers=admin).json()["title"] == f"초안 #{d}"
+
+
 def test_saved_status_has_schedule_id(client, session, admin):
     d = make_draft(session)
     sid = schedules.store(session, net())
