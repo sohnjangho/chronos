@@ -64,7 +64,8 @@ PM 이 직접 써 보고 낸 개선점 다섯 가운데 생성 흐름에 속하�
 - edits = `{removed: [aid], start_pins: {aid: date|null}, finish_pins: {aid: date|null}}`. 못 박기 두 칸은 **고친 뒤의 전체 상태**다: 창을 처음 열 때 초안 조건(생성 질문에서 온 것 포함)에서 읽어 채우고, null 이면 그 못 박기를 푼다. 그래서 생성 질문에서 온 못 박기도 검토에서 풀 수 있고, [처음 초안으로 되돌리기] 는 edits 를 비워 생성 때 상태로 돌아간다.
 - 초안 표 `schedule_drafts` 에 `review_json` 한 칸을 더한다: `{required: [{item, activity_ids}], edits: {...}}`. 원래 초안(`schedule_json`·`conditions_json`)은 그대로 둔다. 새 칸은 기존 DB 에 없으므로 시작할 때 없으면 더하는 처리가 필요하다(프로젝트가 이미 쓰는 방식이 있으면 그것).
 - API(`/api/drafts`, 로그인 필요, 그 대화를 만든 사용자와 관리자만, 현장 관리자 불가 — 기존 `require_editor` 규칙)
-  - `GET /{draft_id}/review` → 상태(`open` 검토 가능 | `waiting` 승인 대기 | `saved` 저장됨(schedule_id) | `rejected`)·초안 정보·WBS·작업 줄(원래 날짜와 고친 뒤 날짜, 크리티컬, 상태: 뺌·시작 고정·종료 고정·지킬 수 없음·밀림/당겨짐 n일, 요청한 작업 여부)·요약(완료 전→후, 작업 수, 못 박은 수, 지킬 수 없는 수, 크리티컬 수)·위반 글·알림 글.
+  - `GET /{draft_id}/review` → 상태(`open` 검토 가능 | `waiting` 승인 대기 | `saved` 저장됨(schedule_id))·초안 정보·WBS·작업 줄(원래 날짜와 고친 뒤 날짜, 크리티컬, 상태: 뺌·시작 고정·종료 고정·지킬 수 없음·밀림/당겨짐 n일, 요청한 작업 여부)·요약(완료 전→후, 작업 수, 못 박은 수, 지킬 수 없는 수, 크리티컬 수)·위반 글·알림 글.
+  - 상태는 이 셋뿐이다. 승인에서 거절된 초안은 다시 낼 수 있으므로 `open` 이다.
   - `PUT /{draft_id}/review` body edits → 저장하고 위와 같은 꼴을 돌려준다(고칠 때마다 부른다). 상태가 `open` 이 아니면 거절.
 - 저장 요청은 **대화 한 길뿐**이다(REST 로 내는 길을 따로 두지 않는다): `out.submit_change(draft_id)` 가 `review_json.edits` 를 같은 함수로 넣은 일정·조건으로 기존 첫 저장 길(`proposals.propose` → 승인 건 또는 자동 적용)을 탄다. 승인 요약에 「검토에서 고침: 뺌 n · 못 박음 n」 한 줄. 이미 쓰였거나 승인 대기 중인 초안은 기존 글(`USED_DRAFT_MESSAGE` 등)로 거절.
 

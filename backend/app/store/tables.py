@@ -185,6 +185,8 @@ class ScheduleDraft(Base):
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
     used_at: Mapped[datetime | None] = mapped_column(default=None)  # 승인되어 일정으로 저장된 때
     schedule_id: Mapped[int | None] = mapped_column(default=None)  # 그때 만든 일정 (FK 아님)
+    # 초안 검토: {required: [{item, activity_ids}], edits: {removed, start_pins, finish_pins}}. 옛 줄은 NULL
+    review_json: Mapped[dict | None] = mapped_column(JSON, default=None)
 
 
 class Approval(Base):
