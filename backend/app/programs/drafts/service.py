@@ -1,8 +1,11 @@
 """초안 검토: 초안에 둔 고침(review_json.edits)을 넣어 날짜·위반을 코드로 다시 계산한다. LLM 을 부르지 않는다.
 
-날짜는 store.schedules.run(화면 날짜), 위반 글·늦은 근무일은 harness.checks.check 의 것을 그대로 쓴다.
+날짜는 store.schedules.run(화면 날짜), 위반 글·늦은 근무일은 harness.checks.check 의 것을 쓴다
+(위반 글의 작업 id 만 「이름」(id) 로 바꾼다).
 """
 
+import re
+from collections.abc import Sequence
 from datetime import date
 
 from sqlalchemy.orm import Session
@@ -69,6 +72,14 @@ def _late(conditions: list[Condition], report: CheckReport) -> dict[tuple[str, s
             for v in report.violations if v.condition_id in kinds and v.amount is not None}
 
 
+def _named(message: str, ids: Sequence[str], names: dict[str, str]) -> str:
+    """위반 글 안의 작업 id(앞뒤가 영문·숫자·_ 가 아닌 자리)를 「이름」(id) 로. 이름을 모르는 id 는 그대로."""
+    known = sorted((i for i in dict.fromkeys(ids) if i in names), key=len, reverse=True)
+    if not known:
+        return message
+    pattern = re.compile(rf"(?<![A-Za-z0-9_])({'|'.join(map(re.escape, known))})(?![A-Za-z0-9_])")
+    return pattern.sub(lambda m: f"「{names[m[1]]}」({m[1]})", message)
+
 def _start_note(cal: WorkCalendar, a: Activity, pin: date | None, start: date | None) -> str | None:
     if pin is None:
         return None
@@ -113,6 +124,7 @@ def _computed(session: Session, row: ScheduleDraft, edits: Edits) -> ReviewOut:
     review = drafts.review_of(row)
     required = {aid for item in review["required"] for aid in item.get("activity_ids", ())}
     rows = _rows(schedule, edits, required, base, after, pins, _late(applied.conditions, report))
+    names = {a.id: a.name for a in applied.schedule.activities}  # 위반 글에는 고친 뒤 일정의 작업 이름
     summary = SummaryOut(
         base_finish=base.finish, finish=after.finish,
         finish_shift=WorkCalendar(schedule.calendar).workdays_between(base.finish, after.finish),
@@ -124,7 +136,8 @@ def _computed(session: Session, row: ScheduleDraft, edits: Edits) -> ReviewOut:
         draft_id=row.id, status=status_of(session, row), schedule_id=row.schedule_id,
         chat_session_id=row.chat_session_id, domain=row.domain, level=row.level, title=_title(session, row),
         wbs=list(row.schedule_json["wbs"]), rows=rows, summary=summary,
-        violations=[v.message for v in report.violations], notes=applied.notes, edits=edits,
+        violations=[_named(v.message, v.activity_ids, names) for v in report.violations], notes=applied.notes,
+        edits=edits,
         newer_draft_id=drafts.newer_draft_id(session, row),
     )
 

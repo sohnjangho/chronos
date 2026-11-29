@@ -9,6 +9,7 @@ from sqlalchemy import select
 from app.core.model import Activity, Constraint, Relation, WbsNode
 from app.harness.checks import CheckReport
 from app.harness.conditions import DATE_RANGE_MESSAGE, Condition
+from app.programs.drafts.service import _named
 from app.security.passwords import hash_password
 from app.security.tokens import issue_token
 from app.store import approvals, chats, drafts
@@ -16,7 +17,7 @@ from app.store.activity import feature_name
 from app.store.messages import FIELD_READ_ONLY_MESSAGE
 from app.store.tables import User
 from tests import schedules
-from tests.approval_doubles import assembled
+from tests.approval_doubles import assembled, finish_by
 from tests.helpers import auth
 from tests.schedules import make, task
 
@@ -126,14 +127,35 @@ def test_unmet_pin_reports_late_days(client, session, admin):
     b = rows(body)["B"]
     assert b["finish_pin"] == "2027-03-05" and b["finish_late"] == 2 and b["start_late"] is None
     assert body["summary"]["unmet"] == 1 and body["summary"]["pinned"] == 1
-    assert "B 종료가 기한보다 2일 늦습니다." in body["violations"]
+    assert "「작업 B」(B) 종료가 기한보다 2일 늦습니다." in body["violations"]  # 위반 글에 작업 이름
 
 
 def test_unmet_start_pin_reports_late_days(client, session, admin):
     body = client.put(url(make_draft(session)), json={"start_pins": {"X": "2027-03-01"}}, headers=admin).json()
     assert rows(body)["X"]["start_late"] == 3 and body["summary"]["unmet"] == 1
-    assert "X 시작이 못 박은 날보다 3일 늦습니다." in body["violations"]
+    assert "「작업 X」(X) 시작이 못 박은 날보다 3일 늦습니다." in body["violations"]
 
+
+
+def test_violation_names_only_the_matching_id(client, session, admin):
+    """A10 과 A100 이 섞여도 각 위반 글은 자기 작업 이름만 받는다."""
+    s = make([task("A10", 3), task("A100", 2)], [Relation("A10", "A100")])
+    d = make_draft(session, schedule=s)
+    body = client.put(url(d), json={"finish_pins": {"A10": "2027-03-02", "A100": "2027-03-03"}}, headers=admin).json()
+    assert sorted(body["violations"]) == ["「작업 A100」(A100) 종료가 기한보다 2일 늦습니다.",
+                                          "「작업 A10」(A10) 종료가 기한보다 1일 늦습니다."]
+
+
+
+def test_named_matches_whole_ids_only():
+    names = {"A10": "기초 철근 배근", "A100": "지붕"}
+    assert _named("A100 다음 A10 이 늦습니다.", ("A10",), names) == "A100 다음 「기초 철근 배근」(A10) 이 늦습니다."
+    assert _named("A10의 종료가 늦습니다.", ("A10",), names) == "「기초 철근 배근」(A10)의 종료가 늦습니다."
+    assert _named("ZZ 가 늦습니다.", ("ZZ",), names) == "ZZ 가 늦습니다."  # 이름을 못 찾으면 그대로
+
+def test_violation_without_an_id_stays(client, session, admin):
+    body = client.get(url(make_draft(session, conditions=(finish_by("2027-03-05"),))), headers=admin).json()
+    assert body["violations"] == ["준공이 기한보다 2일 늦습니다."]
 
 def test_reset_with_empty_edits(client, session, admin):
     d = make_draft(session)
