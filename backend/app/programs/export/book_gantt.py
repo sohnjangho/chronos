@@ -216,7 +216,7 @@ def _summary_sheet(view: ScheduleView, opt: BookOptions, stamp: str | None) -> S
     groups = _subtree_spans(rows, opt.use_plan)
     facts = [
         ("일정 이름", text(view.name)),
-        ("버전", number(view.version)),
+        ("버전", text("초안") if stamp else number(view.version)),  # 초안은 버전이 없다
         ("기준일", day(view.data_date)),
         ("완료일", day(view.finish)),
         ("작업 수", number(len(view.activities))),

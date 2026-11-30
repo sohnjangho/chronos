@@ -11,6 +11,7 @@
 
 from collections.abc import Callable, Sequence
 from datetime import UTC, date
+from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session
@@ -24,6 +25,7 @@ from app.agent.generation import (
 )
 from app.agent.review import (
     ActivityProposal,
+    Applied,
     Edits,
     Proposals,
     ReviewError,
@@ -224,9 +226,24 @@ def _effect(schedule: Schedule, conditions: Sequence[Condition], edits: Edits, p
     return one
 
 
-def _computed(session: Session, row: ScheduleDraft, edits: Edits, *, stored: bool = False) -> ReviewOut:
-    """초안 + edits 의 화면 모양. 고침을 넣을 수 없으면 ReviewError. stored 는 초안에 저장된 고침(view) — 그 고침의 제안
-    칸에서 지금 제안에 없는 id(저장된 제안을 읽지 못했으면 모두)는 버리고 계산한다(검토 창은 늘 열린다)."""
+class _Reviewed(NamedTuple):
+    """초안 + 고침의 계산(검토 창과 내보내기가 같이 쓴다). schedule·conditions 는 초안 그대로, edits 는 실제로 넣은 고침."""
+
+    schedule: Schedule
+    conditions: list[Condition]
+    review: dict
+    proposals: Proposals | None
+    broken: bool
+    stale: bool
+    edits: Edits
+    applied: Applied
+    base: CpmResult
+    after: CpmResult
+
+
+def _reviewed(row: ScheduleDraft, edits: Edits, *, stored: bool) -> _Reviewed:
+    """고침을 넣을 수 없으면 ReviewError. stored 는 초안에 저장된 고침 — 그 고침의 제안 칸에서 지금 제안에 없는 id(저장된
+    제안을 읽지 못했으면 모두)는 버리고 계산한다."""
     schedule = from_json(row.schedule_json)
     conditions = read_conditions(row.conditions_json)[0]
     review = drafts.review_of(row)
@@ -238,6 +255,13 @@ def _computed(session: Session, row: ScheduleDraft, edits: Edits, *, stored: boo
     applied = apply_review(schedule, conditions, edits, proposals)
     base = run(schedule, list(row.conditions_json))
     after = _after(applied.schedule, applied.conditions)
+    return _Reviewed(schedule, conditions, review, proposals, broken, stale, edits, applied, base, after)
+
+
+def _computed(session: Session, row: ScheduleDraft, edits: Edits, *, stored: bool = False) -> ReviewOut:
+    """초안 + edits 의 화면 모양(_reviewed 의 계산). 고침을 넣을 수 없으면 ReviewError. stored 는 초안에 저장된 고침(view)
+    — 검토 창은 늘 열린다."""
+    schedule, conditions, review, proposals, broken, stale, edits, applied, base, after = _reviewed(row, edits, stored=stored)
     report = check(applied.schedule, applied.conditions)
     pins = draft_pins(applied.conditions)
     required = {aid for item in review["required"] for aid in item.get("activity_ids", ())}
@@ -275,24 +299,19 @@ def _computed(session: Session, row: ScheduleDraft, edits: Edits, *, stored: boo
 
 
 def draft_view(session: Session, row: ScheduleDraft) -> ScheduleView:
-    """저장 전 초안의 일정 보기 자료(내보내기). 저장된 고침·제안을 _computed 와 같은 apply_review·_after 로 계산한 것 —
+    """저장 전 초안의 일정 보기 자료(내보내기). 저장된 고침·제안을 검토 창(view)과 같은 _reviewed 로 계산한 것 —
     검토 창·결과 카드와 같은 날짜·작업 수. id 0 · 버전 0 · 이름 _title · 가중치 기간 비례 · Plan 없음.
     저장된 초안이면 409(저장된 일정에서 내보낸다), 고침을 넣을 수 없으면 422."""
     if status_of(session, row) == "saved":
         raise ApiError(409, "draft_saved", SAVED_MESSAGE)
-    schedule = from_json(row.schedule_json)
-    conditions = read_conditions(row.conditions_json)[0]
-    review = drafts.review_of(row)
-    proposals, _ = _proposals_of(review, schedule)
-    edits, _ = known_picks(Edits.model_validate(review["edits"]), proposals)
     try:
-        applied = apply_review(schedule, conditions, edits, proposals)
-        cpm = _after(applied.schedule, applied.conditions)
+        got = _reviewed(row, Edits.model_validate(drafts.review_of(row)["edits"]), stored=True)  # view() 와 같은 계산
     except ReviewError as e:
         raise ApiError(422, "invalid_review", e.message) from None
+    applied = got.applied
     ready = prepare_stored(applied.schedule, [c.to_dict() for c in applied.conditions])  # _after 의 run 과 같은 준비
     head = {"id": 0, "name": _title(session, row), "domain": row.domain, "level": row.level, "weight_mode": "duration"}
-    return ScheduleView.model_validate(view_from(head, 0, applied.schedule, ready, cpm, None))
+    return ScheduleView.model_validate(view_from(head, 0, applied.schedule, ready, got.after, None))
 
 
 def draft_stamp(row: ScheduleDraft) -> str:

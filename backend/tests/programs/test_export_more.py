@@ -9,6 +9,7 @@ import pytest
 from openpyxl import load_workbook
 from sqlalchemy import select
 
+from app.agent import context
 from app.core.model import Relation
 from app.core.progress import half_up
 from app.harness.assemble import prepare_stored
@@ -23,7 +24,12 @@ from app.store.tables import ScheduleDraft, User
 from app.store.view import plan_of, run, view_data, view_from, view_of
 from tests import schedules
 from tests.helpers import auth
-from tests.programs.test_draft_review_api import _user_id, imported, make_draft
+from tests.programs.test_draft_review_api import (
+    _same_chat_draft,
+    _user_id,
+    imported,
+    make_draft,
+)
 from tests.programs.test_export_api import _same_cells
 from tests.programs.test_progress_api import _plan, _save, _with
 from tests.schedules import make, task
@@ -79,7 +85,14 @@ def test_view_of_is_unchanged(session, sid):
     head = {"id": record.id, "name": record.name, "domain": record.domain, "level": record.level,
             "weight_mode": record.weight_mode}
     expected = view_of(session, sid, n, schedule, ready, cpm, plan)
-    assert view_from(head, n, schedule, ready, cpm, plan) == expected
+    assert {k: expected[k] for k in (*head, "version", "finish", "plan_finish")} == {
+        "id": sid, "name": "시험 일정", "domain": "construction", "level": "L3", "weight_mode": "duration",
+        "version": 1, "finish": date(2027, 3, 5), "plan_finish": date(2027, 3, 5)}
+    assert [(a["id"], a["es"], a["ef"], a["weight"]) for a in expected["activities"]] == [
+        ("A", date(2027, 3, 1), date(2027, 3, 3), 0.6), ("B", date(2027, 3, 4), date(2027, 3, 5), 0.4)]
+    # head 만 바꾸면 head 에서 오는 칸(이름·가중치 방식과 그 방식으로 센 가중치·빠진 가중치 수)만 달라진다
+    other = view_from({**head, "name": "다른 이름", "weight_mode": "manual"}, n, schedule, ready, cpm, plan)
+    assert {k for k in expected if other[k] != expected[k]} == {"name", "weight_mode", "activities", "summary"}
     assert view_data(session, sid) == expected
 
 
@@ -135,10 +148,35 @@ def test_draft_book_is_stamped(client, session, admin):
     for name in ("일정", "요약"):
         assert _sheet(p, name)[0] == [stamp]
     assert "초안" in p["file_name"].split("_") and "_v0_" not in p["file_name"]
+    assert _facts(_sheet(p, "요약"))["버전"] == "초안"  # 초안은 버전이 없다(0 이 아니라)
+    assert "더 새 초안이 있습니다" not in p["notes"]
     f = client.post(draft_url(d, "file"), json={"target": "table", "token": p["token"]}, headers=admin)  # target 은 무시
     wb = _workbook(f)
     assert _same_cells(p, wb) > 20
     assert "초안" in unquote(f.headers["content-disposition"].split("''", 1)[1]).split("_")
+
+
+def test_stale_draft_book_says_a_newer_draft_exists(client, session, admin):
+    """같은 대화에 더 새 초안이 있으면 「요약」과 책 알림에 한 줄 — 막지는 않는다."""
+    d = make_draft(session)
+    newest = _same_chat_draft(session, d)
+    p = client.post(draft_url(d, "preview"), json={"target": "gantt"}, headers=admin)
+    assert p.status_code == 200, p.text
+    p = p.json()
+    assert "더 새 초안이 있습니다" in p["notes"]
+    summary = _sheet(p, "요약")
+    assert summary[:2] == [[draft_stamp(drafts.get_draft(session, d))], ["더 새 초안이 있습니다"]]
+    assert ["더 새 초안이 있습니다"] not in _sheet(p, "일정")
+    f = client.post(draft_url(d, "file"), json={"target": "gantt", "token": p["token"]}, headers=admin)
+    _same_cells(p, _workbook(f))
+    assert "더 새 초안이 있습니다" not in client.post(draft_url(newest, "preview"), json={"target": "gantt"}, headers=admin).json()["notes"]
+
+
+def test_draft_unknown_sheet_names_are_422(client, session, admin):
+    d = make_draft(session)
+    for sheets in (["zzz"], []):
+        r = client.post(draft_url(d, "preview"), json={"target": "gantt", "options": {"sheets": sheets}}, headers=admin)
+        assert r.status_code == 422 and r.json()["code"] == "export_sheets", r.text
 
 
 def test_draft_stamp_is_seoul_time():
@@ -244,6 +282,13 @@ def test_progress_book_rows(client, session, admin):
     assert unquote(f.headers["content-disposition"].split("''", 1)[1]) == "시험 일정_v2_공정률_2027-03-03.xlsx"
 
 
+def test_progress_book_marks_an_assumed_data_date(client, admin, sid, monkeypatch):
+    """Data Date 가 없어 오늘로 센 기준일은 화면처럼 「오늘로 가정」을 붙인다."""
+    monkeypatch.setattr(context, "today", lambda: date(2027, 3, 3))
+    p = client.post(book_url(sid, "preview"), json={"target": "progress"}, headers=admin).json()
+    assert _facts(_sheet(p, "요약"))["기준일"] == "2027-03-03 (오늘로 가정)"
+
+
 # ---- 비교 ----
 
 
@@ -257,7 +302,8 @@ def _wider_copy(session, sid: int) -> int:
     return row.id
 
 
-def test_compare_book_lists_only_changed_rows(client, session, admin):
+def test_compare_book_lists_changed_dates_and_critical_changes(client, session, admin):
+    """날짜가 달라졌거나 크리티컬이 바뀐 줄 — 날짜는 그대로이고 크리티컬에서 빠진 B 도 있다(첫 줄이 그 뜻)."""
     s = make([task("A", 2), task("B", 4), task("C", 2), task("D", 3)],
              [Relation("A", "B"), Relation("B", "C"), Relation("A", "D"), Relation("D", "C")])
     sid = schedules.store(session, s)
@@ -271,17 +317,24 @@ def test_compare_book_lists_only_changed_rows(client, session, admin):
     p = p.json()
     assert [s["name"] for s in p["sheets"]] == ["달라진 작업", "요약"]
     rows = _sheet(p, "달라진 작업")
-    assert rows[0] == ["ID", "작업", "기준 시작", "기준 종료", "견줄 시작", "견줄 종료", "차이(일)", "바뀜", "크리티컬 바뀜"]
-    by_id = {r[0]: r for r in rows[1:]}
-    assert list(by_id) == ["C", "D"]  # 기준 차례, 같음(A·B)은 빼고
-    c, d = cells["C"], cells["D"]
+    assert rows[0] == ["날짜나 크리티컬이 달라진 작업"]
+    assert rows[1] == ["ID", "작업", "기준 시작", "기준 종료", "견줄 시작", "견줄 종료", "시작 차이(일)", "종료 차이(일)",
+                       "바뀜", "크리티컬 바뀜"]
+    by_id = {r[0]: r for r in rows[2:]}
+    assert list(by_id) == ["B", "C", "D"]  # 기준 차례, A(날짜·크리티컬 그대로)만 빠짐
+    b, c, d = cells["B"], cells["C"], cells["D"]
+    assert (b["change"], b["base"]["critical"], b["other"]["critical"]) == ("same", True, False)
+    assert by_id["B"][2:] == [b["base"]["start"], b["base"]["finish"], b["other"]["start"], b["other"]["finish"],
+                              0, 0, "같음", "크리티컬에서 빠짐"]
     assert by_id["D"] == ["D", "작업 D", d["base"]["start"], d["base"]["finish"], d["other"]["start"],
-                          d["other"]["finish"], d["finish_delta"], "밀림", "크리티컬이 됨"]
-    assert by_id["C"][6:] == [c["finish_delta"], "밀림", ""]
+                          d["other"]["finish"], d["start_delta"], d["finish_delta"], "밀림", "크리티컬이 됨"]
+    assert by_id["C"][6:] == [c["start_delta"], c["finish_delta"], "밀림", ""]
+    assert (by_id["C"][6], by_id["C"][7]) == (2, 2)
     facts = _facts(_sheet(p, "요약"))
+    assert out["finish_delta"] == 2
     assert facts == {"기준 안": out["base"]["label"], "기준 완료일": out["base"]["finish"],
                      "견줄 안": out["other"]["label"], "견줄 완료일": out["other"]["finish"],
-                     "완료일 차이(근무일)": c["finish_delta"]}
+                     "완료일 차이(근무일)": out["finish_delta"]}
     f = client.post(book_url(sid, "file"), json={**body, "token": p["token"]}, headers=admin)
     _same_cells(p, _workbook(f))
 

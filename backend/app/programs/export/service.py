@@ -25,6 +25,7 @@ from app.programs.progress.service import progress
 from app.programs.scenarios.compare import compare
 from app.programs.schedule.service import get_view
 from app.store import activity
+from app.store.drafts import newer_draft_id
 from app.store.schedules import NotFound, get_record
 from app.store.tables import ScheduleDraft, User
 
@@ -84,7 +85,8 @@ def book_of(session: Session, schedule_id: int, body: BookIn) -> tuple[Book, str
 def draft_book_of(session: Session, row: ScheduleDraft, body: BookIn) -> tuple[Book, str]:
     """초안 책과 token(book_of 와 같은 책의 해시). body.target 은 보지 않는다. 저장된 초안 409·넣을 수 없는 고침 422."""
     view = drafts.draft_view(session, row)
-    book = draft_book(view, body.options, drafts.draft_stamp(row), today=today())
+    newer = newer_draft_id(session, row) is not None
+    book = draft_book(view, body.options, drafts.draft_stamp(row), today=today(), newer=newer)
     _check_sheets(book, body.options.sheets)
     return book, book_token(book)
 
