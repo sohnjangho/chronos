@@ -69,7 +69,7 @@ export function ReportFrame({ scheduleId, reportId, state, onBack }: { scheduleI
       <footer className="xp-foot" role="group" aria-label="내보내기 단추">
         <span className="xp-foot-note">
           <b>{`대상 보고서${report ? ` · ${report.title}` : ''}`}</b>
-          <span className="xp-pv-hint">{PAGES_LATER}</span>
+          {!docx && <span className="xp-pv-hint">{PAGES_LATER}</span>}
         </span>
         <span className="xp-gap" />
         <Button onClick={onBack}>← 이전</Button>
