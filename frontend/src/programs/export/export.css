@@ -280,9 +280,10 @@
 .xp-pv-pager .ui-btn { padding: 4px 10px; font-size: var(--fs-12); white-space: nowrap; }
 .xp-pv-count { min-width: 64px; text-align: center; white-space: nowrap; }
 .xp-pv-hint { margin-left: 16px; color: var(--fg-muted); font-weight: 400; }
-.xp-note-line { flex: none; margin: 0; padding: 6px 16px; border-bottom: 1px solid var(--border); background: var(--tone-info-bg); color: var(--tone-info-fg); font-size: var(--fs-12); overflow-wrap: anywhere; }
+.xp-note-line { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0; padding: 6px 16px; border-bottom: 1px solid var(--border); background: var(--tone-info-bg); color: var(--tone-info-fg); font-size: var(--fs-12); overflow-wrap: anywhere; }
 
 /* 쪽 나눔 보기(시안 3): 전체 간트 위에 쪽 칸(파란 점선) · 쪽 이름표 · 경계 손잡이. 끄는 동안은 안내선만 움직인다. */
+.xp-note-line .ui-btn { padding: 2px 10px; font-size: var(--fs-12); white-space: nowrap; }
 .xp-brk { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
 .xp-brk-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 8px 16px; border-bottom: 1px solid var(--border); font-size: var(--fs-12); }
 .xp-brk-bar .ui-btn { padding: 4px 10px; font-size: var(--fs-12); white-space: nowrap; }
@@ -295,6 +296,7 @@
 .xp-brk-water { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--accent); font-weight: 800; opacity: 0.12; white-space: nowrap; overflow: hidden; }
 .xp-brk-label {
   position: absolute;
+  box-sizing: border-box;
   left: 6px;
   bottom: 6px;
   max-width: calc(100% - 12px);
@@ -314,8 +316,8 @@
 .xp-brk-cut:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .xp-brk-grip { flex: none; border-radius: 999px; background: var(--accent); box-shadow: 0 0 0 2px var(--bg-panel); }
 /* 주 경계의 손잡이는 보이는 높이의 가운데쯤을 따라다닌다(전체 그림이 길어도) · 줄 경계의 손잡이는 왼쪽 표 위 */
-.xp-brk-cut.is-date .xp-brk-grip { position: sticky; top: 45%; width: 8px; height: 40px; margin: 40px 0 0 1px; }
-.xp-brk-cut.is-row .xp-brk-grip { width: 40px; height: 8px; margin: 1px 0 0 24px; }
+.xp-brk-cut.is-date .xp-brk-grip { position: sticky; top: 45%; width: 10px; height: 48px; margin: 40px 0 0 3px; }
+.xp-brk-cut.is-row .xp-brk-grip { width: 56px; height: 10px; margin: 3px 0 0 24px; }
 .xp-brk-cut.is-moved .xp-brk-grip { background: var(--warning-text); }
 .xp-brk-cut.is-drag .xp-brk-grip { opacity: 0.4; }
 .xp-brk-cut.is-after { opacity: 0.3; }

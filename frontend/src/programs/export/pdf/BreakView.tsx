@@ -4,13 +4,14 @@
 // 끄는 동안은 겹친 판(경계선·안내선)만 다시 그리고 그림은 그대로 둔다. 놓을 때 한 번 셈해 넘긴다.
 // 왼쪽 표는 WBS/ID·이름 두 칸만(시안 3) — 쪽 경계는 차트 자리 기준이라 왼쪽 표 칸과 상관없다.
 import { memo, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import { ROW_H } from '../../../shared/gantt/Bars';
+import { labelWidth, ROW_H } from '../../../shared/gantt/Bars';
 import ChartRows, { type ChartModel } from '../../../shared/gantt/ChartRows';
 import type { GanttRow } from '../../../shared/gantt/grouping';
 import Header, { HEADER_H } from '../../../shared/gantt/Header';
 import type { ConditionMarks } from '../../../shared/gantt/marks';
 import { headerMarks, todayIso } from '../../../shared/gantt/model';
-import { addDays, toDate, x as xOf, type Scale } from '../../../shared/gantt/scale';
+import { addDays, daysBetween, toDate, x as xOf, type Scale } from '../../../shared/gantt/scale';
+import { dot } from '../../../shared/schedule/format';
 import type { ScheduleView } from '../../../shared/schedule/scheduleApi';
 import Button from '../../../shared/ui/Button';
 import { LeftTable } from './GanttPages';
@@ -62,6 +63,16 @@ const Drawing = memo(function Drawing({ view, rows, m, W, H }: { view: ScheduleV
   );
 });
 
+/** 쪽 이름표: 쪽 칸 안에 다 들지 않으면(좁은 마지막 띠) 쪽 번호만 — 전체는 title 로. 글 폭은 굵은 12px 어림. */
+function PageLabel({ n, text, w }: { n: number; text: string; w: number }) {
+  const fits = labelWidth(text) * 1.1 + 16 <= w - 12;
+  return (
+    <span className="xp-brk-label" title={text}>
+      {fits ? text : `${n}쪽`}
+    </span>
+  );
+}
+
 /** 쪽 칸(점선) · 이름표 · 옅은 큰 쪽 번호. 첫 열은 왼쪽 표를, 첫 줄 띠는 날짜 머리를 품는다. */
 function Pages({ plan, k, X, Y }: { plan: GanttPages; k: number; X(iso: string): number; Y(row: number): number }) {
   const nS = plan.spans.length;
@@ -75,7 +86,7 @@ function Pages({ plan, k, X, Y }: { plan: GanttPages; k: number; X(iso: string):
         return (
           <div key={p.n} className="xp-brk-page" style={{ left: left * k, top: top * k, width: w, height: h }}>
             <span className="xp-brk-water" aria-hidden="true" style={{ fontSize: Math.max(12, Math.min(w, h) / 4) }}>{`${p.n}쪽`}</span>
-            <span className="xp-brk-label">{`${p.n}쪽 · ${md(p.span.start)} ~ ${md(p.span.end)}`}</span>
+            <PageLabel n={p.n} text={`${p.n}쪽 · ${md(p.span.start)} ~ ${md(p.span.end)}`} w={w} />
           </div>
         );
       })}
@@ -83,16 +94,23 @@ function Pages({ plan, k, X, Y }: { plan: GanttPages; k: number; X(iso: string):
   );
 }
 
-interface CutProps { kind: Kind; pos: number; len: number; label: string; cls: string; onDown(e: ReactPointerEvent): void; onKey(e: KeyboardEvent): void }
+/** 경계의 지금 자리·옮길 수 있는 범위(화면낭독기용): 줄은 줄 번호(1부터), 주는 첫 날부터의 날 수. */
+interface Value { now: number; min: number; max: number; text: string }
+interface CutProps { kind: Kind; pos: number; len: number; label: string; value: Value; cls: string; onDown(e: ReactPointerEvent): void; onKey(e: KeyboardEvent): void }
+const GRAB = 16; // 잡는 띠의 두께(px)
 
 /** 경계 손잡이(role=separator): 줄 경계는 가로선, 주 경계는 세로선. */
-function Cut({ kind, pos, len, label, cls, onDown, onKey }: CutProps) {
-  const style = kind === 'row' ? { top: pos - 5, left: 0, width: len, height: 10 } : { left: pos - 5, top: 0, height: len, width: 10 };
+function Cut({ kind, pos, len, label, value, cls, onDown, onKey }: CutProps) {
+  const style = kind === 'row' ? { top: pos - GRAB / 2, left: 0, width: len, height: GRAB } : { left: pos - GRAB / 2, top: 0, height: len, width: GRAB };
   return (
     <div
       role="separator"
       aria-orientation={kind === 'row' ? 'horizontal' : 'vertical'}
       aria-label={label}
+      aria-valuenow={value.now}
+      aria-valuemin={value.min}
+      aria-valuemax={value.max}
+      aria-valuetext={value.text}
       tabIndex={0}
       title="끌어서 쪽 경계 옮기기"
       className={`xp-brk-cut is-${kind}${cls}`}
@@ -110,12 +128,18 @@ const KEYS: Record<Kind, Record<string, number>> = { row: { ArrowUp: -1, ArrowDo
 /** 끌기·화살표 키 → 옮긴 경계. 끄는 동안의 자리(drag)만 상태로 갖는다. */
 function useCuts({ plan, onRowCuts, onDateCuts }: Pick<Props, 'plan' | 'onRowCuts' | 'onDateCuts'>, k: number) {
   const [drag, setDrag] = useState<Drag | null>(null);
-  const [note, setNote] = useState<string | null>(null);
+  // 「자동으로 돌아갔습니다」는 이 옮김이 낸 나눔에만 — 쪽 나눔이 밖에서 바뀌면(옵션·[자동으로]) 내린다
+  const [note, setNote] = useState<{ text: string; pending: boolean } | null>(null);
+  const [seen, setSeen] = useState(plan);
+  if (seen !== plan) {
+    setSeen(plan);
+    if (note) setNote(note.pending ? { ...note, pending: false } : null);
+  }
   const commit = (kind: Kind, i: number, to: number | string) => {
     const { cuts, at } = snap(plan, kind, i, to);
     if (at === nowOf(plan, kind, i)) return; // 그 자리 그대로면 아무것도 바꾸지 않는다(뒤 경계도 그대로)
     const lost = Array.from({ length: cutsOf(plan, kind) - i - 1 }, (_, j) => i + 1 + j).filter((j) => movedOf(plan, kind, j)).length;
-    setNote(lost ? `이 뒤의 옮긴 경계 ${lost}개는 자동으로 돌아갔습니다` : null);
+    setNote(lost ? { text: `이 뒤의 옮긴 경계 ${lost}개는 자동으로 돌아갔습니다`, pending: true } : null);
     if (kind === 'row') onRowCuts(cuts as number[]);
     else onDateCuts(cuts as string[]);
   };
@@ -148,7 +172,19 @@ function useCuts({ plan, onRowCuts, onDateCuts }: Pick<Props, 'plan' | 'onRowCut
     const now = nowOf(plan, kind, i);
     commit(kind, i, kind === 'row' ? (now as number) + step : addDays(now as string, step));
   };
-  return { drag, note, setNote, onDown, onKey };
+  return { drag, note: note?.text ?? null, setNote, onDown, onKey };
+}
+
+/** 경계 i 의 지금 자리와 셈이 허락하는 범위(맨 앞·맨 뒤로 옮겼을 때 놓일 자리). */
+function valueOf(plan: GanttPages, rows: GanttRow[], kind: Kind, i: number): Value {
+  if (kind === 'row') {
+    const now = plan.rows[i + 1].first;
+    const name = rows[now]?.activity?.name ?? rows[now]?.label ?? '';
+    return { now: now + 1, min: (snap(plan, kind, i, -1e9).at as number) + 1, max: (snap(plan, kind, i, 1e9).at as number) + 1, text: `${now + 1}번째 줄(${name})부터` };
+  }
+  const day0 = plan.spans[0].start, now = plan.spans[i + 1].start;
+  const off = (to: string) => daysBetween(day0, snap(plan, kind, i, to).at as string);
+  return { now: daysBetween(day0, now), min: off('1900-01-01'), max: off('9999-12-31'), text: `${dot(now)} 부터` };
 }
 
 export function BreakView({ view, rows, marks, plan, box, onRowCuts, onDateCuts, onAuto }: Props) {
@@ -168,8 +204,9 @@ export function BreakView({ view, rows, marks, plan, box, onRowCuts, onDateCuts,
     const moved = movedOf(plan, kind, i) ? ' is-moved' : '';
     const state = drag?.kind === kind && drag.i === i ? ' is-drag' : drag && drag.kind === kind && i > drag.i ? ' is-after' : '';
     const label = kind === 'row' ? `${i * nS + 1}쪽과 ${(i + 1) * nS + 1}쪽 사이 줄 경계` : `${i + 1}쪽과 ${i + 2}쪽 사이 주 경계`;
+    const value = valueOf(plan, rows, kind, i);
     const pos = (kind === 'row' ? Y(plan.rows[i + 1].first) : X(plan.spans[i + 1].start)) * k;
-    return <Cut key={`${kind}${i}`} kind={kind} pos={pos} len={(kind === 'row' ? W : H) * k} label={label} cls={moved + state} onDown={onDown(kind, i)} onKey={onKey(kind, i)} />;
+    return <Cut key={`${kind}${i}`} kind={kind} pos={pos} len={(kind === 'row' ? W : H) * k} label={label} value={value} cls={moved + state} onDown={onDown(kind, i)} onKey={onKey(kind, i)} />;
   };
   const guide = drag && (drag.kind === 'row' ? { top: Y(drag.at as number) * k - 1, left: 0, width: W * k, height: 2 } : { left: X(drag.at as string) * k - 1, top: 0, height: H * k, width: 2 });
   return (

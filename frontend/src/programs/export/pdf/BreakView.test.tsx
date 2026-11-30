@@ -8,7 +8,8 @@ import { HEADER_H } from '../../../shared/gantt/Header';
 import { NO_MARKS } from '../../../shared/gantt/marks';
 import { makeView } from '../../../shared/schedule/testKit';
 import Export from '../Export';
-import { setup } from '../testKit';
+import StepOptions from '../StepOptions';
+import { pdfState, setup } from '../testKit';
 import { BreakView } from './BreakView';
 import { exportRows, leftWidth } from './ganttModel';
 import { planGantt, type GanttPages, type PageBox } from './paginate';
@@ -30,15 +31,20 @@ let last: GanttPages;
 let calls: { rows: number[][]; dates: string[][]; auto: number };
 
 /** 창의 옵션처럼 옮긴 경계를 쥐고 planGantt 로 다시 나눠 BreakView 에 넘긴다. */
-function Harness({ box }: { box: PageBox }) {
+function Harness({ box, range = RANGE }: { box: PageBox; range?: { start: string; end: string } }) {
   const [rowCuts, setRowCuts] = useState<number[]>([]);
   const [dateCuts, setDateCuts] = useState<string[]>([]);
   const plan = useMemo(
-    () => planGantt({ rowCount: rows.length, range: RANGE, box, leftW: leftWidth([]), headH: HEADER_H, rowH: ROW_H, unit: 'week', fitWidth: false, rowCuts, dateCuts }) as GanttPages,
-    [box, rowCuts, dateCuts],
+    () => planGantt({ rowCount: rows.length, range, box, leftW: leftWidth([]), headH: HEADER_H, rowH: ROW_H, unit: 'week', fitWidth: false, rowCuts, dateCuts }) as GanttPages,
+    [box, range, rowCuts, dateCuts],
   );
   last = plan;
   return (
+    <>
+    {/* 창의 옵션이 바뀌어 경계가 비워진 것처럼(BreakView 밖에서) */}
+    <button type="button" onClick={() => (setRowCuts([]), setDateCuts([]))}>
+      밖에서 비우기
+    </button>
     <BreakView
       view={view}
       rows={rows}
@@ -59,10 +65,12 @@ function Harness({ box }: { box: PageBox }) {
         setDateCuts([]);
       }}
     />
+    </>
   );
 }
 
 const labels = () => [...document.querySelectorAll('.xp-brk-label')].map((l) => l.textContent);
+const attrs = (el: HTMLElement, ...names: string[]) => names.map((n) => el.getAttribute(n));
 const sep = (name: string) => screen.getByRole('separator', { name });
 /** 경계 손잡이를 끈다(창 전체의 pointermove·pointerup 으로 따라간다 — 보기 배율은 jsdom 에서 1). */
 function drag(el: HTMLElement, dx: number, dy: number) {
@@ -183,6 +191,59 @@ describe('쪽 나눔 보기', () => {
   });
 });
 
+// 고침 1회차(검토 Minor 2·4·5·6·7)
+describe('쪽 나눔 보기 · 고침', () => {
+  it('경계는 지금 자리와 옮길 수 있는 범위를 읽어 준다(aria-valuenow·valuetext)', () => {
+    render(<Harness box={SHORT} />);
+    const d = sep('1쪽과 2쪽 사이 주 경계'); // 5.31 = 3.1 부터 91일 · 앞 경계 + 1주 ~ 한 쪽(13주)
+    expect(attrs(d, 'aria-valuenow', 'aria-valuemin', 'aria-valuemax', 'aria-valuetext')).toEqual(['91', '7', '91', '2027.05.31 부터']);
+    const r = sep('1쪽과 4쪽 사이 줄 경계'); // 5번째 줄 · 2~5번째 줄
+    expect(attrs(r, 'aria-valuenow', 'aria-valuemin', 'aria-valuemax', 'aria-valuetext')).toEqual(['5', '2', '5', `5번째 줄(${rows[4].activity?.name ?? rows[4].label})부터`]);
+    fireEvent.keyDown(r, { key: 'ArrowUp' });
+    expect(sep('1쪽과 4쪽 사이 줄 경계').getAttribute('aria-valuenow')).toBe('4');
+  });
+
+  it('잡는 띠는 16px 이상', () => {
+    render(<Harness box={SHORT} />);
+    expect(parseFloat(sep('1쪽과 4쪽 사이 줄 경계').style.height)).toBeGreaterThanOrEqual(16);
+    expect(parseFloat(sep('1쪽과 2쪽 사이 주 경계').style.width)).toBeGreaterThanOrEqual(16);
+  });
+
+  it('작게 그린 상태(배율 1 미만)에서도 끈 만큼 옮겨진다', () => {
+    const real = Object.getOwnPropertyDescriptor(Element.prototype, 'clientWidth')!;
+    Object.defineProperty(Element.prototype, 'clientWidth', {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.classList.contains('xp-brk-scroll') ? 600 : 0;
+      },
+    });
+    try {
+      render(<Harness box={TALL} />);
+      const k = Number(/scale\(([\d.]+)\)/.exec(document.querySelector<HTMLElement>('.xp-brk-draw')!.style.transform)![1]);
+      expect(k).toBeCloseTo((600 - 32) / (leftWidth([]) + 214 * PX), 5);
+      drag(sep('1쪽과 2쪽 사이 주 경계'), -14 * PX * k, 0);
+      expect(calls.dates).toEqual([['2027-05-17']]);
+    } finally {
+      Object.defineProperty(Element.prototype, 'clientWidth', real);
+    }
+  });
+
+  it('좁은 쪽 칸에서는 이름표를 쪽 번호만', () => {
+    render(<Harness box={TALL} range={{ start: '2027-03-01', end: '2027-09-03' }} />); // 마지막 띠 8.30 ~ 9.3(5일 · 60px)
+    expect(labels()).toEqual(['1쪽 · 3.1 ~ 5.30', '2쪽 · 5.31 ~ 8.29', '3쪽']);
+    expect(document.querySelectorAll('.xp-brk-label')[2].getAttribute('title')).toBe('3쪽 · 8.30 ~ 9.3');
+  });
+
+  it('「자동으로 돌아갔습니다」 알림은 경계가 밖에서 바뀌면 내려간다', async () => {
+    render(<Harness box={SHORT} />);
+    fireEvent.keyDown(sep('4쪽과 7쪽 사이 줄 경계'), { key: 'ArrowUp' });
+    fireEvent.keyDown(sep('1쪽과 4쪽 사이 줄 경계'), { key: 'ArrowUp' });
+    expect(screen.getByRole('status')).toHaveTextContent('이 뒤의 옮긴 경계 1개는 자동으로 돌아갔습니다');
+    await userEvent.click(screen.getByRole('button', { name: '밖에서 비우기' }));
+    expect(screen.getByRole('status')).toHaveTextContent('');
+  });
+});
+
 describe('쪽 나눔 보기 · 창', () => {
   beforeEach(() => {
     setup();
@@ -210,11 +271,40 @@ describe('쪽 나눔 보기 · 창', () => {
     const end = (t: string) => /~ (\d{4}\.\d{2}\.\d{2})/.exec(t)![1];
     const day = (d: string) => Date.parse(d.replace(/\./g, '-'));
     expect((day(end(firstSub!)) - day(end(subOfShown()!))) / 86_400_000).toBe(7);
+    const movedSub = subOfShown();
+    const movedFoot = foot().textContent;
     // 용지를 바꾸면 옮긴 경계를 비우고 한 줄로 알린다
     await userEvent.click(within(screen.getByRole('group', { name: '용지' })).getByRole('button', { name: 'A4' }));
     expect(screen.getByText(/옮긴 쪽 경계를 비웠습니다/)).toBeInTheDocument();
+    expect(foot()).toHaveTextContent('A4 가로');
+    // [경계와 방금 바꾼 옵션을 되돌리기] — 용지도 A3 로, 옮긴 경계도 그대로
+    await userEvent.click(screen.getByRole('button', { name: '경계와 방금 바꾼 옵션을 되돌리기' }));
+    expect(within(screen.getByRole('group', { name: '용지' })).getByRole('button', { name: 'A3' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByText(/옮긴 쪽 경계를 비웠습니다/)).toBeNull();
+    expect(foot().textContent).toBe(movedFoot);
+    expect(subOfShown()).toBe(movedSub);
+    // 다시 비우고 다른 옵션을 또 바꾸면 되돌리기는 사라진다
+    await userEvent.click(within(screen.getByRole('group', { name: '용지' })).getByRole('button', { name: 'A4' }));
     await userEvent.click(within(screen.getByRole('group', { name: '용지' })).getByRole('button', { name: 'A3' }));
+    expect(screen.queryByRole('button', { name: '경계와 방금 바꾼 옵션을 되돌리기' })).toBeNull();
     expect(foot().textContent).toBe(pagesBefore);
     expect(subOfShown()).toBe(firstSub);
+  });
+
+  it('여백은 입력이 끝났을 때(blur·Enter) 반영한다', async () => {
+    const set = vi.fn();
+    render(<StepOptions state={pdfState()} label="간트" set={set} onRange={() => {}} />);
+    const box = screen.getByRole('spinbutton', { name: '여백(mm)' });
+    await userEvent.clear(box);
+    await userEvent.type(box, '15');
+    expect(box).toHaveValue(15);
+    expect(set).not.toHaveBeenCalled();
+    await userEvent.tab();
+    expect(set).toHaveBeenCalledTimes(1);
+    expect(set).toHaveBeenLastCalledWith({ marginMm: 15 });
+    await userEvent.clear(box);
+    await userEvent.type(box, '40{Enter}');
+    expect(set).toHaveBeenLastCalledWith({ marginMm: 30 }); // 0~30 으로 자른다
+    expect(box).toHaveValue(30);
   });
 });

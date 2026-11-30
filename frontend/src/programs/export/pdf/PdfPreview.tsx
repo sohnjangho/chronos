@@ -5,7 +5,7 @@ import { Fragment, useLayoutEffect, useRef, useState, type ReactNode, type RefOb
 import Button from '../../../shared/ui/Button';
 import { postPrinted, type Source } from '../exportApi';
 import { stampOf } from './PageFrame';
-import type { State } from '../exportState';
+import type { CutsCleared, State } from '../exportState';
 import { STOP_TEXT, type Cannot, type PageBox } from './paginate';
 import { printPages } from './print';
 
@@ -160,13 +160,20 @@ function Nav({ n, total, zoom, onPage, onZoom, mode }: NavProps) {
   );
 }
 
-export const CUTS_CLEARED = '옵션이 바뀌어 옮긴 쪽 경계를 비웠습니다 — 자동으로 나눕니다';
+/** 옮긴 경계를 비웠다는 알림 줄(③) — 비운 까닭마다의 글 + [되돌리기]. */
+export const CUTS_CLEARED: Record<CutsCleared['why'], string> = {
+  options: '옵션이 바뀌어 옮긴 쪽 경계를 비웠습니다 — 자동으로 나눕니다',
+  range: '기간 밖으로 나간 옮긴 쪽 경계를 비웠습니다',
+};
+export const UNDO_CUTS = '경계와 방금 바꾼 옵션을 되돌리기';
 
 /**
  * 미리보기(스크롤 상자) + 아래 줄(스크롤 상자 밖 — 창 최소 크기에서도 [인쇄]가 보인다).
- * breaks: 쪽 나눔 보기(간트·초안만 — 없으면 보기 바꾸기도 없다). 쪽을 만들 수 없으면 두 보기 모두 까닭 글.
+ * breaks: 쪽 나눔 보기(간트·초안만 — 없으면 보기 바꾸기도 없다). 쪽을 만들 수 없으면 두 보기 모두 까닭 글. onUndoCuts: 비운 경계를 되돌리기.
  */
-export function PdfPreview({ set, state, src, label, onBack, breaks }: { set: PageSet; state: State; src: Source; label: string; onBack(): void; breaks?: ReactNode }) {
+export function PdfPreview({ set, state, src, label, onBack, breaks, onUndoCuts }: {
+  set: PageSet; state: State; src: Source; label: string; onBack(): void; breaks?: ReactNode; onUndoCuts?(): void;
+}) {
   const [cur, setCur] = useState(1);
   const [mode, setMode] = useState<Mode>('pages');
   const modes = breaks === undefined ? undefined : { mode, onMode: setMode };
@@ -188,9 +195,10 @@ export function PdfPreview({ set, state, src, label, onBack, breaks }: { set: Pa
   return (
     <>
       <div className="xp-body xp-body-3">
-        {state.cutsCleared && (
+        {state.cleared && (
           <p className="xp-note-line" role="status">
-            {CUTS_CLEARED}
+            <span>{CUTS_CLEARED[state.cleared.why]}</span>
+            {onUndoCuts && <Button onClick={onUndoCuts}>{UNDO_CUTS}</Button>}
           </p>
         )}
         {stop || !can ? (

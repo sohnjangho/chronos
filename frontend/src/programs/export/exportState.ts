@@ -40,11 +40,14 @@ function fitSheets(sheets: string[] | null, all: readonly string[] | undefined):
 }
 
 /**
- * sheetNames: 대상마다 엑셀 책이 낼 수 있는 시트 이름(미리보기 응답의 all_sheets — 화면은 따로 적어 두지 않는다).
- * cutsCleared: 마지막 옵션 바꿈이 옮긴 쪽 경계를 비웠다(한 줄로 알린다).
+ * 마지막 옵션 바꿈이 옮긴 쪽 경계를 비웠다(③ 에 한 줄 + 되돌리기). why: options — 쪽 나눔이 달라지는 옵션이 바뀌어 모두 · range — 새 기간 밖의 날짜 경계만.
+ * before: 비우기 전 옵션 — 경계는 그 옵션일 때만 맞으므로 되돌리기는 경계와 방금 바꾼 옵션을 함께 이 값으로 되돌린다.
  */
+export interface CutsCleared { why: 'options' | 'range'; before: Options }
+
+/** sheetNames: 대상마다 엑셀 책이 낼 수 있는 시트 이름(미리보기 응답의 all_sheets — 화면은 따로 적어 두지 않는다). */
 export interface State {
-  step: 1 | 2 | 3; target: Target; format: Format; options: Options; open: ExportOpen; sheetNames: Partial<Record<Target, string[]>>; cutsCleared: boolean;
+  step: 1 | 2 | 3; target: Target; format: Format; options: Options; open: ExportOpen; sheetNames: Partial<Record<Target, string[]>>; cleared: CutsCleared | null;
 }
 
 export type Action =
@@ -52,7 +55,8 @@ export type Action =
   | { type: 'target'; target: Target }
   | { type: 'format'; format: Format }
   | { type: 'options'; patch: Partial<Options> }
-  | { type: 'sheetNames'; target: Target; names: string[] };
+  | { type: 'sheetNames'; target: Target; names: string[] }
+  | { type: 'undoCuts' };
 
 const sameList = (a: readonly string[] | undefined, b: readonly string[]) => !!a && a.length === b.length && a.every((x, i) => x === b[i]);
 const withSheets = (s: State, sheets: string[] | null): Options => (sheets === s.options.sheets ? s.options : { ...s.options, sheets });
@@ -75,36 +79,49 @@ export function initial(open: ExportOpen, caps: OptionsOut): State {
   const format = isOn(caps, target, wanted) ? wanted : (firstOn(caps, target) ?? wanted);
   const direct = open.target !== undefined && open.format !== undefined && open.step === undefined;
   const step = direct && target === asked && format === open.format && picksReady(target, picksOf(open)) ? 3 : 1;
-  return { step, target, format, options, open, sheetNames: {}, cutsCleared: false };
+  return { step, target, format, options, open, sheetNames: {}, cleared: null };
 }
 
-/** 쪽 나눔이 달라지는 옵션 — 바뀌면 옮긴 경계가 새 나눔과 맞지 않아 비운다. */
-const CUT_KEYS = ['paper', 'landscape', 'marginMm', 'range', 'barUnit', 'fitWidth', 'headFoot', 'expandAll'] as const;
+/** 쪽 나눔(한 쪽의 줄 수·주 수)이 달라지는 옵션 — 바뀌면 옮긴 경계가 새 나눔과 맞지 않아 모두 비운다. 기간은 한 쪽에 드는 양을 바꾸지 않아 따로(rangeKept). */
+const CUT_KEYS = ['paper', 'landscape', 'marginMm', 'barUnit', 'fitWidth', 'headFoot', 'expandAll', 'leftColumns'] as const;
 
-/** 옵션 바꿈: 쪽 나눔이 달라지는 값이 바뀌었고 옮긴 경계가 있으면 경계를 비운다(비웠는지 함께). */
+/** 달력에 있는 날의 YYYY-MM-DD 인가(입력 중 중간값을 가린다). */
+function isDay(d: string): boolean {
+  const t = Date.parse(`${d}T00:00:00Z`);
+  return /^\d{4}-\d{2}-\d{2}$/.test(d) && Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === d;
+}
+/** 새 기간에 남는 날짜 경계(경계는 월요일 — 쪽 나누기 셈처럼 시작 뒤 ~ 끝까지만). 기간이 「전체」(null)이거나 입력 중 중간값(날짜가 아님 · 끝이 시작보다 앞)이면 모두. */
+function rangeKept(cuts: string[], r: Options['range']): string[] {
+  if (!r || !isDay(r.start) || !isDay(r.end) || r.end < r.start) return cuts;
+  return cuts.filter((c) => c > r.start && c <= r.end);
+}
+
+/** 옵션 바꿈: 옮긴 경계가 있으면 쪽 나눔이 달라지는 값이 실제로 바뀔 때 모두 비우고, 기간이 바뀌면 그 밖의 날짜 경계만 버린다. 비웠으면 되돌릴 수 있게 이전 옵션을 쥔다. */
 function patchOptions(s: State, patch: Partial<Options>): State {
-  const options = { ...s.options, ...patch };
   const o = s.options;
-  const moved = o.rowCuts.length > 0 || o.dateCuts.length > 0;
-  const changed = CUT_KEYS.some((k) => k in patch && JSON.stringify(options[k]) !== JSON.stringify(o[k]));
-  if (!moved || !changed || 'rowCuts' in patch || 'dateCuts' in patch) return { ...s, options, cutsCleared: false };
-  return { ...s, options: { ...options, rowCuts: [], dateCuts: [] }, cutsCleared: true };
+  const options = { ...o, ...patch };
+  const changed = (k: keyof Options) => k in patch && JSON.stringify(options[k]) !== JSON.stringify(o[k]);
+  if ((o.rowCuts.length === 0 && o.dateCuts.length === 0) || 'rowCuts' in patch || 'dateCuts' in patch) return { ...s, options, cleared: null };
+  if (CUT_KEYS.some(changed)) return { ...s, options: { ...options, rowCuts: [], dateCuts: [] }, cleared: { why: 'options', before: o } };
+  const dateCuts = changed('range') ? rangeKept(o.dateCuts, options.range) : o.dateCuts;
+  if (dateCuts.length < o.dateCuts.length) return { ...s, options: { ...options, dateCuts }, cleared: { why: 'range', before: o } };
+  return { ...s, options, cleared: null };
 }
 
 /** 꺼진 조합으로는 가지 않는다(대상을 바꿔 지금 형식이 꺼지면 첫 켜진 형식으로, 시트 고르기는 그 대상의 시트로 — 목록을 아직 모르면 모두). 형식만 바꾸면 대상은 그대로. 바뀐 것이 없으면 같은 상태. */
 export function reduce(s: State, a: Action, caps: OptionsOut): State {
   switch (a.type) {
-    case 'step':
+    case 'step': // 비웠다는 알림은 ③ 에 있다 — ③ 을 떠나면 내린다(② 에서 비운 것은 ③ 에 와서 보인다)
       if (a.step === s.step || (a.step !== 1 && !isOn(caps, s.target, s.format))) return s;
-      return { ...s, step: a.step };
+      return { ...s, step: a.step, cleared: s.step === 3 ? null : s.cleared };
     case 'target': {
       if (a.target === s.target) return s;
       const format = isOn(caps, a.target, s.format) ? s.format : firstOn(caps, a.target);
       if (!format) return s;
-      return { ...s, target: a.target, format, options: withSheets(s, fitSheets(s.options.sheets, s.sheetNames[a.target])) };
+      return { ...s, target: a.target, format, options: withSheets(s, fitSheets(s.options.sheets, s.sheetNames[a.target])), cleared: null };
     }
     case 'format':
-      return a.format === s.format || !isOn(caps, s.target, a.format) ? s : { ...s, format: a.format };
+      return a.format === s.format || !isOn(caps, s.target, a.format) ? s : { ...s, format: a.format, cleared: null };
     case 'options':
       return patchOptions(s, a.patch);
     case 'sheetNames': {
@@ -112,5 +129,7 @@ export function reduce(s: State, a: Action, caps: OptionsOut): State {
       const sheetNames = { ...s.sheetNames, [a.target]: a.names };
       return { ...s, sheetNames, options: a.target === s.target ? withSheets(s, fitSheets(s.options.sheets, a.names)) : s.options };
     }
+    case 'undoCuts':
+      return s.cleared ? { ...s, options: s.cleared.before, cleared: null } : s;
   }
 }

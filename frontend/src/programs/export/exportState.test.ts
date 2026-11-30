@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_OPTIONS, initial, reduce, type State } from './exportState';
+import { DEFAULT_OPTIONS, initial, reduce, type Options, type State } from './exportState';
 import { capsOf, IMPORTED, NOT_IMPORTED } from './testKit';
 
 const SCHEDULE = capsOf({ original: NOT_IMPORTED });
@@ -132,29 +132,70 @@ describe('reduce', () => {
     expect(s.options).toEqual(DEFAULT_OPTIONS);
   });
 
-  it('쪽 나눔이 달라지는 옵션을 바꾸면 옮긴 경계를 비우고 그것을 알린다', () => {
+  // 고침 1회차(검토 Important 1·2): 왼쪽 표 칸도 비움 · 기간은 범위 밖 날짜 경계만 · 되돌리기
+  it('쪽 나눔이 달라지는 옵션을 바꾸면 옮긴 경계를 비우고, 되돌리기는 경계와 그 옵션을 함께 되살린다', () => {
     const s = initial({ target: 'gantt', format: 'pdf' }, SCHEDULE);
-    expect(s.options.rowCuts).toEqual([]);
-    expect(s.options.dateCuts).toEqual([]);
-    expect(s.cutsCleared).toBe(false);
+    expect([s.options.rowCuts, s.options.dateCuts, s.cleared]).toEqual([[], [], null]);
     const moved = reduce(s, { type: 'options', patch: { rowCuts: [12], dateCuts: ['2027-05-24'] } }, SCHEDULE);
-    expect(moved.cutsCleared).toBe(false);
-    const patches = [
-      { paper: 'A4' }, { landscape: false }, { marginMm: 5 }, { range: { start: '2027-03-01', end: '2027-06-30' } }, { barUnit: 'day' },
-      { fitWidth: true }, { headFoot: false }, { expandAll: true },
-    ] as const;
+    expect(moved.cleared).toBeNull();
+    const patches: Partial<Options>[] = [
+      { paper: 'A4' }, { landscape: false }, { marginMm: 5 }, { barUnit: 'day' }, { fitWidth: true }, { headFoot: false }, { expandAll: true },
+      { leftColumns: ['od'] },
+    ];
     for (const patch of patches) {
       const x = reduce(moved, { type: 'options', patch }, SCHEDULE);
-      expect([x.options.rowCuts, x.options.dateCuts, x.cutsCleared], JSON.stringify(patch)).toEqual([[], [], true]);
+      expect([x.options.rowCuts, x.options.dateCuts, x.cleared?.why], JSON.stringify(patch)).toEqual([[], [], 'options']);
+      // 되돌리기: 경계와 방금 바꾼 옵션을 함께 비우기 전으로
+      const back = reduce(x, { type: 'undoCuts' }, SCHEDULE);
+      expect(back.options, JSON.stringify(patch)).toEqual(moved.options);
+      expect(back.cleared).toBeNull();
     }
-    // 쪽 나눔이 그대로인 옵션 · 같은 값은 경계를 두고, 알림도 다음 옵션 바꿈에서 내린다
-    for (const patch of [{ mono: true }, { paper: 'A3' }, { range: null }] as const) {
+    // 쪽 나눔이 그대로인 옵션 · 같은 값은 경계를 둔다
+    for (const patch of [{ mono: true }, { paper: 'A3' }, { range: null }, { leftColumns: [] }] as Partial<Options>[]) {
       const x = reduce(moved, { type: 'options', patch }, SCHEDULE);
-      expect([x.options.rowCuts, x.options.dateCuts, x.cutsCleared], JSON.stringify(patch)).toEqual([[12], ['2027-05-24'], false]);
+      expect([x.options.rowCuts, x.options.dateCuts, x.cleared], JSON.stringify(patch)).toEqual([[12], ['2027-05-24'], null]);
     }
+    // 다른 옵션을 또 바꾸면 되돌리기는 사라진다(되돌릴 것이 없으면 그대로)
     const cleared = reduce(moved, { type: 'options', patch: { paper: 'A4' } }, SCHEDULE);
-    expect(reduce(cleared, { type: 'options', patch: { mono: true } }, SCHEDULE).cutsCleared).toBe(false);
+    const next = reduce(cleared, { type: 'options', patch: { mono: true } }, SCHEDULE);
+    expect(next.cleared).toBeNull();
+    expect(reduce(next, { type: 'undoCuts' }, SCHEDULE)).toBe(next);
     // 옮긴 경계가 없으면 비울 것도 알릴 것도 없다
-    expect(reduce(s, { type: 'options', patch: { paper: 'A4' } }, SCHEDULE).cutsCleared).toBe(false);
+    expect(reduce(s, { type: 'options', patch: { paper: 'A4' } }, SCHEDULE).cleared).toBeNull();
+  });
+
+  it('기간을 바꾸면 새 범위 밖의 날짜 경계만 버리고 줄 경계는 둔다', () => {
+    const s = initial({ target: 'gantt', format: 'pdf' }, SCHEDULE);
+    const moved = reduce(s, { type: 'options', patch: { rowCuts: [12, 30], dateCuts: ['2027-05-24', '2027-08-16'] } }, SCHEDULE);
+    const narrow = reduce(moved, { type: 'options', patch: { range: { start: '2027-03-01', end: '2027-06-30' } } }, SCHEDULE);
+    expect(narrow.options.rowCuts).toEqual([12, 30]);
+    expect(narrow.options.dateCuts).toEqual(['2027-05-24']);
+    expect(narrow.cleared?.why).toBe('range');
+    expect(reduce(narrow, { type: 'undoCuts' }, SCHEDULE).options).toEqual(moved.options);
+    // 「전체」↔「직접 고르기」(같은 기간) · 넓히기 · 입력 중 중간값(빈 글 · 날짜 아님 · 끝이 시작보다 앞)에는 손대지 않는다
+    const same = [
+      { start: '2027-03-02', end: '2027-11-26' }, { start: '2027-01-01', end: '2028-12-31' }, { start: '2027-03-02', end: '' }, { start: '0002-03-02', end: '2027-11-26' },
+      { start: '2027-03-02', end: '0002-11-26' }, { start: '2027-13-40', end: '2027-11-26' },
+    ];
+    for (const range of same) {
+      const x = reduce(moved, { type: 'options', patch: { range } }, SCHEDULE);
+      expect([x.options.rowCuts, x.options.dateCuts, x.cleared], JSON.stringify(range)).toEqual([[12, 30], ['2027-05-24', '2027-08-16'], null]);
+    }
+    const picked = reduce(moved, { type: 'options', patch: { range: { start: '2027-03-02', end: '2027-11-26' } } }, SCHEDULE);
+    expect(reduce(picked, { type: 'options', patch: { range: null } }, SCHEDULE).options.dateCuts).toEqual(['2027-05-24', '2027-08-16']);
+  });
+
+  it('단계·대상·형식을 바꾸면 비웠다는 알림이 내려간다', () => {
+    const s = initial({ target: 'gantt', format: 'pdf' }, SCHEDULE);
+    const moved = reduce(s, { type: 'options', patch: { rowCuts: [12] } }, SCHEDULE);
+    const cleared = reduce(moved, { type: 'options', patch: { paper: 'A4' } }, SCHEDULE);
+    expect(cleared.cleared).not.toBeNull();
+    expect(reduce(cleared, { type: 'step', step: 2 }, SCHEDULE).cleared).toBeNull();
+    // ② 에서 비운 것은 ③ 으로 와서 보인다(알림은 ③ 에 있다)
+    const at2 = reduce(moved, { type: 'step', step: 2 }, SCHEDULE);
+    const cleared2 = reduce(at2, { type: 'options', patch: { marginMm: 5 } }, SCHEDULE);
+    expect(reduce(cleared2, { type: 'step', step: 3 }, SCHEDULE).cleared?.why).toBe('options');
+    expect(reduce(cleared, { type: 'format', format: 'xlsx' }, SCHEDULE).cleared).toBeNull();
+    expect(reduce(cleared, { type: 'target', target: 'table' }, SCHEDULE).cleared).toBeNull();
   });
 });

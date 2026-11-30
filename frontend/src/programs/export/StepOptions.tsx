@@ -1,6 +1,6 @@
 // ② 옵션: Options 전체를 형식·대상에 맞는 묶음으로. ③ 위 줄의 자주 바꾸는 옵션(Quick)도 같은 부품을 쓴다.
 // 옵션은 화면 상태일 뿐이다 — 미리보기·파일에 싣는 것은 형식마다의 미리보기(엑셀은 exportApi.bookBody)가 한다.
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { Format, Target } from '../../shared/export/open';
 import { COLUMNS } from '../../shared/schedule/columns';
 import { FORMAT_NAME, type Options, type State } from './exportState';
@@ -125,6 +125,30 @@ function LeftColumns({ o, set }: { o: Options; set: Patch }) {
   );
 }
 
+/** 여백(mm): 글자마다가 아니라 입력이 끝났을 때(blur · Enter) 0~30 으로 잘라 반영한다 — 고치는 중에 쪽 나눔(옮긴 경계)이 흔들리지 않게. */
+function Margin({ o, set }: { o: Options; set: Patch }) {
+  const [text, setText] = useState(String(o.marginMm));
+  const [was, setWas] = useState(o.marginMm);
+  if (was !== o.marginMm) {
+    setWas(o.marginMm); // 밖에서 바뀌면(되돌리기 등) 그 값으로
+    setText(String(o.marginMm));
+  }
+  const commit = () => {
+    const v = Math.max(0, Math.min(30, Number(text) || 0));
+    setText(String(v));
+    if (v !== o.marginMm) set({ marginMm: v });
+  };
+  return (
+    <label className="xp-inline">
+      <input
+        className="xp-input xp-num" type="number" min={0} max={30} aria-label="여백(mm)" value={text}
+        onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && commit()}
+      />
+      mm
+    </label>
+  );
+}
+
 function PdfOptions({ target, o, set, onRange }: { target: Target; o: Options; set: Patch; onRange(): void }) {
   return (
     <>
@@ -135,10 +159,7 @@ function PdfOptions({ target, o, set, onRange }: { target: Target; o: Options; s
         <Orient o={o} set={set} />
       </Row>
       <Row k="여백">
-        <label className="xp-inline">
-          <input className="xp-input xp-num" type="number" min={0} max={30} aria-label="여백(mm)" value={o.marginMm} onChange={(e) => set({ marginMm: Math.max(0, Math.min(30, Number(e.target.value) || 0)) })} />
-          mm
-        </label>
+        <Margin o={o} set={set} />
       </Row>
       {RANGED.includes(target) && (
         <Row k="기간 범위">
