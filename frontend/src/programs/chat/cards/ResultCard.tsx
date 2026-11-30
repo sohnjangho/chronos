@@ -122,7 +122,7 @@ function DraftActions({ review, ctx, name, answering }: { review: Review; ctx: C
 /**
  * 생성 결과 카드(generate.run 의 generation_result): 준공·액티비티·크리티컬·가정(받친 근거 번호)·남은 위반·점검하지 않은 조건.
  * 자동 점검 안 된 조건은 따로 세고 통과라고 쓰지 않는다. 가져오기의 알림(notes)은 요약 아래 흐린 줄로(NOTES_SHOWN 줄까지).
- * 가져온 초안에 제안이 있으면 크리티컬 수는 검토 계산(켜진 제안을 넣은 값 — 검토 창·승인과 같다)의 것을 보이고 제안 줄을 붙인다.
+ * 가져온 초안에 제안이 있으면 완료일·액티비티 수·크리티컬 수는 검토 계산(켜진 제안을 넣은 값 — 검토 창·승인과 같다)의 것을 보이고 제안 줄을 붙인다.
  */
 export default function ResultCard({ data, ctx }: CardProps) {
   const ok = data.ok === true;
@@ -131,7 +131,6 @@ export default function ResultCard({ data, ctx }: CardProps) {
   const conflict = asList(data.conflict).map(asText).filter(Boolean);
   const uncheckable = asNum(data.uncheckable_count) ?? 0;
   const invalid = asNum(data.invalid_count) ?? 0;
-  const finish = dotDate(data.finish);
   const sid = asNum(data.schedule_id);
   const titleName = asText(data.title) || (sid !== null ? `일정 ${sid}` : '새 일정');
   const sessionId = ctx.sessionId;
@@ -139,7 +138,10 @@ export default function ResultCard({ data, ctx }: CardProps) {
   const draftId = data.reviewable === true ? asNum(data.draft_id) : null;
   const { review, failed, retry } = useDraftStatus(draftId, answering);
   const proposed = proposalLine(review);
-  const critical = proposed !== null && review ? review.summary.critical : (asNum(data.critical_count) ?? 0);
+  const reviewed = proposed !== null && review ? review.summary : null;
+  const finish = dotDate(reviewed ? reviewed.finish : data.finish);
+  const count = reviewed ? reviewed.count : (asNum(data.activity_count) ?? 0);
+  const critical = reviewed ? reviewed.critical : (asNum(data.critical_count) ?? 0);
   return (
     <Card title="결과" tone={ok ? undefined : 'warn'} extra={ok ? undefined : <Badge tone="warning">초안에 문제가 남음</Badge>}>
       {asText(data.reason) && <p className="ch-wrap">{asText(data.reason)}</p>}
@@ -150,7 +152,7 @@ export default function ResultCard({ data, ctx }: CardProps) {
           </li>
         )}
         <li>
-          액티비티 <b>{asNum(data.activity_count) ?? 0}</b>개 · 크리티컬 <b>{critical}</b>개
+          액티비티 <b>{count}</b>개 · 크리티컬 <b>{critical}</b>개
         </li>
         {proposed && <li className="ch-wrap">{proposed}</li>}
         {assumptions.map((a, i) => (
