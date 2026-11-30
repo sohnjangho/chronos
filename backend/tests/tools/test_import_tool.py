@@ -16,6 +16,7 @@ from sqlalchemy import select
 
 import app.tools.generate as generate_tools
 from app.agent import context
+from app.core.cpm import ScheduleError
 from app.core.model import Constraint
 from app.files import schedule_import
 from app.llm.client import MAX_TOKENS, LlmClient
@@ -30,6 +31,7 @@ from app.store.tables import (
     ScheduleDraft,
     User,
 )
+from app.tools.generate import import_schedule as import_tool
 from app.tools.registry import call, list_tools
 from tests.gen_doubles import reply, user_text
 from tests.llm_doubles import add_connection
@@ -39,6 +41,7 @@ HEADER = ["작업 ID", "작업명", "WBS", "선행 작업", "시작일", "종료
 FIRST = date(2027, 3, 2)
 JUDGE_MAX_TOKENS = 12000  # I4: 표 판단은 normal 기본 한도(4000)보다 길게 받는다
 BIG_IDS = [f"A{1000 + 10 * i}" for i in range(120)]
+BIG_NO_WORKDAY_NOTE = ("시작~종료에 근무일이 없어 기간을 추정합니다 — 18개 행: 6, 13, 20, 27, 34, 41, 48, 55, 62, 63 외 8행")
 BIG_NO_WORKDAY = 18  # big_xlsx 120행 가운데 주 5일 달력으로 시작~종료(이틀)에 근무일이 없는 행(토~일 17 · 일~5/3 대체 공휴일 1)
 
 # 선행이 있는 작은 공정표. B·D 는 기간이 비었다. C 는 A 시작 2일 뒤 시작(SS+2).
@@ -160,7 +163,8 @@ async def test_detect_card_counts_rows_by_code(ctx, events, llm, session):
         "columns_found": ["작업 ID", "작업명", "WBS", "선행 작업", "시작일", "종료일"], "missing": ["기간"],
         # 빈 칸 행 = 기본 분야(general, 주 5일) 달력으로 시작~종료에 근무일이 없는 행(토·일 이틀 등) — 나머지는 날짜에서 센다
         "columns": BIG_COLUMNS, "over_limit": False, "blank_rows": BIG_NO_WORKDAY, "blank_limit": 150,
-        "read_by": "file", "method": "표에서 읽음 · 머리줄 1행", "skipped": [], "notes": [],  # 양식 답 없음 → 첫 줄 머리
+        "read_by": "file", "method": "표에서 읽음 · 머리줄 1행", "skipped": [],  # 양식 답 없음 → 첫 줄 머리
+        "notes": [BIG_NO_WORKDAY_NOTE],  # settle 뒤 알림 — 같은 꼴 18줄은 한 줄로 묶는다
         "domain": "general", "level": "L4",  # I1: 가져오기 기본값(일정 없는 대화 · 120행)
     }]
     out = r.output
@@ -613,3 +617,59 @@ async def test_column_names_with_angle_brackets_are_mapped_back(ctx, events, llm
     card = next(e.data for e in events if e.type == "card")
     assert card["columns"]["duration_col"] == "기간<일>" and "기간<일>" in card["columns_found"]
     assert (card["missing"], card["blank_rows"]) == ([], 0)
+
+
+# ---- 고침 1회차: settle 알림 · 쉬는 날 원본 날짜 · 대조 못 함 ----
+
+OFF_DAY_NOTE = ("원본 날짜가 쉬는 날인 작업이 1개 있습니다(예: 가설 울타리). 이 프로젝트 달력의 근무일로 옮겨 견주었습니다 — "
+                "원본이 다른 달력(예: 주 6일)을 쓴다면 달력 설정을 확인해 주세요.")
+
+
+async def test_off_day_file_dates_are_compared_on_workdays(ctx, events, llm, session):
+    """주 5일 달력: A 는 토요일 시작·일요일 종료 — 근무일로 맞추면 계산과 같아 차이 줄이 아니고 알림 한 줄. B 는 맞춘 뒤에도
+    종료가 하루 다르다 — 차이 줄."""
+    text = ("ID,작업,기간,선행,시작,종료\n"
+            "A,가설 울타리,,,2027-03-06,2027-03-14\n"
+            "B,터파기,3,A,2027-03-15,2027-03-18\n")
+    fid = put(session, text.encode(), "주5일_공정.csv", "table")
+    llm.push(csv_plan())
+    r = await call("schedule.import", importing(fid, domain="general"), ctx)
+    assert r.ok, r.error
+    dates = r.output["dates"]
+    assert (dates["compared"], dates["differ"]) == (4, 1)
+    assert [(x["id"], x["side"], x["days"]) for x in dates["items"]] == [("B", "finish", -1)]
+    assert result_card_of(events)["notes"] == ["원본과 날짜가 다른 작업 1개 — B 종료 -1일", OFF_DAY_NOTE]
+
+
+async def test_settle_notes_reach_the_result_card(ctx, events, llm, session):
+    """가져올 때 settle 이 비운 칸의 알림(근무일 없음)이 결과 카드에 실린다."""
+    text = "ID,작업,기간,선행,시작,종료\nA,울타리,5,,,\nB,터파기,,A,2027-03-07,2027-03-07\n"  # B: 일요일 하루
+    fid = put(session, text.encode(), "일요일_공정.csv", "table")
+    llm.push(csv_plan(), estimate(est("B", 2)))
+    r = await call("schedule.import", importing(fid), ctx)
+    assert r.ok, r.error
+    assert "3행 시작~종료에 근무일이 없어 기간을 추정합니다" in result_card_of(events)["notes"]
+
+
+async def test_check_card_shows_settle_notes(ctx, events, llm, session):
+    """확인 카드의 알림은 settle 뒤 알림(기본 분야 달력) — 한 행이면 묶지 않고 그대로."""
+    text = "ID,작업,기간,선행,시작,종료\nA,울타리,5,,2027-03-02,2027-03-06\nB,터파기,,A,2027-03-06,2027-03-07\n"
+    fid = put(session, text.encode(), "주말_공정.csv", "table")
+    llm.push(reply({"is_schedule": True, "reason": "공정표"}), csv_plan())
+    r = await call("schedule.import", {"file_id": fid}, ctx)
+    assert r.ok, r.error
+    card = next(e.data for e in events if e.type == "card")
+    assert card["notes"] == ["3행 시작~종료에 근무일이 없어 기간을 추정합니다"] and card["blank_rows"] == 1
+
+
+async def test_unrunnable_draft_says_dates_were_not_compared(ctx, events, llm, session, monkeypatch):
+    """대조 계산이 ScheduleError 면 「날짜 없는 파일」과 구분되게 알림 한 줄."""
+    def broken(*args):
+        raise ScheduleError("no_workdays", {})
+
+    monkeypatch.setattr(import_tool, "run_schedule", broken)
+    fid = put(session, DATED_CSV.encode(), "기초_공정_날짜.csv", "table")
+    llm.push(csv_plan())
+    r = await call("schedule.import", importing(fid), ctx)
+    assert r.ok, r.error
+    assert r.output["dates"] is None and result_card_of(events)["notes"] == ["원본 날짜와 견주지 못했습니다"]

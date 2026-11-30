@@ -24,6 +24,7 @@ from app.files.schedule_import import (
     check_blanks,
     convert,
     date_diffs,
+    off_day_rows,
     read_grid,
     settle,
     table_from,
@@ -157,6 +158,27 @@ def test_date_diffs_counts_workdays():
                     date(2027, 3, 5), ("A", "B"))
     assert date_diffs(rows, cpm, CAL) == [{"id": "B", "name": "작업 B", "side": "start", "file": date(2027, 3, 2),
                                            "computed": date(2027, 3, 4), "days": 2}]
+
+
+def test_off_day_file_dates_are_compared_as_workdays():
+    """고침 1회차: 원본 날짜가 쉬는 날이면 근무일로 맞춰 견준다(시작 → 다음 근무일, 종료 → 앞 근무일). 맞춘 뒤 같으면
+    차이 줄이 아니고, 다르면 일수는 맞춘 날짜 기준이다. 쉬는 날인 원본 날짜가 있는 작업은 off_day_rows 로 알린다."""
+    five = calendar_of("general")  # 주 5일
+    a = row("A", od=5, preds=(), start=date(2027, 3, 6), finish=date(2027, 3, 14))  # 토 ~ 일
+    b = row("B", od=3, preds=(), start=date(2027, 3, 7), finish=date(2027, 3, 17))  # 일 ~ 수
+    rows = rows_of(a, b)
+
+    def at(es: date, ef: date) -> CpmRow:
+        return CpmRow(es, ef, es, ef, 0, 0, True)
+    cpm = CpmResult({"A": at(date(2027, 3, 8), date(2027, 3, 12)), "B": at(date(2027, 3, 10), date(2027, 3, 12))},
+                    date(2027, 3, 12), ("A",))
+    assert date_diffs(rows, cpm, five) == [
+        {"id": "B", "name": "작업 B", "side": "start", "file": date(2027, 3, 7), "computed": date(2027, 3, 10), "days": 2},
+        {"id": "B", "name": "작업 B", "side": "finish", "file": date(2027, 3, 17), "computed": date(2027, 3, 12),
+         "days": -3},
+    ]
+    assert [r.id for r in off_day_rows(rows, five)] == ["A", "B"]
+    assert off_day_rows(rows_of(row(start=date(2027, 3, 6), finish=date(2027, 3, 13))), CAL) == []  # 주 6일: 토는 근무일
 
 
 def dated_csv(n: int, dated: bool) -> bytes:

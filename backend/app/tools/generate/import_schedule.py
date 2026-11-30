@@ -13,6 +13,7 @@
 """
 
 import asyncio
+import re
 from dataclasses import dataclass, replace
 from typing import Literal
 
@@ -64,6 +65,11 @@ TOO_MANY_LINES = "표가 {}줄입니다. 한 번에 작업 " + f"{imports.MAX_AC
 NO_NAME_COLUMN = "작업 이름 열을 찾지 못해 가져올 수 없습니다. {}열: {} — 어느 열이 작업 이름인지 알려 주시면 다시 읽겠습니다."
 NAMES_SHOWN = 10  # 이름 열을 못 찾았을 때 알려 줄 열 이름 수
 DIFFS_SHOWN = 10  # ImportOut.dates 에 실을 원본과 다른 날짜 수
+LINES_SHOWN = 10  # 같은 꼴 알림을 묶을 때 적을 행 번호 수
+_ROW_NOTE = re.compile(r"(\d+)행 (.+)", re.DOTALL)  # 「n행 …」 알림
+OFF_DAY_NOTE = ("원본 날짜가 쉬는 날인 작업이 {}개 있습니다(예: {}). 이 프로젝트 달력의 근무일로 옮겨 견주었습니다 — "
+                "원본이 다른 달력(예: 주 6일)을 쓴다면 달력 설정을 확인해 주세요.")
+NOT_COMPARED = "원본 날짜와 견주지 못했습니다"
 SIDE_WORD = {"start": "시작", "finish": "종료"}
 JUDGE_MAX_TOKENS = 12000  # 판단 답의 한도. normal 기본(4000)이면 열 대응 답이 잘려 「표를 판단하지 못했습니다」가 잦다
 ESTIMATE_RULES = (
@@ -244,7 +250,24 @@ def _table(grid: Grid, layout: Layout) -> Table:
     return imports.table_from(grid, layout)
 
 
+def _grouped(notes: list[str]) -> list[str]:
+    """같은 꼴(「n행 …」 뒤 글이 같은) 알림을 한 줄로 묶는다: 「… — 18개 행: 6, 13, … 외 8행」(처음 나온 자리에)."""
+    lines: dict[str, list[str]] = {}
+    for note in notes:
+        m = _ROW_NOTE.fullmatch(note)
+        lines.setdefault(m[2] if m else note, []).extend([m[1]] if m else [])
+    out = []
+    for text, rows in lines.items():
+        if len(rows) > 1:
+            more = f" 외 {len(rows) - LINES_SHOWN}행" if len(rows) > LINES_SHOWN else ""
+            out.append(f"{text} — {len(rows)}개 행: {', '.join(rows[:LINES_SHOWN])}{more}")
+        else:
+            out.append(f"{rows[0]}행 {text}" if rows else text)
+    return out
+
+
 def _shown(notes: list[str]) -> list[str]:
+    notes = _grouped(notes)
     more = len(notes) - NOTES_SHOWN
     return notes[:NOTES_SHOWN] + ([f"외 {more}개"] if more > 0 else [])
 
@@ -319,10 +342,10 @@ async def _check(ctx: ToolContext, llm: LlmClient, grid: Grid, args: ImportIn) -
     _name_known(table, plan)
     rows = imports.convert(table, plan)  # 건너뛴 줄·알림을 카드에 싣는다(가져올 수 없으면 여기서 ImportProblem)
     card |= imports.defaults(ctx.session, ctx.schedule_id, card["rows"])  # 카드 단추가 쓸 기본 분야·정밀도(I1)
-    # 빈 칸 수는 기본 분야 달력으로 맞춘 뒤 센다(날짜에서 기간을 센 행은 빈 칸이 아니다) — 카드의 읽기 결과는 그대로
+    # 빈 칸 수·알림은 기본 분야 달력으로 맞춘 뒤의 것(날짜에서 기간을 센 행은 빈 칸이 아니다) — 행 수·열은 읽은 그대로
     settled = imports.settle(rows, _calendar(card["domain"]))
     imports.check_blanks(settled)  # 추정을 부르기 전에 멈춘다(빈 칸 수는 열 대응에 달려 있다)
-    notes = ([LAYOUT_FALLBACK] if found.fell_back else []) + list(rows.notes)
+    notes = ([LAYOUT_FALLBACK] if found.fell_back else []) + list(settled.notes)
     card |= {"blank_rows": settled.blanks, "read_by": "file", "method": rows.method, "notes": _shown(notes),
              "skipped": [{"reason": reason, "count": count} for reason, count in rows.skipped]}
     ctx.emit(AgentEvent("card", {"kind": "schedule_file", **card}))
@@ -347,23 +370,24 @@ def _calendar(domain: str) -> CalendarSpec:
         raise ToolError(f"올바르지 않은 분야입니다: {domain}") from None
 
 
-def _compared(rows: ImportedRows, schedule: Schedule, conditions: list) -> dict | None:
-    """원본 대조(ImportOut.dates): 초안을 화면과 같게 계산해 파일 날짜와 견준다. 대조할 날짜가 없으면 None."""
+def _compared(rows: ImportedRows, schedule: Schedule, conditions: list) -> tuple[dict | None, list[str]]:
+    """원본 대조 → (ImportOut.dates, 결과 카드 알림). 초안을 화면과 같게 계산해 파일 날짜와 견준다. 대조할 날짜가 없으면
+    (None, []), 계산하지 못하면(None, [NOT_COMPARED]) — 「날짜 없는 파일」과 구분한다."""
     try:
         cpm = run_schedule(schedule, [c.to_dict() for c in conditions])
-    except ScheduleError:  # 달력 조건이 일할 날을 없앤 경우 — 대조하지 않는다
-        return None
+    except ScheduleError:  # 달력 조건이 일할 날을 없앤 경우
+        return None, [NOT_COMPARED]
     compared = sum((r.start is not None) + (r.finish is not None) for r in rows.rows if r.id in cpm.rows)
     if not compared:
-        return None
+        return None, []
     items = imports.date_diffs(rows, cpm, schedule.calendar)
-    return {"compared": compared, "differ": len({x["id"] for x in items}), "items": items[:DIFFS_SHOWN]}
+    dates = {"compared": compared, "differ": len({x["id"] for x in items}), "items": items[:DIFFS_SHOWN]}
+    off = [r for r in imports.off_day_rows(rows, schedule.calendar) if r.id in cpm.rows]
+    return dates, _date_line(dates) + ([OFF_DAY_NOTE.format(len(off), off[0].name)] if off else [])
 
 
-def _date_line(dates: dict | None) -> list[str]:
-    """결과 카드 notes 의 원본 대조 한 줄(날짜가 없는 파일은 줄 없음)."""
-    if dates is None:
-        return []
+def _date_line(dates: dict) -> list[str]:
+    """결과 카드 notes 의 원본 대조 한 줄."""
     if not dates["items"]:
         return [f"원본 날짜와 같습니다(대조 {dates['compared']}개)"]
     first, k = dates["items"][0], dates["differ"]
@@ -371,8 +395,10 @@ def _date_line(dates: dict | None) -> list[str]:
             + (" 외" if k > 1 else "")]
 
 
-async def _draft(ctx: ToolContext, llm: LlmClient, args: ImportIn, rows: ImportedRows) -> tuple[RunOut, dict | None]:
-    """settle 한 행으로 초안을 만들고 원본과 대조한다 → (결과, ImportOut.dates)."""
+async def _draft(ctx: ToolContext, llm: LlmClient, args: ImportIn, rows: ImportedRows,
+                 notes: list[str]) -> tuple[RunOut, dict | None]:
+    """settle 한 행으로 초안을 만들고 원본과 대조한다 → (결과, ImportOut.dates). notes(가져올 때 settle 이 남긴 알림)는
+    대조 줄 뒤에 결과 카드에 싣는다."""
     facts = _facts(rows, args)
     assumed = [{"label": a.question, "value": a.assumption, "source": "가정"} for a in args.assumed]
     try:
@@ -383,15 +409,15 @@ async def _draft(ctx: ToolContext, llm: LlmClient, args: ImportIn, rows: Importe
         raise ToolError(f"올바르지 않은 분야입니다: {args.domain}") from None
     out = run_out(result)
     made = result.draft_id is not None and result.schedule is not None
-    dates = _compared(rows, result.schedule, result.conditions) if made else None
-    ctx.emit(result_card(out, notes=_date_line(dates)))
+    dates, lines = _compared(rows, result.schedule, result.conditions) if made else (None, [])
+    ctx.emit(result_card(out, notes=_shown(lines + notes)))
     return out, dates
 
 
 async def _import(ctx: ToolContext, llm: LlmClient, table: Table, args: ImportIn) -> ImportOut:
     plan = imports.plan_from(args.columns.model_dump(), table) if args.columns else await _plan(llm, table, ctx)
-    rows = imports.convert(table, plan)  # 액티비티 400 한도는 여기서 — 추정 LLM 전
-    rows = imports.settle(rows, _calendar(args.domain))  # 분야 달력으로 원본 날짜를 맞춘 뒤의 빈 칸으로 묻고 추정한다
+    read = imports.convert(table, plan)  # 액티비티 400 한도는 여기서 — 추정 LLM 전
+    rows = imports.settle(read, _calendar(args.domain))  # 분야 달력으로 원본 날짜를 맞춘 뒤의 빈 칸으로 묻고 추정한다
     imports.check_blanks(rows)  # 빈 칸 150 한도 — 추정 LLM 전
     card = imports.card(table, plan)
     answered = bool(args.answers or args.assumed)
@@ -400,7 +426,7 @@ async def _import(ctx: ToolContext, llm: LlmClient, table: Table, args: ImportIn
         plan = plan.model_copy(update={"blanks": judged.blanks, "questions": judged.questions, "reason": judged.reason})
     if rows.blanks and plan.blanks == "ask" and plan.questions and not answered:
         return _out("asked", table, True, plan.reason, card, questionnaire=await _ask(ctx, args, plan, rows))
-    draft, dates = await _draft(ctx, llm, args, rows)
+    draft, dates = await _draft(ctx, llm, args, rows, list(rows.notes[len(read.notes):]))  # settle 이 더한 알림만
     if draft.draft_id is None and not ctx.stop_requested():  # 초안이 하나도 없다 — generate.run 처럼 실패한 단계로(A2)
         raise ToolError(draft.reason or "일정 초안을 만들지 못했습니다.")
     approval = None
