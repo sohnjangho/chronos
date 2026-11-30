@@ -946,7 +946,8 @@ class ImportedRows:
         """초안에 남길 출처(검토 칸의 import): 누가 읽었나(판독 행이 하나라도 있으면 llm)·읽은 길·시작을 고정한 작업(held —
         선후 관계 제안의 후보)·에이전트가 시작일을 약속으로 판단했나(promised — 그 SNET 은 제안이 풀지 않는다)·판독 행의 읽은
         값(cells — 날짜·달력일로 바꾼 기간은 바꾸기 전 읽은 값, 기간 칸이 비어 날짜에서 센 기간은 None). LLM 이 해석한 칸이
-        있으면 interpreted({id: [칸 이름]})를 더하고, 그 줄도 cells 에 해석한 칸의 값만 싣는다(나머지는 None — read_by 는 그대로)."""
+        있으면 interpreted({id: [칸 이름]})와 interpreted_text({id: {칸 이름: 원본 칸 글(note_value)}} — 검토 칩의 「LLM 해석」)를
+        더하고, 그 줄도 cells 에 해석한 칸의 값만 싣는다(나머지는 None — read_by 는 그대로)."""
         read = [r for r in self.rows if r.read_by == "llm"]
 
         def cell(r: ImportedRow, fields: tuple[str, ...]) -> dict:
@@ -959,7 +960,11 @@ class ImportedRows:
         out = {"read_by": "llm" if read else "file", "method": self.method, "held": [r.id for r in self.rows if r.hold],
                "promised": self.snet, "cells": cells}
         if interpreted := {r.id: list(r.interpreted) for r in self.rows if r.interpreted}:
-            out["interpreted"] = interpreted
+            ids, texts = {r.line: r.id for r in self.rows}, {}
+            for c in self.solved:
+                if c.field in interpreted.get(ids.get(c.line, ""), ()):
+                    texts.setdefault(ids[c.line], {})[c.field] = note_value(c.text)
+            out |= {"interpreted": interpreted, "interpreted_text": texts}
         return out
 
     def source_notes(self) -> list[dict]:

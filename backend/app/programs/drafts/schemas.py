@@ -9,11 +9,13 @@ DraftStatus = Literal["open", "waiting", "saved"]  # 검토 가능 · 승인 대
 
 
 class ReadOut(BaseModel):
-    """판독 값(사진·PDF 에서 읽었거나 눈금 머리글 기준으로 정한 것, 검토 칸 import.cells). 날짜에서 센 기간은 None."""
+    """판독 값(사진·PDF 에서 읽었거나 눈금 머리글 기준으로 정한 것, 검토 칸 import.cells). 날짜에서 센 기간은 None.
+    표 파일에서 LLM 이 해석한 칸이면 interpreted 에 {칸 이름: 원본 칸 글}(검토 칸 import.interpreted_text) — 아니면 None."""
 
     od: int | None
     start: date | None
     finish: date | None
+    interpreted: dict[str, str] | None = None
 
 
 class RowOut(BaseModel):

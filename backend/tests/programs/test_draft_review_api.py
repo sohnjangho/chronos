@@ -450,10 +450,21 @@ def test_read_values_ride_on_rows(client, session, admin):
     cells = {"A": {"od": 5, "start": "2027-03-02", "finish": "2027-03-08"}}
     meta = {"read_by": "llm", "method": "photo", "held": ["B"], "promised": False, "cells": cells}
     body = client.get(url(imported(session, meta=meta)), headers=admin).json()
-    assert rows(body)["A"]["read"] == {"od": 5, "start": "2027-03-02", "finish": "2027-03-08"}
+    # 까닭: 최종 검토 M2 — read 에 interpreted 칸이 더해졌다(사진·PDF 판독 값은 None)
+    assert rows(body)["A"]["read"] == {"od": 5, "start": "2027-03-02", "finish": "2027-03-08", "interpreted": None}
     assert rows(body)["B"]["read"] is None
     table = client.get(url(imported(session)), headers=admin).json()
     assert all(r["read"] is None for r in table["rows"])
+
+
+def test_interpreted_cells_ride_on_the_read_with_their_cell_text(client, session, admin):
+    """최종 검토 M2: 표 파일의 LLM 해석 칸은 read.interpreted 에 {칸: 원본 칸 글} — 사진·PDF 판독 값은 None(칩을 가른다)."""
+    cells = {"A": {"od": None, "start": None, "finish": "2027-03-06"}, "B": {"od": 3, "start": "2027-03-08", "finish": None}}
+    meta = {"read_by": "file", "method": "표에서 읽음", "held": [], "promised": False, "cells": cells,
+            "interpreted": {"A": ["finish"]}, "interpreted_text": {"A": {"finish": "3/6"}}}
+    body = client.get(url(imported(session, meta=meta)), headers=admin).json()
+    assert rows(body)["A"]["read"] == {"od": None, "start": None, "finish": "2027-03-06", "interpreted": {"finish": "3/6"}}
+    assert rows(body)["B"]["read"]["interpreted"] is None
 
 
 def test_generated_and_old_drafts_have_no_proposals(client, session, admin):

@@ -28,6 +28,7 @@ from app.files.schedule_import import (
     DATA_OPEN,
     ImportedRow,
     ImportedRows,
+    Solved,
     Unread,
     calendar_of,
     convert,
@@ -405,6 +406,17 @@ def test_meta_and_source_notes_carry_the_interpreted_cells(session):
     assert m["cells"]["2"] == {"od": None, "start": "2027-03-04", "finish": "2027-03-10"} and "4" not in m["cells"]
     assert {"label": "LLM 해석", "source": "LLM 해석",
             "value": "날짜·기간 칸 25개(작업 19개)는 LLM 이 해석한 값입니다 — 초안 검토에서 확인하세요"} in settled.source_notes()
+
+
+def test_meta_keeps_the_cell_text_of_each_used_interpretation(session):
+    """최종 검토 M2: 검토 칩이 「LLM 해석」과 원본 칸 글을 보이게 interpreted_text({id: {칸: 원본 칸 글}}) — 알림과 같은 꼴(한 줄·잘라서)."""
+    rows = real_rows(session)
+    m = settle(apply_cells(rows, answers(rows)), CAL).meta()
+    assert m["interpreted_text"]["2"] == {"start": "3/4", "finish": "27.03.10"} and m["interpreted_text"]["1"] == {"finish": "3/6"}
+    assert set(m["interpreted_text"]) == set(m["interpreted"])
+    long = replace(rows, solved=(Solved(rows.rows[0].line, "finish", "3/6\n" + "가" * 40, "2027-03-06"),))
+    assert settle(replace(long, rows=(replace(rows.rows[0], interpreted=("finish",)),)), CAL).meta()["interpreted_text"]["1"] == {
+        "finish": note_value("3/6 " + "가" * 40)}
 
 
 def test_meta_without_interpreted_cells_is_unchanged(session):

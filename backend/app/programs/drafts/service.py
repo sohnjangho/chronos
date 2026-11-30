@@ -134,13 +134,16 @@ def _start_note(cal: WorkCalendar, a: Activity, pin: date | None, start: date | 
 
 
 def _reads(source: dict | None) -> dict[str, ReadOut]:
-    """판독한 초안의 작업별 판독 값(검토 칸 import.cells). 저장된 값이라 읽지 못하는 칸은 뺀다."""
+    """판독한 초안의 작업별 판독 값(검토 칸 import.cells — LLM 이 해석한 칸이면 import.interpreted_text 의 원본 칸 글도).
+    저장된 값이라 읽지 못하는 칸은 뺀다."""
     cells = source.get("cells") if isinstance(source, dict) else None
+    texts = source.get("interpreted_text") if isinstance(source, dict) else None
+    texts = texts if isinstance(texts, dict) else {}
     out = {}
     for aid, cell in (cells.items() if isinstance(cells, dict) else ()):
         try:
-            out[aid] = ReadOut.model_validate(cell)
-        except ValueError:
+            out[aid] = ReadOut.model_validate({**cell, "interpreted": texts.get(aid)})
+        except (ValueError, TypeError):
             continue
     return out
 
