@@ -202,6 +202,12 @@
 .rp-gap {
   flex: 1;
 }
+/* [PDF 인쇄]·[Word] 는 줄이 바뀌어도 한 덩어리로 붙어 있다 */
+.rp-tb-group {
+  display: inline-flex;
+  flex: none;
+  gap: 6px;
+}
 
 .rp-banner {
   flex: none;

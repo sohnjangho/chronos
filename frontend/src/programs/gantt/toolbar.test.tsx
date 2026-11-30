@@ -268,3 +268,11 @@ test('[내보내기…] opens the export window with the gantt as seen (collapse
     scheduleId: 1, target: 'gantt', format: 'pdf', groupBy: 'wbs', collapsed, columns: ['id', 'name', 'od', 'rd', 'tf'], from: '간트',
   }));
 });
+
+// 고침 1회차: 일정 미리 보기 중에는 창이 저장된 일정을 읽어 화면과 파일이 갈리므로 [내보내기…] 를 끈다.
+test('[내보내기…] is off with a reason during a schedule preview', async () => {
+  await renderGantt();
+  act(() => useSchedulePreview.getState().set({ scheduleId: 1, view: makeView(), moved: [], source: 'conditions' }));
+  expect(tool('내보내기…')).toBeDisabled();
+  expect(tool('내보내기…')).toHaveAttribute('title', '미리 보기 중입니다 — 저장된 일정만 내보낼 수 있습니다');
+});

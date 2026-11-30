@@ -25,6 +25,8 @@ interface ToolbarProps {
   onExport(): void;
   /** 내보내기 창을 연다(지금 보이는 칸을 싣는다). */
   onOpenExport(): void;
+  /** 미리 보기 중이면 [내보내기…] 를 끄는 까닭. */
+  exportOff?: string;
   scheduleId: number;
   /** 고른 작업 행([연락]이 그 행을 연결한다). */
   selected?: Activity;
@@ -89,7 +91,7 @@ export default function Toolbar(p: ToolbarProps) {
         <div className="sch-rib-stack is-stretch">
           {p.progress !== null && <Badge tone="info">{`전체 가중 진척도 ${percent(p.progress)}%`}</Badge>}
           <Button onClick={p.onExport}>CSV 내보내기</Button>
-          <Button onClick={p.onOpenExport}>내보내기…</Button>
+          <Button disabled={!!p.exportOff} title={p.exportOff} onClick={p.onOpenExport}>내보내기…</Button>
         </div>
         <span className="sch-rib-label">진척·내보내기</span>
       </div>

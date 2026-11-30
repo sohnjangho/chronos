@@ -23,19 +23,21 @@ function Toolbar({ c }: { c: ReportsCtl }) {
           <Button onClick={() => void c.handleRegenerate()} disabled={busy !== null}>
             다시 만들기
           </Button>
-          <Button
-            onClick={() => void exportReportFile(scheduleId, activeReport.id, 'html', activeReport.title)}
-            disabled={busy !== null}
-          >
-            PDF 인쇄
-          </Button>
-          <Button
-            variant="primary"
-            onClick={() => void exportReportFile(scheduleId, activeReport.id, 'docx', activeReport.title)}
-            disabled={busy !== null}
-          >
-            Word (.docx)
-          </Button>
+          <span className="rp-tb-group">
+            <Button
+              onClick={() => void exportReportFile(scheduleId, activeReport.id, 'html', activeReport.title)}
+              disabled={busy !== null}
+            >
+              PDF 인쇄
+            </Button>
+            <Button
+              variant="primary"
+              onClick={() => void exportReportFile(scheduleId, activeReport.id, 'docx', activeReport.title)}
+              disabled={busy !== null}
+            >
+              Word (.docx)
+            </Button>
+          </span>
           <Button
             onClick={() => openExport({ scheduleId, target: 'report', format: 'docx', report: activeReport.id, from: '보고서' })}
             disabled={busy !== null}

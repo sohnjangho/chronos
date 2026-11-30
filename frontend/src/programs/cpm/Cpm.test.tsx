@@ -10,9 +10,11 @@ import {
   a, at, bigView, canvas, card, edge, lastBody, mockProgress, mockScenarios, networkSvg, nodeIds, r, renderCpm, schedule, setupCpm, view, writes,
 } from './testKit';
 import { exportParams } from '../../shared/export/open';
+import { useSchedulePreview } from '../../os/schedulePreview';
 
 beforeEach(() => setupCpm());
 afterEach(() => {
+  useSchedulePreview.getState().reset();
   forgetSchedules();
   useUiContext.getState().reset();
   vi.unstubAllGlobals();
@@ -315,4 +317,12 @@ test('[내보내기…] opens the export window for the CPM, next to the kept [P
   expect(button('PNG 내보내기')).toBeVisible();
   await userEvent.click(button('내보내기…'));
   expect(open).toHaveBeenCalledExactlyOnceWith('export', exportParams({ scheduleId: 1, target: 'cpm', format: 'pdf', from: 'CPM' }));
+});
+
+// 고침 1회차: 미리 보기 중 꺼짐.
+test('[내보내기…] is off with a reason during a schedule preview', async () => {
+  await renderCpm();
+  act(() => useSchedulePreview.getState().set({ scheduleId: 1, view: view([a('A', {})], []) as never, moved: [], source: 'conditions' }));
+  expect(button('내보내기…')).toBeDisabled();
+  expect(button('내보내기…')).toHaveAttribute('title', '미리 보기 중입니다 — 저장된 일정만 내보낼 수 있습니다');
 });

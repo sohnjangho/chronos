@@ -355,3 +355,11 @@ test('[내보내기…] opens the export window with the unit being viewed, next
   await userEvent.click(screen.getByRole('button', { name: '내보내기…' }));
   expect(openSpy).toHaveBeenLastCalledWith('export', exportParams({ scheduleId: 1, target: 'progress', format: 'pdf', unit: 'month', from: '공정률' }));
 });
+
+// 고침 1회차: 자료가 없으면([그림 내보내기] 처럼) 꺼진다.
+test('[내보내기…] is off when there is no progress data', async () => {
+  mockProgress({ status: 500, body: { code: 'x', message: '읽지 못했습니다' } });
+  show();
+  expect(await screen.findByRole('button', { name: '내보내기…' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: '그림 내보내기' })).toBeDisabled();
+});

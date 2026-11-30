@@ -8,6 +8,8 @@ import { json } from '../../test-helpers';
 import { cell, editCell, fetchMock, headers, makeView, mockPatch, renderSchedule, row, rowOrNull, schedule, server, setup, toolbar, writes } from './testKit';
 import { DEFAULT_VISIBLE } from '../../shared/schedule/columns';
 import { useWindows } from '../../os/windowStore';
+import { useSchedulePreview } from '../../os/schedulePreview';
+import { act } from '@testing-library/react';
 
 // Task 104: 공용 여러 명에게 보내기 창(Task 103 — 그 창의 시험이 따로 있다)은 가짜로 — 어떤 preset 으로 여는지만 본다.
 vi.mock('../../shared/outreach/BatchSendDialog', () => ({
@@ -23,6 +25,7 @@ beforeEach(() => {
   setup();
 });
 afterEach(() => {
+  useSchedulePreview.getState().reset();
   forgetSchedules();
   vi.unstubAllGlobals();
   useSession.getState().logout();
@@ -327,4 +330,26 @@ test('[내보내기…] opens the export window for the table with the visible c
   const columns = JSON.parse(params.columns) as string[];
   expect(columns.slice(0, 2)).toEqual(['id', 'name']);
   expect(columns).toEqual(DEFAULT_VISIBLE);
+});
+
+// 고침 1회차: 미리 보기 중 꺼짐 · 숨긴 칸은 넘기는 칸에서 빠진다.
+test('[내보내기…] is off with a reason during a schedule preview', async () => {
+  await renderSchedule();
+  act(() => useSchedulePreview.getState().set({ scheduleId: 1, view: makeView(), moved: [], source: 'conditions' }));
+  expect(button('내보내기…')).toBeDisabled();
+  expect(button('내보내기…')).toHaveAttribute('title', '미리 보기 중입니다 — 저장된 일정만 내보낼 수 있습니다');
+});
+
+test('[내보내기…] passes the visible columns without the hidden ones', async () => {
+  const open = vi.fn(() => 'w9');
+  useWindows.setState({ open } as never);
+  await renderSchedule();
+  await userEvent.click(button('열'));
+  const panel = screen.getByRole('dialog', { name: '열' });
+  for (const name of ['가중치(%)', 'RD', 'TF']) await userEvent.click(within(panel).getByRole('checkbox', { name }));
+  await userEvent.keyboard('{Escape}');
+  await userEvent.click(button('내보내기…'));
+  const params = (open.mock.calls.at(-1) as unknown as [string, Record<string, string>])[1];
+  const columns = JSON.parse(params.columns) as string[];
+  expect(columns).toEqual(DEFAULT_VISIBLE.filter((k) => !['weight', 'rd', 'tf'].includes(k)));
 });

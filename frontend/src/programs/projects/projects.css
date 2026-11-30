@@ -47,7 +47,8 @@
 .pj-form .ui-field { min-width: 0; }
 .pj-head { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .pj-head-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; min-width: 0; }
-.pj-head-row .pj-title { min-width: 0; }
+.pj-head-row .pj-title { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pj-head-row .ui-btn { flex: none; }
 .pj-title { margin: 0; font-size: var(--fs-16); line-height: 22px; font-weight: 700; overflow-wrap: anywhere; }
 .pj-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 4px; }
 .pj-chip {

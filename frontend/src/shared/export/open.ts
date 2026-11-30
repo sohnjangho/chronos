@@ -82,6 +82,9 @@ export function readExportParams(p?: Record<string, string>): ExportOpen {
   return Object.fromEntries(Object.entries(all).filter(([, v]) => v !== undefined)) as ExportOpen;
 }
 
+/** 일정 미리 보기 중 [내보내기…] 가 꺼진 까닭(창은 저장된 일정을 읽어 화면과 파일이 갈린다). */
+export const PREVIEW_NO_EXPORT = '미리 보기 중입니다 — 저장된 일정만 내보낼 수 있습니다';
+
 /** 내보내기 창을 연다(이미 열려 있으면 앞으로 가져와 인자를 바꾼다). 창 id. */
 export function openExport(o: ExportOpen): string {
   return useWindows.getState().open('export', exportParams(o));

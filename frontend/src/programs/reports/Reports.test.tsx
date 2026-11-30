@@ -269,3 +269,16 @@ test('[내보내기…] opens the export window with the report being viewed, ne
   await userEvent.click(screen.getByRole('button', { name: '내보내기…' }));
   expect(open).toHaveBeenCalledExactlyOnceWith('export', exportParams({ scheduleId: 1, target: 'report', format: 'docx', report: 101, from: '보고서' }));
 });
+
+// 고침 1회차: 작업 중(busy)에는 [PDF 인쇄]·[Word] 처럼 꺼진다. 같은 묶음 [PDF 인쇄]·[Word] 가 한 덩어리로 붙어 있다.
+test('[내보내기…] is off while busy, and [PDF 인쇄]·[Word] stay in one group', async () => {
+  const real = stubReportsFetch();
+  vi.stubGlobal('fetch', (u: RequestInfo | URL, i?: RequestInit) => (String(u).endsWith('/regenerate') ? new Promise(() => {}) : real(u, i)));
+  render(<Reports windowId="w1" params={{ id: '1' }} />);
+  await screen.findByText('실적 공정률 28.1%, SPI 0.92입니다.');
+  expect(screen.getByRole('button', { name: 'PDF 인쇄' }).parentElement).toBe(screen.getByRole('button', { name: 'Word (.docx)' }).parentElement);
+  expect(screen.getByRole('button', { name: 'PDF 인쇄' }).parentElement).toHaveClass('rp-tb-group');
+  const bar = document.querySelector('.rp-toolbar') as HTMLElement;
+  await userEvent.click(within(bar).getByRole('button', { name: '다시 만들기' }));
+  await waitFor(() => expect(within(bar).getByRole('button', { name: '내보내기…' })).toBeDisabled());
+});

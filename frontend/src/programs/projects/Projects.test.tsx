@@ -219,7 +219,7 @@ test('after a save the list is read again so other projects\' same-name marks re
   await waitFor(() => expect(within(nav()).queryAllByText(chip)).toHaveLength(0));
 });
 
-// Task 16: 고른 프로젝트 머리의 [내보내기…] — 간트·엑셀, ① 부터(형식을 못 박지 않는다).
+// Task 16: 고른 프로젝트 머리의 [내보내기…] — 간트·엑셀을 미리 고르되 step 1 로 ① 부터 시작한다.
 test('[내보내기…] in the picked project head opens the export window from step 1', async () => {
   show();
   await rows();

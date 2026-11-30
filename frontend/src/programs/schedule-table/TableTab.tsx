@@ -13,7 +13,8 @@ import { useColWidths, useRowHeight } from '../../shared/schedule/useColWidths';
 import DelayNotice from './DelayNotice';
 import Grid from './Grid';
 import RelationsPanel from './RelationsPanel';
-import { openExport } from '../../shared/export/open';
+import { useSchedulePreview } from '../../os/schedulePreview';
+import { openExport, PREVIEW_NO_EXPORT } from '../../shared/export/open';
 import Toolbar, { DeleteConfirm } from './Toolbar';
 import { useCursor } from './useCursor';
 
@@ -199,6 +200,7 @@ function Foot({ rows, total, editingPreds, canEdit }: { rows: number; total: num
 /** 스케줄 화면: 도구줄 · 표 · 줄 수 · 관계 패널. */
 export default function TableTab() {
   const view = useSchedule((s) => s.view)!;
+  const previewing = useSchedulePreview((s) => !!s.previews[view.id]);
   const selected = useSchedule((s) => s.selected);
   const weightMode = view.weight_mode ?? 'duration';
   const { visible, change, columns } = useVisibleColumns(weightMode === 'manual', view.display?.extra_columns ?? []);
@@ -229,6 +231,7 @@ export default function TableTab() {
         onAdd={add}
         onDelete={() => setAsking(sel?.id ?? null)}
         onExport={() => download(`${view.name} v${view.version}.csv`, toCsv(view, columns, (aid) => texts.get(aid) ?? NO_TEXT))}
+        exportOff={previewing ? PREVIEW_NO_EXPORT : undefined}
         onOpenExport={() => openExport({ scheduleId: view.id, target: 'table', format: 'xlsx', columns: columns.map((c) => c.key), from: '스케줄표' })}
         scheduleId={view.id}
         selected={sel}

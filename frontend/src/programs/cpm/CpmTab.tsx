@@ -8,7 +8,8 @@ import type { Layers } from '../../shared/cpm/cards';
 import CpmSummary from './CpmSummary';
 import CpmToolbar from './CpmToolbar';
 import DetailPanel from './DetailPanel';
-import { openExport } from '../../shared/export/open';
+import { useSchedulePreview } from '../../os/schedulePreview';
+import { openExport, PREVIEW_NO_EXPORT } from '../../shared/export/open';
 import { exportPng } from './exportPng';
 import { edgeKey, layoutNetwork, type ViewMode } from '../../shared/cpm/layout';
 import RelationEditor from './RelationEditor';
@@ -42,6 +43,7 @@ function useFollow(net: Net, showAll: () => void) {
 export default function CpmTab() {
   const view = useSchedule((s) => s.view)!;
   const selected = useSchedule((s) => s.selected);
+  const previewing = useSchedulePreview((s) => !!s.previews[view.id]);
   const select = useSelect();
   const notify = useNotify();
   const [layers, setLayers] = useState<Layers>({ plan: true, actual: true, cpm: true });
@@ -81,6 +83,7 @@ export default function CpmTab() {
       <CpmToolbar
         layers={layers} onLayer={(k) => setLayers((l) => ({ ...l, [k]: !l[k] }))} mode={mode} onMode={setMode} hasSelection={!!selected}
         onFind={find} onAutoLayout={net.autoLayout} onFit={net.fit} wbsGroups={wbsGroups} wbs={wbs} onWbs={setWbs} onPng={png}
+        exportOff={previewing ? PREVIEW_NO_EXPORT : undefined}
         onOpenExport={() => openExport({ scheduleId: view.id, target: 'cpm', format: 'pdf', from: 'CPM' })}
         counts={counts(view)}
       />

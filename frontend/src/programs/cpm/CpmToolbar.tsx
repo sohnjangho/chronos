@@ -73,6 +73,8 @@ export interface CpmToolbarProps {
   onWbs(code: string | null): void;
   onPng(): void;
   onOpenExport(): void;
+  /** 미리 보기 중이면 [내보내기…] 를 끄는 까닭. */
+  exportOff?: string;
   counts: string;
 }
 
@@ -134,7 +136,7 @@ export default function CpmToolbar(p: CpmToolbarProps) {
             {() => <Legend />}
           </Popover>
           <Button onClick={p.onPng}>PNG 내보내기</Button>
-          <Button onClick={p.onOpenExport}>내보내기…</Button>
+          <Button disabled={!!p.exportOff} title={p.exportOff} onClick={p.onOpenExport}>내보내기…</Button>
           <span className="cpm-counts">{p.counts}</span>
         </div>
         <span className="sch-rib-label">범위·내보내기</span>

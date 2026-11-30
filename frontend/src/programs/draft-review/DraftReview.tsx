@@ -2,9 +2,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { useCurrentSchedule } from '../../os/currentSchedule';
 import type { ProgramProps } from '../../os/registry';
 import { useWindows } from '../../os/windowStore';
-import { openExport } from '../../shared/export/open';
 import Badge from '../../shared/ui/Badge';
 import Button from '../../shared/ui/Button';
+import ExportButton from './ExportButton';
 import ProposalStrip from './ProposalStrip';
 import GanttColumn, { Legend } from './ReviewGantt';
 import ReviewList from './ReviewList';
@@ -14,14 +14,12 @@ import { visibleRows } from './rows';
 import { useReview } from './useReview';
 import { useSentCheck } from './useSentCheck';
 import './review.css';
-
 const STATUS_LABEL = { open: '저장 전', waiting: '승인 대기', saved: '저장됨' } as const;
 const FOLD = 3;
 // 대화로 보낸 글의 결과를 기다리는 간격·한도: 저장 요청은 3초마다 1분, 맞춰 달라고 하기는 5초마다 20분(고침은 여러 회차라 오래 걸린다).
 // late 는 결과 없이 멈출 때의 안내 글 — 한도를 넘겼을 때와 그 대화의 턴이 끝났는데 결과가 없을 때 같이 쓴다
 const SAVE_WAIT = { every: 3000, limit: 60000, late: '저장 요청이 접수되지 않았습니다. 대화 창을 확인하고 다시 눌러 주세요.' };
 const FIT_WAIT = { every: 5000, limit: 1200000, late: '새 초안이 만들어지지 않았습니다. 대화 창을 확인해 주세요.' };
-const SAVED_NO_EXPORT = '이미 저장된 초안입니다 — 저장된 일정에서 내보내세요';
 const NO_CHAT = '이 초안을 만든 대화가 없습니다';
 const NOTHING_TO_FIT = '지킬 수 없는 날짜나 남은 위반이 없습니다';
 const IMPORTED_NO_FIT = '파일에서 가져온 초안은 맞춰 달라고 할 수 없습니다 — 파일의 기간을 바꾸지 않습니다';
@@ -148,13 +146,7 @@ function Footer({ data, sent, busy, session, onReset, onFit, onStopFit, onSave }
         </span>
       )}
       <span className="dr-gap" />
-      <Button
-        disabled={data.status === 'saved'}
-        title={data.status === 'saved' ? SAVED_NO_EXPORT : undefined}
-        onClick={() => openExport({ target: 'draft', format: 'pdf', draft: data.draft_id, session: session ?? undefined, from: '초안 검토' })}
-      >
-        내보내기…
-      </Button>
+      <ExportButton data={data} session={session} />
       {data.status === 'open' && sent === 'fit' && <Button onClick={onStopFit}>그만 기다리기</Button>}
       {data.status === 'open' && sent === null && (
         <>
