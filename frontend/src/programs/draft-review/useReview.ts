@@ -4,7 +4,7 @@ import { ApiError } from '../../shared/api';
 import { reviewApi, type Edits, type Review } from './reviewApi';
 
 export const CLOSED = '이미 저장을 요청한 초안입니다.';
-const EMPTY: Edits = { removed: [], start_pins: {}, finish_pins: {} };
+const EMPTY: Edits = { removed: [], start_pins: {}, finish_pins: {}, relations_off: [], activities_on: [] };
 
 const messageOf = (e: unknown) => (e instanceof ApiError ? e.message : '요청을 처리할 수 없습니다.');
 

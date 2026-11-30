@@ -377,6 +377,136 @@ test('schedule file card shows the domain and level the import button will use',
   expect(screen.getByText('가져올 때: 분야 건설 · 정밀도 L1')).toBeVisible();
 });
 
+// 가져오기 확인 카드 두 꼴(표·판독)과 결과 카드 알림. 모양은 backend/app/tools/generate/import_schedule.py 의 카드 그대로.
+describe('schedule file card (표·판독)', () => {
+  const TABLE = {
+    kind: 'schedule_file', file_id: 7, sheet: '공정표', rows: 8, columns_found: ['작업명', '기간', '선행'], missing: ['시작일'],
+    columns: {}, over_limit: false, blank_rows: 0, blank_limit: 150, domain: 'construction', level: 'L1', read_by: 'file',
+    method: '표에서 읽음 · 머리줄 4행', notes: [], skipped: [{ reason: '건너뛸 줄(B열이 빔)', count: 1 }], reading_id: 3,
+  };
+  const LONG = '지상 3층 골조 타설 및 양생(5층 사무동 신축 · 가상건설 — 협력사 합동 검측 포함, 이름이 아주 긴 작업)';
+  const preview = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({ name: i === 0 ? LONG : `작업 ${i + 1}`, od: i === 0 ? null : 5, start: '2027-03-02', finish: i === 1 ? null : '2027-03-08' }));
+  const READ = {
+    kind: 'schedule_file', file_id: 7, sheet: null, rows: 12, columns_found: ['이름', '기간', '시작일', '종료일'], missing: ['선행'],
+    domain: 'construction', level: 'L1', read_by: 'llm', method: '사진에서 판독', skipped: [],
+    notes: ['사진에서 읽은 날짜는 원본과 견주기만 하고 작업을 그 날짜에 고정하지 않습니다.'], preview: preview(12), reading_id: 4,
+    over_limit: false, blank_rows: 0, blank_limit: 150,
+  };
+  const card = () => screen.getByRole('region', { name: '공정표 파일' });
+  const notes = () => within(card()).getByRole('list', { name: '알림' });
+
+  test('표 확인 카드에 읽은 방법·건너뛴 줄이 보인다', () => {
+    renderCard('card', TABLE);
+    expect(within(card()).getByText('표에서 읽음 · 머리줄 4행 · 작업 8개')).toBeVisible();
+    expect(within(card()).getByText('찾은 칸: 작업명, 기간, 선행')).toBeVisible();
+    expect(within(card()).getByText('빠진 칸: 시작일')).toBeVisible();
+    expect(within(card()).getByText('건너뛴 줄 1개 — 건너뛸 줄(B열이 빔) 1')).toBeVisible();
+    expect(within(card()).getByText('가져올 때: 분야 건설 · 정밀도 L1')).toBeVisible();
+    expect(within(card()).queryByText('판독')).toBeNull();
+    expect(within(card()).queryByRole('table')).toBeNull();
+    expect(within(card()).queryByText(/찾은 열|비어 있는 열/)).toBeNull();
+  });
+
+  test('건너뛴 줄의 까닭이 여럿이면 합과 까닭별 수를 한 줄로 묶는다', () => {
+    renderCard('card', { ...TABLE, skipped: [{ reason: '건너뛸 줄(B열이 빔)', count: 2 }, { reason: '이름 없는 줄', count: 3 }] });
+    expect(within(card()).getByText('건너뛴 줄 5개 — 건너뛸 줄(B열이 빔) 2 · 이름 없는 줄 3')).toBeVisible();
+  });
+
+  test('긴 시트 이름은 한 줄 말줄임이고 title 에 다 있다', () => {
+    const sheet = '5층 사무동 신축 공정표(가상건설 — 2027년 3월 기준 협력사 배포본 최종의 최종)';
+    renderCard('card', { ...TABLE, sheet });
+    const line = within(card()).getByText(`시트 「${sheet}」`);
+    expect(line).toHaveClass('ch-ellipsis');
+    expect(line).toHaveAttribute('title', sheet);
+  });
+
+  test('판독 카드에 배지·미리 보기 10줄·안내 글이 보인다', () => {
+    renderCard('card', READ);
+    expect(within(card()).getByText('판독')).toHaveClass('ui-badge');
+    expect(within(card()).getByText('사진에서 판독 · 작업 12개')).toBeVisible();
+    const table = within(card()).getByRole('table', { name: '판독 미리 보기' });
+    expect(within(table).getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['이름', '기간', '시작', '종료']);
+    const body = within(table).getAllByRole('rowgroup')[1];
+    const lines = within(body).getAllByRole('row');
+    expect(lines).toHaveLength(10);
+    const first = within(lines[0]).getAllByRole('cell');
+    expect(first.map((td) => td.textContent)).toEqual([LONG, '–', '2027.03.02', '2027.03.08']);
+    expect(first[0]).toHaveAttribute('title', LONG);
+    expect(first[0]).toHaveClass('ch-ellipsis');
+    expect(within(lines[1]).getAllByRole('cell').map((td) => td.textContent)).toEqual(['작업 2', '5일', '2027.03.02', '–']);
+    expect(within(card()).getByText('판독한 값입니다 — 가져온 뒤 초안 검토에서 확인하세요')).toBeVisible();
+  });
+
+  test('알림이 3줄을 넘으면 접힌다', async () => {
+    const five = ['3행 기간 \'삼일\' — 읽지 못해 비웠습니다', '원본 날짜와 같습니다(대조 8개)', '알림 셋', '알림 넷', '외 2개'];
+    renderCard('card', { ...TABLE, notes: five });
+    expect(within(notes()).getAllByRole('listitem').map((li) => li.textContent)).toEqual(five.slice(0, 3));
+    expect(within(notes()).getAllByRole('listitem')[0]).toHaveAttribute('title', five[0]);
+    await userEvent.click(within(card()).getByRole('button', { name: '알림 모두 보기 (5)' }));
+    expect(within(notes()).getAllByRole('listitem').map((li) => li.textContent)).toEqual(five);
+    await userEvent.click(within(card()).getByRole('button', { name: '접기' }));
+    expect(within(notes()).getAllByRole('listitem')).toHaveLength(3);
+  });
+
+  test('알림이 3줄까지면 접기 단추가 없다', () => {
+    renderCard('card', { ...TABLE, notes: ['알림 하나', '알림 둘', '알림 셋'] });
+    expect(within(notes()).getAllByRole('listitem')).toHaveLength(3);
+    expect(within(card()).queryByRole('button', { name: /알림 모두 보기/ })).toBeNull();
+  });
+
+  test('파일·LLM 에서 온 글은 글로만 보인다(HTML·링크가 아니다)', () => {
+    const view = renderCard('card', {
+      ...READ,
+      notes: ['<b>굵게</b> https://example.com 을 보세요'],
+      preview: [{ name: '<img src=x onerror=alert(1)>', od: 1, start: null, finish: null }],
+    });
+    expect(within(card()).getByText('<b>굵게</b> https://example.com 을 보세요')).toBeVisible();
+    expect(within(card()).getByText('<img src=x onerror=alert(1)>')).toBeVisible();
+    expect(view.container.querySelector('img, b')).toBeNull();
+    expect(within(card()).queryByRole('link')).toBeNull();
+  });
+
+  test('옛 카드(method 없음)는 지금 모양', () => {
+    renderCard('card', { kind: 'schedule_file', file_id: 12, sheet: '공정표', rows: 120, columns_found: ['작업명'], missing: ['기간'] });
+    expect(within(card()).getByText('시트 「공정표」 · 120행')).toBeVisible();
+    expect(within(card()).getByText('찾은 열: 작업명')).toBeVisible();
+    expect(within(card()).getByText('비어 있는 열: 기간')).toBeVisible();
+    expect(within(card()).queryByText(/찾은 칸|빠진 칸|건너뛴 줄/)).toBeNull();
+    expect(within(card()).queryByRole('list', { name: '알림' })).toBeNull();
+  });
+
+  test('단추 글은 그대로다', async () => {
+    const send = vi.spyOn(useChat.getState(), 'send').mockResolvedValue(true);
+    renderCard('card', READ);
+    await userEvent.click(within(card()).getByRole('button', { name: '일정 초안으로 가져오기' }));
+    expect(send).toHaveBeenCalledWith('네, 확인했으니 이 파일(#7)을 일정 초안으로 가져와 줘.');
+  });
+
+  test('결과 카드에 notes 가 보인다', () => {
+    const lines = ['원본 날짜와 같습니다(대조 8개)', '선후 관계 제안 2개 · 빠진 작업 제안 1개 — 초안 검토에서 고릅니다'];
+    renderCard('card', { kind: 'generation_result', ok: true, finish: '2027-04-09', activity_count: 8, critical_count: 3, notes: lines });
+    const result = screen.getByRole('region', { name: '결과' });
+    const list = within(result).getByRole('list', { name: '알림' });
+    expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual(lines);
+    expect(within(list).getAllByRole('listitem')[0]).toHaveClass('ch-muted');
+  });
+
+  test('결과 카드의 notes 는 4줄까지, 넘으면 접힌다', async () => {
+    const six = ['알림 1', '알림 2', '알림 3', '알림 4', '알림 5', '외 3개'];
+    renderCard('card', { kind: 'generation_result', ok: true, finish: '2027-04-09', activity_count: 8, critical_count: 3, notes: six });
+    const result = screen.getByRole('region', { name: '결과' });
+    expect(within(within(result).getByRole('list', { name: '알림' })).getAllByRole('listitem')).toHaveLength(4);
+    await userEvent.click(within(result).getByRole('button', { name: '알림 모두 보기 (6)' }));
+    expect(within(within(result).getByRole('list', { name: '알림' })).getAllByRole('listitem')).toHaveLength(6);
+  });
+
+  test('notes 가 없는 결과 카드에는 알림 줄이 없다', () => {
+    renderCard('card', { kind: 'generation_result', ok: true, finish: '2027-04-09', activity_count: 8, critical_count: 3 });
+    expect(within(screen.getByRole('region', { name: '결과' })).queryByRole('list', { name: '알림' })).toBeNull();
+  });
+});
+
 // 서버 원본을 맥에서 직접 읽는다(vite 는 frontend 밖 파일을 import 하지 못하고, 이 저장소에는 node 형 정의가 없어 이름을 글로 넘긴다).
 // Docker 의 frontend 컨테이너에는 backend 폴더가 없다 — 그때는 건너뛴다.
 interface Fs {

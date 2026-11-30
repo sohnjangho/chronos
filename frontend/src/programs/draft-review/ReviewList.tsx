@@ -13,11 +13,24 @@ const POP_W = 280;
 const POP_H = 165; // 날짜 고르개 높이(FHD 에서 잰 163px, 안내 글 두 줄)
 const MILESTONE_NOTE = '시작·종료 마일스톤은 뺄 수 없습니다';
 const LAST_TASK_NOTE = '작업을 모두 뺄 수는 없습니다';
+const PROPOSED_NOTE = '제안 띠에서 끕니다';
+const PROPOSED_PIN_NOTE = '제안으로 넣은 작업은 제안 띠에서 끕니다'; // 서버(agent/review.py)도 켠 제안 작업의 못 박기를 받지 않는다
 
-/** 상태 칩(차례대로): 뺌 · 시작 고정 · 종료 고정 · 지킬 수 없음 · n일 밀림/당겨짐 · 크리티컬 · 요청한 작업. */
-export function chipsOf(r: Row): { label: string; tone: Tone }[] {
+type Chip = { label: string; tone: Tone; title?: string };
+
+/** 판독 칩의 title: 읽은 값(없는 값은 「없음」). */
+function readTitle(read: NonNullable<Row['read']>) {
+  const od = read.od === null ? '없음' : `${read.od}일`;
+  const day = (iso: string | null) => (iso ? shortDate(iso) : '없음');
+  return `판독한 값(사진·PDF 에서 읽었거나 눈금 머리글 기준) — 기간 ${od} · 시작 ${day(read.start)} · 종료 ${day(read.finish)}`;
+}
+
+/** 상태 칩(차례대로): 뺌 · 제안/판독 · 시작 고정 · 종료 고정 · 지킬 수 없음 · n일 밀림/당겨짐 · 크리티컬 · 요청한 작업. */
+export function chipsOf(r: Row): Chip[] {
   if (r.removed) return [{ label: '뺌', tone: 'neutral' }];
-  const out: { label: string; tone: Tone }[] = [];
+  const out: Chip[] = [];
+  if (r.proposed) out.push({ label: '제안', tone: 'info' });
+  if (r.read) out.push({ label: '판독', tone: 'warning', title: readTitle(r.read) });
   if (r.start_pin !== null) out.push({ label: '시작 고정', tone: 'info' });
   if (r.finish_pin !== null) out.push({ label: '종료 고정', tone: 'info' });
   if (r.start_late !== null || r.finish_late !== null) out.push({ label: '지킬 수 없음', tone: 'danger' });
@@ -34,11 +47,17 @@ function Chips({ row }: { row: Row }) {
   const rest = chips.length - 2;
   return (
     <span className="dr-chips" title={chips.map((c) => c.label).join(' · ') || undefined}>
-      {chips.slice(0, 2).map((c) => (
-        <Badge key={c.label} tone={c.tone} className="dr-chip">
-          {c.label}
-        </Badge>
-      ))}
+      {chips.slice(0, 2).map((c) =>
+        c.title ? (
+          <span key={c.label} className="dr-chip" title={c.title}>
+            <Badge tone={c.tone}>{c.label}</Badge>
+          </span>
+        ) : (
+          <Badge key={c.label} tone={c.tone} className="dr-chip">
+            {c.label}
+          </Badge>
+        ),
+      )}
       {rest > 0 && <span className="dr-more">{`+${rest}`}</span>}
     </span>
   );
@@ -61,13 +80,14 @@ function DateCell({ row, side, readOnly, onDate }: Omit<RowProps, 'onToggle'> & 
   const pin = side === 'start' ? row.start_pin : row.finish_pin;
   const late = side === 'start' ? row.start_late : row.finish_late;
   const cls = ['dr-date', pin !== null && 'is-pinned', late !== null && 'is-bad', row.removed && 'is-removed'].filter(Boolean).join(' ');
+  const title = row.proposed ? PROPOSED_PIN_NOTE : dateTitle(pin, late, side === 'start' ? row.start_note : null, readOnly);
   return (
     <button
       type="button"
       className={cls}
       aria-label={`${row.name} ${side === 'start' ? '시작' : '종료'}`}
-      title={dateTitle(pin, late, side === 'start' ? row.start_note : null, readOnly)}
-      disabled={readOnly || row.removed}
+      title={title}
+      disabled={readOnly || row.removed || row.proposed}
       onClick={(e) => onDate(e, row, side)}
     >
       {shortDate(value)}
@@ -76,11 +96,11 @@ function DateCell({ row, side, readOnly, onDate }: Omit<RowProps, 'onToggle'> & 
 }
 
 function ActivityRow({ row, readOnly, onToggle, onDate }: RowProps) {
-  const reason = row.removable ? undefined : row.kind === 'task' ? LAST_TASK_NOTE : MILESTONE_NOTE;
+  const reason = row.proposed ? PROPOSED_NOTE : row.removable ? undefined : row.kind === 'task' ? LAST_TASK_NOTE : MILESTONE_NOTE;
   return (
     <div role="listitem" data-id={row.id} className={`dr-row${row.removed ? ' is-removed' : ''}`} style={{ height: ROW_H }}>
       <label className="dr-check" title={reason}>
-        <input type="checkbox" aria-label={row.name} checked={!row.removed} disabled={readOnly || !row.removable} onChange={() => onToggle(row)} />
+        <input type="checkbox" aria-label={row.name} checked={!row.removed} disabled={readOnly || !row.removable || row.proposed} onChange={() => onToggle(row)} />
       </label>
       <span className="dr-name" title={row.name}>
         {row.name}

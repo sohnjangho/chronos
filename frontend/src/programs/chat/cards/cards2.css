@@ -36,3 +36,11 @@
 .ch-option .ch-actions { justify-content: flex-end; }
 
 .ch-rule { min-width: 0; }
+
+/* 가져오기 확인 카드의 판독 미리 보기: 칸 폭이 고정(table-layout: fixed)이라 카드 밖으로 넘지 않고, 칸 글은 한 줄 말줄임(.ch-ellipsis). */
+.ch-preview { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: var(--fs-12); font-variant-numeric: tabular-nums; }
+.ch-preview th,
+.ch-preview td { padding: 3px 6px; border-bottom: 1px solid var(--border); text-align: left; }
+.ch-preview th { background: var(--bg-panel-alt); color: var(--fg-muted); font-weight: 500; }
+.ch-preview .is-od { width: 44px; }
+.ch-preview .is-day { width: 80px; }

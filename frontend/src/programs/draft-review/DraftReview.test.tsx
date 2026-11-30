@@ -6,7 +6,7 @@ import { ROW_H } from '../../shared/gantt/Bars';
 import { json } from '../../test-helpers';
 import DraftReview from './DraftReview';
 import manifest from './index';
-import { fetchMock, gets, openSpy, puts, replyToPut, REVIEW, setup } from './testKit';
+import { fetchMock, gets, importedReview, NO_EDITS, openSpy, puts, replyToPut, REVIEW, setup } from './testKit';
 
 const PARAMS = { id: '7', session: '3' };
 
@@ -43,7 +43,7 @@ describe('지시서 시험', () => {
     setup();
     await renderReview();
     await userEvent.click(box('실증특례 심의'));
-    await waitFor(() => expect(puts()).toEqual([{ removed: ['A2', 'A3'], start_pins: { A3: '2027-03-15' }, finish_pins: {} }]));
+    await waitFor(() => expect(puts()).toEqual([{ removed: ['A2', 'A3'], start_pins: { A3: '2027-03-15' }, finish_pins: {}, relations_off: [], activities_on: [] }]));
   });
 
   test('뺀 줄의 체크를 켜면 되돌리고, 마일스톤은 뺄 수 없다', async () => {
@@ -52,7 +52,7 @@ describe('지시서 시험', () => {
     expect(box('과제 착수')).toBeDisabled();
     expect(box('과제 착수').closest('label')).toHaveAttribute('title', '시작·종료 마일스톤은 뺄 수 없습니다');
     await userEvent.click(box(REVIEW.rows[2].name));
-    await waitFor(() => expect(puts()).toEqual([{ removed: [], start_pins: { A3: '2027-03-15' }, finish_pins: {} }]));
+    await waitFor(() => expect(puts()).toEqual([{ removed: [], start_pins: { A3: '2027-03-15' }, finish_pins: {}, relations_off: [], activities_on: [] }]));
   });
 
   test('남은 작업이 하나뿐이면 체크가 꺼지고 까닭이 보인다', async () => {
@@ -70,7 +70,7 @@ describe('지시서 시험', () => {
     expect(within(pop).queryByRole('button', { name: '풀기' })).toBeNull();
     fireEvent.change(within(pop).getByLabelText('날짜'), { target: { value: '2027-02-01' } });
     await userEvent.click(within(pop).getByRole('button', { name: '못 박기' }));
-    await waitFor(() => expect(puts()).toEqual([{ removed: ['A2'], start_pins: { A3: '2027-03-15', A1: '2027-02-01' }, finish_pins: {} }]));
+    await waitFor(() => expect(puts()).toEqual([{ removed: ['A2'], start_pins: { A3: '2027-03-15', A1: '2027-02-01' }, finish_pins: {}, relations_off: [], activities_on: [] }]));
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
@@ -82,7 +82,7 @@ describe('지시서 시험', () => {
     expect(within(pop).getByLabelText('날짜')).toHaveValue('2028-01-14');
     expect(within(pop).getByLabelText('날짜')).toHaveAttribute('id', 'dr-pin-date');
     await userEvent.click(within(pop).getByRole('button', { name: '풀기' }));
-    await waitFor(() => expect(puts()).toEqual([{ removed: ['A2'], start_pins: { A3: '2027-03-15' }, finish_pins: { A4: null } }]));
+    await waitFor(() => expect(puts()).toEqual([{ removed: ['A2'], start_pins: { A3: '2027-03-15' }, finish_pins: { A4: null }, relations_off: [], activities_on: [] }]));
   });
 
   test('요청한 작업은 확인 띠를 거쳐야 빠진다', async () => {
@@ -97,7 +97,7 @@ describe('지시서 시험', () => {
     expect(puts()).toEqual([]);
     await userEvent.click(box('스택 설계'));
     await userEvent.click(within(screen.getByRole('group', { name: '빼기 확인' })).getByRole('button', { name: '빼기' }));
-    await waitFor(() => expect(puts()).toEqual([{ removed: ['A2', 'A1'], start_pins: { A3: '2027-03-15' }, finish_pins: {} }]));
+    await waitFor(() => expect(puts()).toEqual([{ removed: ['A2', 'A1'], start_pins: { A3: '2027-03-15' }, finish_pins: {}, relations_off: [], activities_on: [] }]));
   });
 
   test('고친 것만 을 켜면 바뀐 줄만 남는다', async () => {
@@ -641,12 +641,12 @@ describe('그 밖', () => {
     expect(puts()).toEqual([]);
     await userEvent.click(screen.getByRole('button', { name: '처음 초안으로 되돌리기' }));
     await userEvent.click(within(screen.getByRole('group', { name: '되돌리기 확인' })).getByRole('button', { name: '되돌리기' }));
-    await waitFor(() => expect(puts()).toEqual([{ removed: [], start_pins: {}, finish_pins: {} }]));
+    await waitFor(() => expect(puts()).toEqual([{ removed: [], start_pins: {}, finish_pins: {}, relations_off: [], activities_on: [] }]));
     expect(screen.queryByRole('group', { name: '되돌리기 확인' })).toBeNull();
   });
 
   test('고친 것이 없으면 [처음 초안으로 되돌리기]가 꺼져 있어 묻지도 않는다', async () => {
-    setup({ edits: { removed: [], start_pins: {}, finish_pins: {} } });
+    setup({ edits: NO_EDITS });
     await renderReview();
     expect(screen.getByRole('button', { name: '처음 초안으로 되돌리기' })).toBeDisabled();
     expect(screen.queryByRole('group', { name: '되돌리기 확인' })).toBeNull();
@@ -816,5 +816,84 @@ describe('날짜 고르개 자리', () => {
     await userEvent.click(screen.getByRole('button', { name: '스택 설계 시작' }));
     expect(popTop()).toBeGreaterThanOrEqual(0);
     expect(popTop() + POP_MIN_H).toBeLessThanOrEqual(240);
+  });
+});
+
+describe('가져온 초안: 판독·제안 칩 · 맞춤 끔', () => {
+  const rowOf = (id: string) => within(list()).getAllByRole('listitem').find((li) => li.getAttribute('data-id') === id)!;
+  const READ_TITLE = '판독한 값(사진·PDF 에서 읽었거나 눈금 머리글 기준) — ';
+
+  test('판독 줄에 「판독」 칩과 읽은 값 title', async () => {
+    setup(importedReview);
+    await renderReview();
+    expect(within(rowOf('A1')).getByText('판독').closest('[title]')).toHaveAttribute('title', `${READ_TITLE}기간 5일 · 시작 27.3.2 · 종료 27.3.8`);
+    expect(within(rowOf('A2')).getByText('판독').closest('[title]')).toHaveAttribute('title', `${READ_TITLE}기간 없음 · 시작 27.3.9 · 종료 없음`);
+    expect(within(rowOf('A3')).queryByText('판독')).toBeNull();
+    expect(within(rowOf('A1')).getByText('크리티컬')).toBeVisible(); // 판독 칩이 다른 칩을 밀어내지 않는다(두 개까지)
+  });
+
+  test('제안으로 넣은 줄은 「제안」 칩이고 빼기 체크가 꺼져 있다', async () => {
+    setup(importedReview);
+    await renderReview();
+    expect(within(rowOf('P1')).getByText('제안')).toBeVisible();
+    expect(box('사용승인 검사')).toBeDisabled();
+    expect(box('사용승인 검사')).toBeChecked();
+    expect(box('사용승인 검사').closest('label')).toHaveAttribute('title', '제안 띠에서 끕니다');
+    expect(screen.getByRole('button', { name: '사용승인 검사 시작' })).toBeDisabled(); // 서버가 켠 제안 작업의 못 박기를 받지 않는다
+    expect(within(rowOf('A3')).queryByText('제안')).toBeNull();
+  });
+
+  test('「고친 것만」에 제안으로 넣은 줄이 남는다', async () => {
+    setup(importedReview);
+    await renderReview();
+    await userEvent.click(screen.getByRole('checkbox', { name: '고친 것만' }));
+    expect(shown()).toEqual(['A4', 'P1']);
+  });
+
+  test('요약의 작업 수는 초안 작업 중 남은 수/초안 작업 수, 켠 제안은 따로', async () => {
+    setup(importedReview);
+    const view = await renderReview();
+    expect(summary()).toHaveTextContent('작업 3/4 + 제안 1');
+    view.unmount();
+    setup();
+    await renderReview();
+    expect(summary()).toHaveTextContent('작업 5/6');
+    expect(summary()).not.toHaveTextContent('제안');
+  });
+
+  test('가져온 초안은 [에이전트에게 맞춰 달라고 하기]가 꺼져 있다', async () => {
+    setup({ ...importedReview, violations: ['준공이 기한보다 3일 늦습니다.'], summary: { ...importedReview.summary, unmet: 1 } });
+    await renderReview();
+    const fit = screen.getByRole('button', { name: '에이전트에게 맞춰 달라고 하기' });
+    expect(fit).toBeDisabled();
+    expect(fit).toHaveAttribute('title', '파일에서 가져온 초안은 맞춰 달라고 할 수 없습니다 — 파일의 기간을 바꾸지 않습니다');
+    expect(screen.getByRole('button', { name: '저장 요청' })).toBeEnabled();
+  });
+
+  test('제안을 고친 것이 있으면 [처음 초안으로 되돌리기]가 켜진다', async () => {
+    for (const edits of [{ ...NO_EDITS, relations_off: ['r2'] }, { ...NO_EDITS, activities_on: ['P1'] }]) {
+      setup({ ...importedReview, edits });
+      const view = await renderReview();
+      expect(screen.getByRole('button', { name: '처음 초안으로 되돌리기' })).toBeEnabled();
+      view.unmount();
+    }
+    setup({ ...importedReview, edits: NO_EDITS });
+    await renderReview();
+    expect(screen.getByRole('button', { name: '처음 초안으로 되돌리기' })).toBeDisabled();
+  });
+
+  test('되돌리기는 제안 칸도 비운다', async () => {
+    setup(importedReview);
+    await renderReview();
+    await userEvent.click(screen.getByRole('button', { name: '처음 초안으로 되돌리기' }));
+    await userEvent.click(within(screen.getByRole('group', { name: '되돌리기 확인' })).getByRole('button', { name: '되돌리기' }));
+    await waitFor(() => expect(puts()).toEqual([NO_EDITS]));
+  });
+
+  test('줄을 빼도 제안 칸은 그대로 보낸다', async () => {
+    setup(importedReview);
+    await renderReview();
+    await userEvent.click(box('창호 설치'));
+    await waitFor(() => expect(puts()).toEqual([{ ...importedReview.edits, removed: ['A4', 'A3'] }]));
   });
 });

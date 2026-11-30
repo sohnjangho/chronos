@@ -8,7 +8,10 @@ import Button from '../../../shared/ui/Button';
 import { useChat } from '../chatStore';
 import { dotDate } from '../labels';
 import { asList, asNum, asObj, asText, Card, type CardCtx, type CardProps } from './Card';
+import { NoteLines } from './ScheduleFileCard';
 import './cards2.css';
+
+const NOTES_SHOWN = 4; // 결과 카드 알림(가져오기의 원본 대조·읽으며 비운 칸·제안 수) 줄 수 — 넘으면 접는다
 
 /** 가정을 받친 근거 번호(evidence_id) — 대화 글의 "[근거 n]" 과 근거 카드의 번호와 같다. */
 function Cites({ ids }: { ids: unknown }) {
@@ -93,7 +96,7 @@ function DraftActions({ review, ctx, name, answering }: { review: Review; ctx: C
 
 /**
  * 생성 결과 카드(generate.run 의 generation_result): 준공·액티비티·크리티컬·가정(받친 근거 번호)·남은 위반·점검하지 않은 조건.
- * 자동 점검 안 된 조건은 따로 세고 통과라고 쓰지 않는다.
+ * 자동 점검 안 된 조건은 따로 세고 통과라고 쓰지 않는다. 가져오기의 알림(notes)은 요약 아래 흐린 줄로(NOTES_SHOWN 줄까지).
  */
 export default function ResultCard({ data, ctx }: CardProps) {
   const ok = data.ok === true;
@@ -131,6 +134,7 @@ export default function ResultCard({ data, ctx }: CardProps) {
         {invalid > 0 && <li>형식이 틀린 조건 {invalid}개</li>}
         {conflict.length > 0 && <li className="ch-wrap">서로 맞지 않는 조건: {conflict.join(', ')}</li>}
       </ul>
+      <NoteLines notes={asList(data.notes).map(asText).filter(Boolean)} limit={NOTES_SHOWN} />
       {violations.length > 0 && (
         <ul className="ch-plain ch-violations">
           {violations.map((m, i) => (

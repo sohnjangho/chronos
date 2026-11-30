@@ -6,6 +6,7 @@ import Badge from '../../shared/ui/Badge';
 import Button from '../../shared/ui/Button';
 import GanttColumn, { Legend } from './ReviewGantt';
 import ReviewList from './ReviewList';
+import SummaryBand from './SummaryBand';
 import { fitText, saveText, type Review, type Row } from './reviewApi';
 import { visibleRows } from './rows';
 import { useReview } from './useReview';
@@ -20,26 +21,9 @@ const SAVE_WAIT = { every: 3000, limit: 60000, late: '저장 요청이 접수되
 const FIT_WAIT = { every: 5000, limit: 1200000, late: '새 초안이 만들어지지 않았습니다. 대화 창을 확인해 주세요.' };
 const NO_CHAT = '이 초안을 만든 대화가 없습니다';
 const NOTHING_TO_FIT = '지킬 수 없는 날짜나 남은 위반이 없습니다';
+const IMPORTED_NO_FIT = '파일에서 가져온 초안은 맞춰 달라고 할 수 없습니다 — 파일의 기간을 바꾸지 않습니다';
 
 const positiveId = (v: string | undefined) => (v && /^[1-9]\d*$/.test(v) ? Number(v) : null);
-
-/** 요약 띠: 완료 예정(전 → 후) · 작업 수 · 못 박은 날짜 · 지킬 수 없는 날짜 · 크리티컬. */
-function SummaryBand({ data }: { data: Review }) {
-  const s = data.summary;
-  const shift = s.finish_shift === 0 ? '' : ` (${Math.abs(s.finish_shift)}일 ${s.finish_shift < 0 ? '당겨짐' : '밀림'})`;
-  return (
-    <div className="dr-sum" role="group" aria-label="요약">
-      <span>
-        완료 예정 {s.base_finish !== s.finish && <s className="dr-old">{s.base_finish}</s>} <b>{s.finish}</b>
-        {shift}
-      </span>
-      <span>{`작업 ${s.count}/${s.base_count}`}</span>
-      <span>{`못 박은 날짜 ${s.pinned}`}</span>
-      <span className={s.unmet ? 'is-danger' : undefined}>{`지킬 수 없는 날짜 ${s.unmet}`}</span>
-      <span>{`크리티컬 ${s.critical}`}</span>
-    </div>
-  );
-}
 
 /** 아래 띠: 서버 오류 글 + 위반·고친 내용을 묶어 보이고, 모두 합쳐 3줄을 넘으면 접는다. */
 function NotesBand({ data, error }: { data: Review; error: string | null }) {
@@ -141,17 +125,17 @@ const footNote = (status: Review['status'], sent: FootProps['sent']) => {
 
 /**
  * 바닥: 왼쪽 간트 범례 · open 이면 [처음 초안으로 되돌리기]·[에이전트에게 맞춰 달라고 하기]·[저장 요청], 아니면
- * 「승인함에서 보기」/「간트차트 열기」만. 맞춰 달라고 하기는 지킬 수 없는 날짜나 남은 위반이 있을 때만 켜진다.
- * [처음 초안으로 되돌리기]는 고친 것이 있을 때만 켜지고, 누르면 확인 띠에서 한 번 묻는다(onReset).
+ * 「승인함에서 보기」/「간트차트 열기」만. 맞춰 달라고 하기는 지킬 수 없는 날짜나 남은 위반이 있을 때만 켜진다(가져온 초안은 늘 꺼짐).
+ * [처음 초안으로 되돌리기]는 고친 것(제안 칸 포함)이 있을 때만 켜지고, 누르면 확인 띠에서 한 번 묻는다(onReset).
  * 맞추는 중에는 [그만 기다리기]만 — 에이전트가 초안을 만들지 못해도 창이 한도까지 잠기지 않게.
  */
 function Footer({ data, sent, busy, session, onReset, onFit, onStopFit, onSave }: FootProps) {
   const e = data.edits;
-  const untouched = !e.removed.length && !Object.keys(e.start_pins).length && !Object.keys(e.finish_pins).length;
+  const untouched = ![e.removed, Object.keys(e.start_pins), Object.keys(e.finish_pins), e.relations_off, e.activities_on].some((l) => l.length);
   const sid = data.schedule_id;
   const note = footNote(data.status, sent);
   const noChat = session === null ? NO_CHAT : undefined;
-  const noFit = noChat ?? (data.summary.unmet > 0 || data.violations.length > 0 ? undefined : NOTHING_TO_FIT);
+  const noFit = data.imported ? IMPORTED_NO_FIT : (noChat ?? (data.summary.unmet > 0 || data.violations.length > 0 ? undefined : NOTHING_TO_FIT));
   return (
     <div className="dr-foot">
       <Legend />

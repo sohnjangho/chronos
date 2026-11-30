@@ -3,8 +3,8 @@ import type { Review, Row } from './reviewApi';
 
 export type VisibleRow = { type: 'group'; code: string; name: string; count: number } | { type: 'activity'; row: Row };
 
-/** 고친 것: 뺐거나, 못 박혔거나(초안 것 포함), 종료가 밀리거나 당겨졌다. */
-export const isChanged = (r: Row) => r.removed || r.start_pin !== null || r.finish_pin !== null || r.shift !== 0;
+/** 고친 것: 뺐거나, 못 박혔거나(초안 것 포함), 종료가 밀리거나 당겨졌거나, 제안을 켜서 넣었다. */
+export const isChanged = (r: Row) => r.removed || r.proposed || r.start_pin !== null || r.finish_pin !== null || r.shift !== 0;
 
 /**
  * WBS 차례대로 묶음 줄과 그 아래 액티비티 줄. 찾기(이름·id, 대소문자 무시)와 「고친 것만」을 거친 줄만,
