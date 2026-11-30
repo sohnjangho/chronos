@@ -1060,17 +1060,19 @@ def _only_text(table: Table, cells: list[str], p: Plan) -> str | None:
 
 
 def _groups(table: Table, p: Plan, rows: list[tuple[int, dict[str, str]]], notes: list[str]):
-    """묶음 제목 줄을 가린다 → (작업 줄, 줄 번호 → WBS 코드 G{k}, 코드 → 제목, 건너뛴 줄에서 올린 줄 번호). WBS 열이
-    없을 때만. 색칠된 줄은 언제나 작업(눈금 날짜를 못 읽었어도).
+    """묶음 제목 줄을 가린다 → (작업 줄, 줄 번호 → WBS 코드 G{k}, 코드 → 제목, 건너뛴 줄에서 올린 줄 번호, 제목도 작업도
+    아닌 줄 번호). WBS 열이 없을 때만. 색칠된 줄은 언제나 작업(눈금 날짜를 못 읽었어도).
     - layout.group_rows 이고 기간·시작·종료 열 가운데 하나가 대응됐거나 눈금 길이면: 기간·선행·시작·종료 칸이 빈 줄 가운데
-      이름이 있는 줄(제목 = 이름), 이름이 비었어도 글 칸이 하나뿐이고 그 칸이 기간·선행·시작·종료 열이 아닌 줄(번호 열·
-      병합 칸에 적힌 제목). 그러면 작업이 0개가 되는 표는 가리지 않고 notes 에 알린다.
+      이름이 있는 줄(제목 = 이름), 이름이 비었어도 글 칸이 하나뿐이고 그 칸이 기간·선행·시작·종료 열이 아니며 뒤에 작업
+      줄이 있는 줄(번호 열·병합 칸에 적힌 제목 — 뒤에 작업이 없는 표 끝 주석은 제목도 작업도 아니다). 그러면 작업이 0개가
+      되는 표는 가리지 않고 notes 에 알린다.
     - group_rows 와 무관하게: skip_if_blank_col 로 건너뛴 줄 가운데 글 칸이 하나뿐이고 그 칸이 기간·선행·시작·종료 열이
       아니며 뒤에 작업 줄이 있는 줄(양식이 묶음 줄을 못 본 표의 안전망).
     작업 줄과 제목 줄을 파일 줄 번호 차례로 섞어 G{k} 를 매긴다. 제목으로 본 줄 번호는 notes 에 남긴다(앞 GROUP_LINES 개)."""
     if table.index(p.wbs_col) is not None:
-        return rows, {}, {}, set()
+        return rows, {}, {}, set(), set()
     found: dict[int, str] = {}  # 줄 번호 → 제목
+    unnamed: set[int] = set()  # 이름 칸이 빈 제목 줄 — 뒤에 작업이 없으면 제목에서 뺀다
     tasks = rows
     dated = any(table.index(getattr(p, c)) is not None for c in ("duration_col", "start_col", "finish_col"))
     if table.layout.group_rows and (dated or table.spans is not None):
@@ -1081,12 +1083,17 @@ def _groups(table: Table, p: Plan, rows: list[tuple[int, dict[str, str]]], notes
                 title = got["name_col"][:GROUP_NAME] if got["name_col"] else _only_text(table, raw.get(n, []), p)
             if title:
                 found[n] = title
+                if not got["name_col"]:
+                    unnamed.add(n)
             else:
                 tasks.append((n, got))
         if not tasks:
             notes.append(NO_GROUPS)
-            return rows, {}, {}, set()
+            return rows, {}, {}, set(), set()
     last, lifted = max((n for n, _ in tasks), default=0), set()
+    trailing = {n for n in unnamed if n > last}
+    for n in trailing:
+        del found[n]
     for n, cells in table.skipped_rows:
         if n < last and (title := _only_text(table, cells, p)):
             found[n] = title
@@ -1102,7 +1109,7 @@ def _groups(table: Table, p: Plan, rows: list[tuple[int, dict[str, str]]], notes
         lines = [str(n) for n in sorted(found)]
         more = f" … 외 {len(lines) - GROUP_LINES}줄" if len(lines) > GROUP_LINES else ""
         notes.append(f"묶음 제목으로 본 줄: {', '.join(lines[:GROUP_LINES])}{more}")
-    return tasks, codes, titles, lifted
+    return tasks, codes, titles, lifted, trailing
 
 
 def _first_text(cells: list[str]) -> str | None:
@@ -1130,10 +1137,12 @@ def convert(table: Table, p: Plan) -> ImportedRows:
         raise ImportProblem("작업 이름 열을 찾지 못해 가져올 수 없습니다.")
     rows = _cells(table, p)
     kept = {n for n, _ in rows}
-    dropped = [cells for n, cells in table.rows if n not in kept]
     notes = list(table.notes)
-    rows, groups, titles, lifted = _groups(table, p, rows, notes)
+    rows, groups, titles, lifted, trailing = _groups(table, p, rows, notes)
+    # 이름·ID 가 없는 줄 + 이름 칸이 빈 표 끝 줄(뒤에 작업이 없어 묶음 제목으로 보지 않은 주석)
+    dropped = [cells for n, cells in table.rows if n not in kept or n in trailing]
     left = [cells for n, cells in table.skipped_rows if n not in lifted]  # 건너뛴 줄 가운데 묶음 제목으로 올리지 않은 줄
+    # table.skipped 의 까닭은 table_from 의 「{열}열이 빈 줄」 하나뿐이다(수 = len(skipped_rows)) — 그래서 그대로 뺀다
     examples = {reason: left for reason, _ in table.skipped}
     skipped = [(reason, count - len(lifted)) for reason, count in table.skipped if count > len(lifted)]
     if dropped:
@@ -1142,8 +1151,10 @@ def convert(table: Table, p: Plan) -> ImportedRows:
     if titles:
         skipped.append((GROUP_SKIP, len(titles)))
         examples[GROUP_SKIP] = [[t] for t in titles.values()]
-    skip_texts = tuple((reason, tuple([t for c in examples.get(reason, []) if (t := _first_text(c))][:SKIP_EXAMPLES]))
-                       for reason, _ in skipped)
+    skip_texts = []
+    for reason, _ in skipped:
+        texts = [t for cells in examples.get(reason, []) if (t := _first_text(cells))]
+        skip_texts.append((reason, tuple(texts[:SKIP_EXAMPLES])))
     if not rows or len(rows) > MAX_ACTIVITIES:
         raise ImportProblem(TOO_MANY_ROWS.format(len(rows)) if rows else "가져올 행이 없습니다.")
     has = {c: table.index(getattr(p, c)) is not None for c in COLUMNS}
@@ -1176,7 +1187,7 @@ def convert(table: Table, p: Plan) -> ImportedRows:
     return ImportedRows(table.title, tuple(out), _wbs_nodes([r.wbs for r in out], table.title, titles),
                         p.start_constraint, p.finish_constraint, notes=tuple(notes), skipped=tuple(skipped),
                         duration_unit=layout.duration_unit, span_unit=table.span_unit, method=method_of(table),
-                        duration_basis=layout.duration_basis, skip_texts=skip_texts)
+                        duration_basis=layout.duration_basis, skip_texts=tuple(skip_texts))
 
 
 def calendar_of(domain: str) -> CalendarSpec:

@@ -15,6 +15,7 @@ from openpyxl.styles import PatternFill
 from app.core.model import Activity, CalendarSpec, Relation, Schedule
 from app.files.schedule_import import (
     GROUP_SKIP,
+    NO_NAME_SKIP,
     ROW_LIMIT,
     ImportProblem,
     Layout,
@@ -492,9 +493,33 @@ def test_skipped_line_whose_only_cell_is_a_date_column_is_not_a_title(session, a
 
 
 def test_title_in_the_number_column_is_a_group_when_group_rows_is_true(session):
-    """(나) — 양식이 묶음 줄을 보았으면 이름 칸이 빈 줄이라도 번호 열에 적힌 한 칸이 제목이다."""
+    """(나) — 양식이 묶음 줄을 보았으면 이름 칸이 빈 줄이라도 번호 열에 적힌 한 칸이 제목이다. 뒤에 작업이 없는 끝의
+    주석 줄(39행 「※ 기간은 달력일…」)은 제목이 아니라 건너뛴 줄."""
     rows = real_rows(session, REAL_LAYOUT.model_copy(update={"skip_if_blank_col": None, "group_rows": True}))
-    assert len(rows.rows) == 25 and [n["name"] for n in rows.wbs][:5] == truth("real_form")["groups"]
+    assert len(rows.rows) == 25 and [n["name"] for n in rows.wbs] == truth("real_form")["groups"]
+    assert dict(rows.skipped) == {NO_NAME_SKIP: 1, GROUP_SKIP: 5}
+    texts = dict(rows.skip_texts)
+    assert texts[GROUP_SKIP] == ("1. 가설 및 토공사", "2. 기초 및 골조공사", "3. 마감공사")
+    assert len(texts[NO_NAME_SKIP]) == 1 and texts[NO_NAME_SKIP][0].startswith("※ 기간은 달력일")
+    assert "묶음 제목으로 본 줄: 7, 14, 22, 30, 34" in rows.notes
+
+
+def test_skip_reason_disappears_when_every_skipped_line_is_a_title(session, admin_user):
+    table = skip_b(session, admin_user, "ID,작업,기간\n가설,,\nA,울타리,5\n골조,,\nB,터파기,3\n")
+    rows = convert(table, Plan(id_col="ID", name_col="작업", duration_col="기간"))
+    assert [r.wbs for r in rows.rows] == ["G1", "G2"] and rows.skipped == ((GROUP_SKIP, 2),)
+    assert rows.skip_texts == ((GROUP_SKIP, ("가설", "골조")),)
+
+
+def test_name_titles_and_skipped_titles_are_numbered_in_line_order(session, admin_user):
+    """(가)와 (다)가 한 표에: 2·6행은 건너뛴 줄에서, 4행은 이름 칸의 제목 — 줄 차례로 G1·G2·G3."""
+    text = "ID,작업,기간\n토목,,\nA,울타리,5\n,골조,\nB,터파기,3\n마감,,\nC,도장,2\n"
+    table = table_from(read_grid(session, put(session, admin_user, text.encode(), "공정.csv", "table"), None),
+                       Layout(skip_if_blank_col="B", group_rows=True))
+    rows = convert(table, Plan(id_col="ID", name_col="작업", duration_col="기간"))
+    assert [(r.id, r.wbs) for r in rows.rows] == [("A", "G1"), ("B", "G2"), ("C", "G3")]
+    assert [n["name"] for n in rows.wbs] == ["토목", "골조", "마감"] and rows.skipped == ((GROUP_SKIP, 3),)
+    assert "묶음 제목으로 본 줄: 2, 4, 6" in rows.notes
 
 
 def test_two_row_header_groups_are_unchanged(session, admin_user):
