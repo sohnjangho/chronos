@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  MAX_PAGES, MM, PAGE_FOOT, PAGE_HEAD, PX_PER_DAY, moveDateCut, moveRowCut, pageBox, planGantt, rowBands, tiles, timeBands,
-  type Band, type GanttPages, type PageBox, type Span,
+  MAX_PAGES, PX_PER_DAY, STOP_TEXT, moveDateCut, moveRowCut, pageBox, planGantt, rowBands, tiles, timeBands,
+  type Band, type Cannot, type GanttPages, type PageBox, type Span,
 } from './paginate';
 
 // ── 시험 도우미 ──
@@ -62,21 +62,42 @@ const RANGES: [string, Span][] = [
   ['10년', { start: '2027-01-01', end: '2036-12-31' }],
 ];
 
-/** planGantt 의 쪽들이 지키는 것: 줄·날이 쪽들에 한 번씩(줄 띠 × 기간 띠), 차례, 쪽 크기 ≤ 종이 안쪽. tooMany 면 그 수가 줄 띠 × 기간 띠이고 200 을 넘는다. */
-function expectPlanOk(p: GanttPages | { tooMany: number }, i: Parameters<typeof planGantt>[0]): 'pages' | 'tooMany' {
-  const perPage = Math.floor((i.box.innerH - i.headH) / i.rowH);
-  const fit = i.fitWidth || i.rowCount === 0;
-  const chartW = i.box.innerW - i.leftW;
-  const dpp = Math.floor(chartW / PX_PER_DAY[i.unit]);
+type PlanIn = Parameters<typeof planGantt>[0];
+type Outcome = 'pages' | 'tooMany' | Cannot;
+/** 날짜 글이 달력에 있는 날인가(구현과 따로 셈). */
+const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(dayNo(s)) && dateOf(dayNo(s)) === s;
+const validRange = (r: Span) => isDate(r.start) && isDate(r.end) && dayNo(r.end) >= dayNo(r.start);
+/** 설계대로 적은 「그릴 수 없음」 조건(구현과 따로): 한 줄이 안 듦 / 한 주가 안 듦(맞춤이면 왼쪽 표가 안쪽 폭 이상) / 맞춤에서 한 주가 4px 미만. */
+function expectedStop(i: PlanIn): Cannot | null {
+  if (!validRange(i.range)) return 'range';
+  const fit = i.fitWidth || i.rowCount === 0, chartW = i.box.innerW - i.leftW;
+  if (i.headH + i.rowH > i.box.innerH || (fit ? chartW <= 0 : chartW < 7 * PX_PER_DAY[i.unit])) return 'narrow';
+  if (fit && i.rowCount > 0 && (7 * chartW) / allDays(i.range).length < 4) return 'dense';
+  return null;
+}
+
+/**
+ * planGantt 의 결과가 지키는 것. 그릴 수 없음이면 그 까닭이 설계 조건과 같고 쪽이 없다. 넘음이면 200 을 넘는 수만.
+ * 쪽이 있으면: 줄·날이 쪽들에 한 번씩(줄 띠 × 기간 띠), 차례, 쪽 크기 ≤ 종이 안쪽, 한 쪽 줄 수·날 수가 띠의 한도.
+ */
+function expectPlanOk(p: ReturnType<typeof planGantt>, i: PlanIn): Outcome {
+  const stop = expectedStop(i);
+  if ('cannot' in p) {
+    expect(p).toEqual({ cannot: stop });
+    return p.cannot;
+  }
+  expect(stop).toBeNull();
   if ('tooMany' in p) {
-    const n = rowBands(i.rowCount, perPage, i.rowCuts).length * (fit ? 1 : timeBands(i.range, dpp, i.dateCuts).length);
-    expect(p.tooMany).toBe(n);
+    expect(Object.keys(p)).toEqual(['tooMany']);
     expect(p.tooMany).toBeGreaterThan(MAX_PAGES);
     return 'tooMany';
   }
-  expectRowsOk(p.rows, i.rowCount, perPage);
-  if (fit) expect(p.spans).toEqual([i.range]);
-  else expectSpansOk(p.spans, i.range, dpp);
+  const fit = i.fitWidth || i.rowCount === 0;
+  expect(p.perPage).toBeGreaterThanOrEqual(1);
+  expect(Number.isFinite(p.pxPerDay) && p.pxPerDay > 0).toBe(true);
+  expectRowsOk(p.rows, i.rowCount, p.perPage);
+  if (fit) { expect(p.spans).toEqual([i.range]); expect(p.daysPerPage).toBe(allDays(i.range).length); }
+  else { expect(p.daysPerPage % 7).toBe(0); expectSpansOk(p.spans, i.range, p.daysPerPage); }
   expect(p.pages).toHaveLength(p.rows.length * p.spans.length);
   expect(p.pages.length).toBeLessThanOrEqual(MAX_PAGES);
   p.pages.forEach((pg, k) => {
@@ -87,6 +108,7 @@ function expectPlanOk(p: GanttPages | { tooMany: number }, i: Parameters<typeof 
     const h = i.headH + Math.max(0, pg.rows.last - pg.rows.first + 1) * i.rowH;
     expect(w).toBeLessThanOrEqual(i.box.innerW + 1e-6);
     expect(h).toBeLessThanOrEqual(i.box.innerH + 1e-6);
+    expect(i.rowCount === 0 || 7 * p.pxPerDay >= 4).toBe(true);
   });
   return 'pages';
 }
@@ -170,19 +192,22 @@ describe('timeBands', () => {
 
 // ── 종이 ──
 describe('pageBox', () => {
+  // 손으로 센 값(96dpi, 1mm = 96/25.4 px) — 구현의 상수를 쓰지 않는다.
   it('A3 가로 여백 10mm 의 안쪽 크기', () => {
     const b = pageBox('A3', true, 10, true);
-    expect(b).toMatchObject({ w: 420 * MM, h: 297 * MM });
-    expect(b.margin).toBeCloseTo(10 * MM);
-    expect(b.innerW).toBeCloseTo(400 * MM);
-    expect(b.innerH).toBeCloseTo(277 * MM - PAGE_HEAD - PAGE_FOOT);
+    expect(b.w).toBeCloseTo(1587.40, 2);       // 420mm
+    expect(b.h).toBeCloseTo(1122.52, 2);       // 297mm
+    expect(b.margin).toBeCloseTo(37.795, 2);   // 10mm
+    expect(b.innerW).toBeCloseTo(1511.81, 2);  // 400mm
+    expect(b.innerH).toBeCloseTo(962.93, 2);   // 277mm = 1046.93 − 머리 56 − 꼬리 28
   });
 
   it('A4 세로, 머리·꼬리 없이', () => {
     const b = pageBox('A4', false, 15, false);
-    expect(b).toMatchObject({ w: 210 * MM, h: 297 * MM });
-    expect(b.innerW).toBeCloseTo(180 * MM);
-    expect(b.innerH).toBeCloseTo(267 * MM);
+    expect(b.w).toBeCloseTo(793.70, 2);        // 210mm
+    expect(b.h).toBeCloseTo(1122.52, 2);       // 297mm
+    expect(b.innerW).toBeCloseTo(680.315, 2);  // 180mm
+    expect(b.innerH).toBeCloseTo(1009.134, 2); // 267mm
   });
 });
 
@@ -216,11 +241,64 @@ describe('planGantt', () => {
   });
 
   it('딱 200쪽은 만든다', () => {
-    // 줄 띠 200개 × 기간 띠 1개
-    const perPage = Math.floor((base.box.innerH - GEO.headH) / GEO.rowH);
-    const at = planGantt({ ...base, fitWidth: true, rowCount: perPage * MAX_PAGES }) as GanttPages;
+    // 줄 띠 200개 × 기간 띠 1개 — A3 가로의 한 쪽 줄 수는 41(아래 손셈)
+    const at = planGantt({ ...base, fitWidth: true, rowCount: 41 * 200 }) as GanttPages;
     expect(at.pages).toHaveLength(MAX_PAGES);
-    expect(planGantt({ ...base, fitWidth: true, rowCount: perPage * MAX_PAGES + 1 })).toEqual({ tooMany: MAX_PAGES + 1 });
+    expect(planGantt({ ...base, fitWidth: true, rowCount: 41 * 200 + 1 })).toEqual({ tooMany: 201 });
+  });
+
+  it('한 쪽 줄 수·날 수를 싣는다(손셈)', () => {
+    // A3 가로 10mm 머리·꼬리: (962.93 − 40) / 22 = 41.9 → 41줄. 차트 폭 1511.81 − 220 = 1291.81px.
+    const at = (o: Partial<PlanIn>) => planGantt({ ...base, ...o }) as GanttPages;
+    expect(at({ unit: 'week' })).toMatchObject({ perPage: 41, daysPerPage: 105 });  // 1291.81/12 = 107.6일 → 15주
+    expect(at({ unit: 'day' })).toMatchObject({ perPage: 41, daysPerPage: 49 });    // 1291.81/24 = 53.8일 → 7주
+    expect(at({ unit: 'month' })).toMatchObject({ perPage: 41, daysPerPage: 322 }); // 1291.81/4 = 322.9일 → 46주
+    // A4 세로 15mm 머리·꼬리 없음: (1009.13 − 40) / 22 = 44.05 → 44줄. 차트 폭 460.31px / 24 = 19.2일 → 2주.
+    expect(at({ box: pageBox('A4', false, 15, false), unit: 'day' })).toMatchObject({ perPage: 44, daysPerPage: 14 });
+    // 맞춤: 날 수 = 범위의 날(2027-03-02 ~ 03-15 = 14일)
+    expect(at({ fitWidth: true, range: { start: '2027-03-02', end: '2027-03-15' } })).toMatchObject({ perPage: 41, daysPerPage: 14 });
+  });
+
+  it('차트 자리가 한 주보다 좁으면 그릴 수 없음(narrow)', () => {
+    const a4 = (marginMm: number) => pageBox('A4', false, marginMm, true);
+    // A4 세로 30mm: 안쪽 폭 150mm = 566.93px. 일 단위 한 주 = 168px.
+    expect(planGantt({ ...base, box: a4(30), leftW: 400, unit: 'day' })).toEqual({ cannot: 'narrow' });   // 166.93 < 168
+    expect(planGantt({ ...base, box: a4(30), leftW: 470, unit: 'day' })).toEqual({ cannot: 'narrow' });
+    expect(planGantt({ ...base, box: a4(30), leftW: 398, unit: 'day' })).toHaveProperty('pages');          // 168.93 ≥ 168
+    // A4 세로 15mm: 안쪽 폭 680.31px
+    expect(planGantt({ ...base, box: a4(15), leftW: 520, unit: 'day' })).toEqual({ cannot: 'narrow' });   // 160.31 < 168
+    expect(planGantt({ ...base, box: a4(15), leftW: 600, unit: 'week' })).toEqual({ cannot: 'narrow' });  // 80.31 < 84
+    // 맞춤에서 왼쪽 표가 안쪽 폭 이상 — 작업 0개(맞춤으로 셈)도
+    expect(planGantt({ ...base, box: a4(15), leftW: 700, fitWidth: true })).toEqual({ cannot: 'narrow' });
+    expect(planGantt({ ...base, box: a4(15), leftW: a4(15).innerW, fitWidth: true })).toEqual({ cannot: 'narrow' });
+    expect(planGantt({ ...base, box: a4(15), leftW: 800, rowCount: 0 })).toEqual({ cannot: 'narrow' });
+    // 줄 하나가 안쪽 높이(날짜 머리를 뺀 것)에 들지 않는다
+    expect(planGantt({ ...base, rowH: 2000 })).toEqual({ cannot: 'narrow' });
+  });
+
+  it('한 장 폭 맞춤에서 한 주가 4px 보다 좁으면 그릴 수 없음(dense)', () => {
+    // 10년 3,653일: 7 × 1291.81 / 3653 = 2.48px
+    expect(planGantt({ ...base, fitWidth: true, range: { start: '2027-01-01', end: '2036-12-31' } })).toEqual({ cannot: 'dense' });
+    // 5년 1,826일: 7 × 1291.81 / 1826 = 4.95px → 그린다
+    expect(planGantt({ ...base, fitWidth: true, range: { start: '2027-01-01', end: '2031-12-31' } })).toHaveProperty('pages');
+  });
+
+  it('기간이 비었거나 날짜가 아니거나 뒤집히면 그릴 수 없음(range)', () => {
+    for (const range of [
+      { start: '2027-05-01', end: '2027-04-30' }, { start: '', end: '2027-04-30' }, { start: '2027-05-01', end: '' },
+      { start: 'abc', end: '2027-04-30' }, { start: '2027-02-30', end: '2027-04-30' },
+    ]) {
+      for (const o of [{}, { fitWidth: true }, { rowCount: 0 }]) expect(planGantt({ ...base, ...o, range })).toEqual({ cannot: 'range' });
+    }
+  });
+
+  it('그릴 수 없는 까닭마다 화면 글이 있다', () => {
+    expect(STOP_TEXT).toEqual({
+      tooMany: '범위를 줄이거나 한 장 폭에 맞춤을 켜세요',
+      narrow: '왼쪽 표의 칸을 줄이거나 용지를 키우세요',
+      dense: '기간이 길어 한 장 폭에 맞출 수 없습니다 — 범위를 줄이거나 한 장 폭에 맞춤을 끄세요',
+      range: '기간을 확인하세요',
+    });
   });
 
   it('작업 0개 일정은 빈 쪽 한 장(기간이 길어도)', () => {
@@ -237,7 +315,7 @@ describe('planGantt', () => {
 
   it('여러 크기 × 용지 넷 × 맞춤 켬/끔 × 무작위 경계에서 불변식이 선다', () => {
     const r = rng(37);
-    const seen = { pages: 0, tooMany: 0 };
+    const seen: Record<Outcome, number> = { pages: 0, tooMany: 0, narrow: 0, dense: 0, range: 0 };
     for (const rowCount of [0, 1, 30, 31, 2000]) {
       for (const [, rg] of RANGES) {
         for (const [, box] of BOXES) {
@@ -253,23 +331,30 @@ describe('planGantt', () => {
         }
       }
     }
-    expect(seen.pages + seen.tooMany).toBe(5 * 3 * 4 * 2 * 3 * 3);
+    expect(Object.values(seen).reduce((a, b) => a + b)).toBe(5 * 3 * 4 * 2 * 3 * 3);
     expect(seen.pages).toBeGreaterThan(0);
     expect(seen.tooMany).toBeGreaterThan(0);
+    expect(seen.dense).toBeGreaterThan(0);   // 10년 · 맞춤
   });
 
-  it('난수 입력(씨앗 고정)에서도 불변식이 선다', () => {
+  it('난수 입력(씨앗 고정 — 왼쪽 표 120~700px · 여백 5~30mm · 뒤집힌·빈 기간)에서도 불변식이 선다', () => {
     const r = rng(41);
     const units = ['day', 'week', 'month'] as const;
-    for (let k = 0; k < 300; k++) {
-      const [, box] = BOXES[int(r, 0, 3)];
+    const seen: Record<Outcome, number> = { pages: 0, tooMany: 0, narrow: 0, dense: 0, range: 0 };
+    for (let k = 0; k < 1000; k++) {
+      const box = pageBox(r() < 0.5 ? 'A3' : 'A4', r() < 0.5, int(r, 5, 30), r() < 0.5);
       const start = dateOf(dayNo('2026-01-01') + int(r, 0, 900));
-      const rg: Span = { start, end: plusDays(start, int(r, 0, 2000)) };
-      const rowCount = int(r, 0, 400);
-      const i = { rowCount, range: rg, box, ...GEO, unit: units[int(r, 0, 2)], fitWidth: r() < 0.3,
-        rowCuts: randomRowCuts(r, rowCount), dateCuts: randomDateCuts(r, rg) };
-      expectPlanOk(planGantt(i), i);
+      const kind = r();
+      const rg: Span = kind < 0.1 ? { start, end: plusDays(start, -int(r, 1, 30)) }                        // 뒤집힘
+        : kind < 0.15 ? [{ start: '', end: start }, { start, end: '' }, { start: 'abc', end: start }, { start: '2027-02-30', end: start }][int(r, 0, 3)]
+        : { start, end: plusDays(start, int(r, 0, 4000)) };
+      const rowCount = r() < 0.1 ? 0 : int(r, 1, 400);
+      const i = { rowCount, range: rg, box, leftW: int(r, 120, 700), headH: int(r, 24, 60), rowH: int(r, 16, 40),
+        unit: units[int(r, 0, 2)], fitWidth: r() < 0.3,
+        rowCuts: randomRowCuts(r, rowCount), dateCuts: validRange(rg) ? randomDateCuts(r, rg) : ['', 'x', '2027-01-04', '2027-02-30'] };
+      seen[expectPlanOk(planGantt(i), i)]++;
     }
+    for (const n of Object.values(seen)) expect(n).toBeGreaterThan(0);   // 다섯 갈래가 모두 나온다
   });
 });
 
@@ -303,6 +388,12 @@ describe('moveRowCut · moveDateCut', () => {
     expect(moveDateCut(spans, 1, '2027-12-27', 98)).toEqual(['2027-06-07', '2027-09-13']);
   });
 
+  it('날짜가 아닌 값으로 옮기면 던지지 않고 옮기지 않는다', () => {
+    const spans = timeBands({ start: '2027-03-02', end: '2027-11-26' }, 98);
+    for (const to of ['', 'abc', '2027-02-30']) expect(moveDateCut(spans, 0, to, 98)).toEqual(['2027-06-07', '2027-09-13']);
+    expect(moveRowCut(rowBands(95, 30), 0, NaN, 30)).toEqual([30, 60, 90]);
+  });
+
   it('옮긴 경계로 다시 나눠도 줄·날이 빠지지 않는다(무작위 200번)', () => {
     const r = rng(53);
     for (let k = 0; k < 200; k++) {
@@ -326,6 +417,11 @@ describe('moveRowCut · moveDateCut', () => {
 describe('tiles', () => {
   it('한 장에 들어가면 타일 하나', () => {
     expect(tiles(500, 300, { w: 800, h: 600 }, 24)).toEqual([{ x: 0, y: 0, w: 500, h: 300, row: 1, col: 1 }]);
+  });
+
+  it('겹침 폭이 쪽 크기 이상이면 던지지 않고 겹침 없이 깐다', () => {
+    expect(tiles(2000, 500, { w: 800, h: 600 }, 800).map((t) => [t.x, t.w])).toEqual([[0, 800], [800, 800], [1600, 400]]);
+    expect(tiles(500, 1300, { w: 800, h: 600 }, 700).map((t) => [t.y, t.h])).toEqual([[0, 600], [600, 600], [1200, 100]]);
   });
 
   it('타일은 그림을 다 덮고 겹치는 띠만큼 겹친다', () => {

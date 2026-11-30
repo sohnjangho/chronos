@@ -59,25 +59,46 @@ export function timeBands(range: Span, daysPerPage: number, cuts: string[] = [])
 }
 
 // ── 간트 쪽 ──
-export interface GanttPages { pxPerDay: number; rows: Band[]; spans: Span[]; pages: { n: number; rows: Band; span: Span }[] }
+/** perPage: 한 쪽 줄 수 · daysPerPage: 한 쪽 날 수(온 주 한도, 맞춤이면 범위의 날 수) — 경계를 옮길 때(moveRowCut·moveDateCut) 그대로 쓴다. */
+export interface GanttPages {
+  pxPerDay: number; perPage: number; daysPerPage: number; rows: Band[]; spans: Span[]; pages: { n: number; rows: Band; span: Span }[];
+}
+/** 그릴 수 없음: narrow — 한 주(맞춤이면 하루라도)나 한 줄이 쪽에 들지 않음 · dense — 맞춤에서 한 주가 4px 미만 · range — 기간이 비었거나 틀림. */
+export type Cannot = 'narrow' | 'dense' | 'range';
+/** 쪽을 만들지 않을 때 화면이 보일 글. */
+export const STOP_TEXT: Record<'tooMany' | Cannot, string> = {
+  tooMany: '범위를 줄이거나 한 장 폭에 맞춤을 켜세요',
+  narrow: '왼쪽 표의 칸을 줄이거나 용지를 키우세요',
+  dense: '기간이 길어 한 장 폭에 맞출 수 없습니다 — 범위를 줄이거나 한 장 폭에 맞춤을 끄세요',
+  range: '기간을 확인하세요',
+};
+const MIN_WEEK_PX = 4;
+
+/** 달력에 있는 날의 YYYY-MM-DD 인가. */
+const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && Number.isFinite(dayNo(s)) && dateOf(dayNo(s)) === s;
 
 /**
- * 줄 띠 × 기간 띠로 쪽을 나눈다. 쪽 차례는 줄 띠마다 기간 띠를 왼쪽에서 오른쪽으로(1쪽부터). 200쪽을 넘으면 쪽을 만들지 않고 { tooMany: 쪽 수 }.
- * 줄이 없으면(작업 0개) 한 장 폭에 맞춘 것처럼 빈 쪽 한 장.
+ * 줄 띠 × 기간 띠로 쪽을 나눈다. 쪽 차례는 줄 띠마다 기간 띠를 왼쪽에서 오른쪽으로(1쪽부터).
+ * 쪽을 만들지 않는 때: 기간이 틀림 → { cannot: 'range' }, 한 주·한 줄이 안 듦 → 'narrow', 맞춤이 너무 촘촘함 → 'dense', 200쪽 넘음 → { tooMany: 쪽 수 }.
+ * 줄이 없으면(작업 0개) 한 장 폭에 맞춘 것처럼 빈 쪽 한 장(촘촘함은 보지 않는다 — 그릴 막대가 없다).
  */
 export function planGantt(i: { rowCount: number; range: Span; box: PageBox; leftW: number; headH: number; rowH: number;
-  unit: 'day' | 'week' | 'month'; fitWidth: boolean; rowCuts?: number[]; dateCuts?: string[] }): GanttPages | { tooMany: number } {
+  unit: 'day' | 'week' | 'month'; fitWidth: boolean; rowCuts?: number[]; dateCuts?: string[] }): GanttPages | { tooMany: number } | { cannot: Cannot } {
+  if (!isDate(i.range.start) || !isDate(i.range.end) || dayNo(i.range.end) < dayNo(i.range.start)) return { cannot: 'range' };
   const perPage = Math.floor((i.box.innerH - i.headH) / i.rowH);
   const chartW = i.box.innerW - i.leftW;
   const fit = i.fitWidth || i.rowCount <= 0;
-  const days = Math.max(1, dayNo(i.range.end) - dayNo(i.range.start) + 1);
+  const days = dayNo(i.range.end) - dayNo(i.range.start) + 1;
   const pxPerDay = fit ? chartW / days : PX_PER_DAY[i.unit];
+  if (perPage < 1 || (fit ? chartW <= 0 : chartW < 7 * pxPerDay)) return { cannot: 'narrow' };
+  if (fit && i.rowCount > 0 && 7 * pxPerDay < MIN_WEEK_PX) return { cannot: 'dense' };
+  const daysPerPage = fit ? days : weeksOf(Math.floor(chartW / pxPerDay)) * 7;
   const rows = rowBands(i.rowCount, perPage, i.rowCuts);
-  const spans = fit ? [{ start: i.range.start, end: i.range.end }] : timeBands(i.range, Math.floor(chartW / pxPerDay), i.dateCuts);
+  const spans = fit ? [{ start: i.range.start, end: i.range.end }] : timeBands(i.range, daysPerPage, i.dateCuts);
   const total = rows.length * spans.length;
   if (total > MAX_PAGES) return { tooMany: total };
   const pages = rows.flatMap((r, ri) => spans.map((span, si) => ({ n: ri * spans.length + si + 1, rows: r, span })));
-  return { pxPerDay, rows, spans, pages };
+  return { pxPerDay, perPage, daysPerPage, rows, spans, pages };
 }
 
 // ── 경계 옮기기 ──
@@ -86,15 +107,15 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), h
 /** i 번째 경계(띠 i 와 i+1 사이)를 to 줄 앞으로 — 새 cuts. 앞 띠가 한 쪽(perPage)에 들어가는 데까지만, 앞 경계보다 한 줄 뒤까지만. 그 뒤는 비운다(자동으로 다시 채운다). */
 export function moveRowCut(bands: Band[], i: number, to: number, perPage: number): number[] {
   const kept = bands.slice(1).map((b) => b.first);
-  if (!(i >= 0 && i < bands.length - 1)) return kept;
+  if (!(i >= 0 && i < bands.length - 1) || !Number.isFinite(to)) return kept;
   const from = bands[i].first, count = bands[bands.length - 1].last + 1;
   return [...kept.slice(0, i), clamp(Math.floor(to), from + 1, Math.min(from + Math.max(1, Math.floor(perPage)), count - 1))];
 }
 
-/** i 번째 기간 경계를 to 가 든 주의 월요일로 — 새 cuts. 앞 띠가 한 쪽(온 주 한도)에 들어가는 데까지만, 앞 경계보다 한 주 뒤까지만. 그 뒤는 비운다. */
+/** i 번째 기간 경계를 to 가 든 주의 월요일로 — 새 cuts. 앞 띠가 한 쪽(온 주 한도)에 들어가는 데까지만, 앞 경계보다 한 주 뒤까지만. 그 뒤는 비운다. to 가 날짜가 아니면 옮기지 않는다. */
 export function moveDateCut(spans: Span[], i: number, to: string, daysPerPage: number): string[] {
   const kept = spans.slice(1).map((s) => s.start);
-  if (!(i >= 0 && i < spans.length - 1)) return kept;
+  if (!(i >= 0 && i < spans.length - 1) || !isDate(to)) return kept;
   const from = mondayOf(dayNo(spans[i].start)), last = mondayOf(dayNo(spans[spans.length - 1].end));
   return [...kept.slice(0, i), dateOf(clamp(mondayOf(dayNo(to)), from + 7, Math.min(from + weeksOf(daysPerPage) * 7, last)))];
 }
@@ -102,11 +123,12 @@ export function moveDateCut(spans: Span[], i: number, to: string, daysPerPage: n
 // ── 타일(여러 장으로 이어 붙이기) ──
 export interface Tile { x: number; y: number; w: number; h: number; row: number; col: number }
 
-/** w×h 그림을 box 크기 쪽으로 가로·세로로 깐다. 이웃 타일은 overlap px 겹친다. row·col 은 1부터, 차례는 줄마다 왼쪽에서 오른쪽. 한 장에 들어가면 타일 하나. */
+/** w×h 그림을 box 크기 쪽으로 가로·세로로 깐다. 이웃 타일은 overlap px 겹친다(쪽 크기 이상이면 겹침 없이). row·col 은 1부터, 차례는 줄마다 왼쪽에서 오른쪽. 한 장에 들어가면 타일 하나. */
 export function tiles(w: number, h: number, box: { w: number; h: number }, overlap: number): Tile[] {
   const starts = (len: number, size: number) => {
-    const n = len <= size ? 1 : 1 + Math.ceil((len - size) / (size - overlap));
-    return Array.from({ length: n }, (_, k) => k * (size - overlap));
+    const step = overlap >= 0 && overlap < size ? size - overlap : size;
+    const n = len <= size ? 1 : 1 + Math.ceil((len - size) / step);
+    return Array.from({ length: n }, (_, k) => k * step);
   };
   const xs = starts(w, box.w), ys = starts(h, box.h);
   return ys.flatMap((y, r) => xs.map((x, c) => ({ x, y, w: Math.min(box.w, w - x), h: Math.min(box.h, h - y), row: r + 1, col: c + 1 })));
