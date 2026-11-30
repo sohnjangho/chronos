@@ -51,7 +51,7 @@ BIG_NO_STYLE = "파일이 커서 병합 칸·칸 색은 읽지 못했습니다."
 CF_NOTE = "조건부 서식으로 칠한 색은 읽지 못합니다."
 MERGE_CELLS_LIMIT = 200_000  # 시트의 병합 면적 합(칸)이 이보다 크면 병합·색을 읽지 않는다(병합 폭탄)
 _COL = re.compile(r"[A-Za-z]{1,3}", re.ASCII)
-_SHEET_REF = re.compile(rb'<(?:\w+:)?(mergeCell|dimension)\b[^>]*?\bref="([^"]*)"')
+_SHEET_REF = re.compile(rb'<(?:\w+:)?(mergeCell|dimension|c|row)\b[^>]*?\b(?:ref|r)="([^"]*)"')
 _RANGE = re.compile(rb"([A-Za-z]{1,3})(\d{1,7})(?::([A-Za-z]{1,3})(\d{1,7}))?")
 
 _DURATION = re.compile(r"(\d+)(?:\.0+)?\s*(?:일|근무일|d|days?)?", re.IGNORECASE | re.ASCII)
@@ -166,45 +166,64 @@ def _sheet_bytes(path: Path) -> int:
         return sum(i.file_size for i in z.infolist() if extract._SHEET_MEMBER.fullmatch(i.filename))
 
 
-def _area(ref: bytes) -> int | None:
-    """「A1:D2」 → 칸 수(8). 읽을 수 없으면 None."""
+def _corners(ref: bytes) -> tuple[int, int, int, int] | None:
+    """「A1:D2」 → (첫 행, 첫 열, 끝 행, 끝 열) = (1, 1, 2, 4), 「C3」 → (3, 3, 3, 3). 읽을 수 없으면 None."""
     m = _RANGE.fullmatch(ref)
     if m is None:
         return None
     first, last = (col_number(c.decode()) or 0 for c in (m[1], m[3] or m[1]))  # 글자는 _RANGE 가 확인했다
-    return (abs(int(m[4] or m[2]) - int(m[2])) + 1) * (abs(last - first) + 1)
+    rows = sorted((int(m[2]), int(m[4] or m[2])))
+    return rows[0], min(first, last), rows[1], max(first, last)
 
 
 def _refs(f):
-    """시트 XML 을 흐름으로 읽어 (dimension 인가, ref) 를 낸다 — 정규식만 쓴다(XML 파서·개체 풀기 없음)."""
+    """시트 XML 을 흐름으로 읽어 (태그, ref) 를 낸다 — 태그는 mergeCell·dimension·c(칸)·row. 정규식만 쓴다
+    (XML 파서·개체 풀기 없음)."""
     tail = b""
     while chunk := f.read(1 << 20):
         buf, end = tail + chunk, 0
         for m in _SHEET_REF.finditer(buf):
-            yield m[1] == b"dimension", m[2]
+            yield m[1], m[2]
             end = m.end()
         start = buf.rfind(b"<")
         tail = buf[max(end, start):] if start >= end else b""  # 덜 읽힌 태그는 다음 조각과 이어 본다
 
 
+def _sheet_ok(f) -> bool:
+    """시트 하나: 병합 면적 합 ≤ MERGE_CELLS_LIMIT, 적힌 dimension 과 실제 칸·행 번호의 범위(최대 행 × 최대 열)가
+    각각 그 열 배 이하. ref 를 읽을 수 없으면 False. dimension 은 파일이 스스로 적는 값이라 칸 좌표도 함께 본다."""
+    span = 10 * MERGE_CELLS_LIMIT
+    merged = last_row = last_col = 0
+    for tag, ref in _refs(f):
+        if tag == b"row":
+            if not ref.isdigit():
+                return False
+            last_row = max(last_row, int(ref))
+        elif (box := _corners(ref)) is None:
+            return False
+        elif tag == b"dimension":
+            if (box[2] - box[0] + 1) * (box[3] - box[1] + 1) > span:
+                return False
+        elif tag == b"mergeCell":
+            merged += (box[2] - box[0] + 1) * (box[3] - box[1] + 1)
+        else:  # 칸
+            last_row, last_col = max(last_row, box[2]), max(last_col, box[3])
+        if merged > MERGE_CELLS_LIMIT or last_row * max(last_col, 1) > span:
+            return False
+    return True
+
+
 def _full_load(path: Path) -> bool:
-    """병합·색까지 통째로 열어도 되는가: 시트 XML 합이 FULL_LOAD_LIMIT 이하이고, 시트마다 병합 면적 합이
-    MERGE_CELLS_LIMIT 이하·사용 범위(dimension)가 그 열 배 이하. ref 를 읽을 수 없으면 열지 않는다.
-    통째로 열면 openpyxl 이 병합 범위의 칸마다 MergedCell 을 만든다 — 작은 파일의 병합 한 줄이 읽기를 멈추게 한다."""
+    """병합·색까지 통째로 열어도 되는가: 시트 XML 합이 FULL_LOAD_LIMIT 이하이고 모든 시트가 _sheet_ok.
+    통째로 열면 openpyxl 이 병합 범위의 칸마다 MergedCell 을 만들고 iter_rows 가 사용 범위 전체를 돈다 —
+    작은 파일의 병합 한 줄이나 먼 칸 하나가 읽기를 멈추게 한다."""
     if _sheet_bytes(path) > FULL_LOAD_LIMIT:
         return False
     with zipfile.ZipFile(path) as z:
         for info in z.infolist():
-            if not extract._SHEET_MEMBER.fullmatch(info.filename):
-                continue
-            merged = 0
-            with z.open(info) as f:
-                for dimension, ref in _refs(f):
-                    area = _area(ref)
-                    if area is None or (dimension and area > 10 * MERGE_CELLS_LIMIT):
-                        return False
-                    merged += 0 if dimension else area
-                    if merged > MERGE_CELLS_LIMIT:
+            if extract._SHEET_MEMBER.fullmatch(info.filename):
+                with z.open(info) as f:
+                    if not _sheet_ok(f):
                         return False
     return True
 

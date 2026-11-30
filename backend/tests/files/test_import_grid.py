@@ -70,9 +70,10 @@ def test_conditional_format_is_noted(session, admin_user):
     assert CF_NOTE in g.notes and g.fills == {}
 
 
-def edited(name: str, old: bytes, new: bytes) -> bytes:
-    """시험 파일 name 의 시트 XML 에서 old 를 new 로 바꾼 xlsx 바이트."""
-    src, buf = zipfile.ZipFile(FIXTURES / name), io.BytesIO()
+def edited(source: str | bytes, old: bytes, new: bytes) -> bytes:
+    """시험 파일 이름(또는 xlsx 바이트) source 의 시트 XML 에서 old 를 new 로 바꾼 xlsx 바이트."""
+    src = zipfile.ZipFile(FIXTURES / source if isinstance(source, str) else io.BytesIO(source))
+    buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as out:
         for info in src.infolist():
             data = src.read(info)
@@ -112,6 +113,29 @@ def test_huge_dimension_reads_values_only(session, admin_user, tmp_path):
     assert schedule_import._full_load(path) is False
     g = read_grid(session, put_data(session, data, "wide.xlsx"), None)
     assert g.merges == () and BIG_NO_STYLE in g.notes and len(g.lines) == 10
+
+
+FAR_ROW = b'<row r="1048576"><c r="XFD1048576" t="inlineStr"><is><t>x</t></is></c></row></sheetData>'
+
+
+def test_far_cell_behind_small_dimension_reads_values_only(session, admin_user, tmp_path):
+    """dimension 은 「A1」인데 먼 칸 XFD1048576 이 하나 — 적힌 dimension 을 믿지 않고 실제 칸 좌표를 본다."""
+    data = edited(edited("two_row_header.xlsx", b'<dimension ref="A1:D10" />', b'<dimension ref="A1" />'),
+                  b"</row></sheetData>", b"</row>" + FAR_ROW)
+    (path := tmp_path / "far.xlsx").write_bytes(data)
+    begin = time.monotonic()
+    assert schedule_import._full_load(path) is False
+    g = read_grid(session, put_data(session, data, "far.xlsx"), None)
+    assert time.monotonic() - begin < 1
+    assert g.merges == () and g.fills == {} and BIG_NO_STYLE in g.notes
+
+
+def test_far_row_without_cell_refs_reads_values_only(tmp_path):
+    """칸에 r 이 없어도 행 번호(<row r>)로 범위를 본다."""
+    data = edited("two_row_header.xlsx", b"</row></sheetData>",
+                  b'</row><row r="1048576"><c t="inlineStr"><is><t>x</t></is></c><c/><c/><c/></row></sheetData>')
+    (path := tmp_path / "far_row.xlsx").write_bytes(data)
+    assert schedule_import._full_load(path) is False
 
 
 def test_col_letters():
