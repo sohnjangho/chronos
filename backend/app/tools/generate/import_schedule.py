@@ -71,6 +71,7 @@ OFF_DAY_NOTE = ("원본 날짜가 쉬는 날인 작업이 {}개 있습니다(예
                 "원본이 다른 달력(예: 주 6일)을 쓴다면 달력 설정을 확인해 주세요.")
 NOT_COMPARED = "원본 날짜와 견주지 못했습니다"
 SIDE_WORD = {"start": "시작", "finish": "종료"}
+EXAMPLE_NAME = 30  # 쉬는 날 알림의 예시 작업 이름 글자 수(파일·판독에서 온 글 — 넘으면 「…」)
 JUDGE_MAX_TOKENS = 12000  # 판단 답의 한도. normal 기본(4000)이면 열 대응 답이 잘려 「표를 판단하지 못했습니다」가 잦다
 ESTIMATE_RULES = (
     "- 파일 값은 그대로 쓴다: id·이름·WBS 와 파일에 있는 기간·선행은 코드가 파일 값으로 덮어쓴다.",
@@ -383,7 +384,13 @@ def _compared(rows: ImportedRows, schedule: Schedule, conditions: list) -> tuple
     items = imports.date_diffs(rows, cpm, schedule.calendar)
     dates = {"compared": compared, "differ": len({x["id"] for x in items}), "items": items[:DIFFS_SHOWN]}
     off = [r for r in imports.off_day_rows(rows, schedule.calendar) if r.id in cpm.rows]
-    return dates, _date_line(dates) + ([OFF_DAY_NOTE.format(len(off), off[0].name)] if off else [])
+    return dates, _date_line(dates) + ([OFF_DAY_NOTE.format(len(off), _example(off[0].name))] if off else [])
+
+
+def _example(name: str) -> str:
+    """알림에 넣을 작업 이름: 줄바꿈·겹친 빈칸은 한 칸으로 접고 EXAMPLE_NAME 자에서 「…」."""
+    name = " ".join(name.split())
+    return name if len(name) <= EXAMPLE_NAME else name[:EXAMPLE_NAME] + "…"
 
 
 def _date_line(dates: dict) -> list[str]:

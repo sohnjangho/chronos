@@ -17,7 +17,7 @@ from sqlalchemy import select
 import app.tools.generate as generate_tools
 from app.agent import context
 from app.core.cpm import ScheduleError
-from app.core.model import Constraint
+from app.core.model import Activity, Constraint, Schedule, WbsNode
 from app.files import schedule_import
 from app.llm.client import MAX_TOKENS, LlmClient
 from app.store.drafts import get_draft
@@ -673,3 +673,18 @@ async def test_unrunnable_draft_says_dates_were_not_compared(ctx, events, llm, s
     r = await call("schedule.import", importing(fid), ctx)
     assert r.ok, r.error
     assert r.output["dates"] is None and result_card_of(events)["notes"] == ["원본 날짜와 견주지 못했습니다"]
+
+
+def test_off_day_note_example_name_is_one_short_line():
+    """Task 5 리뷰 이월 2: 쉬는 날 알림의 예시 작업 이름은 파일(판독이면 LLM)에서 온 글이다 — 줄바꿈은 한 칸으로 접고
+    30자에서 「…」로 줄인다."""
+    name = "가설 울타리\r\n설치(북측·동측 경계 전 구간, 높이 3m 강판 울타리)"
+    sunday = date(2027, 3, 7)
+    rows = schedule_import.ImportedRows(
+        "공정.png", (schedule_import.ImportedRow(1, "A", name, "0", 1, (), sunday, sunday),),
+        ({"code": "0", "name": "공정.png", "parent": None},))
+    schedule = Schedule(start=date(2027, 3, 2), calendar=schedule_import.calendar_of("construction"),
+                        wbs=(WbsNode("0", "공정.png", None),), activities=(Activity("A", name, "task", "0", 1),),
+                        relations=())
+    _, lines = import_tool._compared(rows, schedule, [])
+    assert lines[-1].startswith("원본 날짜가 쉬는 날인 작업이 1개 있습니다(예: 가설 울타리 설치(북측·동측 경계 전 구간, 높이 3m…). ")

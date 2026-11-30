@@ -1064,14 +1064,19 @@ def check_blanks(rows: ImportedRows) -> None:
 def date_diffs(rows: ImportedRows, cpm: CpmResult, calendar: CalendarSpec) -> list[dict]:
     """원본 대조: 파일 날짜가 있는 쪽마다 근무일로 맞춘 파일 날짜(시작은 다음 근무일 · 종료는 앞 근무일 — 쉬는 날이면)가
     계산 날짜(시작 es · 종료 ef)와 다르면 한 줄. file 은 파일 값 그대로, days = 맞춘 파일 날짜 → 계산의 근무일 수
-    (계산이 늦으면 +). 쉬는 날인 파일 날짜는 off_day_rows 로 따로 알린다."""
+    (계산이 늦으면 +). 쉬는 날인 파일 날짜는 off_day_rows 로 따로 알린다. 맞춘 시작이 맞춘 종료보다 뒤면(유일한 날이 쉬는
+    날인 하루짜리 작업) 종료는 맞춘 시작과 견준다 — 그 행은 쉬는 날 알림·「근무일 없음」 알림이 따로 알린다."""
     cal, out = WorkCalendar(calendar), []
     for r in rows.rows:
         if (got := cpm.rows.get(r.id)) is None:
             continue
+        first = r.start and cal.next_workday(r.start)
         for side, file, computed, snap in (("start", r.start, got.es, cal.next_workday),
                                            ("finish", r.finish, got.ef, cal.prev_workday)):
-            if file and (moved := snap(file)) != computed:
+            if not file:
+                continue
+            moved = max(snap(file), first) if side == "finish" and first else snap(file)
+            if moved != computed:
                 out.append({"id": r.id, "name": r.name, "side": side, "file": file, "computed": computed,
                             "days": cal.workdays_between(moved, computed)})
     return out

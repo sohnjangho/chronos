@@ -181,6 +181,18 @@ def test_off_day_file_dates_are_compared_as_workdays():
     assert off_day_rows(rows_of(row(start=date(2027, 3, 6), finish=date(2027, 3, 13))), CAL) == []  # 주 6일: 토는 근무일
 
 
+def test_one_day_activity_on_a_rest_day_is_not_a_false_finish_diff():
+    """Task 5 리뷰 이월 1: 하루짜리 작업의 유일한 날이 쉬는 날(일요일)이면 맞춘 시작(월) > 맞춘 종료(토)다 — 종료는 맞춘
+    시작과 견준다(그 행은 쉬는 날 알림·「근무일 없음」 알림이 따로 알린다)."""
+    sunday, monday, tuesday = date(2027, 3, 7), date(2027, 3, 8), date(2027, 3, 9)
+    rows = rows_of(row("A", od=1, preds=(), start=sunday, finish=sunday))
+
+    def at(d: date) -> CpmResult:
+        return CpmResult({"A": CpmRow(d, d, d, d, 0, 0, True)}, d, ("A",))
+    assert date_diffs(rows, at(monday), CAL) == []
+    assert [(x["side"], x["days"]) for x in date_diffs(rows, at(tuesday), CAL)] == [("start", 1), ("finish", 1)]
+
+
 def dated_csv(n: int, dated: bool) -> bytes:
     lines = ["ID,작업,시작,종료", *(f"A{i},공종 {i}," + ("2027-03-02,2027-03-04" if dated else ",") for i in range(1, n + 1))]
     return "\n".join(lines).encode()
