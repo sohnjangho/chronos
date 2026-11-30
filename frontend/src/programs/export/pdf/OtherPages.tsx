@@ -15,7 +15,7 @@ import type { State } from '../exportState';
 import { PageFrame, type PageMeta } from './PageFrame';
 import { MAX_PAGES, rowBands } from './paginate';
 import type { PageSet } from './PdfPreview';
-import { bandSheet, headBox, sheetSub, tablePlan, type Col } from './TablePages';
+import { bandSheet, headBox, sheetSub, STOP_OTHER, tablePlan, type Col } from './TablePages';
 
 /** 범례 한 칸의 폭(견본 20 + 글). */
 const itemW = (t: string) => 22 + [...t].reduce((n, ch) => n + (/[가-힣]/.test(ch) ? 10 : 6), 0) + 12;
@@ -133,9 +133,9 @@ export function comparePages(data: CompareOut, name: string, s: State): PageSet 
   const box = headBox(o, sub, CMP_LEGEND_W);
   const paneW = (box.innerW - SBS_GAP) / 2;
   const per = Math.floor((box.innerH - SBS_HEAD) / CMP_ROW_H);
-  if (paneW < MIN_PANE || per < 1) return { total: 0, box, render: () => null, cannot: 'narrow' };
+  if (paneW < MIN_PANE || per < 1) return { total: 0, box, render: () => null, cannot: 'narrow', why: STOP_OTHER.narrow };
   const sbs = rowBands(data.rows.length, per);
-  if (sbs.length > MAX_PAGES) return { total: 0, box, render: () => null, tooMany: sbs.length };
+  if (sbs.length > MAX_PAGES) return { total: 0, box, render: () => null, tooMany: sbs.length, why: STOP_OTHER.tooMany };
   const p = tablePlan(box, DIFF_COLS, changed, sbs.length);
   if ('stop' in p) return { total: 0, box, render: () => null, ...p.stop };
   const total = sbs.length + p.bands.length;

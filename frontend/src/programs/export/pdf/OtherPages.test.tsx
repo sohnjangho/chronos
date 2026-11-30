@@ -7,13 +7,14 @@ import type { CompareOut } from '../../../shared/compare/compareApi';
 import type { ExportOpen, Target } from '../../../shared/export/open';
 import type { Activity, ScheduleView } from '../../../shared/schedule/scheduleApi';
 import { layoutNetwork } from '../../../shared/cpm/layout';
+import { nodesIn } from '../../../shared/cpm/NetworkSvg';
 import { P } from '../../../shared/progress/testKit';
 import { activity, makeView } from '../../../shared/schedule/testKit';
 import { json } from '../../../test-helpers';
 import Export from '../Export';
 import { initial, type Options, type State } from '../exportState';
 import { capsOf, fetchMock, NOT_IMPORTED, setup } from '../testKit';
-import type { PageSet } from './PdfPreview';
+import { stopText, type PageSet } from './PdfPreview';
 import { cpmPages } from './CpmPages';
 import { comparePages, progressPages } from './OtherPages';
 import { useOtherSet } from './OtherPdf';
@@ -106,8 +107,55 @@ describe('CPM', () => {
     expect(all[1].querySelector('.xp-tile-band.is-left')).not.toBeNull();
     expect(all[2].querySelector('.xp-tile-band.is-top')).not.toBeNull();
     expect(all[0].querySelector('.xp-tile-band')).toBeNull();
-    expect(all[0]).toHaveTextContent('→ 2쪽');
-    expect(all[0]).toHaveTextContent('↓ 3쪽');
+    // 이어지는 쪽 번호는 쪽 머리에(그림을 덮지 않게)
+    expect(all.map((p) => p.querySelector('.xp-page-cont')?.textContent)).toEqual([
+      '이어지는 쪽: → 2쪽 · ↓ 3쪽', '이어지는 쪽: ← 1쪽 · ↓ 4쪽', '이어지는 쪽: → 4쪽 · ↑ 1쪽', '이어지는 쪽: ← 3쪽 · ↑ 2쪽',
+    ]);
+    expect(container.querySelector('.xp-tile-next')).toBeNull(); // 그림 위에 얹는 표시는 없다
+    // 쪽마다 그 범위(겹치는 띠 포함)에 걸치는 카드만 넘긴다 — 인쇄용 판의 카드 수가 「쪽 수 × 작업 수」가 아니다
+    const counts = all.map((p) => p.querySelectorAll('[data-node]').length);
+    ts.forEach((t, i) => expect(counts[i]).toBe(nodesIn(g, t).length));
+    expect(Math.max(...counts)).toBeLessThan(g.nodes.length);
+    expect(counts.reduce((a, b) => a + b, 0)).toBeLessThan(4 * g.nodes.length);
+  });
+
+  it('CPM 한 장에 맞춤이 0.6배 아래로 줄면 미리보기 위와 쪽 머리에 알린다(막지는 않는다)', () => {
+    const set = cpmPages(wideNet(), stateOf('cpm', { cpmMode: 'fit' }));
+    const k = Number(/scale\(([\d.]+)\)/.exec(render(<All set={set} />).container.querySelector<HTMLElement>('.xp-fit')!.style.transform)![1]);
+    const text = `작게 줄였습니다(${Math.round(k * 100)}%) — 글을 읽으려면 『여러 장으로 이어 붙이기』를 쓰세요`;
+    expect(k).toBeLessThan(0.6);
+    expect(set.total).toBe(1);
+    expect(set.notice).toBe(text);
+    expect(document.querySelector('.xp-page-warn')).toHaveTextContent(text);
+    // 작은 그물은 알림 없음
+    const small = cpmPages(makeView({ activities: wideNet().activities.slice(0, 2), relations: [] }), stateOf('cpm', { cpmMode: 'fit' }));
+    expect(small.notice).toBeUndefined();
+  });
+
+  it('CPM 이어 붙이기는 카드가 하나도 걸치지 않는 쪽을 빼고 쪽 번호·이어지는 쪽을 남은 쪽에 맞춘다', () => {
+    // S → 갈래 1(여섯 작업 → E) · 갈래 2~8(한 작업씩): 오른쪽 아래 타일에는 카드가 없다
+    const v = wideNet();
+    const keep = new Set(['S', 'E', 'L11', 'L12', 'L13', 'L14', 'L15', 'L16', ...[2, 3, 4, 5, 6, 7, 8].map((b) => `L${b}1`)]);
+    const view = makeView({ activities: v.activities.filter((a) => keep.has(a.id)), relations: v.relations.filter((r) => keep.has(r.pred) && keep.has(r.succ)) });
+    const set = cpmPages(view, stateOf('cpm', { cpmMode: 'tile' }));
+    const g = layoutNetwork(view, { mode: 'all' });
+    expect(tiles(g.width, g.height, { w: set.box.innerW, h: set.box.innerH }, 24)).toHaveLength(4);
+    expect(set.total).toBe(3);
+    expect(set.notice).toBe('빈 쪽 1장을 뺐습니다');
+    const all = pagesIn(render(<All set={set} />).container);
+    expect(all.map((p) => p.querySelector('.xp-page-sub')!.textContent!.split(' · ').slice(0, 2).join(' · '))).toEqual(['세로 1 · 가로 1', '세로 1 · 가로 2', '세로 2 · 가로 1']);
+    expect(all.map((p) => p.querySelector('.xp-page-foot')!.textContent!.split(' · ')[1])).toEqual(['쪽 1 / 3', '쪽 2 / 3', '쪽 3 / 3']);
+    expect(all.map((p) => p.querySelector('.xp-page-cont')?.textContent)).toEqual(['이어지는 쪽: → 2쪽 · ↓ 3쪽', '이어지는 쪽: ← 1쪽', '이어지는 쪽: ↑ 1쪽']);
+  });
+
+  it('CPM 이어 붙이기가 200쪽을 넘으면 그 대상의 옵션으로 안내한다', () => {
+    const base = wideNet().activities[0];
+    const acts = Array.from({ length: 450 }, (_, i) => ({ ...base, id: `C${i}`, name: `사슬 ${i}` }));
+    const view = makeView({ activities: acts, relations: acts.slice(1).map((a, i) => ({ pred: acts[i].id, succ: a.id, type: 'FS' as const, lag: 0 })) });
+    const set = cpmPages(view, stateOf('cpm', { cpmMode: 'tile', paper: 'A4', landscape: false }));
+    expect(set.total).toBe(0);
+    expect(set.tooMany).toBeGreaterThan(200);
+    expect(stopText(set)).toBe('쪽이 너무 많습니다 — 『한 장에 맞춤』을 쓰세요');
   });
 });
 
@@ -138,9 +186,19 @@ describe('스케줄표', () => {
       expect(k).toBeLessThan(1);
       expect(parseFloat(wrap.style.width) * k).toBeLessThanOrEqual(set.box.innerW + 0.01);
       expect(set.note).toBe(small ? SMALL_TEXT : undefined);
+      // 작게 줄인 경고는 종이의 쪽 머리에도(인쇄물에 남는다)
+      for (const p of pagesIn(container)) expect(p.querySelector('.xp-page-warn')?.textContent).toBe(small ? SMALL_TEXT : undefined);
       unmount();
     }
     expect(SMALL_TEXT).toBe('칸이 많아 글이 작습니다 — 칸을 줄이거나 A3 를 쓰세요');
+  });
+
+  it('작업이 없으면 「작업이 없습니다」 빈 쪽 한 장', () => {
+    const set = tablePages(makeView({ activities: [], relations: [] }), stateOf('table'));
+    expect(set.total).toBe(1);
+    const [page] = pagesIn(render(<All set={set} />).container);
+    expect(page.querySelector('tbody')).toHaveTextContent('작업이 없습니다');
+    expect(page.querySelectorAll('thead th').length).toBeGreaterThan(0);
   });
 });
 
@@ -190,6 +248,14 @@ describe('비교', () => {
     expect(table.querySelector('tr[data-id="B"]')).toHaveTextContent('−2일');
   });
 
+  it('두 안에 작업이 없으면 나란한 간트 한 쪽 · 빈 표 한 쪽', () => {
+    const set = comparePages({ ...data, rows: [], changed_count: 0 }, '5층 사무동 신축', stateOf('compare', {}, { base: 'current', other: 's:5' }));
+    expect(set.total).toBe(2);
+    const [sbs, table] = pagesIn(render(<All set={set} />).container);
+    expect(sbs).toHaveTextContent('액티비티가 없습니다.');
+    expect(table.querySelector('tbody')).toHaveTextContent('날짜나 크리티컬이 달라진 작업이 없습니다');
+  });
+
   it('견줄 안이 없으면 고르라고 말한다', () => {
     const s = stateOf('compare', {}, { base: 'current' });
     const { result } = renderHook(() => useOtherSet({ kind: 'schedule', id: 3 }, s, { report: null, base: 'current', other: null }, '5층 사무동 신축', true));
@@ -225,6 +291,13 @@ describe('보고서 · 초안(창에서)', () => {
     expect(within(screen.getByRole('group', { name: '내보내기 단추' })).getByRole('button', { name: '인쇄…' })).toBeDisabled();
   });
 
+  it('보고서 목록을 읽지 못하면 서버 글을 보이고 [인쇄]는 꺼진다', async () => {
+    setup(undefined, { '/api/schedules/3/reports': () => json(500, { code: 'x', message: '보고서 목록 오류입니다.', detail: null }) });
+    render(<Export windowId="w1" params={{ id: '3', target: 'report', format: 'pdf', report: '12' }} />);
+    expect(await screen.findByText('보고서 목록 오류입니다.')).toBeInTheDocument();
+    expect(within(screen.getByRole('group', { name: '내보내기 단추' })).getByRole('button', { name: '인쇄…' })).toBeDisabled();
+  });
+
   it('보고서 Word 는 지금의 내려받기를 부르고 인쇄 기록을 보내지 않는다', async () => {
     const docx = vi.fn(() => new Response(new Blob(['x']), { status: 200 }));
     setup(undefined, { '/api/schedules/3/reports/12/export?format=html': html, '/api/schedules/3/reports/12/export?format=docx': docx });
@@ -232,6 +305,7 @@ describe('보고서 · 초안(창에서)', () => {
     render(<Export windowId="w1" params={{ id: '3', target: 'report', format: 'docx', report: '12' }} />);
     await screen.findByTitle('보고서 본문');
     const foot = screen.getByRole('group', { name: '내보내기 단추' });
+    expect(foot).not.toHaveTextContent('쪽 수는 인쇄 창에서 정해집니다'); // Word 에는 인쇄 창이 없다
     await userEvent.click(await within(foot).findByRole('button', { name: '내려받기 (.docx)' }));
     await waitFor(() => expect(docx).toHaveBeenCalled());
     expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith('/printed'))).toBe(false);

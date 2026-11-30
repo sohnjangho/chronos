@@ -376,6 +376,7 @@
 .xp-page-no { flex: none; font-size: 12px; font-weight: 700; }
 .xp-page-sub { min-width: 0; overflow: hidden; color: var(--fg-muted); text-overflow: ellipsis; }
 .xp-page-cont { min-width: 0; overflow: hidden; color: var(--fg-muted); font-weight: 700; text-overflow: ellipsis; }
+.xp-page-warn { min-width: 0; overflow: hidden; color: var(--warning-text); font-weight: 700; text-overflow: ellipsis; }
 .xp-page-draft { flex: none; padding: 0 8px; border-radius: 999px; background: var(--tone-warning-bg); color: var(--warning-text); font-weight: 700; }
 .xp-page-body { flex: none; overflow: hidden; }
 .xp-page-foot { box-sizing: border-box; flex: none; display: flex; align-items: center; justify-content: flex-end; border-top: 1px solid var(--border); color: var(--fg-muted); font-size: 10px; }
@@ -407,15 +408,12 @@
 .xp-tbl .is-good { color: var(--success-text); }
 .xp-tbl .is-bad { color: var(--danger-text); }
 
-/* CPM 이어 붙이기: 그림을 쪽 크기로 자른 타일 · 앞 쪽과 겹치는 띠(옅게) · 이어지는 쪽 번호 */
+/* CPM 이어 붙이기: 그림을 쪽 크기로 자른 타일 · 앞 쪽과 겹치는 띠(옅게). 이어지는 쪽 번호는 쪽 머리 셋째 줄(.xp-page-cont). */
 .xp-tile { position: relative; overflow: hidden; }
 .xp-tile-sheet { position: absolute; }
 .xp-tile-band { position: absolute; left: 0; top: 0; background: color-mix(in srgb, var(--accent) 10%, transparent); pointer-events: none; }
 .xp-tile-band.is-left { bottom: 0; border-right: 1px dashed var(--accent); }
 .xp-tile-band.is-top { right: 0; border-bottom: 1px dashed var(--accent); }
-.xp-tile-next { position: absolute; padding: 0 6px; border-radius: 4px; background: var(--bg-panel); color: var(--accent-text); font-weight: 700; box-shadow: 0 0 0 1px var(--border-strong); }
-.xp-tile-next.is-right { right: 4px; top: 50%; }
-.xp-tile-next.is-down { bottom: 4px; left: 50%; }
 
 /* 비교의 나란한 간트(쪽 안): 판은 굴리지 않고, 안 이름 줄은 OtherPages 의 SBS_HEAD 셈과 같은 28px. */
 .xp-page .cmp-pane { overflow: hidden; }

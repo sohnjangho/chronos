@@ -19,6 +19,12 @@ export const TH_H = 28, TR_H = 22;
 const SMALL_K = 0.6;
 export const SMALL_TEXT = '칸이 많아 글이 작습니다 — 칸을 줄이거나 A3 를 쓰세요';
 
+/** 간트 밖 대상의 「쪽을 만들 수 없음」 글 — 그 대상에 있는 옵션(용지·방향·여백)으로만 말한다. */
+export const STOP_OTHER = {
+  tooMany: '쪽이 너무 많습니다 — 용지를 키우세요',
+  narrow: '종이에 들어가지 않습니다 — 용지를 키우거나 여백을 줄이세요',
+};
+
 /** 표의 칸 하나: 머리 글 · 폭(px) · 오른쪽 맞춤 · 칸 글 · 칸 class(색). */
 export interface Col<T> { key: string; header: string; width: number; right?: boolean; text(row: T): string; tone?(row: T): string }
 
@@ -28,11 +34,11 @@ export const sheetSub = (o: Options, parts: (string | false | null | undefined)[
 
 /**
  * 쪽 틀(고른 용지·방향·여백·머리/꼬리). 부제와 범례(legendW px)가 머리 한 줄에 들지 않으면 머리를 HEAD_LINE 만큼 높이고
- * 그만큼 안쪽을 줄인다 — 쪽 틀은 box 에서 머리 높이를 읽으므로 쪽 나누기와 늘 맞다(간트 쪽과 같은 규칙).
+ * 그만큼 안쪽을 줄인다 — 쪽 틀은 box 에서 머리 높이를 읽으므로 쪽 나누기와 늘 맞다(간트 쪽과 같은 규칙). line 이면 셋째 줄(cont·warn)을 늘 둔다.
  */
-export function headBox(o: Options, sub: string, legendW: number): PageBox {
+export function headBox(o: Options, sub: string, legendW: number, line = false): PageBox {
   const box = pageBox(o.paper, o.landscape, o.marginMm, o.headFoot);
-  if (!o.headFoot || textW(sub, 11) + legendW + 24 <= box.innerW) return box;
+  if (!o.headFoot || (!line && textW(sub, 11) + legendW + 24 <= box.innerW)) return box;
   return { ...box, innerH: box.innerH - HEAD_LINE };
 }
 
@@ -90,12 +96,12 @@ export function TableSheet<T>({ cols, rows, k, idOf, empty }: { cols: Col<T>[]; 
 }
 
 /** 표 쪽들의 셈(쪽 틀 · 줄 띠 · 배율). 줄이 들지 않으면 cannot, 200쪽을 넘으면 tooMany. */
-export type TablePlan<T> = { box: PageBox; cols: Col<T>[]; rows: T[]; k: number; bands: Band[]; note?: string } | { box: PageBox; stop: Pick<PageSet, 'tooMany' | 'cannot'> };
+export type TablePlan<T> = { box: PageBox; cols: Col<T>[]; rows: T[]; k: number; bands: Band[]; note?: string } | { box: PageBox; stop: Pick<PageSet, 'tooMany' | 'cannot' | 'why'> };
 
 export function tablePlan<T>(box: PageBox, cols: Col<T>[], rows: T[], before = 0): TablePlan<T> {
   const p = planTable(rows.length, widthOf(cols), box);
-  if (!p) return { box, stop: { cannot: 'narrow' } };
-  if (before + p.bands.length > MAX_PAGES) return { box, stop: { tooMany: before + p.bands.length } };
+  if (!p) return { box, stop: { cannot: 'narrow', why: STOP_OTHER.narrow } };
+  if (before + p.bands.length > MAX_PAGES) return { box, stop: { tooMany: before + p.bands.length, why: STOP_OTHER.tooMany } };
   return { box, cols, rows, k: p.k, bands: p.bands, note: p.k < SMALL_K ? SMALL_TEXT : undefined };
 }
 
@@ -122,15 +128,17 @@ export function tablePages(view: ScheduleView, s: State): PageSet {
     key: c.key, header: c.header, width: c.width, right: c.align === 'right', text: (a) => c.text({ a, ...(texts.get(a.id) ?? NO_TEXT) }),
   }));
   const sub = sheetSub(o, [`작업 ${acts.length}개`, `v${view.version}`, view.data_date && `기준일 ${dot(view.data_date)}`]);
-  const p = tablePlan(headBox(o, sub, 0), cols, acts);
+  const first = tablePlan(headBox(o, sub, 0), cols, acts);
+  // 작게 줄였으면 그 경고를 종이의 쪽 머리(셋째 줄)에도 — 셋째 줄만큼 줄인 안쪽으로 다시 나눈다(배율은 폭으로 정해져 그대로)
+  const p = 'stop' in first || !first.note ? first : tablePlan(headBox(o, sub, 0, true), cols, acts);
   if ('stop' in p) return { total: 0, box: p.box, render: () => null, ...p.stop };
   const total = p.bands.length;
-  const meta = (n: number, printedAt: string): PageMeta => ({ title: `${view.name} — 스케줄표`, sub, n, total, printedAt });
+  const meta = (n: number, printedAt: string): PageMeta => ({ title: `${view.name} — 스케줄표`, sub, n, total, printedAt, warn: p.note });
   return {
     total, box: p.box, note: p.note,
     render: (n, printedAt) => (
       <PageFrame box={p.box} meta={meta(n, printedAt)} mono={o.mono} headFoot={o.headFoot}>
-        {bandSheet(p, n - 1, (a) => a.id)}
+        {bandSheet(p, n - 1, (a) => a.id, '작업이 없습니다')}
       </PageFrame>
     ),
   };

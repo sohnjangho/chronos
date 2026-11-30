@@ -1,7 +1,8 @@
-// 인쇄용 PDF 의 CPM 네트워크 쪽(설계 5절): 「한 장에 맞춤」(그림 전체를 쪽 안쪽에 줄여 넣음) 또는 「여러 장으로 이어 붙이기」
-// (원래 크기 그림을 tiles 로 깔고 이웃 쪽과 OVERLAP px 겹침 — 겹치는 띠를 옅게 칠하고, 오른쪽·아래로 이어지는 쪽 번호를 적는다).
+// 인쇄용 PDF 의 CPM 네트워크 쪽(설계 5절): 「한 장에 맞춤」(그림 전체를 쪽 안쪽에 줄여 넣음 — 0.6배 아래면 미리보기 위와 쪽 머리에 알림, 막지는 않는다)
+// 또는 「여러 장으로 이어 붙이기」(원래 크기 그림을 tiles 로 깔고 이웃 쪽과 OVERLAP px 겹침 — 겹치는 띠를 옅게 칠하고, 이어지는 쪽 번호는 쪽 머리에).
+// 이어 붙이기는 쪽마다 그 범위(겹치는 띠 포함)에 걸치는 카드·관계선만 그리고, 카드가 하나도 걸치지 않는 쪽은 뺀다.
 // 그림은 CPM 창과 같은 shared/cpm 의 NetworkSvg · layoutNetwork(모든 작업)를 쓴다.
-import { NetworkSvg } from '../../../shared/cpm/NetworkSvg';
+import { NetworkSvg, nodesIn } from '../../../shared/cpm/NetworkSvg';
 import { layoutNetwork, type Network } from '../../../shared/cpm/layout';
 import { dot } from '../../../shared/schedule/format';
 import type { ScheduleView } from '../../../shared/schedule/scheduleApi';
@@ -9,10 +10,14 @@ import type { State } from '../exportState';
 import { PageFrame, type PageMeta } from './PageFrame';
 import { MAX_PAGES, tiles, type PageBox, type Tile } from './paginate';
 import type { PageSet } from './PdfPreview';
-import { headBox, sheetSub } from './TablePages';
+import { headBox, sheetSub, STOP_OTHER } from './TablePages';
 
 /** 이어 붙이기의 겹치는 띠(px). */
 export const OVERLAP = 24;
+/** 한 장에 맞춤이 이보다 더 줄면 알린다(스케줄표의 작은 글 문턱과 같다). */
+const SMALL_K = 0.6;
+export const smallText = (k: number) => `작게 줄였습니다(${Math.round(k * 100)}%) — 글을 읽으려면 『여러 장으로 이어 붙이기』를 쓰세요`;
+export const CPM_TOO_MANY = '쪽이 너무 많습니다 — 『한 장에 맞춤』을 쓰세요';
 const LAYERS = { plan: true, actual: true, cpm: true };
 
 /** 범례(SVG — CPM 그림과 같은 class): 크리티컬 관계 · 관계. */
@@ -28,32 +33,34 @@ function Legend() {
   );
 }
 
-/** 이어 붙이기 쪽 하나: 그림을 (−x, −y) 에 두고 타일 크기로 자른다. 앞 쪽과 겹치는 띠(왼쪽·위)와 이어지는 쪽 번호(오른쪽·아래). */
-function TileSheet({ view, graph, t, right, down }: { view: ScheduleView; graph: Network; t: Tile; right?: number; down?: number }) {
+/** 이어 붙이기 쪽 하나: 그림을 (−x, −y) 에 두고 타일 크기로 자른다 — 그 범위에 걸치는 카드·관계선만 그린다. 앞 쪽과 겹치는 띠(왼쪽·위). */
+function TileSheet({ view, graph, t }: { view: ScheduleView; graph: Network; t: Tile }) {
   return (
     <div className="xp-tile" style={{ width: t.w, height: t.h }}>
       <div className="xp-tile-sheet" style={{ left: -t.x, top: -t.y }}>
-        <NetworkSvg view={view} graph={graph} layers={LAYERS} />
+        <NetworkSvg view={view} graph={graph} layers={LAYERS} only={t} />
       </div>
       {t.col > 1 && <div className="xp-tile-band is-left" style={{ width: OVERLAP }} aria-hidden="true" />}
       {t.row > 1 && <div className="xp-tile-band is-top" style={{ height: OVERLAP }} aria-hidden="true" />}
-      {right !== undefined && <span className="xp-tile-next is-right">{`→ ${right}쪽`}</span>}
-      {down !== undefined && <span className="xp-tile-next is-down">{`↓ ${down}쪽`}</span>}
     </div>
   );
 }
 
-/** 쪽 머리(쪽 번호 · 전체 쪽 수 · 출력 일시 · 이어 붙이기의 쪽 이름). */
-type Meta = (n: number, total: number, printedAt: string, name?: string) => PageMeta;
+/** 쪽 머리(쪽 번호 · 전체 쪽 수 · 출력 일시 · 이어 붙이기의 쪽 이름 · 셋째 줄). */
+type Meta = (n: number, total: number, printedAt: string, more?: { name?: string; cont?: string; warn?: string }) => PageMeta;
 
-function fitSet(view: ScheduleView, graph: Network, s: State, box: PageBox, meta: Meta): PageSet {
+function fitSet(view: ScheduleView, graph: Network, s: State, meta: Meta, boxOf: (line: boolean) => PageBox): PageSet {
   const o = s.options;
-  if (box.innerW <= 0 || box.innerH <= 0) return { total: 0, box, render: () => null, cannot: 'narrow' };
-  const k = Math.min(1, box.innerW / graph.width, box.innerH / graph.height);
+  const kOf = (b: PageBox) => Math.min(1, b.innerW / graph.width, b.innerH / graph.height);
+  const small = kOf(boxOf(false)) < SMALL_K;
+  const box = boxOf(small); // 알림이 있으면 쪽 머리에 셋째 줄
+  if (box.innerW <= 0 || box.innerH <= 0) return { total: 0, box, render: () => null, cannot: 'narrow', why: STOP_OTHER.narrow };
+  const k = kOf(box);
+  const warn = small ? smallText(k) : undefined;
   return {
-    total: 1, box,
+    total: 1, box, notice: warn,
     render: (n, at) => (
-      <PageFrame box={box} meta={meta(n, 1, at)} mono={o.mono} headFoot={o.headFoot}>
+      <PageFrame box={box} meta={meta(n, 1, at, { warn })} mono={o.mono} headFoot={o.headFoot}>
         <div className="xp-fit" style={{ width: graph.width, height: graph.height, transform: `scale(${k})` }}>
           <NetworkSvg view={view} graph={graph} layers={LAYERS} />
         </div>
@@ -62,35 +69,46 @@ function fitSet(view: ScheduleView, graph: Network, s: State, box: PageBox, meta
   };
 }
 
-function tileSet(view: ScheduleView, graph: Network, s: State, box: PageBox, meta: Meta): PageSet {
+/** 이어지는 쪽 글: 남은 쪽 가운데 왼쪽·오른쪽·위·아래 이웃의 새 쪽 번호(뺀 쪽은 가리키지 않는다). */
+function neighbors(t: Tile, nOf: Map<string, number>): string | undefined {
+  const at = (r: number, c: number) => nOf.get(`${r}:${c}`);
+  const parts = ([['←', t.row, t.col - 1], ['→', t.row, t.col + 1], ['↑', t.row - 1, t.col], ['↓', t.row + 1, t.col]] as const)
+    .flatMap(([arrow, r, c]) => (at(r, c) ? [`${arrow} ${at(r, c)}쪽`] : []));
+  return parts.length ? `이어지는 쪽: ${parts.join(' · ')}` : undefined;
+}
+
+function tileSet(view: ScheduleView, graph: Network, s: State, meta: Meta, box: PageBox): PageSet {
   const o = s.options;
-  if (box.innerW <= OVERLAP || box.innerH <= OVERLAP) return { total: 0, box, render: () => null, cannot: 'narrow' };
-  const ts = tiles(graph.width, graph.height, { w: box.innerW, h: box.innerH }, OVERLAP);
-  if (ts.length > MAX_PAGES) return { total: 0, box, render: () => null, tooMany: ts.length };
-  const cols = Math.max(...ts.map((t) => t.col));
-  const rows = Math.max(...ts.map((t) => t.row));
-  const nOf = (row: number, col: number) => (row - 1) * cols + col;
+  if (box.innerW <= OVERLAP || box.innerH <= OVERLAP) return { total: 0, box, render: () => null, cannot: 'narrow', why: STOP_OTHER.narrow };
+  const all = tiles(graph.width, graph.height, { w: box.innerW, h: box.innerH }, OVERLAP);
+  const ts = graph.nodes.length ? all.filter((t) => nodesIn(graph, t).length > 0) : all.slice(0, 1); // 카드가 하나도 걸치지 않는 쪽은 뺀다
+  if (ts.length > MAX_PAGES) return { total: 0, box, render: () => null, tooMany: ts.length, why: CPM_TOO_MANY };
+  const nOf = new Map(ts.map((t, i) => [`${t.row}:${t.col}`, i + 1]));
+  const dropped = all.length - ts.length;
   return {
-    total: ts.length, box,
+    total: ts.length, box, notice: dropped > 0 ? `빈 쪽 ${dropped}장을 뺐습니다` : undefined,
     render: (n, at) => {
       const t = ts[n - 1];
       return (
-        <PageFrame box={box} meta={meta(n, ts.length, at, `세로 ${t.row} · 가로 ${t.col}`)} mono={o.mono} headFoot={o.headFoot}>
-          <TileSheet view={view} graph={graph} t={t} right={t.col < cols ? nOf(t.row, t.col + 1) : undefined} down={t.row < rows ? nOf(t.row + 1, t.col) : undefined} />
+        <PageFrame box={box} meta={meta(n, ts.length, at, { name: `세로 ${t.row} · 가로 ${t.col}`, cont: neighbors(t, nOf) })} mono={o.mono} headFoot={o.headFoot}>
+          <TileSheet view={view} graph={graph} t={t} />
         </PageFrame>
       );
     },
   };
 }
 
-/** CPM 네트워크의 쪽들. fit: 한 장에 맞춰 줄임 / tile: tiles(…, 겹침 24px), 쪽 이름 「세로 r · 가로 c」 + 이어지는 쪽 번호. */
+/** CPM 네트워크의 쪽들. fit: 한 장에 맞춰 줄임 / tile: tiles(…, 겹침 24px), 쪽 이름 「세로 r · 가로 c」 + 쪽 머리의 이어지는 쪽 번호. */
 export function cpmPages(view: ScheduleView, s: State): PageSet {
   const o = s.options;
   const graph = layoutNetwork(view, { mode: 'all' });
   const tile = o.cpmMode === 'tile';
   const subOf = (name?: string) =>
     sheetSub(o, [name, `작업 ${graph.nodes.length}개`, `v${view.version}`, view.data_date && `기준일 ${dot(view.data_date)}`]);
-  const box = headBox(o, subOf(tile ? '세로 00 · 가로 00' : undefined), LEGEND_W); // 쪽마다 같은 틀 — 가장 긴 쪽 이름으로 잰다
-  const meta: Meta = (n, total, printedAt, name) => ({ title: `${view.name} — CPM 네트워크`, sub: subOf(name), n, total, printedAt, legend: <Legend /> });
-  return (tile ? tileSet : fitSet)(view, graph, s, box, meta);
+  // 쪽마다 같은 틀 — 가장 긴 쪽 이름으로 잰다. 이어 붙이기는 셋째 줄(이어지는 쪽)을 늘 둔다.
+  const boxOf = (line: boolean) => headBox(o, subOf(tile ? '세로 00 · 가로 00' : undefined), LEGEND_W, line);
+  const meta: Meta = (n, total, printedAt, more = {}) => ({
+    title: `${view.name} — CPM 네트워크`, sub: subOf(more.name), n, total, printedAt, legend: <Legend />, cont: more.cont, warn: more.warn,
+  });
+  return tile ? tileSet(view, graph, s, meta, boxOf(true)) : fitSet(view, graph, s, meta, boxOf);
 }

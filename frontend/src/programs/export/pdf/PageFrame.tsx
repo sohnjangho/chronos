@@ -3,8 +3,8 @@
 import type { ReactNode } from 'react';
 import { PAGE_FOOT, PAGE_HEAD, type PageBox } from './paginate';
 
-/** cont: 줄 방향으로 이어지는 쪽의 머리 한 줄(예 「2 골조 › 2.2 지상층 골조 부터」). */
-export interface PageMeta { title: string; sub: string; n: number; total: number; printedAt: string; legend?: ReactNode; draft?: boolean; cont?: string }
+/** cont: 이어지는 쪽의 머리 한 줄(예 「2 골조 › 2.2 지상층 골조 부터」 · CPM 「이어지는 쪽: → 3쪽」). warn: 종이에도 남길 경고 한 줄(예 「작게 줄였습니다」). 둘 다 셋째 줄에 쓴다. */
+export interface PageMeta { title: string; sub: string; n: number; total: number; printedAt: string; legend?: ReactNode; draft?: boolean; cont?: string; warn?: string }
 
 export const DRAFT_TEXT = '초안 · 저장 전';
 /** 머리 셋째 줄의 높이 — 셋째 줄을 쓰는 쪽 묶음은 box.innerH 를 이만큼 줄여 만든다(쪽 틀은 box 에서 머리 높이를 읽는다). */
@@ -39,6 +39,7 @@ function Head({ meta, height }: { meta: PageMeta; height: number }) {
       {third && (
         <div className="xp-page-h3">
           {meta.cont && <span className="xp-page-cont">{meta.cont}</span>}
+          {meta.warn && <span className="xp-page-warn">{meta.warn}</span>}
           <span className="xp-gap" />
           {meta.legend}
         </div>

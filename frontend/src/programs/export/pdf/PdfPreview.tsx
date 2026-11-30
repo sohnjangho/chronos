@@ -11,9 +11,12 @@ import { printPages } from './print';
 
 /**
  * 대상마다 만드는 쪽 묶음(Task 14 도). render(n, 출력 일시) — n 은 1쪽부터, 출력 일시는 미리보기가 정한다. tooMany·cannot 이면 쪽이 없다(total 0).
- * note: 쪽은 만들었지만 아래 줄에 덧붙일 한 줄(예 스케줄표의 「칸이 많아 글이 작습니다」).
+ * note: 쪽은 만들었지만 아래 줄에 덧붙일 한 줄(예 스케줄표의 「칸이 많아 글이 작습니다」). notice: 미리보기 위 한 줄(예 CPM 「작게 줄였습니다」).
+ * why: 쪽을 만들 수 없을 때 그 대상의 옵션으로 말하는 글(없으면 간트의 STOP_TEXT).
  */
-export interface PageSet { total: number; box: PageBox; render(n: number, printedAt: string): ReactNode; tooMany?: number; cannot?: Cannot; note?: string }
+export interface PageSet {
+  total: number; box: PageBox; render(n: number, printedAt: string): ReactNode; tooMany?: number; cannot?: Cannot; note?: string; notice?: string; why?: string;
+}
 
 export const PRINT_HINT = '[인쇄] → 브라우저 인쇄 창 → 「PDF로 저장」';
 const THUMB_W = 132;
@@ -30,6 +33,7 @@ const ZOOMS: [Zoom, string][] = [
 
 /** 쪽을 만들 수 없는 까닭 글(없으면 null). */
 export function stopText(set: PageSet): string | null {
+  if (set.why && (set.tooMany !== undefined || set.cannot)) return set.why;
   if (set.tooMany !== undefined) return `${set.tooMany}쪽이 됩니다 — ${STOP_TEXT.tooMany}`;
   return set.cannot ? STOP_TEXT[set.cannot] : null;
 }
@@ -199,11 +203,11 @@ export function PdfPreview({ set, state, src, label, onBack, breaks, onUndoCuts,
   return (
     <>
       <div className="xp-body xp-body-3">
-        {notice && (
-          <p className="xp-note-line" role="status">
-            {notice}
+        {[notice, set.notice].filter(Boolean).map((t) => (
+          <p key={t} className="xp-note-line" role="status">
+            {t}
           </p>
-        )}
+        ))}
         {state.cleared && (
           <p className="xp-note-line" role="status">
             <span>{CUTS_CLEARED[state.cleared.why]}</span>
