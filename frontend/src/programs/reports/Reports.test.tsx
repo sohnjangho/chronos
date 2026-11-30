@@ -8,6 +8,7 @@ import { setup } from '../../shared/schedule/testKit';
 import { json } from '../../test-helpers';
 import manifest from './index';
 import Reports from './Reports';
+import { exportParams } from '../../shared/export/open';
 
 const SAMPLE_TPL_CURRENT = {
   id: 11,
@@ -254,4 +255,17 @@ test('AI-written prose has no auto-text notice (R4)', async () => {
   render(<Reports windowId="w1" params={{ id: '1' }} />);
   await screen.findByText('실적 공정률 28.1%, SPI 0.92입니다.');
   expect(screen.queryByRole('note', { name: /자동 문안 안내/ })).toBeNull();
+});
+
+// Task 16: [내보내기…] — 보고서·Word, 보고 있는 보고서 id. [PDF 인쇄]·[Word (.docx)]는 그대로.
+test('[내보내기…] opens the export window with the report being viewed, next to the kept [PDF 인쇄]·[Word (.docx)]', async () => {
+  const open = vi.fn(() => 'w9');
+  useWindows.setState({ open } as never);
+  stubReportsFetch();
+  render(<Reports windowId="w1" params={{ id: '1' }} />);
+  await screen.findByText('실적 공정률 28.1%, SPI 0.92입니다.');
+  expect(screen.getByRole('button', { name: 'PDF 인쇄' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Word (.docx)' })).toBeVisible();
+  await userEvent.click(screen.getByRole('button', { name: '내보내기…' }));
+  expect(open).toHaveBeenCalledExactlyOnceWith('export', exportParams({ scheduleId: 1, target: 'report', format: 'docx', report: 101, from: '보고서' }));
 });

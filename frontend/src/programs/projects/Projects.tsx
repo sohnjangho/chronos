@@ -10,6 +10,7 @@ import { useActiveDevice } from '../../os/useIsMobile';
 import { useUiContext } from '../../os/uiContext';
 import { useWindows } from '../../os/windowStore';
 import { ApiError } from '../../shared/api';
+import { openExport } from '../../shared/export/open';
 import Button from '../../shared/ui/Button';
 import Field from '../../shared/ui/Field';
 import { FIELD_KEYS, LIMITS, listProjects, patchProject, type Project, type ProjectFields } from './projectsApi';
@@ -164,7 +165,10 @@ function ProjectForm({ project, readOnly, onSaved, onBack }: {
         </button>
       )}
       <div className="pj-head">
-        <h2 className="pj-title" title={project.name}>{project.name}</h2>
+        <div className="pj-head-row">
+          <h2 className="pj-title" title={project.name}>{project.name}</h2>
+          <Button onClick={() => openExport({ scheduleId: project.id, target: 'gantt', format: 'xlsx', step: 1, from: '프로젝트 관리' })}>내보내기…</Button>
+        </div>
         <p className="pj-muted">통화·문자에서 AI 가 부르는 이름: 「{project.spoken}」{when ? ` · ${when}` : ''}</p>
       </div>
       {input('name', '프로젝트 이름')}

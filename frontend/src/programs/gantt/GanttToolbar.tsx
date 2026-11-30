@@ -34,6 +34,8 @@ export interface ToolbarProps {
   onCollapseAll(): void;
   onCsv(): void;
   onImage(): void;
+  /** 내보내기 창을 연다(지금 보이는 칸·접힌 묶음·묶는 기준을 싣는다). */
+  onOpenExport(): void;
   /** 기한 세로선 이름(분야 표시 설정, 예: 납기·준공 기한). 범례가 같은 말을 쓴다. */
   deadlineLabel: string;
   scheduleId: number;
@@ -246,6 +248,7 @@ export default function GanttToolbar(p: ToolbarProps) {
         <div className="sch-rib-stack is-stretch">
           <Button onClick={p.onCsv}>CSV 내보내기</Button>
           <Button onClick={p.onImage}>그림 내보내기</Button>
+          <Button onClick={p.onOpenExport}>내보내기…</Button>
         </div>
         <span className="sch-rib-label">내보내기</span>
       </div>

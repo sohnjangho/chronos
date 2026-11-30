@@ -14,6 +14,7 @@ import { download, toCsv } from '../../shared/schedule/csv';
 import { useColWidths } from '../../shared/schedule/useColWidths';
 import Chart from './Chart';
 import type { ChartModel } from '../../shared/gantt/ChartRows';
+import { openExport } from '../../shared/export/open';
 import { exportImage } from './exportSheet';
 import { useGanttColors } from '../../shared/schedule/ganttColors';
 import GanttToolbar from './GanttToolbar';
@@ -165,6 +166,9 @@ export default function GanttTab() {
         visible={cols.visible} onVisible={cols.change} deadlineLabel={deadlineLabel(view)} hasSelection={!!selected} hasDataDate={!!view.data_date}
         onZoom={vp.nav.zoom} onFit={vp.nav.fit} onExpandAll={g.expandAll} onCollapseAll={g.collapseAll} onPage={vp.nav.page}
         scheduleId={stored.id} selectedActivity={stored.activities.find((a) => a.id === selected)}
+        onOpenExport={() => openExport({
+          scheduleId: stored.id, target: 'gantt', format: 'pdf', groupBy: g.groupBy, collapsed: [...g.collapsed], columns: cols.columns.map((c) => c.key), from: '간트',
+        })}
         {...act}
       />
       {preview && <PreviewBanner scheduleId={stored.id} source={preview.source} />}{noPlan && <NoPlanBanner />}

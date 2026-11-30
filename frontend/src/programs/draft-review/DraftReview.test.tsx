@@ -7,6 +7,7 @@ import { json } from '../../test-helpers';
 import DraftReview from './DraftReview';
 import manifest from './index';
 import { fetchMock, gets, importedReview, NO_EDITS, openSpy, puts, replyToPut, REVIEW, setup } from './testKit';
+import { exportParams } from '../../shared/export/open';
 
 const PARAMS = { id: '7', session: '3' };
 
@@ -325,7 +326,8 @@ describe('에이전트에게 맞춰 달라고 하기', () => {
     const view = await renderReview();
     expect(fitButton()).toBeEnabled();
     const names = within(view.container.querySelector('.dr-foot') as HTMLElement).getAllByRole('button').map((b) => b.textContent);
-    expect(names).toEqual(['처음 초안으로 되돌리기', FIT, '저장 요청']);
+    // Task 16: 바닥 줄 맨 앞에 [내보내기…] 가 늘었다(나머지 단추 차례는 그대로).
+    expect(names).toEqual(['내보내기…', '처음 초안으로 되돌리기', FIT, '저장 요청']);
     view.unmount();
     setup(NOTHING);
     await renderReview();
@@ -915,5 +917,23 @@ describe('가져온 초안: 판독·제안 칩 · 맞춤 끔', () => {
     await renderReview();
     await userEvent.click(box('창호 설치'));
     await waitFor(() => expect(puts()).toEqual([{ ...importedReview.edits, removed: ['A4', 'A3'] }]));
+  });
+});
+
+// Task 16: 바닥 줄의 [내보내기…] — 초안·인쇄용 PDF(초안 id · 대화). 저장된 초안이면 꺼지고 까닭을 말한다.
+describe('내보내기 창 열기', () => {
+  test('[내보내기…] opens the export window for the draft', async () => {
+    setup();
+    await renderReview();
+    await userEvent.click(screen.getByRole('button', { name: '내보내기…' }));
+    expect(openSpy).toHaveBeenCalledWith('export', exportParams({ target: 'draft', format: 'pdf', draft: REVIEW.draft_id, session: 3, from: '초안 검토' }));
+  });
+
+  test('is off with a reason for a saved draft', async () => {
+    setup({ status: 'saved', schedule_id: 12 });
+    await renderReview();
+    const b = screen.getByRole('button', { name: '내보내기…' });
+    expect(b).toBeDisabled();
+    expect(b).toHaveAttribute('title', '이미 저장된 초안입니다 — 저장된 일정에서 내보내세요');
   });
 });

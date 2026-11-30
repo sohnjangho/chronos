@@ -72,6 +72,7 @@ export interface CpmToolbarProps {
   wbs: string | null;
   onWbs(code: string | null): void;
   onPng(): void;
+  onOpenExport(): void;
   counts: string;
 }
 
@@ -133,6 +134,7 @@ export default function CpmToolbar(p: CpmToolbarProps) {
             {() => <Legend />}
           </Popover>
           <Button onClick={p.onPng}>PNG 내보내기</Button>
+          <Button onClick={p.onOpenExport}>내보내기…</Button>
           <span className="cpm-counts">{p.counts}</span>
         </div>
         <span className="sch-rib-label">범위·내보내기</span>

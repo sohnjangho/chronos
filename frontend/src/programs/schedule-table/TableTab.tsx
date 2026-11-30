@@ -13,6 +13,7 @@ import { useColWidths, useRowHeight } from '../../shared/schedule/useColWidths';
 import DelayNotice from './DelayNotice';
 import Grid from './Grid';
 import RelationsPanel from './RelationsPanel';
+import { openExport } from '../../shared/export/open';
 import Toolbar, { DeleteConfirm } from './Toolbar';
 import { useCursor } from './useCursor';
 
@@ -228,6 +229,7 @@ export default function TableTab() {
         onAdd={add}
         onDelete={() => setAsking(sel?.id ?? null)}
         onExport={() => download(`${view.name} v${view.version}.csv`, toCsv(view, columns, (aid) => texts.get(aid) ?? NO_TEXT))}
+        onOpenExport={() => openExport({ scheduleId: view.id, target: 'table', format: 'xlsx', columns: columns.map((c) => c.key), from: '스케줄표' })}
         scheduleId={view.id}
         selected={sel}
       />

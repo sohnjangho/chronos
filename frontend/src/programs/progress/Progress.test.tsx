@@ -9,6 +9,7 @@ import manifest from './index';
 import Progress from './Progress';
 import { json } from '../../test-helpers';
 import { lastUrl, mockProgress, P, progressUrls, stubProgressApi } from '../../shared/progress/testKit';
+import { exportParams } from '../../shared/export/open';
 
 const downloadSvgImage = vi.hoisted(() => vi.fn(async () => 'png' as const));
 vi.mock('../../shared/gantt/exportImage', () => ({ downloadSvgImage }));
@@ -340,4 +341,17 @@ test('the count card says it counts tasks without milestones', async () => {
   show();
   expect(await screen.findByText('작업 (마일스톤 제외)')).toBeVisible();
   expect(within(screen.getByRole('region', { name: '공정률 요약' })).queryByText('액티비티')).toBeNull();
+});
+
+// Task 16: [내보내기…] — 공정률·인쇄용 PDF, 보고 있는 단위. [그림 내보내기]는 그대로.
+test('[내보내기…] opens the export window with the unit being viewed, next to the kept [그림 내보내기]', async () => {
+  mockProgress(P);
+  show();
+  await screen.findByText('20.0%');
+  expect(screen.getByRole('button', { name: '그림 내보내기' })).toBeEnabled();
+  await userEvent.click(screen.getByRole('button', { name: '내보내기…' }));
+  expect(openSpy).toHaveBeenLastCalledWith('export', exportParams({ scheduleId: 1, target: 'progress', format: 'pdf', unit: 'week', from: '공정률' }));
+  await userEvent.click(screen.getByRole('button', { name: '월' }));
+  await userEvent.click(screen.getByRole('button', { name: '내보내기…' }));
+  expect(openSpy).toHaveBeenLastCalledWith('export', exportParams({ scheduleId: 1, target: 'progress', format: 'pdf', unit: 'month', from: '공정률' }));
 });

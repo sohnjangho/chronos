@@ -12,6 +12,7 @@ import {
   C, CURRENT, DELAY, PLAN, RECOVERY, S,
   compareUrls, holdNext, lastBody, lastUrl, mockCompare, mockDiscard, mockSubmit, mockSummary, mockVersions, stubCompareApi, summaryCalls, V, writes,
 } from '../../shared/compare/testKit';
+import { exportParams } from '../../shared/export/open';
 
 let openSpy: ReturnType<typeof vi.fn>;
 const realOpen = useWindows.getState().open; // beforeEach 가 바꾸기 전의 진짜 open
@@ -422,4 +423,12 @@ test('the report visual button asks for the scenario_compare picture', async () 
   expect(screen.getByRole('dialog', { name: '보고서용 그림' })).toBeVisible();
   const call = vi.mocked(fetch).mock.calls.find(([u]) => String(u) === '/api/schedules/1/visuals');
   expect(JSON.parse(String(call?.[1]?.body))).toEqual({ kind: 'scenario_compare' });
+});
+
+// Task 16: [내보내기…] — 비교·인쇄용 PDF, 보고 있는 두 안(base·other).
+test('[내보내기…] opens the export window with the two plans being compared', async () => {
+  await shown({ id: '1', base: 'plan', other: 'v:2' });
+  await userEvent.click(within(tools()).getByRole('button', { name: '내보내기…' }));
+  const call = openSpy.mock.calls.find(([id]) => id === 'export');
+  expect(call?.[1]).toEqual(exportParams({ scheduleId: 1, target: 'compare', format: 'pdf', base: 'plan', other: 'v:2', from: '비교' }));
 });

@@ -32,7 +32,7 @@ export function useLayersAndRows(view: ScheduleView) {
     });
   }, []);
   return {
-    layers, groupBy, rows, toggle, setCollapsed, query, setQuery, filter, setFilter,
+    layers, groupBy, collapsed, rows, toggle, setCollapsed, query, setQuery, filter, setFilter,
     flipLayer: (k: keyof Layers) => setLayers((l) => ({ ...l, [k]: !l[k] })),
     groupByWith: (by: GroupBy) => {
       setGroupBy(by);

@@ -8,6 +8,8 @@ import { bar, chartBody, leftHeaders, leftRow, num, pxPerDay, renderGantt, setup
 import { useSession } from '../../os/session';
 import { json, signInAsDemo } from '../../test-helpers';
 import { fetchMock } from './testKit';
+import { exportParams } from '../../shared/export/open';
+import { useWindows } from '../../os/windowStore';
 
 // Task 104: 공용 여러 명에게 보내기 창(Task 103 — 그 창의 시험이 따로 있다)은 가짜로 — 어떤 preset 으로 여는지만 본다.
 vi.mock('../../shared/outreach/BatchSendDialog', () => ({
@@ -246,4 +248,23 @@ test('[연락] is grey without a notify connection and absent for the field mana
   await renderGantt();
   expect(within(toolbar()).queryByRole('button', { name: '연락' })).toBeNull();
   useSession.getState().logout();
+});
+
+// Task 16: [내보내기…] — 내보내기 창을 같은 인자(대상·형식·묶는 기준·접힌 묶음·보이는 칸)로 연다. 기존 [CSV 내보내기]·[그림 내보내기]는 그대로.
+test('[내보내기…] opens the export window with the gantt as seen (collapsed groups, group-by, visible columns)', async () => {
+  const open = vi.fn(() => 'w9');
+  useWindows.setState({ open } as never);
+  await renderGantt();
+  const names = within(toolbar()).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent);
+  expect(names).toEqual(expect.arrayContaining(['CSV 내보내기', '그림 내보내기', '내보내기…']));
+  await userEvent.click(tool('모두 접기'));
+  await userEvent.click(tool('내보내기…'));
+  expect(open).toHaveBeenCalledTimes(1);
+  const [id, params] = (open.mock.calls[0] as unknown) as [string, Record<string, string>];
+  expect(id).toBe('export');
+  const collapsed = JSON.parse(params.collapsed) as string[];
+  expect(collapsed.length).toBeGreaterThan(0);
+  expect(params).toEqual(exportParams({
+    scheduleId: 1, target: 'gantt', format: 'pdf', groupBy: 'wbs', collapsed, columns: ['id', 'name', 'od', 'rd', 'tf'], from: '간트',
+  }));
 });

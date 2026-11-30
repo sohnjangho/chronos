@@ -8,6 +8,7 @@ import type { Layers } from '../../shared/cpm/cards';
 import CpmSummary from './CpmSummary';
 import CpmToolbar from './CpmToolbar';
 import DetailPanel from './DetailPanel';
+import { openExport } from '../../shared/export/open';
 import { exportPng } from './exportPng';
 import { edgeKey, layoutNetwork, type ViewMode } from '../../shared/cpm/layout';
 import RelationEditor from './RelationEditor';
@@ -80,6 +81,7 @@ export default function CpmTab() {
       <CpmToolbar
         layers={layers} onLayer={(k) => setLayers((l) => ({ ...l, [k]: !l[k] }))} mode={mode} onMode={setMode} hasSelection={!!selected}
         onFind={find} onAutoLayout={net.autoLayout} onFit={net.fit} wbsGroups={wbsGroups} wbs={wbs} onWbs={setWbs} onPng={png}
+        onOpenExport={() => openExport({ scheduleId: view.id, target: 'cpm', format: 'pdf', from: 'CPM' })}
         counts={counts(view)}
       />
       <CpmSummary scheduleId={view.id} version={view.version} />

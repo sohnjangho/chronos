@@ -14,6 +14,7 @@ import manifest from './index';
 import Projects from './Projects';
 import css from './projects.css?raw';
 import type { Project } from './projectsApi';
+import { exportParams } from '../../shared/export/open';
 
 const project = (over: Partial<Project>): Project => ({
   id: 1, name: '가람 물류센터 신축 2026-11-23', spoken_name: '', spoken: '가람 물류센터 신축', site_address: '', summary: '',
@@ -216,4 +217,12 @@ test('after a save the list is read again so other projects\' same-name marks re
   await userEvent.click(within(form()).getByRole('button', { name: '저장' }));
   await screen.findByText('저장했습니다.');
   await waitFor(() => expect(within(nav()).queryAllByText(chip)).toHaveLength(0));
+});
+
+// Task 16: 고른 프로젝트 머리의 [내보내기…] — 간트·엑셀, ① 부터(형식을 못 박지 않는다).
+test('[내보내기…] in the picked project head opens the export window from step 1', async () => {
+  show();
+  await rows();
+  await userEvent.click(within(form()).getByRole('button', { name: '내보내기…' }));
+  expect(useWindows.getState().open).toHaveBeenLastCalledWith('export', exportParams({ scheduleId: 1, target: 'gantt', format: 'xlsx', step: 1, from: '프로젝트 관리' }));
 });

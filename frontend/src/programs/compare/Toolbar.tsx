@@ -34,6 +34,8 @@ interface Props {
   onWhatIf(): void;
   onDiscard(): void;
   onSubmit(): void;
+  /** 내보내기 창을 연다(보고 있는 두 안을 싣는다). */
+  onOpenExport(): void;
 }
 
 function CopyActions({ copy, busy, onDiscard, onSubmit }: Pick<Props, 'copy' | 'busy' | 'onDiscard' | 'onSubmit'>) {
@@ -88,6 +90,7 @@ export default function Toolbar(p: Props) {
       <div className="cmp-tools-acts">
         <Button onClick={p.onWhatIf}>+ 만약에 복사본</Button>
         <VisualButton scheduleId={p.scheduleId} kind="scenario_compare" />
+        <Button onClick={p.onOpenExport}>내보내기…</Button>
         <CopyActions copy={p.copy} busy={p.busy} onDiscard={p.onDiscard} onSubmit={p.onSubmit} />
       </div>
     </div>

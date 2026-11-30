@@ -6,6 +6,8 @@ import { forgetSchedules } from '../../shared/schedule/scheduleStore';
 import { signInAsDemo } from '../../test-helpers';
 import { json } from '../../test-helpers';
 import { cell, editCell, fetchMock, headers, makeView, mockPatch, renderSchedule, row, rowOrNull, schedule, server, setup, toolbar, writes } from './testKit';
+import { DEFAULT_VISIBLE } from '../../shared/schedule/columns';
+import { useWindows } from '../../os/windowStore';
 
 // Task 104: 공용 여러 명에게 보내기 창(Task 103 — 그 창의 시험이 따로 있다)은 가짜로 — 어떤 preset 으로 여는지만 본다.
 vi.mock('../../shared/outreach/BatchSendDialog', () => ({
@@ -309,4 +311,20 @@ describe('연락(Task 104)', () => {
     expect(within(toolbar()).queryByRole('button', { name: '연락' })).toBeNull();
     expect(within(toolbar()).queryByText('협력사 연락')).toBeNull();
   });
+});
+
+// Task 16: [내보내기…] — 스케줄표·엑셀, 지금 보이는 칸(고정 칸 포함)을 싣는다. [CSV 내보내기]는 그대로.
+test('[내보내기…] opens the export window for the table with the visible columns', async () => {
+  const open = vi.fn(() => 'w9');
+  useWindows.setState({ open } as never);
+  await renderSchedule();
+  expect(button('CSV 내보내기')).toBeVisible();
+  await userEvent.click(button('내보내기…'));
+  expect(open).toHaveBeenCalledTimes(1);
+  const [id, params] = (open.mock.calls[0] as unknown) as [string, Record<string, string>];
+  expect(id).toBe('export');
+  expect(params).toMatchObject({ id: '1', target: 'table', format: 'xlsx', from: '스케줄표' });
+  const columns = JSON.parse(params.columns) as string[];
+  expect(columns.slice(0, 2)).toEqual(['id', 'name']);
+  expect(columns).toEqual(DEFAULT_VISIBLE);
 });

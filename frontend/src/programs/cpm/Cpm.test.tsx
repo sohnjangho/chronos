@@ -9,6 +9,7 @@ import manifest from './index';
 import {
   a, at, bigView, canvas, card, edge, lastBody, mockProgress, mockScenarios, networkSvg, nodeIds, r, renderCpm, schedule, setupCpm, view, writes,
 } from './testKit';
+import { exportParams } from '../../shared/export/open';
 
 beforeEach(() => setupCpm());
 afterEach(() => {
@@ -96,7 +97,8 @@ test('a card names its critical mark and status, and the picked card is the curr
 // 리뷰 M3: Tab 은 카드 하나만 거쳐 확대 단추·상세로 간다. 카드끼리는 화살표, 관계선은 Tab 차례에 없다(상세의 관계 목록으로).
 test('Tab stops at one card then leaves the network; relation lines are not tab stops', async () => {
   await renderCpm();
-  button('PNG 내보내기').focus();
+  // Task 16: 도구줄 끝에 [내보내기…] 가 생겨 도구줄의 마지막 단추가 바뀌었다(Tab 이 카드 하나만 거치는 기대는 그대로).
+  button('내보내기…').focus();
   await userEvent.tab();
   expect(card('A')).toHaveFocus();
   await userEvent.tab();
@@ -303,4 +305,14 @@ test('two hundred nodes render', async () => {
   await renderCpm();
   expect(document.querySelectorAll('[data-node]')).toHaveLength(200);
   expect(screen.getByText(/^노드 200 · /)).toBeVisible();
+});
+
+// Task 16: [내보내기…] — CPM·인쇄용 PDF. [PNG 내보내기]는 그대로.
+test('[내보내기…] opens the export window for the CPM, next to the kept [PNG 내보내기]', async () => {
+  const open = vi.fn(() => 'w9');
+  useWindows.setState({ open } as never);
+  await renderCpm();
+  expect(button('PNG 내보내기')).toBeVisible();
+  await userEvent.click(button('내보내기…'));
+  expect(open).toHaveBeenCalledExactlyOnceWith('export', exportParams({ scheduleId: 1, target: 'cpm', format: 'pdf', from: 'CPM' }));
 });

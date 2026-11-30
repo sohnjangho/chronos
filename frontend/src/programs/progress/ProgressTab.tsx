@@ -3,6 +3,7 @@
 // 같은 일정 저장소의 버전이나 가중치 방식이 바뀌면(다른 창에서 고침) 다시 불러온다.
 import { useEffect, useState, type ReactNode } from 'react';
 import { ApiError } from '../../shared/api';
+import { openExport } from '../../shared/export/open';
 import { dot } from '../../shared/schedule/format';
 import type { ScheduleView } from '../../shared/schedule/scheduleApi';
 import { useSchedule, useScheduleStore } from '../../shared/schedule/scope';
@@ -76,6 +77,7 @@ function Toolbar({
   onToggleEdit,
   onUnit,
   onImage,
+  onOpenExport,
 }: {
   scheduleId: number;
   data: ProgressData | null;
@@ -88,6 +90,7 @@ function Toolbar({
   onToggleEdit: () => void;
   onUnit: (u: Unit) => void;
   onImage: () => void;
+  onOpenExport: () => void;
 }) {
   return (
     <div role="group" aria-label="공정률 도구" className="sch-toolbar pg-toolbar">
@@ -124,6 +127,9 @@ function Toolbar({
       <span className="sch-gap" />
       <Button onClick={onImage} disabled={!data}>
         그림 내보내기
+      </Button>
+      <Button onClick={onOpenExport} disabled={!data}>
+        내보내기…
       </Button>
       <VisualButton scheduleId={scheduleId} kind="s_curve" version={data?.version} unit={unit} disabledReason={visualOff(data, version)} />
     </div>
@@ -431,6 +437,7 @@ export default function ProgressTab({
         onToggleEdit={() => setEditMode((e) => !e)}
         onUnit={setUnit}
         onImage={onImage}
+        onOpenExport={() => openExport({ scheduleId, target: 'progress', format: 'pdf', unit, from: '공정률' })}
       />
       <div className="pg-scroll">
         {view === 'dashboard' && editMode && (

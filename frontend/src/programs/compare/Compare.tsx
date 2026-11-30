@@ -16,6 +16,7 @@ import { CHANGE_LABEL, visibleRows } from '../../shared/compare/rows';
 import SideBySide from './SideBySide';
 import SubmitDialog from './SubmitDialog';
 import SummaryTable from './SummaryTable';
+import { openExport } from '../../shared/export/open';
 import Toolbar, { type View } from './Toolbar';
 import { useCompareData, type Load } from './useCompare';
 import WhatIfDialog from './WhatIfDialog';
@@ -163,6 +164,7 @@ function Board({ scheduleId, params }: { scheduleId: number; params?: Record<str
           onWhatIf={() => setModal({ kind: 'whatif' })}
           onDiscard={() => ask('discard')}
           onSubmit={() => ask('submit')}
+          onOpenExport={() => openExport({ scheduleId, target: 'compare', format: 'pdf', base: pick.base, other: other ?? undefined, from: '비교' })}
         />
         {d.summary.kind === 'failed' && <p className="cmp-empty is-error" role="alert">{d.summary.message}</p>}
         {sides.length > 0 && (

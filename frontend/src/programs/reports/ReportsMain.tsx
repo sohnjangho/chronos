@@ -1,4 +1,5 @@
 // 「보고서」 가운데 칸: 도구 줄 · 알림 · 보고서 본문(항목별 블록) 또는 빈 화면.
+import { openExport } from '../../shared/export/open';
 import { dot } from '../../shared/schedule/format';
 import Badge from '../../shared/ui/Badge';
 import Button from '../../shared/ui/Button';
@@ -34,6 +35,12 @@ function Toolbar({ c }: { c: ReportsCtl }) {
             disabled={busy !== null}
           >
             Word (.docx)
+          </Button>
+          <Button
+            onClick={() => openExport({ scheduleId, target: 'report', format: 'docx', report: activeReport.id, from: '보고서' })}
+            disabled={busy !== null}
+          >
+            내보내기…
           </Button>
         </>
       ) : (
