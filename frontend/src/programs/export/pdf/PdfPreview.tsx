@@ -31,7 +31,8 @@ export function stopText(set: PageSet): string | null {
   return set.cannot ? STOP_TEXT[set.cannot] : null;
 }
 
-function useSize(ref: RefObject<HTMLElement | null>) {
+/** 상자의 안쪽 크기(바뀌면 다시). 쪽 나눔 보기도 쓴다. */
+export function useSize(ref: RefObject<HTMLElement | null>) {
   const [size, setSize] = useState({ w: 0, h: 0 });
   useLayoutEffect(() => {
     const el = ref.current;
@@ -107,9 +108,38 @@ function Stage({ set, n, stamp, zoom }: { set: PageSet; n: number; stamp: string
   );
 }
 
-function Nav({ n, total, zoom, onPage, onZoom }: { n: number; total: number; zoom: Zoom; onPage(n: number): void; onZoom(z: Zoom): void }) {
+type Mode = 'pages' | 'breaks';
+const MODES: [Mode, string][] = [
+  ['pages', '쪽별'],
+  ['breaks', '쪽 나눔'],
+];
+
+/** 보기 바꾸기(쪽 나눔 보기가 있는 대상만): 쪽별 · 쪽 나눔. */
+function Modes({ mode, onMode }: { mode: Mode; onMode(m: Mode): void }) {
+  return (
+    <span className="xp-seg" role="group" aria-label="보기">
+      {MODES.map(([v, name]) => (
+        <button key={v} type="button" aria-pressed={v === mode} onClick={() => onMode(v)}>
+          {name}
+        </button>
+      ))}
+    </span>
+  );
+}
+
+interface NavProps { n: number; total: number; zoom: Zoom; onPage(n: number): void; onZoom(z: Zoom): void; mode?: { mode: Mode; onMode(m: Mode): void } }
+
+function Nav({ n, total, zoom, onPage, onZoom, mode }: NavProps) {
+  if (mode?.mode === 'breaks')
+    return (
+      <div className="xp-pv-nav">
+        <Modes {...mode} />
+        <b className="xp-pv-count">{`${total}쪽`}</b>
+      </div>
+    );
   return (
     <div className="xp-pv-nav">
+      {mode && <Modes {...mode} />}
       <span className="xp-pv-pager" role="group" aria-label="쪽 넘기기">
         <Button disabled={n <= 1} onClick={() => onPage(n - 1)}>
           ‹ 이전 쪽
@@ -130,9 +160,16 @@ function Nav({ n, total, zoom, onPage, onZoom }: { n: number; total: number; zoo
   );
 }
 
-/** 미리보기(스크롤 상자) + 아래 줄(스크롤 상자 밖 — 창 최소 크기에서도 [인쇄]가 보인다). */
-export function PdfPreview({ set, state, src, label, onBack }: { set: PageSet; state: State; src: Source; label: string; onBack(): void }) {
+export const CUTS_CLEARED = '옵션이 바뀌어 옮긴 쪽 경계를 비웠습니다 — 자동으로 나눕니다';
+
+/**
+ * 미리보기(스크롤 상자) + 아래 줄(스크롤 상자 밖 — 창 최소 크기에서도 [인쇄]가 보인다).
+ * breaks: 쪽 나눔 보기(간트·초안만 — 없으면 보기 바꾸기도 없다). 쪽을 만들 수 없으면 두 보기 모두 까닭 글.
+ */
+export function PdfPreview({ set, state, src, label, onBack, breaks }: { set: PageSet; state: State; src: Source; label: string; onBack(): void; breaks?: ReactNode }) {
   const [cur, setCur] = useState(1);
+  const [mode, setMode] = useState<Mode>('pages');
+  const modes = breaks === undefined ? undefined : { mode, onMode: setMode };
   const [zoom, setZoom] = useState<Zoom>('page');
   const [stamp, setStamp] = useState(() => stampOf(new Date())); // 출력 일시 — [인쇄] 를 누르면 그때로
   const n = Math.min(Math.max(1, cur), Math.max(1, set.total));
@@ -151,17 +188,29 @@ export function PdfPreview({ set, state, src, label, onBack }: { set: PageSet; s
   return (
     <>
       <div className="xp-body xp-body-3">
+        {state.cutsCleared && (
+          <p className="xp-note-line" role="status">
+            {CUTS_CLEARED}
+          </p>
+        )}
         {stop || !can ? (
           <div className="xp-pv-empty" role="status" aria-label="미리보기">
             <b>쪽을 만들 수 없습니다</b>
             <span>{stop ?? '그릴 쪽이 없습니다'}</span>
+          </div>
+        ) : modes?.mode === 'breaks' ? (
+          <div className="xp-pdf">
+            <div className="xp-pv-col">
+              {breaks}
+              <Nav n={n} total={set.total} zoom={zoom} onPage={setCur} onZoom={setZoom} mode={modes} />
+            </div>
           </div>
         ) : (
           <div className="xp-pdf">
             <Thumbs set={set} cur={n} stamp={stamp} onPick={setCur} />
             <div className="xp-pv-col">
               <Stage set={set} n={n} stamp={stamp} zoom={zoom} />
-              <Nav n={n} total={set.total} zoom={zoom} onPage={setCur} onZoom={setZoom} />
+              <Nav n={n} total={set.total} zoom={zoom} onPage={setCur} onZoom={setZoom} mode={modes} />
             </div>
           </div>
         )}

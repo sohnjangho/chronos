@@ -7,6 +7,7 @@ export interface Options {
   paper: 'A3' | 'A4'; landscape: boolean; marginMm: number; mono: boolean; headFoot: boolean;                 // PDF 공통
   range: { start: string; end: string } | null; fitWidth: boolean; expandAll: boolean; leftColumns: string[]; // 간트
   cpmMode: 'fit' | 'tile';
+  rowCuts: number[]; dateCuts: string[];                                                                       // 쪽 나눔 보기에서 옮긴 경계(간트)
   append: boolean; changedOnly: boolean;                                                                      // 원본 양식
 }
 
@@ -16,6 +17,7 @@ export const DEFAULT_OPTIONS: Options = {
   paper: 'A3', landscape: true, marginMm: 10, mono: false, headFoot: true,
   range: null, fitWidth: false, expandAll: false, leftColumns: [],
   cpmMode: 'fit',
+  rowCuts: [], dateCuts: [],
   append: true, changedOnly: false,
 };
 
@@ -37,8 +39,13 @@ function fitSheets(sheets: string[] | null, all: readonly string[] | undefined):
   return kept.length === 0 || kept.length === all.length ? null : kept;
 }
 
-/** sheetNames: 대상마다 엑셀 책이 낼 수 있는 시트 이름(미리보기 응답의 all_sheets — 화면은 따로 적어 두지 않는다). */
-export interface State { step: 1 | 2 | 3; target: Target; format: Format; options: Options; open: ExportOpen; sheetNames: Partial<Record<Target, string[]>> }
+/**
+ * sheetNames: 대상마다 엑셀 책이 낼 수 있는 시트 이름(미리보기 응답의 all_sheets — 화면은 따로 적어 두지 않는다).
+ * cutsCleared: 마지막 옵션 바꿈이 옮긴 쪽 경계를 비웠다(한 줄로 알린다).
+ */
+export interface State {
+  step: 1 | 2 | 3; target: Target; format: Format; options: Options; open: ExportOpen; sheetNames: Partial<Record<Target, string[]>>; cutsCleared: boolean;
+}
 
 export type Action =
   | { type: 'step'; step: 1 | 2 | 3 }
@@ -68,7 +75,20 @@ export function initial(open: ExportOpen, caps: OptionsOut): State {
   const format = isOn(caps, target, wanted) ? wanted : (firstOn(caps, target) ?? wanted);
   const direct = open.target !== undefined && open.format !== undefined && open.step === undefined;
   const step = direct && target === asked && format === open.format && picksReady(target, picksOf(open)) ? 3 : 1;
-  return { step, target, format, options, open, sheetNames: {} };
+  return { step, target, format, options, open, sheetNames: {}, cutsCleared: false };
+}
+
+/** 쪽 나눔이 달라지는 옵션 — 바뀌면 옮긴 경계가 새 나눔과 맞지 않아 비운다. */
+const CUT_KEYS = ['paper', 'landscape', 'marginMm', 'range', 'barUnit', 'fitWidth', 'headFoot', 'expandAll'] as const;
+
+/** 옵션 바꿈: 쪽 나눔이 달라지는 값이 바뀌었고 옮긴 경계가 있으면 경계를 비운다(비웠는지 함께). */
+function patchOptions(s: State, patch: Partial<Options>): State {
+  const options = { ...s.options, ...patch };
+  const o = s.options;
+  const moved = o.rowCuts.length > 0 || o.dateCuts.length > 0;
+  const changed = CUT_KEYS.some((k) => k in patch && JSON.stringify(options[k]) !== JSON.stringify(o[k]));
+  if (!moved || !changed || 'rowCuts' in patch || 'dateCuts' in patch) return { ...s, options, cutsCleared: false };
+  return { ...s, options: { ...options, rowCuts: [], dateCuts: [] }, cutsCleared: true };
 }
 
 /** 꺼진 조합으로는 가지 않는다(대상을 바꿔 지금 형식이 꺼지면 첫 켜진 형식으로, 시트 고르기는 그 대상의 시트로 — 목록을 아직 모르면 모두). 형식만 바꾸면 대상은 그대로. 바뀐 것이 없으면 같은 상태. */
@@ -86,7 +106,7 @@ export function reduce(s: State, a: Action, caps: OptionsOut): State {
     case 'format':
       return a.format === s.format || !isOn(caps, s.target, a.format) ? s : { ...s, format: a.format };
     case 'options':
-      return { ...s, options: { ...s.options, ...a.patch } };
+      return patchOptions(s, a.patch);
     case 'sheetNames': {
       if (sameList(s.sheetNames[a.target], a.names)) return s;
       const sheetNames = { ...s.sheetNames, [a.target]: a.names };

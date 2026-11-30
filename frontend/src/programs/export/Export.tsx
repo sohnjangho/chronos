@@ -8,8 +8,9 @@ import type { ScheduleView } from '../../shared/schedule/scheduleApi';
 import Button from '../../shared/ui/Button';
 import { BookSummary, useBook, useDownload } from './BookPreview';
 import { base, bookBody, getOptions, spanOf, type OptionsOut, type Source } from './exportApi';
-import { FORMAT_NAME, initial, isOn, picksOf, picksReady, reduce, type Action, type Picks, type State } from './exportState';
-import { useGanttSet, useGanttView } from './pdf/GanttPages';
+import { FORMAT_NAME, initial, isOn, picksOf, picksReady, reduce, type Action, type Options, type Picks, type State } from './exportState';
+import { BreakView } from './pdf/BreakView';
+import { useGanttPages, useGanttSetOf, useGanttView } from './pdf/GanttPages';
 import { PdfPreview } from './pdf/PdfPreview';
 import StepOptions, { TREE } from './StepOptions';
 import StepPreview, { PreviewBar } from './StepPreview';
@@ -93,10 +94,18 @@ function Footer({ s, caps, label, ready, xlsx, onStep, onClose }: { s: State; ca
   );
 }
 
-/** ③ 간트·초안의 인쇄용 PDF: 쪽 묶음을 만들어 미리보기(아래 줄 포함)에 넘긴다. */
-function GanttPdf({ view, s, src, label, onBack }: { view: ScheduleView; s: State; src: Source; label: string; onBack(): void }) {
-  const set = useGanttSet(view, s);
-  return <PdfPreview set={set} state={s} src={src} label={label} onBack={onBack} />;
+/** ③ 간트·초안의 인쇄용 PDF: 쪽을 한 번 나눠 쪽 묶음(쪽별)과 쪽 나눔 보기에 함께 넘긴다 — 옮긴 경계는 옵션에 들어가 쪽 미리보기·인쇄가 같은 나눔을 쓴다. */
+function GanttPdf({ view, s, src, label, onBack, patch }: { view: ScheduleView; s: State; src: Source; label: string; onBack(): void; patch(p: Partial<Options>): void }) {
+  const g = useGanttPages(view, s);
+  const set = useGanttSetOf(view, s, g);
+  const breaks =
+    'pages' in g.plan ? (
+      <BreakView
+        view={view} rows={g.rows} marks={g.marks} plan={g.plan} box={g.box}
+        onRowCuts={(rowCuts) => patch({ rowCuts })} onDateCuts={(dateCuts) => patch({ dateCuts })} onAuto={() => patch({ rowCuts: [], dateCuts: [] })}
+      />
+    ) : null;
+  return <PdfPreview set={set} state={s} src={src} label={label} onBack={onBack} breaks={breaks} />;
 }
 
 function Wizard({ caps, open, src, windowId }: { caps: OptionsOut; open: ExportOpen; src: Source; windowId: string }) {
@@ -127,7 +136,7 @@ function Wizard({ caps, open, src, windowId }: { caps: OptionsOut; open: ExportO
       <Steps step={s.step} ready={ready} onStep={onStep} />
       {s.step === 3 && <PreviewBar caps={caps} state={s} label={label} onFormat={(format) => act({ type: 'format', format })} onStep={onStep} set={set} onRange={onRange} />}
       {pdf.view && pdfNote ? (
-        <GanttPdf view={pdf.view} s={s} src={src} label={label} onBack={() => onStep(2)} />
+        <GanttPdf view={pdf.view} s={s} src={src} label={label} onBack={() => onStep(2)} patch={set} />
       ) : (
         <>
           <div className={`xp-body xp-body-${s.step}`}>

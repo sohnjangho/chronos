@@ -280,6 +280,46 @@
 .xp-pv-pager .ui-btn { padding: 4px 10px; font-size: var(--fs-12); white-space: nowrap; }
 .xp-pv-count { min-width: 64px; text-align: center; white-space: nowrap; }
 .xp-pv-hint { margin-left: 16px; color: var(--fg-muted); font-weight: 400; }
+.xp-note-line { flex: none; margin: 0; padding: 6px 16px; border-bottom: 1px solid var(--border); background: var(--tone-info-bg); color: var(--tone-info-fg); font-size: var(--fs-12); overflow-wrap: anywhere; }
+
+/* 쪽 나눔 보기(시안 3): 전체 간트 위에 쪽 칸(파란 점선) · 쪽 이름표 · 경계 손잡이. 끄는 동안은 안내선만 움직인다. */
+.xp-brk { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+.xp-brk-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 8px 16px; border-bottom: 1px solid var(--border); font-size: var(--fs-12); }
+.xp-brk-bar .ui-btn { padding: 4px 10px; font-size: var(--fs-12); white-space: nowrap; }
+.xp-brk-note { color: var(--tone-info-fg); font-weight: 700; }
+.xp-brk-note:empty { display: none; }
+.xp-brk-scroll { box-sizing: border-box; flex: 1 1 0; min-height: 0; overflow: auto; padding: 16px; scrollbar-gutter: stable; }
+.xp-brk-sheet { position: relative; flex: none; outline: 1px solid var(--border-strong); background: var(--bg-panel); }
+.xp-brk-draw { transform-origin: 0 0; pointer-events: none; }
+.xp-brk-page { position: absolute; box-sizing: border-box; border: 2px dashed var(--accent); pointer-events: none; }
+.xp-brk-water { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--accent); font-weight: 800; opacity: 0.12; white-space: nowrap; overflow: hidden; }
+.xp-brk-label {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  max-width: calc(100% - 12px);
+  overflow: hidden;
+  padding: 2px 8px;
+  border-radius: var(--radius-2);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: var(--fs-12);
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.xp-brk-cut { position: absolute; z-index: 1; display: flex; align-items: flex-start; justify-content: flex-start; touch-action: none; }
+.xp-brk-cut.is-date { cursor: col-resize; }
+.xp-brk-cut.is-row { cursor: row-resize; }
+.xp-brk-cut:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.xp-brk-grip { flex: none; border-radius: 999px; background: var(--accent); box-shadow: 0 0 0 2px var(--bg-panel); }
+/* 주 경계의 손잡이는 보이는 높이의 가운데쯤을 따라다닌다(전체 그림이 길어도) · 줄 경계의 손잡이는 왼쪽 표 위 */
+.xp-brk-cut.is-date .xp-brk-grip { position: sticky; top: 45%; width: 8px; height: 40px; margin: 40px 0 0 1px; }
+.xp-brk-cut.is-row .xp-brk-grip { width: 40px; height: 8px; margin: 1px 0 0 24px; }
+.xp-brk-cut.is-moved .xp-brk-grip { background: var(--warning-text); }
+.xp-brk-cut.is-drag .xp-brk-grip { opacity: 0.4; }
+.xp-brk-cut.is-after { opacity: 0.3; }
+.xp-brk-guide { position: absolute; z-index: 2; background: var(--accent); pointer-events: none; }
 
 /* 쪽(종이)은 테마와 상관없이 밝다(인쇄와 같은 색) — 어두운 테마에서는 쪽 안에서만 tokens.css 의 밝은 테마 값을 다시 준다(쪽이 쓰는 토큰만). */
 :root[data-theme='dark'] .xp-page {

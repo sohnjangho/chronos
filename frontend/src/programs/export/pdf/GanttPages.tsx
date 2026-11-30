@@ -43,7 +43,9 @@ const textW = (t: string, px: number) => [...t].reduce((n, ch) => n + (/[가-힣
  * 쪽 머리에 셋째 줄이 필요하면(부제와 범례가 한 줄에 들지 않음 · 줄 방향으로 이어지는 쪽이 있음) 모든 쪽의 머리를 HEAD_LINE 만큼 높이고
  * 그만큼 줄인 안쪽(box.innerH)으로 다시 나눈다 — 쪽 틀은 box 에서 머리 높이를 읽으므로 쪽 나누기와 늘 맞다.
  */
-export function useGanttPages(view: ScheduleView, s: State): { plan: ReturnType<typeof planGantt>; rows: GanttRow[]; marks: ConditionMarks; box: PageBox } {
+export interface GanttLayout { plan: ReturnType<typeof planGantt>; rows: GanttRow[]; marks: ConditionMarks; box: PageBox }
+
+export function useGanttPages(view: ScheduleView, s: State): GanttLayout {
   const loaded = useConditionMarks(view.id, view.version);
   const marks = s.target === 'draft' ? NO_MARKS : loaded;
   const o = s.options;
@@ -54,7 +56,10 @@ export function useGanttPages(view: ScheduleView, s: State): { plan: ReturnType<
   const range = useMemo(() => o.range ?? rangeOf([view], marks), [o.range, view, marks]);
   return useMemo(() => {
     const plan = (box: PageBox) =>
-      planGantt({ rowCount: rows.length, range, box, leftW: leftWidth(o.leftColumns), headH: HEADER_H, rowH: ROW_H, unit: o.barUnit, fitWidth: o.fitWidth });
+      planGantt({
+        rowCount: rows.length, range, box, leftW: leftWidth(o.leftColumns), headH: HEADER_H, rowH: ROW_H, unit: o.barUnit, fitWidth: o.fitWidth,
+        rowCuts: o.rowCuts, dateCuts: o.dateCuts,
+      });
     const box0 = pageBox(o.paper, o.landscape, o.marginMm, o.headFoot);
     const plan0 = plan(box0);
     const narrow = textW(subOf(view, range, o, draft), 11) + LEGEND_W + 24 > box0.innerW;
@@ -67,7 +72,11 @@ export function useGanttPages(view: ScheduleView, s: State): { plan: ReturnType<
 
 /** 대상마다의 쪽 묶음(간트·초안). 출력 일시는 미리보기가 정해 넘긴다([인쇄] 를 누르면 그때로 — 미리보기와 인쇄가 같은 글). */
 export function useGanttSet(view: ScheduleView, s: State): PageSet {
-  const { plan, rows, marks, box } = useGanttPages(view, s);
+  return useGanttSetOf(view, s, useGanttPages(view, s));
+}
+
+/** 이미 나눈 쪽(useGanttPages)으로 쪽 묶음을 — 쪽 나눔 보기와 쪽 미리보기가 같은 나눔을 쓰게. */
+export function useGanttSetOf(view: ScheduleView, s: State, { plan, rows, marks, box }: GanttLayout): PageSet {
   const draft = s.target === 'draft';
   const o = s.options;
   return useMemo(() => {
@@ -125,7 +134,7 @@ function Cell({ x, w, text, right, bold, indent = 0 }: { x: number; w: number; t
 }
 
 /** 왼쪽 표: 머리(WBS / ID · 이름 · 고른 칸) + 그 쪽의 줄. */
-function LeftTable({ view, rows, first, last, columns }: { view: ScheduleView; rows: GanttRow[]; first: number; last: number; columns: string[] }) {
+export function LeftTable({ view, rows, first, last, columns }: { view: ScheduleView; rows: GanttRow[]; first: number; last: number; columns: string[] }) {
   const extra = extraColumns(columns);
   const texts = useMemo(() => cellTexts(view), [view]);
   const cols = [{ k: 'WBS / ID', w: ID_W }, { k: '이름', w: 240 }, ...extra.map((c) => ({ k: c.header, w: c.width }))];
