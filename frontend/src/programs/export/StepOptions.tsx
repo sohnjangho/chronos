@@ -51,6 +51,10 @@ export const Orient = ({ o, set }: { o: Options; set: Patch }) => (
 export const BarUnit = ({ o, set }: { o: Options; set: Patch }) => (
   <Seg label="칸 단위" value={o.barUnit} choices={[['day', '일'], ['week', '주'], ['month', '월']]} onPick={(barUnit) => set({ barUnit })} />
 );
+/** CPM 쪽 나누기(설계 5절): 한 장에 맞춤 · 여러 장으로 이어 붙이기. */
+export const CpmMode = ({ o, set }: { o: Options; set: Patch }) => (
+  <Seg label="쪽 나누기" value={o.cpmMode} choices={[['fit', '한 장에 맞춤'], ['tile', '여러 장으로 이어 붙이기']]} onPick={(cpmMode) => set({ cpmMode })} />
+);
 
 /** 기간 범위: 전체 · 직접 고르기(시작 ~ 끝). 직접 고르기의 처음 값은 일정의 시작·완료일(onRange 가 채운다 — 빈 날짜로 켜지지 않는다). */
 export function Range({ o, set, onRange }: { o: Options; set: Patch; onRange(): void }) {
@@ -173,7 +177,7 @@ function PdfOptions({ target, o, set, onRange }: { target: Target; o: Options; s
       )}
       {target === 'cpm' && (
         <Row k="쪽 나누기">
-          <Seg label="쪽 나누기" value={o.cpmMode} choices={[['fit', '한 장에 맞춤'], ['tile', '여러 장으로 나눔']]} onPick={(cpmMode) => set({ cpmMode })} />
+          <CpmMode o={o} set={set} />
         </Row>
       )}
       <Row k="쪽마다">

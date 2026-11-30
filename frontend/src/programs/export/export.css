@@ -346,6 +346,8 @@
   --tone-info-bg: #e3edfb;
   --tone-info-fg: #1f4f9e;
   --tone-warning-bg: #fbebd0;
+  --tone-success-bg: #dff3e6;
+  --tone-danger-bg: #fbe0e0;
   --neutral-strong: #5b6577;
 }
 
@@ -404,6 +406,16 @@
 .xp-tbl .xp-tbl-empty { color: var(--fg-muted); text-align: center; }
 .xp-tbl .is-good { color: var(--success-text); }
 .xp-tbl .is-bad { color: var(--danger-text); }
+
+/* CPM 이어 붙이기: 그림을 쪽 크기로 자른 타일 · 앞 쪽과 겹치는 띠(옅게) · 이어지는 쪽 번호 */
+.xp-tile { position: relative; overflow: hidden; }
+.xp-tile-sheet { position: absolute; }
+.xp-tile-band { position: absolute; left: 0; top: 0; background: color-mix(in srgb, var(--accent) 10%, transparent); pointer-events: none; }
+.xp-tile-band.is-left { bottom: 0; border-right: 1px dashed var(--accent); }
+.xp-tile-band.is-top { right: 0; border-bottom: 1px dashed var(--accent); }
+.xp-tile-next { position: absolute; padding: 0 6px; border-radius: 4px; background: var(--bg-panel); color: var(--accent-text); font-weight: 700; box-shadow: 0 0 0 1px var(--border-strong); }
+.xp-tile-next.is-right { right: 4px; top: 50%; }
+.xp-tile-next.is-down { bottom: 4px; left: 50%; }
 
 /* ── 아래 줄(스크롤 상자 밖) ── */
 .xp-foot { flex: none; display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px 16px; border-top: 1px solid var(--border); background: var(--bg-panel); }

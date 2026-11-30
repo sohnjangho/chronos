@@ -7,7 +7,7 @@ import Button from '../../shared/ui/Button';
 import BookPreview, { type BookState } from './BookPreview';
 import type { OptionsOut } from './exportApi';
 import { FORMAT_NAME, FORMAT_SHORT, formatsOf, type Options, type State } from './exportState';
-import { BarUnit, Orient, Paper, Range, RANGED, Sheets, TREE } from './StepOptions';
+import { BarUnit, CpmMode, Orient, Paper, Range, RANGED, Sheets, TREE } from './StepOptions';
 
 type Patch = (patch: Partial<Options>) => void;
 
@@ -19,7 +19,7 @@ const K = ({ k, children }: { k: string; children: ReactNode }) => (
   </span>
 );
 
-/** 자주 바꾸는 옵션(설계 3절 보완 2): 용지·방향·기간 범위·칸 단위(PDF) · 칸 단위·시트 고르기(엑셀). ② 에는 전체가 그대로 있다. 칸 단위는 엑셀·PDF 가 같은 값(barUnit)이다. */
+/** 자주 바꾸는 옵션(설계 3절 보완 2): 용지·방향·기간 범위·칸 단위·CPM 쪽 나누기(PDF) · 칸 단위·시트 고르기(엑셀). ② 에는 전체가 그대로 있다. 칸 단위는 엑셀·PDF 가 같은 값(barUnit)이다. */
 function Quick({ state, set, onRange }: { state: State; set: Patch; onRange(): void }) {
   const { format, target, options: o } = state;
   return (
@@ -40,6 +40,11 @@ function Quick({ state, set, onRange }: { state: State; set: Patch; onRange(): v
           {TREE.includes(target) && (
             <K k="칸 단위">
               <BarUnit o={o} set={set} />
+            </K>
+          )}
+          {target === 'cpm' && (
+            <K k="쪽 나누기">
+              <CpmMode o={o} set={set} />
             </K>
           )}
         </>

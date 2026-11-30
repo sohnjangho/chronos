@@ -5,11 +5,12 @@ import type { Target } from '../../../shared/export/open';
 import type { Source } from '../exportApi';
 import type { Picks, State } from '../exportState';
 import { useGanttView } from './GanttPages';
+import { cpmPages } from './CpmPages';
 import type { PageSet } from './PdfPreview';
 import { tablePages } from './TablePages';
 
 /** 이 파일이 쪽을 만드는 대상(보고서는 ReportFrame, 간트·초안은 GanttPdf). */
-export const OTHER: readonly Target[] = ['table'];
+export const OTHER: readonly Target[] = ['table', 'cpm'];
 
 export const LOADING = '미리보기 불러오는 중…';
 
@@ -17,10 +18,11 @@ export const LOADING = '미리보기 불러오는 중…';
 export function useOtherSet(src: Source, s: State, _picks: Picks, _name: string, on: boolean): { set: PageSet | null; note?: string } {
   const t = s.target;
   const live = on && src.kind === 'schedule' && OTHER.includes(t);
-  const sched = useGanttView(src, live && t === 'table');
+  const sched = useGanttView(src, live && (t === 'table' || t === 'cpm'));
   const set = useMemo(() => {
     if (!live) return null;
     if (t === 'table' && sched.view) return tablePages(sched.view, s);
+    if (t === 'cpm' && sched.view) return cpmPages(sched.view, s);
     return null;
   }, [live, t, sched.view, s]);
   if (!live) return { set: null };
