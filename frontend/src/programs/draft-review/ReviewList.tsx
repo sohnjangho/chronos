@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type MouseEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type MouseEvent, type RefObject } from 'react';
 import { ROW_H } from '../../shared/gantt/Bars';
 import { HEADER_H } from '../../shared/gantt/Header';
 import Badge, { type Tone } from '../../shared/ui/Badge';
@@ -15,6 +15,7 @@ const MILESTONE_NOTE = '시작·종료 마일스톤은 뺄 수 없습니다';
 const LAST_TASK_NOTE = '작업을 모두 뺄 수는 없습니다';
 const PROPOSED_NOTE = '제안 띠에서 끕니다';
 const PROPOSED_PIN_NOTE = '제안으로 넣은 작업은 제안 띠에서 끕니다'; // 서버(agent/review.py)도 켠 제안 작업의 못 박기를 받지 않는다
+const FOCUS_MS = 2000; // 「제안」 띠에서 줄을 눌러 간 작업 줄을 칠해 두는 동안
 
 type Chip = { label: string; tone: Tone; title?: string };
 
@@ -71,11 +72,13 @@ function dateTitle(pin: string | null, late: number | null, note: string | null,
 interface RowProps {
   row: Row;
   readOnly: boolean;
+  /** 「제안」 띠에서 눌러 간 줄(잠깐 칠한다). */
+  lit?: boolean;
   onToggle(row: Row): void;
   onDate(e: MouseEvent<HTMLButtonElement>, row: Row, side: 'start' | 'finish'): void;
 }
 
-function DateCell({ row, side, readOnly, onDate }: Omit<RowProps, 'onToggle'> & { side: 'start' | 'finish' }) {
+function DateCell({ row, side, readOnly, onDate }: Omit<RowProps, 'onToggle' | 'lit'> & { side: 'start' | 'finish' }) {
   const value = row.removed ? (side === 'start' ? row.base_start : row.base_finish) : side === 'start' ? row.start : row.finish;
   const pin = side === 'start' ? row.start_pin : row.finish_pin;
   const late = side === 'start' ? row.start_late : row.finish_late;
@@ -95,10 +98,10 @@ function DateCell({ row, side, readOnly, onDate }: Omit<RowProps, 'onToggle'> & 
   );
 }
 
-function ActivityRow({ row, readOnly, onToggle, onDate }: RowProps) {
+function ActivityRow({ row, readOnly, lit, onToggle, onDate }: RowProps) {
   const reason = row.proposed ? PROPOSED_NOTE : row.removable ? undefined : row.kind === 'task' ? LAST_TASK_NOTE : MILESTONE_NOTE;
   return (
-    <div role="listitem" data-id={row.id} className={`dr-row${row.removed ? ' is-removed' : ''}`} style={{ height: ROW_H }}>
+    <div role="listitem" data-id={row.id} className={`dr-row${row.removed ? ' is-removed' : ''}${lit ? ' is-focus' : ''}`} style={{ height: ROW_H }}>
       <label className="dr-check" title={reason}>
         <input type="checkbox" aria-label={row.name} checked={!row.removed} disabled={readOnly || !row.removable || row.proposed} onChange={() => onToggle(row)} />
       </label>
@@ -132,11 +135,28 @@ interface ListProps {
   onCollapse(code: string): void;
   onToggle(row: Row): void;
   onPin(id: string, side: 'start' | 'finish', date: string | null): void;
+  /** 이 작업 줄로 간다(n 이 바뀔 때마다 — 같은 줄을 다시 눌러도). 줄이 보이게 굴리고 FOCUS_MS 동안 is-focus. */
+  focus: { id: string; n: number } | null;
+}
+
+/** focus 가 바뀌면 그 줄을 목록 상자(.dr-main) 가운데로 굴리고 잠깐 칠한다. 칠한 줄 id 를 돌려준다. */
+function useFocusLine(body: RefObject<HTMLDivElement | null>, focus: ListProps['focus']) {
+  const [lit, setLit] = useState<string | null>(null);
+  useEffect(() => {
+    if (!focus) return;
+    const line = [...(body.current?.querySelectorAll<HTMLElement>('.dr-row') ?? [])].find((el) => el.dataset.id === focus.id);
+    line?.scrollIntoView?.({ block: 'center' }); // jsdom 에는 scrollIntoView 가 없다
+    setLit(focus.id);
+    const t = setTimeout(() => setLit(null), FOCUS_MS);
+    return () => clearTimeout(t);
+  }, [body, focus]);
+  return lit;
 }
 
 /** 왼쪽 목록: 머리줄 · WBS 묶음 줄(접기) · 액티비티 줄(체크 = 넣음, 시작·종료 칸 = 못 박기). */
-export default function ReviewList({ rows, collapsed, readOnly, onCollapse, onToggle, onPin }: ListProps) {
+export default function ReviewList({ rows, collapsed, readOnly, onCollapse, onToggle, onPin, focus }: ListProps) {
   const body = useRef<HTMLDivElement>(null);
+  const lit = useFocusLine(body, focus);
   const [pop, setPop] = useState<PinTarget | null>(null);
   const close = useCallback(() => setPop(null), []);
   const openPop = (e: MouseEvent<HTMLButtonElement>, row: Row, side: 'start' | 'finish') => {
@@ -170,7 +190,7 @@ export default function ReviewList({ rows, collapsed, readOnly, onCollapse, onTo
             v.type === 'group' ? (
               <GroupRow key={`g-${v.code}`} code={v.code} name={v.name} count={v.count} open={!collapsed.has(v.code)} onClick={() => onCollapse(v.code)} />
             ) : (
-              <ActivityRow key={v.row.id} row={v.row} readOnly={readOnly} onToggle={onToggle} onDate={openPop} />
+              <ActivityRow key={v.row.id} row={v.row} readOnly={readOnly} lit={lit === v.row.id} onToggle={onToggle} onDate={openPop} />
             ),
           )}
         </div>

@@ -4,6 +4,7 @@ import type { ProgramProps } from '../../os/registry';
 import { useWindows } from '../../os/windowStore';
 import Badge from '../../shared/ui/Badge';
 import Button from '../../shared/ui/Button';
+import ProposalStrip from './ProposalStrip';
 import GanttColumn, { Legend } from './ReviewGantt';
 import ReviewList from './ReviewList';
 import SummaryBand from './SummaryBand';
@@ -138,7 +139,7 @@ function Footer({ data, sent, busy, session, onReset, onFit, onStopFit, onSave }
   const noFit = data.imported ? IMPORTED_NO_FIT : (noChat ?? (data.summary.unmet > 0 || data.violations.length > 0 ? undefined : NOTHING_TO_FIT));
   return (
     <div className="dr-foot">
-      <Legend />
+      <Legend links={data.links.length > 0} />
       {note && (
         <span className="dr-foot-note" role="status">
           {note}
@@ -212,6 +213,7 @@ export default function DraftReview({ windowId, params }: ProgramProps) {
   const [changedOnly, setChangedOnly] = useState(false);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [asking, setAsking] = useState<Row | 'reset' | null>(null); // 확인 띠: 뺄 요청 작업 · 처음 초안으로 되돌리기
+  const [focus, setFocus] = useState<{ id: string; n: number } | null>(null); // 「제안」 띠에서 눌러 갈 작업 줄
   // 대화로 보낸 글의 결과: 저장 요청은 상태가 open 에서 바뀔 때까지, 맞춰 달라고 하기는 더 새로운 초안이 생길 때까지.
   // 그 대화의 턴이 끝났는데 그대로면 한도를 기다리지 않고 푼다(useSentCheck).
   // 기다림의 안내 글은 창에 하나(가장 나중 것) — 어느 기다림이든 시작하면 지우고, 상태·새 초안이 바뀌어도 지운다.
@@ -240,6 +242,16 @@ export default function DraftReview({ windowId, params }: ProgramProps) {
       if (!next.delete(code)) next.add(code);
       return next;
     });
+  // 「제안」 띠의 줄: 찾기·「고친 것만」을 비우고 그 작업의 묶음을 편 뒤 목록이 그 줄로 간다(ReviewList 가 굴리고 칠한다)
+  const go = (id: string) => {
+    const row = data.rows.find((r) => r.id === id);
+    if (!row) return;
+    const code = data.wbs.some((w) => w.code === row.wbs) ? row.wbs : ''; // WBS 목록에 없는 코드는 「기타」 묶음(rows.ts)
+    setQuery('');
+    setChangedOnly(false);
+    setCollapsed((c) => (c.has(code) ? new Set([...c].filter((k) => k !== code)) : c));
+    setFocus((f) => ({ id, n: (f?.n ?? 0) + 1 }));
+  };
   const save = () => {
     if (session === null) return;
     useWindows.getState().open('chat', { session: String(session), ask: saveText(data.draft_id) });
@@ -260,10 +272,13 @@ export default function DraftReview({ windowId, params }: ProgramProps) {
         <Badge tone={data.status === 'open' ? 'info' : data.status === 'waiting' ? 'warning' : 'success'}>{STATUS_LABEL[data.status]}</Badge>
       </div>
       <SummaryBand data={data} />
+      {data.proposals && (
+        <ProposalStrip proposals={data.proposals} readOnly={readOnly} onRelation={review.setRelation} onAllRelations={review.setAllRelations} onActivity={review.setActivity} onGo={go} />
+      )}
       <Tools query={query} changedOnly={changedOnly} onQuery={setQuery} onChanged={setChangedOnly} />
       <div className="dr-main">
-        <ReviewList rows={rows} collapsed={collapsed} readOnly={readOnly} onCollapse={collapse} onToggle={toggle} onPin={review.pin} />
-        <GanttColumn rows={rows} all={data.rows} />
+        <ReviewList rows={rows} collapsed={collapsed} readOnly={readOnly} onCollapse={collapse} onToggle={toggle} onPin={review.pin} focus={focus} />
+        <GanttColumn rows={rows} all={data.rows} links={data.links} />
       </div>
       <NotesBand data={data} error={error ?? notice} />
       {asking && !readOnly && (

@@ -52,6 +52,32 @@
 }
 .dr-only { display: inline-flex; align-items: center; gap: 6px; flex: none; cursor: pointer; }
 
+/* ── 「제안」 띠(요약 띠 아래, 가져온 초안만) — 펼친 몸통은 220px 까지 그 안에서 스크롤하고, 띠 전체는 창 본문의 45% 까지라
+   목록·간트를 밀어내지 않는다. 이름·까닭은 한 줄 말줄임(title 에 다 있음). ── */
+.dr-prop { flex: 0 1 auto; min-height: 0; max-height: 45%; display: flex; flex-direction: column; border-bottom: 1px solid var(--border); }
+.dr-prop-bar { flex: none; display: flex; align-items: center; gap: 10px; min-width: 0; padding: 6px 14px; }
+.dr-prop-sum { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.dr-prop-find { flex: none; box-sizing: border-box; max-width: calc(100% - 28px); margin: 0 14px 6px; }
+.dr-prop-body { flex: 0 1 auto; min-height: 0; max-height: 220px; overflow: hidden auto; padding: 0 14px 8px; }
+.dr-prop-group + .dr-prop-group { margin-top: 8px; }
+.dr-prop-h { display: flex; align-items: center; gap: 6px; min-width: 0; margin-bottom: 2px; }
+.dr-prop-h h3 { flex: 1; min-width: 0; margin: 0; color: var(--fg-muted); font-size: var(--fs-12); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dr-prop-list { margin: 0; padding: 0; list-style: none; }
+.dr-prop-line { display: grid; grid-template-columns: 22px minmax(0, 1fr); align-items: center; gap: 6px; min-height: 26px; border-bottom: 1px solid var(--border); }
+.dr-prop-go { display: grid; align-items: center; gap: 10px; min-width: 0; padding: 3px 4px; border: 0; border-radius: var(--radius-2); background: none; color: var(--fg); font: inherit; text-align: left; }
+button.dr-prop-go { cursor: pointer; }
+button.dr-prop-go:hover { background: var(--menu-hover-bg); }
+.is-relation .dr-prop-go { grid-template-columns: minmax(0, 1fr) 64px minmax(0, 1fr); }
+.is-activity .dr-prop-go { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 120px; }
+.dr-prop-text,
+.dr-prop-type,
+.dr-prop-effect { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dr-prop-text.is-muted { color: var(--fg-muted); }
+.dr-prop-type,
+.dr-prop-effect { font-variant-numeric: tabular-nums; }
+.dr-prop-effect { color: var(--warning-text); }
+.dr-prop-none { margin: 4px 0 0; color: var(--fg-muted); }
+
 /* ── 목록 | 간트 ── */
 .dr-main { flex: 1; min-height: 0; overflow: hidden auto; display: grid; grid-template-columns: minmax(0, 600px) minmax(0, 1fr); }
 .dr-list { min-width: 0; display: flex; flex-direction: column; border-right: 1px solid var(--border); }
@@ -81,6 +107,7 @@
 .dr-list-body { position: relative; }
 .dr-row { border-bottom: 1px solid var(--border); font-size: var(--fs-13); }
 .dr-row:hover { background: var(--menu-hover-bg); }
+.dr-row.is-focus { background: var(--bg-selected); }
 .dr-check { display: flex; align-items: center; justify-content: center; }
 .dr-check input { margin: 0; }
 .dr-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -146,6 +173,7 @@
 .dr-key.is-float { background: var(--accent); }
 .dr-key.is-ghost { border: 1.5px dashed var(--fg-muted); }
 .dr-key.is-pin { width: 2px; height: 12px; border-radius: 0; background: var(--accent); }
+.dr-key.is-link { height: 0; border-top: 1.5px solid var(--fg-muted); border-radius: 0; }
 
 /* ── 날짜 고르개 ── */
 .dr-pop {

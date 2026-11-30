@@ -1,11 +1,14 @@
 // 초안 검토 창 오른쪽 간트(읽기 전용, 시안 B). 목록과 같은 줄(VisibleRow)을 같은 차례·같은 높이(ROW_H)로 그린다.
-// 지금 막대(크리티컬 · 여유 있음) · 날짜가 바뀐 줄은 고치기 전 자리 점선 · 뺀 줄은 점선만 · 못 박은 날은 세로 표시.
+// 지금 막대(크리티컬 · 여유 있음) · 날짜가 바뀐 줄은 고치기 전 자리 점선 · 뺀 줄은 점선만 · 못 박은 날은 세로 표시 ·
+// 지금 일정에 들어간 제안 관계(links)는 공용 관계선(shared/gantt/Links).
 // 날짜 → px 는 shared/gantt 눈금만 쓴다. 날짜 계산은 서버가 한다.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Band, Ghost, GhostMilestone, Milestone, ROW_H, TrackBar, Weekends } from '../../shared/gantt/Bars';
 import Header, { HEADER_H } from '../../shared/gantt/Header';
+import type { RelType } from '../../shared/gantt/layout';
+import Links, { type LinkItem } from '../../shared/gantt/Links';
 import { barRect, makeScale, weekends, x, type Scale } from '../../shared/gantt/scale';
-import type { Row } from './reviewApi';
+import type { Link, Row } from './reviewApi';
 import { shortDate } from './ReviewList';
 import type { VisibleRow } from './rows';
 
@@ -33,6 +36,27 @@ export function rangeOf(rows: Row[]): Range | null {
 
 /** ◆ 자리: 시작 마일스톤은 그 날 0시, 종료 마일스톤은 그 날 끝(간트 창과 같다). */
 const msX = (s: Scale, r: Row, start: string, finish: string) => (r.kind === 'start_ms' ? x(s, start) : x(s, finish) + s.pxPerDay);
+
+/**
+ * 제안 관계선: links 가운데 양 끝 줄이 지금 보이는(뺀 줄 아님) 것만. 작업은 막대 자리, 마일스톤은 ◆ 자리에 폭 0,
+ * row 는 보이는 줄 차례(묶음 줄 포함 — Body 가 그 차례로 줄을 그린다).
+ */
+export function linkItems(rows: VisibleRow[], links: Link[], scale: Scale): LinkItem[] {
+  type End = { row: Row; i: number; start: string; finish: string };
+  const at = new Map<string, End>();
+  rows.forEach((v, i) => {
+    const { start, finish } = v.type === 'activity' ? v.row : { start: null, finish: null };
+    if (v.type === 'activity' && !v.row.removed && start !== null && finish !== null) at.set(v.row.id, { row: v.row, i, start, finish });
+  });
+  const end = ({ row, i, start, finish }: End) =>
+    row.kind === 'task' ? { ...barRect(scale, start, finish), row: i } : { x: msX(scale, row, start, finish), w: 0, row: i };
+  return links.flatMap((l) => {
+    const [from, to] = [at.get(l.pred), at.get(l.succ)];
+    if (!from || !to) return [];
+    const title = `${from.row.name} → ${to.row.name} ${l.type}+${l.lag} (제안)`;
+    return [{ key: `${l.pred}>${l.succ}:${l.type}`, from: end(from), to: end(to), type: l.type as RelType, lag: l.lag, critical: false, title }];
+  });
+}
 
 /** 고치기 전 자리(점선): 뺀 줄 · 날짜가 바뀐 줄. */
 function Before({ row, scale, y }: { row: Row; scale: Scale; y: number }) {
@@ -83,12 +107,13 @@ function ActivityMarks({ row, scale, y }: { row: Row; scale: Scale; y: number })
   );
 }
 
-/** 간트 본문: 줄마다 <g data-row>(묶음 줄은 바탕 띠, 액티비티 줄은 표시). scale 이 없으면(날짜 범위 없음) 띠만. */
-function Body({ rows, scale, width }: { rows: VisibleRow[]; scale: Scale | null; width: number }) {
+/** 간트 본문: 제안 관계선(막대 아래) · 줄마다 <g data-row>(묶음 줄은 바탕 띠, 액티비티 줄은 표시). scale 이 없으면(날짜 범위 없음) 띠만. */
+function Body({ rows, links, scale, width }: { rows: VisibleRow[]; links: Link[]; scale: Scale | null; width: number }) {
   const h = rows.length * ROW_H;
   return (
     <svg className="gantt-svg dr-chart-body" width={width} height={h}>
       {scale && scale.pxPerDay >= 3 && <Weekends days={weekends(scale)} pxPerDay={scale.pxPerDay} h={h} />}
+      {scale && <Links items={linkItems(rows, links, scale)} rowH={ROW_H} />}
       {rows.map((v, i) => {
         const y = i * ROW_H;
         const id = v.type === 'group' ? `g-${v.code}` : v.row.id;
@@ -105,23 +130,23 @@ function Body({ rows, scale, width }: { rows: VisibleRow[]; scale: Scale | null;
 }
 
 /**
- * 목록 옆 간트. rows = 보이는 줄, range = 눈금 기간(초안 전체 — rangeOf). 머리는 목록 머리줄과 같은 높이(HEADER_H)로
- * 위에 붙어 있다(세로 스크롤은 목록과 같이).
+ * 목록 옆 간트. rows = 보이는 줄, range = 눈금 기간(초안 전체 — rangeOf), links = 지금 일정에 들어간 제안 관계.
+ * 머리는 목록 머리줄과 같은 높이(HEADER_H)로 위에 붙어 있다(세로 스크롤은 목록과 같이).
  */
-export function ReviewGantt({ rows, range, width }: { rows: VisibleRow[]; range: Range | null; width: number }) {
+export function ReviewGantt({ rows, range, links, width }: { rows: VisibleRow[]; range: Range | null; links: Link[]; width: number }) {
   const scale = range ? makeScale(range.start, range.end, width) : null;
   return (
     <div className="dr-chart">
       <div className="dr-chart-hd" style={{ height: HEADER_H }}>
         {scale && <Header scale={scale} />}
       </div>
-      {rows.length > 0 && <Body rows={rows} scale={scale} width={width} />}
+      {rows.length > 0 && <Body rows={rows} links={links} scale={scale} width={width} />}
     </div>
   );
 }
 
 /** 오른쪽 칸: 칸 폭을 재서(창 크기를 바꾸면 다시) 간트를 그 폭에 꼭 맞춘다. ResizeObserver 가 없으면 처음 값. all = 초안의 모든 줄(눈금 기간). */
-export default function GanttColumn({ rows, all }: { rows: VisibleRow[]; all: Row[] }) {
+export default function GanttColumn({ rows, all, links }: { rows: VisibleRow[]; all: Row[]; links: Link[] }) {
   const range = useMemo(() => rangeOf(all), [all]);
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(FALLBACK_W);
@@ -136,13 +161,13 @@ export default function GanttColumn({ rows, all }: { rows: VisibleRow[]; all: Ro
   }, []);
   return (
     <div ref={ref} className="dr-gantt">
-      <ReviewGantt rows={rows} range={range} width={width} />
+      <ReviewGantt rows={rows} range={range} links={links} width={width} />
     </div>
   );
 }
 
-/** 바닥 왼쪽 범례(간트가 보일 때만 — 좁은 창에서는 review.css 가 숨긴다). */
-export function Legend() {
+/** 바닥 왼쪽 범례(간트가 보일 때만 — 좁은 창에서는 review.css 가 숨긴다). links = 제안 관계선이 있을 때 그 칸도. */
+export function Legend({ links }: { links: boolean }) {
   return (
     <span className="dr-legend">
       <span>
@@ -161,6 +186,12 @@ export function Legend() {
         <i className="dr-key is-pin" />
         못 박은 날
       </span>
+      {links && (
+        <span>
+          <i className="dr-key is-link" />
+          제안한 선후 관계
+        </span>
+      )}
     </span>
   );
 }

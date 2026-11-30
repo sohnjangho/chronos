@@ -6,6 +6,9 @@ import { reviewApi, type Edits, type Review } from './reviewApi';
 export const CLOSED = '이미 저장을 요청한 초안입니다.';
 const EMPTY: Edits = { removed: [], start_pins: {}, finish_pins: {}, relations_off: [], activities_on: [] };
 
+/** list 에 ids 를 넣거나(add) 뺀다. 이미 있는 것은 다시 넣지 않는다 — 서버는 한 목록 안의 같은 id 를 받지 않는다(422). */
+const picked = (list: string[], ids: string[], add: boolean) => (add ? [...list, ...ids.filter((i) => !list.includes(i))] : list.filter((i) => !ids.includes(i)));
+
 const messageOf = (e: unknown) => (e instanceof ApiError ? e.message : '요청을 처리할 수 없습니다.');
 
 export interface ReviewState {
@@ -18,6 +21,12 @@ export interface ReviewState {
   pin(id: string, side: 'start' | 'finish', date: string | null): void;
   /** 처음 초안으로(빈 고침). */
   reset(): void;
+  /** 선후 관계 제안 하나를 켜거나 끈다(relations_off). */
+  setRelation(id: string, on: boolean): void;
+  /** 쓸 수 있는(usable) 선후 관계 제안을 모두 켜거나 끈다 — 쓸 수 없는 것은 그대로. */
+  setAllRelations(on: boolean): void;
+  /** 빠진 작업 제안 하나를 켜거나 끈다(activities_on). */
+  setActivity(id: string, on: boolean): void;
   reload(): void;
 }
 
@@ -80,14 +89,14 @@ export function useReview(draftId: number, opened?: unknown): ReviewState {
   }, [opened, draftId, reload]);
 
   const send = useCallback(
-    async (make: (edits: Edits) => Edits) => {
+    async (make: (edits: Edits, view: Review) => Edits) => {
       const current = dataRef.current;
       if (!current || current.status !== 'open' || busyRef.current) return;
       busyRef.current = true;
       setBusy(true);
       const n = ++seq.current;
       try {
-        const view = await reviewApi.put(draftId, make(current.edits));
+        const view = await reviewApi.put(draftId, make(current.edits, current));
         if (!latest(n)) return;
         setData(view);
         setError(null);
@@ -118,7 +127,17 @@ export function useReview(draftId: number, opened?: unknown): ReviewState {
     [send],
   );
   const reset = useCallback(() => void send(() => EMPTY), [send]);
+  const setRelation = useCallback((id: string, on: boolean) => void send((e) => ({ ...e, relations_off: picked(e.relations_off, [id], !on) })), [send]);
+  const setAllRelations = useCallback(
+    (on: boolean) =>
+      void send((e, view) => {
+        const usable = (view.proposals?.relations ?? []).filter((r) => r.usable).map((r) => r.id);
+        return { ...e, relations_off: picked(e.relations_off, usable, !on) };
+      }),
+    [send],
+  );
+  const setActivity = useCallback((id: string, on: boolean) => void send((e) => ({ ...e, activities_on: picked(e.activities_on, [id], on) })), [send]);
   const reloadNow = useCallback(() => void reload(), [reload]);
 
-  return { data, error, busy, toggle, pin, reset, reload: reloadNow };
+  return { data, error, busy, toggle, pin, reset, setRelation, setAllRelations, setActivity, reload: reloadNow };
 }

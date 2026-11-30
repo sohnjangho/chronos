@@ -1,11 +1,11 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { makeScale, x } from '../../shared/gantt/scale';
+import { barRect, makeScale, x } from '../../shared/gantt/scale';
 import DraftReview from './DraftReview';
-import { rangeOf, ReviewGantt } from './ReviewGantt';
+import { linkItems, rangeOf, ReviewGantt } from './ReviewGantt';
 import { visibleRows } from './rows';
-import { REVIEW, setup } from './testKit';
+import { importedReview, REVIEW, setup } from './testKit';
 
 const W = 800;
 const ALL = visibleRows(REVIEW, { collapsed: new Set(), query: '', changedOnly: false });
@@ -13,7 +13,7 @@ const ALL = visibleRows(REVIEW, { collapsed: new Set(), query: '', changedOnly: 
 const SCALE = makeScale('2027-01-04', '2029-01-18', W);
 
 const RANGE = rangeOf(REVIEW.rows);
-const chart = () => render(<ReviewGantt rows={ALL} range={RANGE} width={W} />).container;
+const chart = () => render(<ReviewGantt rows={ALL} range={RANGE} links={[]} width={W} />).container;
 const line = (c: Element, id: string) => c.querySelector(`[data-row="${id}"]`)!;
 
 afterEach(() => vi.unstubAllGlobals());
@@ -74,7 +74,7 @@ describe('더 시험', () => {
   });
 
   it('줄이 없으면 아무 줄도 그리지 않는다', () => {
-    const { container } = render(<ReviewGantt rows={[]} range={RANGE} width={W} />);
+    const { container } = render(<ReviewGantt rows={[]} range={RANGE} links={[]} width={W} />);
     expect(container.querySelectorAll('[data-row]')).toHaveLength(0);
   });
 
@@ -104,5 +104,58 @@ describe('더 시험', () => {
     await userEvent.click(screen.getByRole('checkbox', { name: '고친 것만' }));
     expect(container.querySelector('.dr-gantt [data-row="A1"]')).toBeNull();
     expect(spot()).toEqual(before);
+  });
+});
+
+describe('제안 관계선', () => {
+  const IMP = importedReview;
+  const IMP_RANGE = rangeOf(IMP.rows);
+  const rowsOf = (collapsed: string[] = []) => visibleRows(IMP, { collapsed: new Set(collapsed), query: '', changedOnly: false });
+  const drawn = (rows = rowsOf(), links = IMP.links) => render(<ReviewGantt rows={rows} range={IMP_RANGE} links={links} width={W} />).container;
+
+  it('켜진 제안 관계가 선으로 보인다', () => {
+    const c = drawn();
+    const lines = c.querySelectorAll('[data-link="A1>A2:FS"]');
+    expect(lines).toHaveLength(1);
+    expect(lines[0].querySelector('title')).toHaveTextContent('기초 타설 → 지상 1층 골조 FS+0 (제안)');
+    // 선은 막대보다 먼저(아래에) 그린다
+    const first = c.querySelector('.dr-chart-body [data-row]')!;
+    expect(c.querySelector('.dr-chart-body .gantt-links')!.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('한쪽 줄이 접혀 안 보이면 선을 그리지 않는다', () => {
+    expect(drawn(rowsOf(['1'])).querySelectorAll('[data-link]')).toHaveLength(0);
+  });
+
+  it('뺀 줄에 닿는 선은 그리지 않는다', () => {
+    expect(drawn(rowsOf(), [{ id: 'r3', pred: 'A3', succ: 'A4', type: 'FS', lag: 0 }]).querySelectorAll('[data-link]')).toHaveLength(0);
+  });
+
+  it('linkItems: 작업은 막대 자리, 마일스톤은 ◆ 자리에 폭 0, row 는 보이는 줄 차례', () => {
+    const scale = makeScale(RANGE!.start, RANGE!.end, W);
+    const [item] = linkItems(ALL, [{ id: 'r9', pred: 'MS-START', succ: 'A3', type: 'SS', lag: 3 }], scale);
+    const a3 = REVIEW.rows.find((r) => r.id === 'A3')!;
+    const at = (id: string) => ALL.findIndex((v) => v.type === 'activity' && v.row.id === id);
+    expect(item).toEqual({
+      key: 'MS-START>A3:SS',
+      from: { x: x(scale, '2027-01-04'), w: 0, row: at('MS-START') },
+      to: { ...barRect(scale, a3.start!, a3.finish!), row: at('A3') },
+      type: 'SS',
+      lag: 3,
+      critical: false,
+      title: '과제 착수 → 실증특례 심의 SS+3 (제안)',
+    });
+  });
+
+  it('범례에 「제안한 선후 관계」는 제안 관계가 들어간 초안에만', async () => {
+    setup(IMP);
+    const view = render(<DraftReview windowId="w1" params={{ id: '7', session: '3' }} />);
+    await screen.findByRole('list', { name: '작업 목록' });
+    expect(view.container.querySelector('.dr-foot .dr-legend')).toHaveTextContent('제안한 선후 관계');
+    view.unmount();
+    setup();
+    const plain = render(<DraftReview windowId="w1" params={{ id: '7', session: '3' }} />);
+    await screen.findByRole('list', { name: '작업 목록' });
+    expect(plain.container.querySelector('.dr-foot .dr-legend')).not.toHaveTextContent('제안한 선후 관계');
   });
 });

@@ -843,6 +843,16 @@ describe('가져온 초안: 판독·제안 칩 · 맞춤 끔', () => {
     expect(within(rowOf('A3')).queryByText('제안')).toBeNull();
   });
 
+  test('제안으로 넣은 줄의 시작·종료 칸은 꺼져 있고 「제안 띠에서 끕니다」 title', async () => {
+    setup(importedReview);
+    await renderReview();
+    for (const side of ['시작', '종료']) {
+      const cell = screen.getByRole('button', { name: `사용승인 검사 ${side}` });
+      expect(cell).toBeDisabled();
+      expect(cell).toHaveAttribute('title', '제안으로 넣은 작업은 제안 띠에서 끕니다');
+    }
+  });
+
   test('「고친 것만」에 제안으로 넣은 줄이 남는다', async () => {
     setup(importedReview);
     await renderReview();
