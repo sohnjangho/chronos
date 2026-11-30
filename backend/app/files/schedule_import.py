@@ -1262,11 +1262,13 @@ def calendar_of(domain: str) -> CalendarSpec:
     return CalendarSpec(cal.days_per_week, holidays_of(cal.holidays))
 
 
-def _misfit(r: ImportedRow, start: date | None, finish: date | None, od: int | None, cal: WorkCalendar) -> list[str]:
-    """해석한 날짜와 코드가 읽은 기간: 기간 칸을 읽었고(마일스톤 0 제외) 시작·종료가 모두 있으며 그 가운데 해석한 날짜가
-    있을 때, 시작~종료의 근무일 수도 달력일 수도 그 기간과 다르면 버릴 칸(해석한 시작·종료), 아니면 []."""
+def _misfit(r: ImportedRow, start: date | None, finish: date | None, od: int | None, cal: WorkCalendar,
+            unit: str) -> list[str]:
+    """해석한 날짜와 코드가 읽은 기간: 기간 단위가 day 이고(주·월은 근사라 견주지 않는다) 기간 칸을 읽었고(마일스톤 0 제외)
+    시작·종료가 모두 있으며 그 가운데 해석한 날짜가 있을 때, 시작~종료의 근무일 수도 달력일 수도 그 기간과 다르면 버릴
+    칸(해석한 시작·종료), 아니면 []."""
     mine = [f for f in ("start", "finish") if f in r.interpreted]
-    if not mine or not od or "od" in r.interpreted or not (start and finish):
+    if unit != "day" or not mine or not od or "od" in r.interpreted or not (start and finish):
         return []
     fits = od in (cal.workdays_between(start - timedelta(days=1), finish), (finish - start).days + 1)
     return [] if fits else mine
@@ -1288,7 +1290,7 @@ def _settled(r: ImportedRow, rows: ImportedRows, cal: WorkCalendar, days_per_wee
             notes.append(f"{r.line}행 기간 {r.od}{UNIT_WORD[rows.duration_unit]}는 근무일 {od}일로 한도({MAX_OD}일)를 넘어 "
                          "비웠습니다")
             od = None
-    if misfit := _misfit(r, start, finish, od, cal):  # 읽은 기간이 남는다(해석한 날짜는 비운 칸으로)
+    if misfit := _misfit(r, start, finish, od, cal, rows.duration_unit):  # 읽은 기간이 남는다(해석한 날짜는 비운 칸으로)
         texts = {(c.line, c.field): c.text for c in rows.solved}
         for f in misfit:
             notes.append(MISFIT.format(r.line, FIELD_LABELS[f], note_value(texts.get((r.line, f), ""))))
@@ -1337,7 +1339,7 @@ def settle(rows: ImportedRows, calendar: CalendarSpec) -> ImportedRows:
     비움), 날짜 칸의 시작·종료가 모두 있으면 기간은 그 사이 근무일로 세고(날짜가 기간보다 앞선다 — 마일스톤 0 은 그대로,
     막대 눈금의 날짜는 기간 칸을 덮지 않는다), 달력일 기간은 날짜 하나로 근무일로 바꾸고, 날짜가 있는 작업은 선행을 추정하지 않고, 선행 없는 날짜 작업은 시작을 고정(hold)
     한다(표 파일의 행도 판독한 행도). 못 맞춘 칸은 비우고 notes 에 몇 행인지 남긴다 — 끝에 DATES_WIN·CALENDAR_UNDATED.
-    LLM 이 해석한 날짜도 「날짜가 기간보다 앞선다」에 들지만, 코드가 읽은 기간이 있는 줄은 시작~종료의 근무일 수나 달력일
+    LLM 이 해석한 날짜도 「날짜가 기간보다 앞선다」에 들지만, 코드가 읽은 기간이 있는 줄은(day 단위 표만) 시작~종료의 근무일 수나 달력일
     수가 그 기간과 같을 때만 쓴다(아니면 그 해석을 버리고 다시 못 읽은 칸으로 — 읽은 기간이 남는다).
     결과의 기간은 근무일(단위 day, 눈금 없음)."""
     cal, notes, counts, dropped = WorkCalendar(calendar), list(rows.notes), Counter(), []

@@ -474,3 +474,13 @@ def test_request_says_the_date_order(order, said):
     """검증이 숫자 날짜의 차례(date_order)를 보므로 요청 글에도 그 차례를 적는다(자료 블록 안)."""
     text = cells_request(made([("finish", "3/6")], date_order=order), [])
     assert f"날짜 차례(숫자로만 된 날짜): {said}" in text
+
+
+def test_week_unit_table_keeps_the_interpreted_date_without_the_duration_check():
+    """주·월 단위 표의 기간은 근사(2주 → 근무일 12)라 맞춤 검사를 하지 않는다 — 시작 03-02 · 해석 종료 '3/20'(근무일 17 ·
+    달력일 19)도 쓴다(맞지 않는 작업 수를 day 단위만 세는 것과 같은 까닭)."""
+    rows = dated(2, date(2027, 3, 2), None, [("finish", "3/20")], duration_unit="week")
+    got = settle(apply_cells(rows, [{"line": 2, "field": "finish", "value": "2027-03-20"}]), CAL)
+    r = row_at(got, 2)
+    assert (r.finish, r.interpreted) == (date(2027, 3, 20), ("finish",)) and got.unread == ()
+    assert not any("기간 칸과 맞지 않아" in n for n in got.notes)
