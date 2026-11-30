@@ -132,7 +132,7 @@ PROPOSALS_PARTIAL = " (일부 구간은 살펴보지 못했습니다)"
 PROPOSING = "선후 관계와 빠진 작업을 살펴보는 중"  # 제안을 만들기 시작할 때의 한 줄 안내(notice)
 NO_COUNTS = {"relations": 0, "activities": 0, "discarded": 0}
 NO_PROPOSALS = "제안을 만들지 못했습니다 — 가져온 일정은 그대로입니다."
-EXAMPLE_NAME = 30  # 쉬는 날 알림의 예시 작업 이름 글자 수(파일·판독에서 온 글 — 넘으면 「…」)
+EXAMPLE_NAME = 30  # 알림(쉬는 날·원본 대조)에 넣는 작업 이름 글자 수(파일·판독에서 온 글 — 넘으면 「…」)
 JUDGE_MAX_TOKENS = 12000  # 판단 답의 한도. normal 기본(4000)이면 열 대응 답이 잘려 「표를 판단하지 못했습니다」가 잦다
 ESTIMATE_RULES = (
     "- 파일 값은 그대로 쓴다: id·이름·WBS 와 파일에 있는 기간·선행은 코드가 파일 값으로 덮어쓴다.",
@@ -643,11 +643,11 @@ def _example(name: str) -> str:
 
 
 def _date_line(dates: dict) -> list[str]:
-    """결과 카드 notes 의 원본 대조 한 줄."""
+    """결과 카드 notes 의 원본 대조 한 줄. 다른 작업은 이름으로(한 줄 EXAMPLE_NAME 자) — id 만으로는 무엇인지 알 수 없다."""
     if not dates["items"]:
-        return [f"원본 날짜와 같습니다(대조 {dates['compared']}개)"]
+        return [f"원본 날짜와 같습니다(날짜 {dates['compared']}개 대조)"]
     first, k = dates["items"][0], dates["differ"]
-    return [f"원본과 날짜가 다른 작업 {k}개 — {first['id']} {SIDE_WORD[first['side']]} {first['days']:+d}일"
+    return [f"원본과 날짜가 다른 작업 {k}개 — {_example(first['name'])} {SIDE_WORD[first['side']]} {first['days']:+d}일"
             + (" 외" if k > 1 else "")]
 
 
@@ -754,7 +754,7 @@ def _proposal_lines(got: Proposals) -> list[str]:
 async def _proposed(ctx: ToolContext, llm: LlmClient, draft_id: int) -> tuple[dict, list[str]]:
     """가져온 초안의 제안을 만들어 초안에 붙인다 → (ImportOut.proposals, 알림 줄). 제안은 일정에 넣지 않는다.
     이 단계는 가져오기를 실패시키지 않는다 — 무슨 예외든(LLM 밖의 것도) 기록하고 NO_PROPOSALS 로 알린다."""
-    ctx.emit(AgentEvent("notice", {"text": PROPOSING}))
+    ctx.emit(AgentEvent("notice", {"text": PROPOSING, "transient": True}))  # 「하는 중」 안내 — 화면이 턴이 끝나면 지운다
     try:
         draft = get_draft(ctx.session, draft_id)
         got = await propose(ctx, llm, draft)
@@ -833,7 +833,7 @@ async def _run(ctx: ToolContext, llm: LlmClient, row: FileRow, args: ImportIn, c
 @tool(
     "schedule.import",
     "공정표 파일을 일정 초안으로 가져온다 — 표 파일(csv·tsv·xlsx)은 코드가 읽고, 그림(png·jpg·webp)·PDF 는 판독한다. 먼저 "
-    "confirmed=false 로 부르면 공정표인지 판단해, 공정표면 요약 카드(액티비티 수·찾은 열·빠진 것·[일정 초안으로 가져오기])를 "
+    "confirmed=false 로 부르면 공정표인지 판단해, 공정표면 요약 카드(작업 수·찾은 칸·빠진 칸·[일정 초안으로 가져오기])를 "
     "대화에 띄우고 reading_id(확인한 읽기)를 준다 — 가져오지는 않는다. 눈금에 연도가 없는 간트는 카드 대신 시작 연·월을 묻는다"
     "(step asked, 결과의 next 대로 다시 부른다). 사용자가 가져오기를 고르거나 가져오라고 하면 confirmed=true 와 domain·level, "
     "확인 결과의 reading_id 그대로 다시 부른다 — 카드에 보인 읽기 그대로 가져온다(그 읽기를 쓸 수 없으면 가져오지 않고 다시 확인해 새 카드를 띄운다 — step checked). "

@@ -498,7 +498,7 @@ async def test_picture_import_without_a_reading_goes_to_the_check(ctx, events, l
     fid = put_fixture(session, "photo_schedule.png")
     llm.push(read_answer())
     rechecked(await call("schedule.import", importing(fid), ctx), 0)
-    assert cards(events, "schedule_file")[0]["method"] == "사진에서 판독" and len(llm.bodies) == 1
+    assert cards(events, "schedule_file")[0]["method"] == "사진에서 읽음" and len(llm.bodies) == 1
 
 
 async def test_import_with_columns_keeps_the_old_first_row_path(ctx, llm, session):
@@ -601,7 +601,7 @@ async def test_card_counts_the_activities_the_draft_gets(name, ctx, events, llm,
 async def test_picture_card_previews_and_import_reuses_the_reading(ctx, events, llm, session):
     fid, checked_out = await photo_checked(ctx, llm, session)
     card = events[-1].data
-    assert (card["read_by"], card["method"], len(card["preview"]), card["rows"]) == ("llm", "사진에서 판독", 8, 8)
+    assert (card["read_by"], card["method"], len(card["preview"]), card["rows"]) == ("llm", "사진에서 읽음", 8, 8)
     assert card["preview"][0] == {"name": "가설 울타리 설치", "od": 5, "start": "2027-03-02", "finish": "2027-03-06"}
     assert (card["kind"], card["file_id"], card["sheet"], card["over_limit"]) == ("schedule_file", fid, None, False)
     assert card["columns_found"] == ["이름", "기간", "시작일", "종료일", "선행"] and card["missing"] == []
@@ -619,6 +619,7 @@ async def test_picture_card_previews_and_import_reuses_the_reading(ctx, events, 
     review = review_of(draft)
     assert review["import"]["read_by"] == "llm" and review["import"]["cells"]["1"]["start"] == "2027-03-02"
     assert review["import"]["held"] == ["1", "2", "5"] and "unpinned" not in review["import"]
+    assert draft.schedule_json["wbs"] == [{"code": "0", "name": "판독한 일정", "parent": None}]  # 파일 이름이 아니다
     assert any(a["source"] == "판독" for a in out["draft"]["assumptions"]) and out["dates"]["differ"] == 0
     note = next(a["value"] for a in out["draft"]["assumptions"] if a["source"] == "판독")
     assert note == "작업 8개의 이름·기간·날짜는 사진에서 읽은 값입니다 — 초안 검토에서 확인하세요"
@@ -698,7 +699,7 @@ async def test_pdf_text_is_read_and_imported(ctx, events, llm, session):
     r = await call("schedule.import", {"file_id": fid}, ctx)
     assert r.ok, r.error
     card = cards(events, "schedule_file")[0]
-    assert (card["method"], card["read_by"], card["rows"]) == ("PDF 글에서 판독", "llm", 8)
+    assert (card["method"], card["read_by"], card["rows"]) == ("PDF 에서 읽음", "llm", 8)
     llm.push(no_proposals())
     out = (await call("schedule.import", importing(fid, reading_id=card["reading_id"]), ctx)).output
     note = next(a["value"] for a in out["draft"]["assumptions"] if a["source"] == "판독")
@@ -735,7 +736,7 @@ async def test_the_path_follows_the_detected_kind_not_the_file_name(ctx, events,
     llm.push(read_answer())
     r = await call("schedule.import", {"file_id": fid}, ctx)
     assert r.ok, r.error
-    assert cards(events, "schedule_file")[0]["method"] == "사진에서 판독"
+    assert cards(events, "schedule_file")[0]["method"] == "사진에서 읽음"
     assert any(p.get("type") == "image_url" for p in llm.last_body["messages"][-1]["content"])
 
 
@@ -1079,7 +1080,7 @@ async def test_read_draft_gets_proposals_that_keep_its_dates(ctx, events, llm, s
     accepted = accept_relations(s, relations)
     assert computed(accepted, draft.conditions_json) == computed(s, draft.conditions_json)
     assert next(a for a in accepted.activities if a.id == "2").constraint is None
-    assert r.output["notes"][:2] == ["원본 날짜와 같습니다(대조 4개)", PROPOSAL_NOTE.format(1, 0)]
+    assert r.output["notes"][:2] == ["원본 날짜와 같습니다(날짜 4개 대조)", PROPOSAL_NOTE.format(1, 0)]
     assert not any("원본을 따릅니다" in n for n in r.output["notes"])
 
 
@@ -1164,7 +1165,7 @@ async def test_result_card_is_emitted_to_the_screen_before_the_proposal_call(ctx
     r = await call("schedule.import", importing(fid, reading_id=out["reading_id"]), ctx)
     assert r.ok, r.error
     assert len(seen) == 1 and "generation_result" in seen[0]  # 제안 호출 때 결과 카드는 이미 나갔다
-    assert [e.data for e in events if e.type == "notice"] == [{"text": "선후 관계와 빠진 작업을 살펴보는 중"}]
+    assert [e.data for e in events if e.type == "notice"] == [{"text": "선후 관계와 빠진 작업을 살펴보는 중", "transient": True}]
     assert seen[0][-1] == "notice"
     [card] = cards(events, "generation_result")
     assert not any("제안" in n for n in card["notes"]) and card["notes"][0].startswith("원본 날짜와 같습니다")

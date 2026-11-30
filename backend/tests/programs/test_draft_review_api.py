@@ -116,7 +116,7 @@ def test_put_remove_and_pin_recomputes(client, session, admin):
     assert row["B"]["finish"] == "2027-03-16" and row["B"]["shift"] == 5
     assert body["summary"]["count"] == body["summary"]["base_count"] - 1 and body["summary"]["pinned"] == 1
     assert body["summary"]["finish_shift"] == 5
-    assert "「작업 X」을 빼고 앞·뒤 작업을 바로 이었습니다." in body["notes"]
+    assert "「작업 X」 작업을 빼고 앞·뒤 작업을 바로 이었습니다." in body["notes"]
     assert client.get(url(d), headers=admin).json()["edits"]["removed"] == ["X"]  # 저장됨
 
 
@@ -356,7 +356,7 @@ def test_unbound_pin_assumption_is_shown_as_a_note(client, session, admin):
     note = "못 박을 날짜 「심의 3월 15일 시작」은 작업에 묶지 못했습니다 — 해당 작업에 직접 못 박아 주세요."
     assert client.get(url(d), headers=admin).json()["notes"] == [note]
     body = client.put(url(d), json={"removed": ["X"]}, headers=admin).json()
-    assert body["notes"] == [note, "「작업 X」을 빼고 앞·뒤 작업을 바로 이었습니다."]
+    assert body["notes"] == [note, "「작업 X」 작업을 빼고 앞·뒤 작업을 바로 이었습니다."]
     assert body["violations"] == []
 
 
@@ -443,7 +443,7 @@ def test_put_activity_on_recomputes(client, session, admin):
     assert body["summary"]["finish_shift"] == 5
     assert (body["summary"]["base_count"], body["summary"]["count"]) == (3, 4)
     assert body["proposals"]["activities"][0]["on"] is True and body["proposals"]["activities"][0]["effect"] is None
-    assert "제안한 작업 「사용승인 검사」을 넣었습니다." in body["notes"]
+    assert "제안한 「사용승인 검사」 작업을 넣었습니다." in body["notes"]
 
 
 def test_read_values_ride_on_rows(client, session, admin):
@@ -495,7 +495,7 @@ def test_proposed_activity_closing_a_cycle_is_422_and_the_review_still_opens(cli
     assert first["proposals"]["activities"][0]["effect"] is None  # 켤 수 없어 셀 수 없다
     res = client.put(url(d), json={"activities_on": ["P1"], "removed": ["A"]}, headers=admin)
     assert res.status_code == 422
-    assert res.json()["message"] == "제안한 작업 「되돌이 작업」을 넣으면 선후 관계가 고리가 되어 넣을 수 없습니다."
+    assert res.json()["message"] == "제안한 「되돌이 작업」 작업을 넣으면 선후 관계가 고리가 되어 넣을 수 없습니다."
     again = client.get(url(d), headers=admin)
     assert again.status_code == 200 and again.json()["edits"]["activities_on"] == []
 
@@ -565,4 +565,4 @@ def test_stored_picks_that_still_match_add_no_note(client, session, admin):
 def test_removing_a_switched_on_proposed_activity_says_where_to_turn_it_off(client, session, admin):
     d = imported(session)
     res = client.put(url(d), json={"activities_on": ["P1"], "removed": ["P1"]}, headers=admin)
-    assert res.status_code == 422 and res.json()["message"] == "제안으로 넣은 작업은 제안 띠에서 끕니다: P1"
+    assert res.status_code == 422 and res.json()["message"] == "제안으로 넣은 작업은 위 제안 목록에서 끕니다: P1"

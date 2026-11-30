@@ -114,7 +114,7 @@ def test_imported_rows_round_trip():
     assert ImportedRows.from_json(rows.to_json()) == rows
     settled = settle(rows, calendar_of("construction"))  # od_from·hold 가 선 행도
     assert ImportedRows.from_json(settled.to_json()) == settled
-    read = rows_from_reading("공정.png", "사진에서 판독", {"rows": PHOTO_ROWS, "notes": []})
+    read = rows_from_reading("공정.png", "사진에서 읽음", {"rows": PHOTO_ROWS, "notes": []})
     assert ImportedRows.from_json(read.to_json()) == read
 
 
@@ -144,7 +144,7 @@ def test_meta_says_who_read_and_what_is_held():
 
 def test_rows_read_from_a_picture_are_held_like_table_rows():
     """판독(사진·PDF) 행도 표 파일과 같은 규칙: 선행 없는 날짜 작업은 시작을 고정한다(가져온 직후의 날짜 = 판독한 날짜)."""
-    raw = rows_from_reading("공정.png", "사진에서 판독", {"rows": PHOTO_ROWS, "notes": []})
+    raw = rows_from_reading("공정.png", "사진에서 읽음", {"rows": PHOTO_ROWS, "notes": []})
     read = settle(raw, calendar_of("construction"))
     assert [r.id for r in read.rows if r.hold] == ["1", "2", "5"] and read.meta()["held"] == ["1", "2", "5"]
     assert "unpinned" not in read.meta()

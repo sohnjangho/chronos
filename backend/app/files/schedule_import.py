@@ -106,7 +106,7 @@ GRID_CUT = "(길어서 줄였습니다)"
 TICKS_UNREAD = "눈금의 날짜를 알 수 없어 날짜 없이 가져옵니다."
 NO_COLOURS = "칸 색을 읽지 못해 날짜 없이 가져옵니다."
 ANCHOR_NOTE = "눈금이 날짜 칸이 아니어서 머리글에서 판단한 시작일({}) 기준으로 날짜를 정했습니다(판독)."
-GROUP_SKIP = "묶음 제목 줄 — WBS 이름으로 씀"  # skipped 의 까닭
+GROUP_SKIP = "묶음 제목 줄"  # skipped 의 까닭 — 건너뛴 것이 아니라 WBS 이름으로 쓴 줄(화면 ScheduleFileCard 가 이 글로 가른다)
 NO_NAME_SKIP = "이름·ID 가 없는 줄"
 NO_GROUPS = "묶음 제목 줄을 가려낼 수 없어 모든 줄을 작업으로 읽었습니다."
 GROUP_NAME = 60  # 묶음 제목 → WBS 이름의 글자 수
@@ -617,7 +617,7 @@ def table_from(grid: Grid, layout: Layout) -> Table:
     return Table(grid.file_id, grid.name, grid.sheet, grid.sheets, _header(header, width), data, layout=layout,
                  spans=spans, span_unit=t.unit if t and spans is not None else None, span_read_by=by, needs_anchor=ask,
                  coloured=coloured,
-                 skipped=((f"건너뛸 줄({layout.skip_if_blank_col}열이 빔)", skipped),) if skipped else (),
+                 skipped=((f"{layout.skip_if_blank_col}열이 빈 줄", skipped),) if skipped else (),
                  notes=tuple(notes))
 
 

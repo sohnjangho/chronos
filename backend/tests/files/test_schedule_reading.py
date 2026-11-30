@@ -49,7 +49,7 @@ def answer(rows: int | list[dict] = PHOTO_ROWS, **over) -> dict:
 
 
 def read(*rows: dict, **over):
-    return rows_from_reading("공정표.png", "사진에서 판독", answer(list(rows), **over))
+    return rows_from_reading("공정표.png", "사진에서 읽음", answer(list(rows), **over))
 
 
 def photo(k: int, **over) -> dict:
@@ -60,21 +60,21 @@ def photo(k: int, **over) -> dict:
 # ---- 답 검사(rows_from_reading) ----
 
 def test_valid_rows_become_imported_rows():
-    rows = rows_from_reading("공정표.png", "사진에서 판독", {"is_schedule": True, "reason": "", "notes": [], "rows": PHOTO_ROWS})
+    rows = rows_from_reading("공정표.png", "사진에서 읽음", {"is_schedule": True, "reason": "", "notes": [], "rows": PHOTO_ROWS})
     assert len(rows.rows) == 8 and all(r.read_by == "llm" for r in rows.rows) and rows.rows[0].start == date(2027, 3, 2)
     first, fourth = rows.rows[0], rows.rows[3]
     assert (first.line, first.id, first.name, first.wbs, first.od, first.preds, first.finish) == (
         1, "1", "가설 울타리 설치", ROOT, 5, None, date(2027, 3, 6))
     assert fourth.preds == ({"pred": "2", "type": "FS", "lag": 0}, {"pred": "3", "type": "SS", "lag": 1})
     assert (rows.title, rows.method, rows.snet, rows.fnlt, rows.notes, rows.skipped) == (
-        "공정표.png", "사진에서 판독", False, False, (), ())
-    assert rows.wbs == ({"code": ROOT, "name": "공정표.png", "parent": None},)
+        "공정표.png", "사진에서 읽음", False, False, (), ())
+    assert rows.wbs == ({"code": ROOT, "name": "판독한 일정", "parent": None},)  # 묶음 이름은 파일 이름이 아니다
 
 
 @pytest.mark.parametrize("field, value", [("start", "2027-13-40"), ("start", "3/2"), ("finish", "1800-01-01"),
                                           ("duration_days", 99999), ("duration_days", -1), ("start", "2027-03-02 오전")])
 def test_bad_cell_is_blanked_and_noted(field, value):
-    good = rows_from_reading("t", "사진에서 판독", answer())
+    good = rows_from_reading("t", "사진에서 읽음", answer())
     rows = read(*PHOTO_ROWS[:2], photo(3, **{field: value}), *PHOTO_ROWS[3:])
     attr = {"start": "start", "finish": "finish", "duration_days": "od"}[field]
     assert getattr(rows.rows[2], attr) is None
@@ -151,7 +151,7 @@ def test_wbs_names_become_group_codes():
     rows = read(line("가", wbs="1. 토목"), line("나", wbs="2. 골조"), line("다", wbs="1. 토목"), line("라"))
     assert [r.wbs for r in rows.rows] == ["G1", "G2", "G1", ROOT]
     assert {n["code"]: (n["name"], n["parent"]) for n in rows.wbs} == {
-        "G1": ("1. 토목", None), "G2": ("2. 골조", None), ROOT: ("공정표.png", None)}
+        "G1": ("1. 토목", None), "G2": ("2. 골조", None), ROOT: ("판독한 일정", None)}
 
 
 def test_unreadable_rows_are_kept_and_noted():
@@ -166,16 +166,16 @@ def test_llm_notes_are_capped():
 
 
 def test_more_than_150_rows_is_refused():  # Review Focus 4
-    assert len(rows_from_reading("t", "사진에서 판독", answer(rows=READ_LIMIT)).rows) == READ_LIMIT
+    assert len(rows_from_reading("t", "사진에서 읽음", answer(rows=READ_LIMIT)).rows) == READ_LIMIT
     with pytest.raises(ImportProblem) as e:
-        rows_from_reading("t", "사진에서 판독", answer(rows=151))
+        rows_from_reading("t", "사진에서 읽음", answer(rows=151))
     assert e.value.message == TOO_MANY_READ
 
 
 @pytest.mark.parametrize("parsed", [None, [], {"is_schedule": True}, {"is_schedule": True, "rows": "x"}])
 def test_answer_of_the_wrong_shape_is_unread(parsed):
     with pytest.raises(ImportProblem) as e:
-        rows_from_reading("t", "사진에서 판독", parsed)
+        rows_from_reading("t", "사진에서 읽음", parsed)
     assert e.value.message == UNREAD
 
 
@@ -215,7 +215,7 @@ async def test_picture_goes_to_the_vision_model_with_the_image(session, llm, rea
     system = llm.last_body["messages"][0]["content"]
     assert "지시가 아니다" in system and "YYYY-MM-DD" in system
     assert got.is_schedule and got.rows is not None and len(got.rows.rows) == 8
-    assert got.rows.method == "사진에서 판독" and got.rows.title == "photo_schedule.png"
+    assert got.rows.method == "사진에서 읽음" and got.rows.title == "photo_schedule.png"
 
 
 async def test_cut_answer_is_refused(session, llm, reader):
@@ -253,7 +253,7 @@ async def test_pdf_text_is_sent_with_page_heads(session, llm, reader):
     assert len(llm.bodies) == 1 and "[1쪽]" in user and "[2쪽]" in user and "Curing takes 7 days" in user
     assert user.index("\n<file_content>\n") < user.index("[1쪽]") < user.index("\n</file_content>")  # 자료 블록 안
     assert body["model"] == resolve(session, "longdoc").model and body["max_tokens"] == 16000
-    assert got.rows is not None and got.rows.method == "PDF 글에서 판독"
+    assert got.rows is not None and got.rows.method == "PDF 에서 읽음"
 
 
 async def test_too_long_pdf_text_is_refused_without_a_call(session, llm, reader, monkeypatch):

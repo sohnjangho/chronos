@@ -46,7 +46,8 @@ PDF_TOO_LONG = "PDF 의 글이 너무 깁니다. 공정표가 있는 쪽만 남�
 PICTURE_UNSENT = "그림을 읽을 수 없습니다(크기가 크거나 원본이 없습니다). 줄여서 다시 올려 주세요."
 NO_NAME = "이름 없는 줄"  # skipped 의 까닭
 NO_ROWS = "가져올 행이 없습니다."
-PICTURE_METHOD, PDF_METHOD = "사진에서 판독", "PDF 글에서 판독"
+PICTURE_METHOD, PDF_METHOD = "사진에서 읽음", "PDF 에서 읽음"  # 카드는 이 글 앞에 「판독」 배지를 붙인다
+READ_ROOT = "판독한 일정"  # WBS 가 없는 줄이 들어가는 맨 위 묶음의 이름(표 파일은 파일 이름 — 판독은 그림 파일 이름이 뜻이 없다)
 PICTURE_ASK = "붙인 그림의 공정표를 행 목록으로 옮겨 적는다."
 PDF_ASK = "PDF 에서 뽑은 글(쪽마다 [n쪽])의 공정표를 행 목록으로 옮겨 적는다."
 NOTES_KEPT, NOTE_CHARS = 10, 200  # LLM 의 notes 에서 잇는 수 · 한 줄 글자 수(reason 도)
@@ -198,7 +199,7 @@ def rows_from_reading(title: str, method: str, parsed: object) -> ImportedRows:
     notes += [f"{MEMO}{_one_line(n)[:NOTE_CHARS]}" for n in [n for n in told if isinstance(n, str)][:NOTES_KEPT]]
     skipped = ((NO_NAME, len(items) - len(kept)),) if len(kept) < len(items) else ()
     titles = {code: group for group, code in groups.items()}
-    return ImportedRows(title, tuple(out), _wbs_nodes([r.wbs for r in out], title, titles), snet=False, fnlt=False,
+    return ImportedRows(title, tuple(out), _wbs_nodes([r.wbs for r in out], READ_ROOT, titles), snet=False, fnlt=False,
                         notes=tuple(notes), skipped=skipped, method=method)
 
 

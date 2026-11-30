@@ -54,7 +54,7 @@ def test_remove_bridges_preds_to_succs():
     out = apply_review(s, [], Edits(removed=["X"]))
     assert pairs(out) == [("A", "B", "FS", 0)]
     assert [a.id for a in out.schedule.activities] == ["A", "B"]
-    assert out.notes == ["「작업 X」을 빼고 앞·뒤 작업을 바로 이었습니다."]
+    assert out.notes == ["「작업 X」 작업을 빼고 앞·뒤 작업을 바로 이었습니다."]
 
 
 def test_remove_two_adjacent():
@@ -77,7 +77,7 @@ def test_remove_drops_conditions_pointing_to_it():
     cs = [pin("milestone_by", "X", date(2027, 3, 20), layer="mine"), keep]
     out = apply_review(s, cs, Edits(removed=["X"]))
     assert out.conditions == [keep]
-    assert out.notes[-1] == "「작업 X」을 가리키던 조건 1개도 뺐습니다."
+    assert out.notes[-1] == "「작업 X」 작업을 가리키던 조건 1개도 뺐습니다."
 
 
 def test_start_pin_adds_condition(s):
@@ -249,7 +249,7 @@ def test_activity_turned_on_is_inserted_between(imp, p):
     p1 = next(a for a in out.schedule.activities if a.id == "P1")
     assert (p1.name, p1.kind, p1.wbs, p1.od) == ("사용승인 검사", "task", "1", 5)
     assert {("B", "P1", "FS", 0), ("P1", "C", "FS", 0)} <= set(pairs(out))
-    assert out.notes == ["제안한 작업 「사용승인 검사」을 넣었습니다."]
+    assert out.notes == ["제안한 「사용승인 검사」 작업을 넣었습니다."]
     after = dates(out)
     cal = WorkCalendar(imp.calendar)
     assert cal.workdays_between(before["D"][1], after["D"][1]) == 5  # 완료가 od 만큼 밀린다
@@ -268,7 +268,7 @@ def test_activity_that_closes_a_cycle_is_refused(imp, p):
     back = P1.model_copy(update={"id": "P2", "name": "되돌이 작업", "after": "C", "before": "B"})
     with pytest.raises(ReviewError) as e:
         apply_review(imp, [], Edits(activities_on=["P2"]), p.model_copy(update={"activities": [P1, back]}))
-    assert e.value.message == "제안한 작업 「되돌이 작업」을 넣으면 선후 관계가 고리가 되어 넣을 수 없습니다."
+    assert e.value.message == "제안한 「되돌이 작업」 작업을 넣으면 선후 관계가 고리가 되어 넣을 수 없습니다."
 
 
 def test_relation_to_a_removed_activity_is_not_applied(imp, p):
@@ -376,7 +376,7 @@ def test_duplicate_activity_proposal_is_refused(imp, p):
 def test_switched_on_proposed_activity_is_turned_off_in_the_band(imp, p, edits):
     with pytest.raises(ReviewError) as e:
         apply_review(imp, [], edits, p)
-    assert e.value.message == "제안으로 넣은 작업은 제안 띠에서 끕니다: P1"
+    assert e.value.message == "제안으로 넣은 작업은 위 제안 목록에서 끕니다: P1"
 
 
 def test_proposed_activity_that_is_off_is_not_an_activity(imp, p):
@@ -391,4 +391,4 @@ def test_cycle_message_folds_the_llm_name_to_one_short_line(imp, p):
     with pytest.raises(ReviewError) as e:
         apply_review(imp, [], Edits(activities_on=["P2"]), p.model_copy(update={"activities": [P1, back]}))
     shown = ("되돌이 작업 " + "가" * 40)[:29] + "…"
-    assert e.value.message == f"제안한 작업 「{shown}」을 넣으면 선후 관계가 고리가 되어 넣을 수 없습니다."
+    assert e.value.message == f"제안한 「{shown}」 작업을 넣으면 선후 관계가 고리가 되어 넣을 수 없습니다."

@@ -248,7 +248,7 @@ def test_group_rows_become_wbs(session, admin_user):
     assert [r.id for r in rows.rows] == ["1-1", "1-2", "1-3", "2-1", "2-2", "2-3"]
     assert [r.wbs for r in rows.rows] == ["G1"] * 3 + ["G2"] * 3
     assert rows.wbs == ({"code": "G1", "name": "1. 토목", "parent": None}, {"code": "G2", "name": "2. 골조", "parent": None})
-    assert ("묶음 제목 줄 — WBS 이름으로 씀", 2) in rows.skipped and "묶음 제목으로 본 줄: 3, 7" in rows.notes
+    assert ("묶음 제목 줄", 2) in rows.skipped and "묶음 제목으로 본 줄: 3, 7" in rows.notes
     made = made_dates("TWO_ROW")
     assert {r.id: (r.start, r.finish) for r in rows.rows} == made  # 날짜는 월/일/연 글로 읽었다
     assert {r.read_by for r in rows.rows} == {"file"} and rows.method == "표에서 읽음 · 머리줄 1~2행"
@@ -290,7 +290,7 @@ def test_coloured_row_with_unread_ticks_stays_a_task(session, admin_user):
     assert (rows.rows[0].start, rows.rows[0].finish) == (date(2027, 3, 1), date(2027, 3, 14))
     assert "눈금 날짜를 읽지 못한 작업 1개는 날짜 없이 가져옵니다." in rows.notes
     assert [n["name"] for n in rows.wbs] == ["1. 토목", "2. 골조"]  # 색 없는 제목 줄은 지금처럼 WBS
-    assert ("묶음 제목 줄 — WBS 이름으로 씀", 2) in rows.skipped and "묶음 제목으로 본 줄: 2, 5" in rows.notes
+    assert ("묶음 제목 줄", 2) in rows.skipped and "묶음 제목으로 본 줄: 2, 5" in rows.notes
 
 
 def test_group_title_lines_are_listed_up_to_twenty(session, admin_user):
@@ -341,7 +341,7 @@ def test_p6_file_is_read(session, admin_user):
 
 def test_titled_file_keeps_skipped_rows_and_method(session, admin_user):
     table, rows = fixture_rows(session, "titled")
-    assert rows.skipped == (("건너뛸 줄(B열이 빔)", 1),) == table.skipped and method_of(table) == "표에서 읽음 · 머리줄 4행"
+    assert rows.skipped == (("B열이 빈 줄", 1),) == table.skipped and method_of(table) == "표에서 읽음 · 머리줄 4행"
     assert {r.id: (r.start, r.finish) for r in rows.rows} == made_dates("TITLED")
     assert rows.rows[3].preds == ({"pred": "2", "type": "FS", "lag": 0}, {"pred": "3", "type": "SS", "lag": 1})
 

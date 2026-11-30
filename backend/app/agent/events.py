@@ -14,7 +14,7 @@ EventType = Literal[
     "questionnaire",
     "approval",
     "usage",
-    "notice",  # 한 줄 안내(예: 그림 턴의 모델 바꿈). 저장하지 않는다
+    "notice",  # 한 줄 안내(예: 그림 턴의 모델 바꿈). 저장하지 않는다. data.transient 가 true 면 「하는 중」 안내 — 화면이 턴 끝에 지운다
     "error",
     "done",
     "ping",  # 기다리는 동안 연결을 살려 두는 것. SSE 주석 줄로 나간다

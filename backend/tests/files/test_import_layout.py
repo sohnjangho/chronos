@@ -75,7 +75,7 @@ def test_title_rows_header_and_skip(session, admin_user):
     grid = grid_of(session, "titled.xlsx")
     t = table_from(grid, LAYOUTS["titled"])
     assert t.header == ["번호", "작업명", "기간(일)", "시작일", "종료일", "선행"] and len(t.rows) == 8
-    assert t.skipped == (("건너뛸 줄(B열이 빔)", 1),)
+    assert t.skipped == (("B열이 빈 줄", 1),)
     assert t.rows[0][0] == 5 and t.rows[0][1][:3] == ["1", "가설 울타리 설치", "5"] and t.rows[-1][0] == 12
     assert t.layout == LAYOUTS["titled"] and t.spans is None
 

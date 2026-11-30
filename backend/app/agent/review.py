@@ -145,7 +145,7 @@ def _check(schedule: Schedule, edits: Edits, proposals: Proposals | None) -> Non
     added = {x.id for x in turned_on(proposals, edits)}
     for aid in [*edits.removed, *edits.start_pins, *edits.finish_pins]:
         if aid in added:
-            raise ReviewError(f"제안으로 넣은 작업은 제안 띠에서 끕니다: {aid}")
+            raise ReviewError(f"제안으로 넣은 작업은 위 제안 목록에서 끕니다: {aid}")
         if aid not in kinds:
             raise ReviewError(f"없는 작업입니다: {aid}")
     if any(kinds[aid] != "task" for aid in edits.removed):
@@ -182,10 +182,10 @@ def _remove(schedule: Schedule, conditions: list[Condition], aid: str,
     name = next(a.name for a in schedule.activities if a.id == aid)
     schedule = replace(schedule, activities=tuple(a for a in schedule.activities if a.id != aid),
                        relations=_bridged(schedule.relations, aid))
-    notes.append(f"「{name}」을 빼고 앞·뒤 작업을 바로 이었습니다.")
+    notes.append(f"「{name}」 작업을 빼고 앞·뒤 작업을 바로 이었습니다.")
     dropped = sum(_points_to(c, aid) for c in conditions)
     if dropped:
-        notes.append(f"「{name}」을 가리키던 조건 {dropped}개도 뺐습니다.")
+        notes.append(f"「{name}」 작업을 가리키던 조건 {dropped}개도 뺐습니다.")
     return schedule, [c for c in conditions if not _points_to(c, aid)]
 
 
@@ -247,10 +247,10 @@ def _insert(schedule: Schedule, x: ActivityProposal, removed: set[str], notes: l
     """빠진 작업 제안 하나를 넣고 after → 작업 → before 를 FS 0 으로 잇는다(뺀 쪽·없는 쪽은 잇지 않는다)."""
     after, before = (i if i is not None and i not in removed else None for i in (x.after, x.before))
     if after is not None and before is not None and _reaches(schedule.relations, before, after):
-        raise ReviewError(f"제안한 작업 「{note_value(x.name)}」을 넣으면 선후 관계가 고리가 되어 넣을 수 없습니다.")  # LLM 이 쓴 이름
+        raise ReviewError(f"제안한 「{note_value(x.name)}」 작업을 넣으면 선후 관계가 고리가 되어 넣을 수 없습니다.")  # LLM 이 쓴 이름
     links = [*([Relation(after, x.id, "FS", 0)] if after is not None else []),
              *([Relation(x.id, before, "FS", 0)] if before is not None else [])]
-    notes.append(f"제안한 작업 「{x.name}」을 넣었습니다.")
+    notes.append(f"제안한 「{x.name}」 작업을 넣었습니다.")
     return replace(schedule, activities=(*schedule.activities, Activity(x.id, x.name, "task", x.wbs, x.od)),
                    relations=(*schedule.relations, *links))
 

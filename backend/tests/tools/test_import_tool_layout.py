@@ -126,7 +126,7 @@ async def test_titled_file_is_read_by_the_layout(ctx, events, llm, session):
     assert r.ok, r.error
     card = events[-1].data
     assert card["rows"] == 8 and card["method"] == "표에서 읽음 · 머리줄 4행" and card["read_by"] == "file"
-    assert card["skipped"] == [{"reason": "건너뛸 줄(B열이 빔)", "count": 1}]
+    assert card["skipped"] == [{"reason": "B열이 빈 줄", "count": 1}]
     assert card["columns_found"] == ["번호", "작업명", "기간(일)", "선행", "시작일", "종료일"]  # 4행 머리의 열 이름
     assert "열: 번호 | 작업명 | 기간(일)" in user_text(llm, 1)  # 열 대응은 양식으로 읽은 표를 본다
 
@@ -254,7 +254,7 @@ async def test_layout_for_another_sheet_moves_there_without_checking_it_on_this_
     assert r.ok, r.error
     card = card_of(events)
     assert (card["sheet"], card["rows"], len(llm.bodies)) == ("공정표", 2, 3)
-    assert card["skipped"] == [{"reason": "건너뛸 줄(B열이 빔)", "count": 1}] and card["notes"] == []
+    assert card["skipped"] == [{"reason": "B열이 빈 줄", "count": 1}] and card["notes"] == []
 
 
 @pytest.mark.parametrize("sheet", ["없는 시트", "메모"])
@@ -266,7 +266,7 @@ async def test_sheet_of_the_second_answer_is_ignored_but_the_rest_is_used(ctx, e
     assert r.ok, r.error
     card = card_of(events)
     assert card["sheet"] == "공정표" and card["notes"] == [] and len(llm.bodies) == 3
-    assert card["skipped"] == [{"reason": "건너뛸 줄(B열이 빔)", "count": 1}]
+    assert card["skipped"] == [{"reason": "B열이 빈 줄", "count": 1}]
 
 
 async def test_sheet_answer_is_ignored_when_the_user_named_the_sheet(ctx, events, llm, session):
@@ -276,7 +276,7 @@ async def test_sheet_answer_is_ignored_when_the_user_named_the_sheet(ctx, events
     assert r.ok, r.error
     card = card_of(events)
     assert card["sheet"] == "공정표" and card["notes"] == [] and len(llm.bodies) == 2
-    assert card["skipped"] == [{"reason": "건너뛸 줄(B열이 빔)", "count": 1}]
+    assert card["skipped"] == [{"reason": "B열이 빈 줄", "count": 1}]
 
 
 def titled_csv(tasks: int) -> bytes:
