@@ -1,6 +1,8 @@
 """격자 읽기(app.files.schedule_import.read_grid): 파일 행 번호·병합 칸·칸 색. LLM 은 부르지 않는다. 자료는 모두 가상."""
 
 import io
+import time
+import zipfile
 
 from openpyxl import Workbook
 from openpyxl.formatting.rule import CellIsRule
@@ -14,7 +16,7 @@ from app.files.schedule_import import (
     col_number,
     read_grid,
 )
-from tests.import_files import put_data, put_fixture
+from tests.import_files import FIXTURES, put_data, put_fixture
 
 
 def test_lines_keep_file_row_numbers(session, admin_user):
@@ -66,6 +68,50 @@ def test_conditional_format_is_noted(session, admin_user):
     wb.save(buf)
     g = read_grid(session, put_data(session, buf.getvalue(), "cf.xlsx"), None)
     assert CF_NOTE in g.notes and g.fills == {}
+
+
+def edited(name: str, old: bytes, new: bytes) -> bytes:
+    """시험 파일 name 의 시트 XML 에서 old 를 new 로 바꾼 xlsx 바이트."""
+    src, buf = zipfile.ZipFile(FIXTURES / name), io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as out:
+        for info in src.infolist():
+            data = src.read(info)
+            if info.filename == "xl/worksheets/sheet1.xml":
+                assert old in data
+                data = data.replace(old, new)
+            out.writestr(info, data)
+    return buf.getvalue()
+
+
+def test_merge_bomb_reads_values_only(session, admin_user, tmp_path):
+    """병합 범위가 시트 전체(A1:XFD1048576)인 작은 파일 — 통째로 열면 칸마다 MergedCell 을 만들어 멈춘다."""
+    data = edited("two_row_header.xlsx", b'<mergeCell ref="C1:D1" />', b'<mergeCell ref="A1:XFD1048576" />')
+    (path := tmp_path / "bomb.xlsx").write_bytes(data)
+    begin = time.monotonic()
+    assert schedule_import._full_load(path) is False
+    g = read_grid(session, put_data(session, data, "bomb.xlsx"), None)
+    assert time.monotonic() - begin < 1
+    assert g.merges == () and g.fills == {} and BIG_NO_STYLE in g.notes
+    assert g.lines[0] == (1, ["ID", "작업명", "계획"]) and len(g.lines) == 10
+
+
+def test_unreadable_merge_ref_reads_values_only(tmp_path):
+    data = edited("two_row_header.xlsx", b'<mergeCell ref="C1:D1" />', b'<mergeCell ref="C1:??" />')
+    (path := tmp_path / "odd.xlsx").write_bytes(data)
+    assert schedule_import._full_load(path) is False
+
+
+def test_plain_merges_still_load_fully(tmp_path):
+    (path := tmp_path / "gantt.xlsx").write_bytes((FIXTURES / "gantt_bars.xlsx").read_bytes())
+    assert schedule_import._full_load(path) is True
+
+
+def test_huge_dimension_reads_values_only(session, admin_user, tmp_path):
+    data = edited("two_row_header.xlsx", b'<dimension ref="A1:D10" />', b'<dimension ref="A1:XFD1048576" />')
+    (path := tmp_path / "wide.xlsx").write_bytes(data)
+    assert schedule_import._full_load(path) is False
+    g = read_grid(session, put_data(session, data, "wide.xlsx"), None)
+    assert g.merges == () and BIG_NO_STYLE in g.notes and len(g.lines) == 10
 
 
 def test_col_letters():

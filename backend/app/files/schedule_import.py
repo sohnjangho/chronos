@@ -49,7 +49,10 @@ REPAIR_NOTE = "가져온 공정표의 고침이다: '고친 초안 전체'·'전
 FULL_LOAD_LIMIT = extract.MAX_XML_BYTES  # 시트 XML 합이 이보다 크면 병합·색을 읽지 않는다(값만 흘려 읽는다)
 BIG_NO_STYLE = "파일이 커서 병합 칸·칸 색은 읽지 못했습니다."
 CF_NOTE = "조건부 서식으로 칠한 색은 읽지 못합니다."
+MERGE_CELLS_LIMIT = 200_000  # 시트의 병합 면적 합(칸)이 이보다 크면 병합·색을 읽지 않는다(병합 폭탄)
 _COL = re.compile(r"[A-Za-z]{1,3}", re.ASCII)
+_SHEET_REF = re.compile(rb'<(?:\w+:)?(mergeCell|dimension)\b[^>]*?\bref="([^"]*)"')
+_RANGE = re.compile(rb"([A-Za-z]{1,3})(\d{1,7})(?::([A-Za-z]{1,3})(\d{1,7}))?")
 
 _DURATION = re.compile(r"(\d+)(?:\.0+)?\s*(?:일|근무일|d|days?)?", re.IGNORECASE | re.ASCII)
 _PART = re.compile(r"(\S+)(?:\s+(FS|SS|FF|SF)([+-]\d+)?)?", re.IGNORECASE | re.ASCII)
@@ -163,11 +166,54 @@ def _sheet_bytes(path: Path) -> int:
         return sum(i.file_size for i in z.infolist() if extract._SHEET_MEMBER.fullmatch(i.filename))
 
 
+def _area(ref: bytes) -> int | None:
+    """「A1:D2」 → 칸 수(8). 읽을 수 없으면 None."""
+    m = _RANGE.fullmatch(ref)
+    if m is None:
+        return None
+    first, last = (col_number(c.decode()) or 0 for c in (m[1], m[3] or m[1]))  # 글자는 _RANGE 가 확인했다
+    return (abs(int(m[4] or m[2]) - int(m[2])) + 1) * (abs(last - first) + 1)
+
+
+def _refs(f):
+    """시트 XML 을 흐름으로 읽어 (dimension 인가, ref) 를 낸다 — 정규식만 쓴다(XML 파서·개체 풀기 없음)."""
+    tail = b""
+    while chunk := f.read(1 << 20):
+        buf, end = tail + chunk, 0
+        for m in _SHEET_REF.finditer(buf):
+            yield m[1] == b"dimension", m[2]
+            end = m.end()
+        start = buf.rfind(b"<")
+        tail = buf[max(end, start):] if start >= end else b""  # 덜 읽힌 태그는 다음 조각과 이어 본다
+
+
+def _full_load(path: Path) -> bool:
+    """병합·색까지 통째로 열어도 되는가: 시트 XML 합이 FULL_LOAD_LIMIT 이하이고, 시트마다 병합 면적 합이
+    MERGE_CELLS_LIMIT 이하·사용 범위(dimension)가 그 열 배 이하. ref 를 읽을 수 없으면 열지 않는다.
+    통째로 열면 openpyxl 이 병합 범위의 칸마다 MergedCell 을 만든다 — 작은 파일의 병합 한 줄이 읽기를 멈추게 한다."""
+    if _sheet_bytes(path) > FULL_LOAD_LIMIT:
+        return False
+    with zipfile.ZipFile(path) as z:
+        for info in z.infolist():
+            if not extract._SHEET_MEMBER.fullmatch(info.filename):
+                continue
+            merged = 0
+            with z.open(info) as f:
+                for dimension, ref in _refs(f):
+                    area = _area(ref)
+                    if area is None or (dimension and area > 10 * MERGE_CELLS_LIMIT):
+                        return False
+                    merged += 0 if dimension else area
+                    if merged > MERGE_CELLS_LIMIT:
+                        return False
+    return True
+
+
 def _xlsx(path: Path, sheet: str | None) -> tuple[str, list[str], list[tuple[int, list[str]]], dict]:
     """(시트 이름, 모든 시트, 줄, 병합·색·알림). 시트 XML 이 FULL_LOAD_LIMIT 를 넘으면 값만 흘려 읽는다."""
     extract._check_office_zip(path)
     extract._check_sheet_size(path)
-    full = _sheet_bytes(path) <= FULL_LOAD_LIMIT
+    full = _full_load(path)
     with path.open("rb") as f:  # 파일 객체로 연다: 경로를 주면 openpyxl 이 확장자를 본다
         wb = load_workbook(f, read_only=not full, data_only=True)
         try:
