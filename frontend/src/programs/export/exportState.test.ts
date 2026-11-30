@@ -198,4 +198,15 @@ describe('reduce', () => {
     expect(reduce(cleared, { type: 'format', format: 'xlsx' }, SCHEDULE).cleared).toBeNull();
     expect(reduce(cleared, { type: 'target', target: 'table' }, SCHEDULE).cleared).toBeNull();
   });
+
+  it('옮긴 쪽 경계는 간트의 것 — 대상을 바꾸면 알림 없이 버리고, 다른 대상에서 옵션을 바꿔도 알림이 없다', () => {
+    const s = initial({ target: 'gantt', format: 'pdf' }, SCHEDULE);
+    const moved = reduce(s, { type: 'options', patch: { rowCuts: [12], dateCuts: ['2027-05-24'] } }, SCHEDULE);
+    const table = reduce(moved, { type: 'target', target: 'table' }, SCHEDULE);
+    expect([table.options.rowCuts, table.options.dateCuts, table.cleared]).toEqual([[], [], null]);
+    const paper = reduce(table, { type: 'options', patch: { paper: 'A4' } }, SCHEDULE);
+    expect(paper.cleared).toBeNull();
+    const back = reduce(paper, { type: 'target', target: 'gantt' }, SCHEDULE);
+    expect([back.options.rowCuts, back.options.dateCuts, back.cleared]).toEqual([[], [], null]); // 간트로 돌아오면 자동 나눔
+  });
 });

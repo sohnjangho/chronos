@@ -118,7 +118,9 @@ export function reduce(s: State, a: Action, caps: OptionsOut): State {
       if (a.target === s.target) return s;
       const format = isOn(caps, a.target, s.format) ? s.format : firstOn(caps, a.target);
       if (!format) return s;
-      return { ...s, target: a.target, format, options: withSheets(s, fitSheets(s.options.sheets, s.sheetNames[a.target])), cleared: null };
+      // 옮긴 쪽 경계는 그 대상(간트·초안)의 쪽 나눔에만 뜻이 있다 — 대상이 바뀌면 알림 없이 버린다
+      const options = { ...withSheets(s, fitSheets(s.options.sheets, s.sheetNames[a.target])), rowCuts: [], dateCuts: [] };
+      return { ...s, target: a.target, format, options, cleared: null };
     }
     case 'format':
       return a.format === s.format || !isOn(caps, s.target, a.format) ? s : { ...s, format: a.format, cleared: null };
