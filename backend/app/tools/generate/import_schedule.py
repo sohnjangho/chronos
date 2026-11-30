@@ -105,7 +105,7 @@ NEXT_AFTER_ANCHOR = ("답을 받으면 confirmed=false 와 이 reading_id, `time
                      "답하지 않았으면 `timeline_unknown=true` 로 다시 부른다.")
 READ_NOTE = "작업 {}개의 이름·기간·날짜는 {}에서 읽은 값입니다 — 초안 검토에서 확인하세요"
 TICKS_NOTE = "작업 {}개의 날짜는 눈금 머리글에서 판단한 시작일({}) 기준으로 정한 값입니다 — 초안 검토에서 확인하세요"
-READ_DATES_NOTE = "{}에서 읽은 날짜입니다 — 틀린 값이 있으면 가져온 뒤 초안 검토에서 고치세요"
+READ_DATES_NOTE = "{}에서 읽은 날짜입니다 — 가져오기 전에 아래 값을 확인하세요(가져온 뒤 초안 검토에서는 시작을 늦추기만 할 수 있습니다)"
 READ_LABELS = ("이름", "기간", "시작일", "종료일", "선행", "WBS")  # 판독 카드의 「찾은 열」 이름표
 PREVIEW_SHOWN = 10  # 판독 카드에 미리 보일 줄 수
 PREVIEW_ROWS = 20  # 판단에 보여 줄 앞 행 수(숫자는 코드가 센 통계로 따로 준다)
@@ -575,7 +575,7 @@ def _read_card(rows: ImportedRows) -> dict:
 
 
 def _read_lead(rows: ImportedRows, path: str) -> list[str]:
-    """판독한 날짜가 있으면: 읽은 값이니 틀린 곳은 초안 검토에서 고치라는 알림(맨 앞)."""
+    """판독한 날짜가 있으면: 읽은 값이니 가져오기 전에 확인하라는 알림(맨 앞) — 가져온 뒤 초안 검토에서는 시작을 늦추기만 된다."""
     return [READ_DATES_NOTE.format(READ_WORD[path])] if any(r.start or r.finish for r in rows.rows) else []
 
 

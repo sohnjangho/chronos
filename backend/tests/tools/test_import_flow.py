@@ -607,7 +607,8 @@ async def test_picture_card_previews_and_import_reuses_the_reading(ctx, events, 
     assert card["columns_found"] == ["이름", "기간", "시작일", "종료일", "선행"] and card["missing"] == []
     assert (card["domain"], card["level"], card["blank_rows"], card["blank_limit"]) == ("general", "L1", 0, 150)
     assert card["reading_id"] == checked_out["reading_id"] and "columns" not in card
-    assert card["notes"][0] == "사진에서 읽은 날짜입니다 — 틀린 값이 있으면 가져온 뒤 초안 검토에서 고치세요"
+    assert card["notes"][0] == ("사진에서 읽은 날짜입니다 — 가져오기 전에 아래 값을 확인하세요"
+                                "(가져온 뒤 초안 검토에서는 시작을 늦추기만 할 수 있습니다)")
     assert (checked_out["step"], checked_out["read_by"], checked_out["rows"]) == ("checked", "llm", 8)
     asked = len(llm.bodies)
     assert asked == 1 and any(p.get("type") == "image_url" for p in llm.bodies[0]["messages"][-1]["content"])

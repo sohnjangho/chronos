@@ -314,6 +314,32 @@ describe('scenario, rule and additions', () => {
         expect(within(result()).getByText('선후 관계 제안 2개 켜짐 · 빠진 작업 제안 2개 — 저장하면 켜진 제안이 함께 들어갑니다')).toBeVisible();
       });
 
+      test('검토 요약의 완료일·작업 수가 카드의 값과 다르면 검토 요약 값이 보인다(검토 창·승인과 같게)', async () => {
+        routes['/api/drafts/7/review'] = imported({
+          summary: { base_finish: '2029-01-11', finish: '2029-01-14', finish_shift: 3, base_count: 6, count: 7, pinned: 0, unmet: 0, critical: 5 },
+        });
+        renderCard('card', RESULT); // 카드의 finish·activity_count 는 처음 값(2029-01-11 · 6개)
+        await screen.findByRole('button', { name: '초안 검토' });
+        expect(result()).toHaveTextContent('완료 2029.01.14');
+        expect(result()).toHaveTextContent('액티비티 7개');
+        expect(result()).not.toHaveTextContent('2029.01.11');
+        expect(result()).not.toHaveTextContent('액티비티 6개');
+      });
+
+      test('검토를 아직 못 읽었으면 완료일·작업 수·크리티컬은 카드의 값이다', async () => {
+        routes['/api/drafts/7/review'] = imported({
+          summary: { base_finish: '2029-01-11', finish: '2029-01-14', finish_shift: 3, base_count: 6, count: 7, pinned: 0, unmet: 0, critical: 5 },
+        });
+        act(() => useChat.setState({ threads: { 1: { ...emptyThread(), streaming: true } } })); // 답하는 중 — 아직 읽지 않는다
+        renderCard('card', RESULT);
+        expect(draftReads()).toBe(0);
+        expect(result()).toHaveTextContent('완료 2029.01.11');
+        expect(result()).toHaveTextContent('액티비티 6개 · 크리티컬 3개');
+        act(() => useChat.setState({ threads: { 1: { ...emptyThread(), streaming: false } } }));
+        await waitFor(() => expect(result()).toHaveTextContent('액티비티 7개 · 크리티컬 5개'));
+        expect(result()).toHaveTextContent('완료 2029.01.14');
+      });
+
       test('제안이 없는 가져온 초안과 만든 초안은 카드의 수 그대로이고 제안 줄이 없다', async () => {
         routes['/api/drafts/7/review'] = imported({ proposals: { relations: [], activities: [], discarded: 2 } });
         const view = renderCard('card', RESULT);
@@ -450,7 +476,7 @@ describe('schedule file card (표·판독)', () => {
   const READ = {
     kind: 'schedule_file', file_id: 7, sheet: null, rows: 12, columns_found: ['이름', '기간', '시작일', '종료일'], missing: ['선행'],
     domain: 'construction', level: 'L1', read_by: 'llm', method: '사진에서 읽음', skipped: [],
-    notes: ['사진에서 읽은 날짜입니다 — 틀린 값이 있으면 가져온 뒤 초안 검토에서 고치세요'], preview: preview(12), reading_id: 4,
+    notes: ['사진에서 읽은 날짜입니다 — 가져오기 전에 아래 값을 확인하세요(가져온 뒤 초안 검토에서는 시작을 늦추기만 할 수 있습니다)'], preview: preview(12), reading_id: 4,
     over_limit: false, blank_rows: 0, blank_limit: 150,
   };
   const card = () => screen.getByRole('region', { name: '공정표 파일' });
