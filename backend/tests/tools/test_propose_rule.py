@@ -252,6 +252,15 @@ def test_a_rejected_rule_is_proposed_again_with_rules_propose():
     assert "out__submit_change" in change and "rules__propose" not in change
 
 
+def test_a_rejected_first_save_of_an_imported_draft_is_not_regenerated():
+    """첫 저장이 거부된 턴: 만든 초안은 generate__run 으로 다시 만들지만, 파일에서 가져온 초안은 다시 만들지 않는다
+    (system.md 의 규칙과 같은 말 — 거부 메시지가 반대로 시키지 않는다)."""
+    text = rejection_text({"approval_id": 5, "title": "사무동 신축", "note": "준공이 늦다", "first_save": True})
+    line = next(x for x in text.split("\n") if "schedule__import" in x)
+    assert "generate__run 을 부르지 않는다" in line and "초안 검토" in line and "다시 가져" in line
+    assert "out__submit_change 를 부르지 않는다" in text
+
+
 async def test_schedule_rule_summary_has_the_rule_in_the_row_and_the_event(ctx_sid, session, events):
     r = await call("rules.propose", SCHEDULE_RULE, ctx_sid)
     session.flush()
