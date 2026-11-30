@@ -116,6 +116,22 @@ class ProjectProfile(Base):
     updated_by: Mapped[str] = mapped_column(String(100), default="")
 
 
+class ScheduleSource(Base):
+    """일정의 원본 표 파일과의 연결(내보내기 창): 표 파일에서 가져온 초안의 연결(schedule_import.Origin)을 첫 저장 때 옮긴다.
+
+    새 표라 기존 DB 에는 create_all 이 만든다. 줄이 없으면 연결이 없다(만든 일정·판독한 일정·이 기능 전의 일정).
+    일정을 지우면 이 줄도 지운다(explorer). 모양은 app/store/sources.py.
+    """
+
+    __tablename__ = "schedule_sources"
+
+    schedule_id: Mapped[int] = mapped_column(ForeignKey("schedules.id"), primary_key=True)
+    file_id: Mapped[int] = mapped_column(index=True)
+    sha256: Mapped[str] = mapped_column(String(64))  # 가져올 때의 파일 내용
+    origin_json: Mapped[dict] = mapped_column(JSON)  # Origin.to_json()
+    created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
+
+
 class ScheduleVersion(Base):
     """일정의 한 버전. 고칠 때마다 새로 쌓고 지우지 않는다."""
 

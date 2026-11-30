@@ -193,8 +193,20 @@ async def test_import_uses_the_stored_reading_without_judging_again(ctx, events,
     draft = get_draft(session, r.output["draft"]["draft_id"])
     assert [a["id"] for a in draft.schedule_json["activities"]] == [str(i) for i in range(1, 9)]
     assert (r.output["reading_id"], r.output["read_by"]) == (out["reading_id"], "file")
-    assert review_of(draft)["import"] == {"read_by": "file", "method": "표에서 읽음 · 머리줄 4행",
-                                          "held": ["1", "2", "5"], "promised": False, "cells": {}}
+    # 원본 연결(source)이 더해졌다 — 그 내용은 test_imported_draft_carries_the_source 가 본다
+    assert {k: v for k, v in review_of(draft)["import"].items() if k != "source"} == {
+        "read_by": "file", "method": "표에서 읽음 · 머리줄 4행", "held": ["1", "2", "5"], "promised": False, "cells": {}}
+
+
+async def test_imported_draft_carries_the_source(ctx, llm, session):
+    """표 파일에서 가져온 초안은 원본 연결(파일 sha·작업 id ↔ 원본 줄)을 검토 칸에 남긴다 — 첫 저장 때 일정으로 옮긴다."""
+    fid, out = await checked(ctx, llm, session, "titled")
+    llm.push(no_proposals())
+    r = await call("schedule.import", importing(fid, reading_id=out["reading_id"]), ctx)
+    assert r.ok, r.error
+    source = review_of(get_draft(session, r.output["draft"]["draft_id"]))["import"]["source"]
+    assert source["sha256"] == session.get(FileRow, fid).sha256 and source["file_id"] == fid
+    assert source["lines"] == {str(i): i + 4 for i in range(1, 9)} and source["days_per_week"] == 6
 
 
 async def test_import_ignores_the_columns_argument_when_it_has_a_reading(ctx, llm, session):

@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.core.cpm import ScheduleError
 from app.store import links
-from app.store.drafts import get_draft
+from app.store.drafts import get_draft, review_of
 from app.store.schedules import (
     NotFound,
     create_schedule,
@@ -24,6 +24,7 @@ from app.store.schedules import (
     plan_snapshot,
     run,
 )
+from app.store.sources import save_source
 from app.store.tables import Approval, ChangeLog, ChatMessage, ChatSession, Scenario
 from app.store.versions import mark_plan, save_new_version
 from app.store.view import plan_changed
@@ -144,7 +145,8 @@ def apply(session: Session, row: Approval, *, by_name: str) -> None:
     새 버전·변경 이력의 by_kind 는 변경을 낸 쪽(row.requested_kind: "agent" | "user", 예전 줄은 "agent")이다.
     - change: base_version 위에 새 버전. 그 사이 바뀌었으면 VersionConflict(아무것도 쓰지 않음). 계획 변경인지는 _plan_change.
     - first_save: 초안의 분야·정밀도로 새 일정(이름 = 제목)과 버전 1을 만들고 「처음 계획」으로 표시한다(is_plan). 변경 이력 한 줄을 남기고
-      초안을 쓴 것(used_at·schedule_id)으로 표시한다. 초안이 이미 쓰였으면 DraftUsed(아무것도 쓰지 않음).
+      초안을 쓴 것(used_at·schedule_id)으로 표시한다. 초안이 이미 쓰였으면 DraftUsed(아무것도 쓰지 않음). 표 파일에서 가져온
+      초안이면 원본 연결(검토 칸 import.source)을 새 일정으로 옮긴다(store.sources).
     - rule: 일정은 건드리지 않는다(schedule_id·version 그대로 None). 내 규칙은 links.after_apply 가 만든다.
     반영한 뒤 이어진 것(복사본·지연 사건·내 규칙)에 알린다(store.links.after_apply).
     """
@@ -169,6 +171,8 @@ def apply(session: Session, row: Approval, *, by_name: str) -> None:
         session, name=row.title, domain=draft.domain, level=draft.level, schedule=schedule, conditions=conditions,
         by_kind=by_kind, by_name=by_name, note=row.title, commit=False,
     )
+    if source := (review_of(draft)["import"] or {}).get("source"):
+        save_source(session, sid, source)
     mark_plan(session, sid, 1, commit=False)
     session.add(ChangeLog(schedule_id=sid, version_n=1, by_kind=by_kind, by_name=by_name, summary=row.title))
     draft.used_at, draft.schedule_id = datetime.now(UTC), sid

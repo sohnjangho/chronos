@@ -148,13 +148,15 @@ def test_meta_says_who_read_and_what_is_held():
          ImportedRow(5, "2", "자재 반입", "0", 3, ({"pred": "1", "type": "FS", "lag": 0},), None, None)),
         ({"code": "0", "name": "간트.xlsx", "parent": None},), snet=True, span_unit="week", method="표에서 읽음"),
         calendar_of("construction"))
+    # source(원본 연결)가 더해졌다 — 손으로 만든 행이라 연결이 없다(None)
     assert rows.meta() == {
         "read_by": "llm", "method": "표에서 읽음", "held": ["1"], "promised": True,
         # 읽은 값만: 날짜에서 센 기간은 읽은 것이 아니다
-        "cells": {"1": {"od": None, "start": "2027-03-02", "finish": "2027-03-20"}},
+        "cells": {"1": {"od": None, "start": "2027-03-02", "finish": "2027-03-20"}}, "source": None,
     }
     plain = ImportedRows("표.csv", (ImportedRow(2, "A", "울타리", "0", 5, (), None, None),), ())
-    assert plain.meta() == {"read_by": "file", "method": "", "held": [], "promised": False, "cells": {}}
+    assert plain.meta() == {"read_by": "file", "method": "", "held": [], "promised": False, "cells": {},
+                            "source": None}
 
 
 def test_read_duration_stays_on_the_review_chip_when_the_dates_win():

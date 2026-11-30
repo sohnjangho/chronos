@@ -22,6 +22,7 @@ from app.store.schedules import (
     load,
     run,
 )
+from app.store.sources import delete_source
 from app.store.tables import (
     Approval,
     ChangeLog,
@@ -63,6 +64,7 @@ def delete_schedule(session: Session, schedule_id: int, user: User) -> DeletedOu
     session.execute(delete(ChangeLog).where(ChangeLog.schedule_id == schedule_id))
     session.execute(delete(ScheduleVersion).where(ScheduleVersion.schedule_id == schedule_id))
     session.execute(delete(ProjectProfile).where(ProjectProfile.schedule_id == schedule_id))  # 같은 id 가 다시 쓰여도 옛 소개가 붙지 않게
+    delete_source(session, schedule_id)  # 원본 연결도(같은 id 의 새 일정에 옛 파일이 붙지 않게)
     session.execute(delete(ScheduleRecord).where(ScheduleRecord.id == schedule_id))
     purge_schedule(session, schedule_id)
     session.commit()

@@ -214,6 +214,8 @@ class Table:
     notes: tuple[str, ...] = ()
     # skip_if_blank_col 로 건너뛴 줄(줄 번호, 눈금 열을 뺀 칸 글) — skipped 의 수와 같다
     skipped_rows: tuple[tuple[int, list[str]], ...] = ()
+    sha256: str = ""  # 읽을 때의 파일 내용(Grid.sha256)
+    cols: tuple[int, ...] = ()  # header 칸마다의 원본 열 번호(1부터). () = 차례 그대로(눈금 열을 빼지 않았다)
 
     @property
     def title(self) -> str:
@@ -221,6 +223,13 @@ class Table:
 
     def index(self, column: str | None) -> int | None:
         return self.header.index(column) if column in self.header else None
+
+    def column_number(self, name: str | None) -> int | None:
+        """머리의 열 이름 → 원본 파일의 열 번호(1부터). 머리에 없으면 None."""
+        i = self.index(name)
+        if i is None:
+            return None
+        return self.cols[i] if self.cols else i + 1
 
 
 @dataclass(frozen=True)
@@ -235,6 +244,7 @@ class Grid:
     merges: tuple[tuple[int, int, int, int], ...] = ()  # (첫 행, 첫 열, 끝 행, 끝 열) 1부터
     fills: dict[int, tuple[int, ...]] = field(default_factory=dict)  # 행 번호 → 색칠된 열 번호(1부터, 오름차순)
     notes: tuple[str, ...] = ()  # 읽지 못한 것 알림(큰 파일·조건부 서식)
+    sha256: str = ""  # 읽을 때의 파일 내용(FileRow.sha256)
 
 
 def _text(value: object) -> str:
@@ -473,14 +483,14 @@ def read_grid(session: Session, file_id: int, sheet: str | None) -> Grid:
         raise ImportProblem(extract.BROKEN) from exc
     if not lines:
         raise ImportProblem("표가 비어 있습니다.")
-    return Grid(file_id, row.name, name, names, lines, **styles)
+    return Grid(file_id, row.name, name, names, lines, sha256=row.sha256, **styles)
 
 
 def read_table(session: Session, file_id: int, sheet: str | None) -> Table:
     """표 파일을 처음부터 끝까지 읽는다(첫 줄이 머리). 못 읽으면 ImportProblem(까닭)."""
     g = read_grid(session, file_id, sheet)
     width = max(len(cells) for _, cells in g.lines)
-    return Table(g.file_id, g.name, g.sheet, g.sheets, _header(g.lines[0][1], width), g.lines[1:])
+    return Table(g.file_id, g.name, g.sheet, g.sheets, _header(g.lines[0][1], width), g.lines[1:], sha256=g.sha256)
 
 
 def layout_from(parsed: object, grid: Grid) -> Layout | None:
@@ -622,11 +632,12 @@ def table_from(grid: Grid, layout: Layout) -> Table:
     notes = list(grid.notes)
     spans, by, ask, coloured = (_spans(grid, rows.get(t.date_row, []), t, [n for n, _ in data], notes, layout.date_order)
                                 if t else (None, "file", False, frozenset()))
+    cols = tuple(i + 1 for i in range(width + len(ticks)) if i not in ticks)[:width] if ticks else ()  # 눈금 열 뒤는 원본 번호로
     return Table(grid.file_id, grid.name, grid.sheet, grid.sheets, _header(header, width), data, layout=layout,
                  spans=spans, span_unit=t.unit if t and spans is not None else None, span_read_by=by, needs_anchor=ask,
                  coloured=coloured,
                  skipped=((f"{layout.skip_if_blank_col}열이 빈 줄", len(skipped)),) if skipped else (),
-                 notes=tuple(notes), skipped_rows=tuple(skipped))
+                 notes=tuple(notes), skipped_rows=tuple(skipped), sha256=grid.sha256, cols=cols)
 
 
 def _cut(text: str) -> str:
@@ -843,6 +854,44 @@ class Solved:
     value: str
 
 
+ORIGIN_COLUMNS = {"id": "id_col", "name": "name_col", "duration": "duration_col", "start": "start_col",
+                  "finish": "finish_col"}  # Origin.columns 의 열쇠 → Plan 의 열 칸
+
+
+@dataclass(frozen=True)
+class Origin:
+    """가져온 표 파일과의 연결(표 파일만 — 판독 행은 없다): 원본 양식 내보내기가 원본의 칸을 찾는 데 쓴다."""
+
+    file_id: int
+    sha256: str  # 읽을 때의 파일 내용
+    kind: Literal["sheet", "table"]  # xlsx | csv·tsv
+    sheet: str | None
+    layout: dict  # Layout.model_dump(mode="json")
+    columns: dict[str, int | None]  # "id"·"name"·"duration"·"start"·"finish" → 원본 열 번호(1부터), 대응 없으면 None
+    lines: dict[str, int]  # 작업 id → 원본 줄 번호
+    last_line: int  # 작업으로 읽은 마지막 줄
+    duration_unit: Literal["day", "week", "month"]
+    days_per_week: int | None = None  # settle 이 채운다(주·월 기간을 되돌릴 때 쓴다)
+
+    def to_json(self) -> dict:
+        return {"file_id": self.file_id, "sha256": self.sha256, "kind": self.kind, "sheet": self.sheet,
+                "layout": dict(self.layout), "columns": dict(self.columns), "lines": dict(self.lines),
+                "last_line": self.last_line, "duration_unit": self.duration_unit, "days_per_week": self.days_per_week}
+
+    @classmethod
+    def from_json(cls, data: dict) -> "Origin":
+        """to_json 의 모양 → 연결. 모양이 다르면 KeyError·TypeError·ValueError."""
+        kind, unit, sheet, per_week = data["kind"], data["duration_unit"], data["sheet"], data.get("days_per_week")
+        if kind not in ("sheet", "table") or unit not in ("day", "week", "month"):
+            raise ValueError("연결의 종류·기간 단위가 맞지 않습니다")
+        if not isinstance(data["sha256"], str) or not (sheet is None or isinstance(sheet, str)):
+            raise TypeError("연결의 파일 내용·시트가 글이 아닙니다")
+        return cls(int(data["file_id"]), data["sha256"], kind, sheet, dict(data["layout"]),
+                   {str(k): None if v is None else int(v) for k, v in dict(data["columns"]).items()},
+                   {str(k): int(v) for k, v in dict(data["lines"]).items()}, int(data["last_line"]), unit,
+                   None if per_week is None else int(per_week))
+
+
 @dataclass(frozen=True)
 class ImportedRow:
     line: int  # 파일 행 번호
@@ -900,6 +949,7 @@ class ImportedRows:
     unread: tuple[Unread, ...] = ()  # 못 읽어 비운 시작·종료·기간 칸(파일 차례) — LLM 해석의 대상
     solved: tuple[Solved, ...] = ()  # LLM 해석이 검증을 통과해 채운 칸(파일 차례)
     date_order: Literal["ymd", "mdy", "dmy"] = "ymd"  # 표의 날짜 차례(Layout.date_order) — 해석 검증이 월·일 차례를 본다
+    origin: Origin | None = None  # 원본 표 파일과의 연결(convert 가 채운다 — 판독 행은 None)
 
     @property
     def blanks(self) -> int:
@@ -920,7 +970,8 @@ class ImportedRows:
                 "span_unit": self.span_unit, "method": self.method, "duration_basis": self.duration_basis,
                 "skip_texts": [[reason, list(texts)] for reason, texts in self.skip_texts],
                 "unread": [[u.line, u.field, u.text, u.note] for u in self.unread],
-                "solved": [[c.line, c.field, c.text, c.value] for c in self.solved], "date_order": self.date_order}
+                "solved": [[c.line, c.field, c.text, c.value] for c in self.solved], "date_order": self.date_order,
+                "origin": self.origin.to_json() if self.origin else None}
 
     @classmethod
     def from_json(cls, data: dict) -> "ImportedRows":
@@ -940,14 +991,16 @@ class ImportedRows:
                    duration_basis=data.get("duration_basis", "work"),
                    skip_texts=tuple((reason, tuple(texts)) for reason, texts in data.get("skip_texts", [])),
                    unread=tuple(Unread(*u) for u in data.get("unread", [])),
-                   solved=tuple(Solved(*c) for c in data.get("solved", [])), date_order=data.get("date_order", "ymd"))
+                   solved=tuple(Solved(*c) for c in data.get("solved", [])), date_order=data.get("date_order", "ymd"),
+                   origin=Origin.from_json(data["origin"]) if data.get("origin") is not None else None)
 
     def meta(self) -> dict:
         """초안에 남길 출처(검토 칸의 import): 누가 읽었나(판독 행이 하나라도 있으면 llm)·읽은 길·시작을 고정한 작업(held —
         선후 관계 제안의 후보)·에이전트가 시작일을 약속으로 판단했나(promised — 그 SNET 은 제안이 풀지 않는다)·판독 행의 읽은
         값(cells — 날짜·달력일로 바꾼 기간은 바꾸기 전 읽은 값, 기간 칸이 비어 날짜에서 센 기간은 None). LLM 이 해석한 칸이
         있으면 interpreted({id: [칸 이름]})와 interpreted_text({id: {칸 이름: 원본 칸 글(note_value)}} — 검토 칩의 「LLM 해석」)를
-        더하고, 그 줄도 cells 에 해석한 칸의 값만 싣는다(나머지는 None — read_by 는 그대로)."""
+        더하고, 그 줄도 cells 에 해석한 칸의 값만 싣는다(나머지는 None — read_by 는 그대로). source 는 원본 표 파일과의
+        연결(Origin.to_json) — 열쇠는 늘 있고 판독 행이면 None(이 기능 전의 초안에는 열쇠가 없다)."""
         read = [r for r in self.rows if r.read_by == "llm"]
 
         def cell(r: ImportedRow, fields: tuple[str, ...]) -> dict:
@@ -958,7 +1011,7 @@ class ImportedRows:
         cells = {r.id: cell(r, ("od", "start", "finish")) for r in read}
         cells |= {r.id: cell(r, r.interpreted) for r in self.rows if r.interpreted and r.read_by != "llm"}
         out = {"read_by": "llm" if read else "file", "method": self.method, "held": [r.id for r in self.rows if r.hold],
-               "promised": self.snet, "cells": cells}
+               "promised": self.snet, "cells": cells, "source": self.origin.to_json() if self.origin else None}
         if interpreted := {r.id: list(r.interpreted) for r in self.rows if r.interpreted}:
             ids, texts = {r.line: r.id for r in self.rows}, {}
             for c in self.solved:
@@ -1255,11 +1308,15 @@ def convert(table: Table, p: Plan) -> ImportedRows:
                                "llm" if from_span and table.span_read_by == "llm" else "file", span_dates=from_span))
     if looped := _cycle(out):
         raise ImportProblem(f"선행 관계가 고리를 이룹니다: {', '.join(looped[:10])}. 표를 고쳐 다시 올려 주세요.")
+    origin = Origin(table.file_id, table.sha256, "sheet" if table.sheet else "table", table.sheet,
+                    layout.model_dump(mode="json"),
+                    {k: table.column_number(getattr(p, c)) for k, c in ORIGIN_COLUMNS.items()},
+                    {r.id: r.line for r in out}, max(r.line for r in out), layout.duration_unit)
     return ImportedRows(table.title, tuple(out), _wbs_nodes([r.wbs for r in out], table.title, titles),
                         p.start_constraint, p.finish_constraint, notes=tuple(notes), skipped=tuple(skipped),
                         duration_unit=layout.duration_unit, span_unit=table.span_unit, method=method_of(table),
                         duration_basis=layout.duration_basis, skip_texts=tuple(skip_texts), unread=tuple(unread),
-                        date_order=layout.date_order)
+                        date_order=layout.date_order, origin=origin)
 
 
 def calendar_of(domain: str) -> CalendarSpec:
@@ -1358,7 +1415,8 @@ def settle(rows: ImportedRows, calendar: CalendarSpec) -> ImportedRows:
         order = {k: i for i, k in enumerate(("od", "start", "finish"))}
         rows = replace(rows, solved=tuple(c for c in rows.solved if (c.line, c.field) not in dropped),
                        unread=tuple(sorted((*rows.unread, *back), key=lambda u: (u.line, order[u.field]))))
-    return replace(rows, rows=out, notes=tuple(notes), duration_unit="day", span_unit=None)
+    origin = rows.origin and replace(rows.origin, days_per_week=calendar.days_per_week)  # 주·월 기간을 되돌릴 때 쓴다
+    return replace(rows, rows=out, notes=tuple(notes), duration_unit="day", span_unit=None, origin=origin)
 
 
 def check_blanks(rows: ImportedRows) -> None:
