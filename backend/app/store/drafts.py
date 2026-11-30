@@ -3,7 +3,7 @@
 일정은 `to_json` 으로 넣는다. 자원 맞춤이 넣는 `pinned_start` 는 들어가지 않는다(맞춤 전 일정을 넣는다).
 검토 칸(review_json)은 {required: [{item, activity_ids}], edits: {...}, import: 가져온 출처 | None, proposals: 제안} — 원래
 초안 칸은 검토로 바뀌지 않는다. import 는 파일에서 가져온 초안에만 있다(ImportedRows.meta(): 누가 읽었나·시작을 고정한
-작업·판독한 값·고정하지 않은 원본 시작일). proposals 는 가져온 뒤 만든 제안(agent.review.Proposals 의 모양 — 선후 관계·빠진
+작업·판독한 값). proposals 는 가져온 뒤 만든 제안(agent.review.Proposals 의 모양 — 선후 관계·빠진
 작업·버린 수)이고, 받아들이기 전에는 일정에 들어가지 않는다.
 """
 

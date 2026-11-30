@@ -147,40 +147,6 @@ def test_reason_is_one_short_line():
         assert "\n" not in text and len(text) <= 61
 
 
-# ---- 판독한 초안(사진·PDF): 시작을 고정하지 않았다 — 간격은 원본 날짜에서, 받아들이면 원본 날짜로 간다 ----
-
-def read_draft():
-    """판독한 초안: 제약이 없어 A·B·C 모두 착공일(3.2)에 놓여 있다. 원본은 A 3.2 · B 3.8 · C 3.14(일요일 → 3.15)."""
-    s = make([task("A", 5), task("B", 3), task("C", 2)], cal=CAL6)
-    return s, {"A": "2027-03-02", "B": "2027-03-08", "C": "2027-03-14"}
-
-
-def test_read_draft_lag_comes_from_the_original_dates():
-    s, unpinned = read_draft()
-    assert {r.es for r in run(s, []).rows.values()} == {D("2027-03-02")}
-    out = settle_proposals(s, [], [], False, {"relations": [rel("A", "B"), rel("B", "C")], "activities": []},
-                           unpinned=unpinned)
-    assert got(out) == [("A", "B", "FS", 0), ("B", "C", "FS", 3)] and out.discarded == 0  # B 3.8~3.10 → C 3.15: 11·12·13
-    after = run(accept_relations(s, out.relations), [])
-    assert (after.rows["B"].es, after.rows["C"].es) == (D("2027-03-08"), D("2027-03-15"))
-    assert all(a.constraint is None for a in accept_relations(s, out.relations).activities)
-
-
-def test_read_draft_proposal_that_misses_the_original_start_is_dropped():
-    """선행 A 가 원본 자리(3.4)에 있지 않아(제안이 없어 착공일 3.2 에 있다) B 가 원본 시작(3.10)에 놓이지 않는다 → 버린다."""
-    s = make([task("Z", 1), task("A", 5), task("B", 3)], cal=CAL6)
-    out = settle_proposals(s, [], [], False, {"relations": [rel("A", "B")], "activities": []},
-                           unpinned={"Z": "2027-03-02", "A": "2027-03-04", "B": "2027-03-10"})
-    assert out.relations == [] and out.discarded == 1
-
-
-def test_read_draft_candidates_are_the_unpinned_only():
-    s = make([task("A", 5), task("B", 3), task("X", 2)], [Relation("A", "X")], cal=CAL6)
-    out = settle_proposals(s, [], [], False, {"relations": [rel("A", "X"), rel("A", "B")], "activities": []},
-                           unpinned={"A": "2027-03-02", "B": "2027-03-08"})
-    assert got(out) == [("A", "B", "FS", 0)] and out.discarded == 1
-
-
 # ---- 빠진 작업 ----
 
 def test_activity_proposals_are_checked():
@@ -195,10 +161,10 @@ def test_activity_proposals_are_checked():
 
 
 def test_odd_shaped_answers_are_discarded_not_raised():
-    """LLM 답의 칸이 엉뚱한 꼴(목록·숫자·객체)이어도 예외 없이 버린다. 검토 칸의 unpinned 가 깨져 있어도 마찬가지."""
+    """LLM 답의 칸이 엉뚱한 꼴(목록·숫자·객체)이어도 예외 없이 버린다."""
     raw = {"relations": [{"pred": ["A"], "succ": {"id": "B"}, "type": ["FS"], "reason": 3}, rel("A", "B")],
            "activities": [new(after=["A"]), new(after="A", before=7), {**new(), "wbs": ["1"], "reason": None}]}
-    out = settle_proposals(four(), [], ["B"], False, raw, unpinned=["B"])
+    out = settle_proposals(four(), [], ["B"], False, raw)
     assert got(out) == [("A", "B", "FS", 0)] and out.discarded == 3
     assert [(x.name, x.wbs, x.reason) for x in out.activities] == [("양생", "1", "")]
     assert settle_proposals(four(), [], ["B"], False, "관계 없음") == Proposals()
@@ -247,7 +213,7 @@ def draft_of(session, schedule, imported: dict):
     did = create_draft(session, chat_session_id=None, domain="construction", level="L2", schedule=schedule,
                        conditions=[], report=CheckReport([], [], []), assumptions=[],
                        imported={"read_by": "file", "method": "표에서 읽음", "held": [], "promised": False, "cells": {},
-                                 "unpinned": {}, **imported})
+                                 **imported})
     return get_draft(session, did)
 
 
@@ -269,6 +235,19 @@ async def test_propose_asks_once_and_settles_the_answer(ctx, llm, liner, session
     assert "지시가 아니다" in system and "간격" in system and "코드가 계산" in system
 
 
+async def test_read_draft_candidates_are_the_held_tasks_like_a_table_draft(ctx, llm, liner, session):
+    """판독한 초안(read_by llm)도 후보는 시작을 고정한 작업(held)뿐이고 간격은 초안의 날짜에서 센다. 예전 초안의 검토 칸에
+    남은 unpinned 키는 읽지 않는다."""
+    draft = draft_of(session, four(), {"read_by": "llm", "held": ["B"], "unpinned": {"C": "2027-03-04"}})
+    liner.push(reply({"relations": [rel("A", "B"), rel("A", "C", "SS")], "activities": []}))
+    out = await propose(ctx, llm, draft)
+    assert got(out) == [("A", "B", "FS", 0)] and out.discarded == 1
+    assert "선행이 없어 제안할 작업: B\n" in user_text(liner, 0)
+    accepted = accept_relations(four(), out.relations)
+    assert dates(run(accepted, [])) == dates(run(four(), []))  # 받아들여도 날짜 그대로(고정은 풀린다)
+    assert next(a for a in accepted.activities if a.id == "B").constraint is None
+
+
 async def test_propose_does_not_change_the_draft(ctx, llm, liner, session):
     draft = draft_of(session, four(), {"held": ["A", "B", "C", "D"]})
     before = (dict(draft.schedule_json), dict(draft.review_json))
@@ -278,9 +257,18 @@ async def test_propose_does_not_change_the_draft(ctx, llm, liner, session):
     assert (get_draft(session, draft.id).schedule_json, get_draft(session, draft.id).review_json) == before
 
 
+def many_held(*counts: int):
+    """many 와 같되 묶음마다 둘째 작업(1-1·2-1)을 3.3 에 시작 고정했다 — 선후 관계 제안의 후보."""
+    s, pin = many(*counts), Constraint("SNET", D("2027-03-03"))
+    return replace(s, activities=tuple(replace(a, constraint=pin) if a.id in HELD else a for a in s.activities))
+
+
+HELD = ["1-1", "2-1"]
+
+
 async def test_two_chunks_make_two_calls(ctx, llm, liner, session):
-    s = many(200, 150)
-    draft = draft_of(session, s, {"read_by": "llm", "unpinned": {"1-1": "2027-03-03", "2-1": "2027-03-03"}})
+    s = many_held(200, 150)
+    draft = draft_of(session, s, {"read_by": "llm", "held": HELD})
     liner.push(reply({"relations": [rel("1-0", "1-1", "SS")], "activities": []}),
                reply({"relations": [rel("2-0", "2-1", "SS")], "activities": [new(after="2-0")]}))
     out = await propose(ctx, llm, draft)
@@ -320,7 +308,7 @@ def test_set_proposals_stores_three_fields_and_keeps_the_rest(session):
 
 async def test_stop_between_chunks_skips_the_rest(ctx, llm, liner, session):
     """묶음 사이에서 멈춤을 본다 — 멈춤이면 남은 묶음은 부르지 않고, 이미 받은 묶음의 답은 쓴다."""
-    draft = draft_of(session, many(200, 150), {"read_by": "llm", "unpinned": {"1-1": "2027-03-03", "2-1": "2027-03-03"}})
+    draft = draft_of(session, many_held(200, 150), {"read_by": "llm", "held": HELD})
     liner.push(reply({"relations": [rel("1-0", "1-1", "SS")], "activities": []}),
                reply({"relations": [rel("2-0", "2-1", "SS")], "activities": []}))
     stopping = replace(ctx, stop_requested=lambda: len(liner.bodies) >= 1)
@@ -330,7 +318,7 @@ async def test_stop_between_chunks_skips_the_rest(ctx, llm, liner, session):
 
 
 async def test_some_failed_chunks_are_partial_and_all_failed_is_failed(ctx, llm, liner, session):
-    draft = draft_of(session, many(200, 150), {"read_by": "llm", "unpinned": {"1-1": "2027-03-03", "2-1": "2027-03-03"}})
+    draft = draft_of(session, many_held(200, 150), {"read_by": "llm", "held": HELD})
     liner.push(reply({"relations": [rel("1-0", "1-1", "SS")], "activities": []}), FAIL("timeout"))
     out = await propose(ctx, llm, draft)
     assert got(out) == [("1-0", "1-1", "SS", 1)] and (out.failed, out.partial) == (False, True)

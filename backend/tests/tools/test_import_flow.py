@@ -189,8 +189,7 @@ async def test_import_uses_the_stored_reading_without_judging_again(ctx, events,
     assert [a["id"] for a in draft.schedule_json["activities"]] == [str(i) for i in range(1, 9)]
     assert (r.output["reading_id"], r.output["read_by"]) == (out["reading_id"], "file")
     assert review_of(draft)["import"] == {"read_by": "file", "method": "표에서 읽음 · 머리줄 4행",
-                                          "held": ["1", "2", "5"], "promised": False, "cells": {},
-                                          "unpinned": {}}
+                                          "held": ["1", "2", "5"], "promised": False, "cells": {}}
 
 
 async def test_import_ignores_the_columns_argument_when_it_has_a_reading(ctx, llm, session):
@@ -544,7 +543,7 @@ async def test_picture_card_previews_and_import_reuses_the_reading(ctx, events, 
     assert card["columns_found"] == ["이름", "기간", "시작일", "종료일", "선행"] and card["missing"] == []
     assert (card["domain"], card["level"], card["blank_rows"], card["blank_limit"]) == ("general", "L1", 0, 150)
     assert card["reading_id"] == checked_out["reading_id"] and "columns" not in card
-    assert any("고정하지 않습니다" in n for n in card["notes"])  # 판독 날짜는 견주기만 한다
+    assert card["notes"][0] == "사진에서 읽은 날짜입니다 — 틀린 값이 있으면 가져온 뒤 초안 검토에서 고치세요"
     assert (checked_out["step"], checked_out["read_by"], checked_out["rows"]) == ("checked", "llm", 8)
     asked = len(llm.bodies)
     assert asked == 1 and any(p.get("type") == "image_url" for p in llm.bodies[0]["messages"][-1]["content"])
@@ -555,7 +554,7 @@ async def test_picture_card_previews_and_import_reuses_the_reading(ctx, events, 
     draft = get_draft(session, out["draft"]["draft_id"])
     review = review_of(draft)
     assert review["import"]["read_by"] == "llm" and review["import"]["cells"]["1"]["start"] == "2027-03-02"
-    assert review["import"]["held"] == []
+    assert review["import"]["held"] == ["1", "2", "5"] and "unpinned" not in review["import"]
     assert any(a["source"] == "판독" for a in out["draft"]["assumptions"]) and out["dates"]["differ"] == 0
     note = next(a["value"] for a in out["draft"]["assumptions"] if a["source"] == "판독")
     assert note == "작업 8개의 이름·기간·날짜는 사진에서 읽은 값입니다 — 초안 검토에서 확인하세요"
@@ -564,18 +563,59 @@ async def test_picture_card_previews_and_import_reuses_the_reading(ctx, events, 
     assert session.scalars(select(Approval)).all() == []
 
 
-async def test_rows_read_from_a_picture_are_not_pinned(ctx, events, llm, session):
-    """판독 행은 시작을 고정하지 않는다: 늦게 시작한다고 적힌 선행 없는 작업도 제약이 없고, 원본과 다른 날짜는 대조로 알린다."""
+FIVE_READ = [  # 판독한 5작업(선행 칸 없음 · 기간 칸 없음) — 원본의 준공은 마지막 작업의 종료 2027-10-29
+    _photo_row("R1", "가설 공사", None, "2027-03-02", "2027-03-19", None),
+    _photo_row("R2", "토공사", None, "2027-04-12", "2027-05-28", None),
+    _photo_row("R3", "골조 공사", None, "2027-06-14", "2027-07-30", None),
+    _photo_row("R4", "마감 공사", None, "2027-08-09", "2027-09-30", None),
+    _photo_row("R5", "준공 검사", None, "2027-10-18", "2027-10-29", None),
+]
+
+
+@pytest.mark.parametrize("answer", ["relations", "none", "failed"])
+async def test_read_draft_shows_the_same_finish_on_the_card_the_review_and_the_save_request(ctx, events, llm, session, answer):
+    """사진에서 읽은 초안도 원본 날짜를 지킨다: 결과 카드의 준공일 = 검토 창의 준공일 = 저장 요청에 들어가는 일정의 준공일 =
+    판독한 원본의 준공일. 제안을 받아들였든(기본 켜짐) 제안이 없든 제안 호출이 실패했든 같다."""
+    from app.programs.drafts import service as review_service
+    from app.store.schedules import run
+
+    original = date(2027, 10, 29)
+    fid, out = await photo_checked(ctx, llm, session, rows=FIVE_READ)
+    chain = [link(f"R{k}", f"R{k + 1}") for k in range(1, 5)]
+    llm.push({"relations": proposals(chain), "none": no_proposals(), "failed": FAIL("timeout")}[answer])
+    r = await call("schedule.import", importing(fid, reading_id=out["reading_id"]), ctx)
+    assert r.ok, r.error
+    assert r.output["proposals"]["relations"] == (4 if answer == "relations" else 0)
+    assert r.output["dates"] == {"compared": 10, "differ": 0, "items": []}  # 가져온 직후의 날짜 = 판독한 날짜
+    [card] = cards(events, "generation_result")
+    draft = get_draft(session, r.output["draft"]["draft_id"])
+    assert review_of(draft)["import"]["held"] == ["R1", "R2", "R3", "R4", "R5"]
+    review = review_service.view(session, draft)
+    saved = await call("out.submit_change", {"draft_id": draft.id, "title": "사진에서 가져온 일정"}, ctx)
+    assert saved.ok, saved.error
+    row = session.get(Approval, saved.output["approval_id"])
+    kept = run(from_json(row.snapshot_json), row.conditions_json)
+    assert (date.fromisoformat(card["finish"]), review.summary.base_finish, review.summary.finish, kept.finish) == (
+        original, original, original, original)
+    assert review.summary.finish_shift == 0 and not any("옮겨졌" in n for n in review.notes)
+    assert {i: (x.es, x.ef) for i, x in kept.rows.items()} == {
+        x["id"]: (date.fromisoformat(x["start"]), date.fromisoformat(x["finish"])) for x in FIVE_READ}
+    assert ("proposal_note" in row.summary_json) is (answer == "relations")
+
+
+async def test_rows_read_from_a_picture_are_pinned_like_table_rows(ctx, events, llm, session):
+    """판독 행도 시작을 고정한다(표 파일과 같은 규칙): 늦게 시작한다고 적힌 선행 없는 작업은 그 날짜에 놓이고 원본과 같다."""
+    from app.core.model import Constraint
+
     rows = [dict(PHOTO_ROWS[0]), {**PHOTO_ROWS[4], "start": "2027-03-10", "finish": "2027-03-12"}]
     fid, out = await photo_checked(ctx, llm, session, rows=rows)
+    llm.push(no_proposals())
     r = await call("schedule.import", importing(fid, reading_id=out["reading_id"]), ctx)
     assert r.ok, r.error
     s = from_json(get_draft(session, r.output["draft"]["draft_id"]).schedule_json)
-    assert [a.constraint for a in s.activities] == [None, None]
-    dates = r.output["dates"]
-    assert (dates["compared"], dates["differ"]) == (4, 1) and dates["items"][0]["id"] == "5"
-    notes = cards(events, "generation_result")[-1]["notes"]
-    assert notes[0].startswith("원본과 날짜가 다른 작업 1개") and any("고정하지 않습니다" in n for n in notes)
+    assert [a.constraint for a in s.activities] == [Constraint("SNET", date(2027, 3, 2)), Constraint("SNET", date(2027, 3, 10))]
+    assert r.output["dates"] == {"compared": 4, "differ": 0, "items": []}
+    assert "원본 날짜와 같습니다" in r.output["notes"][0]
 
 
 async def test_picture_that_is_not_a_schedule_gets_no_card(ctx, events, llm, session):
@@ -953,9 +993,9 @@ async def test_promised_starts_still_get_proposals_but_keep_their_snet(ctx, llm,
     assert computed(accepted, draft.conditions_json) == computed(s, draft.conditions_json)
 
 
-async def test_read_draft_gets_proposals_from_the_original_dates(ctx, events, llm, session):
-    """사진을 판독한 초안은 시작을 고정하지 않는다 — 그래도 원본 시작일이 있고 선행이 없는 작업은 제안 후보이고, 간격은
-    원본 날짜로 세어 받아들이면 그 날짜로 간다."""
+async def test_read_draft_gets_proposals_that_keep_its_dates(ctx, events, llm, session):
+    """사진을 판독한 초안도 표 파일처럼 시작을 고정한다 — 원본 시작일이 있고 선행이 없는 작업이 제안 후보이고, 간격은 초안의
+    날짜(= 판독한 날짜)로 세어 받아들여도 날짜가 그대로다(고정만 풀린다)."""
     from app.agent.review import RelationProposal, accept_relations
     from app.store.schedules import run
 
@@ -967,24 +1007,16 @@ async def test_read_draft_gets_proposals_from_the_original_dates(ctx, events, ll
     assert r.ok, r.error
     draft = get_draft(session, r.output["draft"]["draft_id"])
     review = review_of(draft)
-    assert review["import"]["held"] == [] and review["import"]["unpinned"] == {"1": "2027-03-02", "2": "2027-03-09"}
+    assert review["import"]["held"] == ["1", "2"] and "unpinned" not in review["import"]
     s = from_json(draft.schedule_json)
-    assert run(s, draft.conditions_json).rows["2"].es == date(2027, 3, 2)  # 고정하지 않아 착공일에 있다
+    assert run(s, draft.conditions_json).rows["2"].es == date(2027, 3, 9)  # 가져온 직후부터 판독한 날짜
     relations = [RelationProposal(**x) for x in review["proposals"]["relations"]]
-    assert [(x.pred, x.succ, x.type) for x in relations] == [("1", "2", "FS")]
-    assert run(accept_relations(s, relations), draft.conditions_json).rows["2"].es == date(2027, 3, 9)
-    notes = r.output["notes"]
-    assert PROPOSAL_NOTE.format(1, 0) in notes
-    assert "제안한 선후 관계를 초안 검토에서 받아들이면 날짜가 원본을 따릅니다." in notes
-
-
-async def test_table_draft_note_does_not_promise_to_follow_the_original(ctx, events, llm, session):
-    fid, out = await checked(ctx, llm, session, "titled")
-    llm.push(proposals([link("1", "5", "SS")]))
-    r = await call("schedule.import", importing(fid, reading_id=out["reading_id"]), ctx)
-    assert r.ok, r.error
+    assert [(x.pred, x.succ, x.type, x.release) for x in relations] == [("1", "2", "FS", True)]
+    accepted = accept_relations(s, relations)
+    assert computed(accepted, draft.conditions_json) == computed(s, draft.conditions_json)
+    assert next(a for a in accepted.activities if a.id == "2").constraint is None
+    assert r.output["notes"][:2] == ["원본 날짜와 같습니다(대조 4개)", PROPOSAL_NOTE.format(1, 0)]
     assert not any("원본을 따릅니다" in n for n in r.output["notes"])
-    assert review_of(get_draft(session, r.output["draft"]["draft_id"]))["import"]["unpinned"] == {}
 
 
 async def test_no_proposal_call_after_a_stop_request(ctx, events, llm, session):
@@ -1091,25 +1123,24 @@ async def test_import_is_ok_when_storing_the_proposals_fails(ctx, events, llm, s
     assert session.get(ImportReading, out["reading_id"]).used_at is not None
 
 
-@pytest.mark.parametrize(("got", "unpinned", "lines"), [
-    ({"relations": 2, "activities": 1}, False, [PROPOSAL_NOTE.format(2, 1)]),
-    ({"relations": 1, "discarded": 2}, False, [PROPOSAL_NOTE.format(1, 0) + " · 맞지 않아 버린 제안 2개"]),
-    ({}, False, ["선후 관계·빠진 작업 제안이 없습니다"]),  # 0개인 정상 답 — 「초안 검토에서 고릅니다」를 붙이지 않는다
-    ({"discarded": 3}, False, ["선후 관계·빠진 작업 제안이 없습니다 · 맞지 않아 버린 제안 3개"]),
-    ({"failed": True}, False, [NOT_PROPOSED]),
-    ({"relations": 1, "partial": True}, False, [PROPOSAL_NOTE.format(1, 0) + " (일부 구간은 살펴보지 못했습니다)"]),
-    ({"partial": True}, False, ["선후 관계·빠진 작업 제안이 없습니다 (일부 구간은 살펴보지 못했습니다)"]),
-    ({"relations": 1}, True, [PROPOSAL_NOTE.format(1, 0), "제안한 선후 관계를 초안 검토에서 받아들이면 날짜가 원본을 따릅니다."]),
-    ({"activities": 1}, True, [PROPOSAL_NOTE.format(0, 1)]),
+@pytest.mark.parametrize(("got", "lines"), [
+    ({"relations": 2, "activities": 1}, [PROPOSAL_NOTE.format(2, 1)]),
+    ({"relations": 1, "discarded": 2}, [PROPOSAL_NOTE.format(1, 0) + " · 맞지 않아 버린 제안 2개"]),
+    ({}, ["선후 관계·빠진 작업 제안이 없습니다"]),  # 0개인 정상 답 — 「초안 검토에서 고릅니다」를 붙이지 않는다
+    ({"discarded": 3}, ["선후 관계·빠진 작업 제안이 없습니다 · 맞지 않아 버린 제안 3개"]),
+    ({"failed": True}, [NOT_PROPOSED]),
+    ({"relations": 1, "partial": True}, [PROPOSAL_NOTE.format(1, 0) + " (일부 구간은 살펴보지 못했습니다)"]),
+    ({"partial": True}, ["선후 관계·빠진 작업 제안이 없습니다 (일부 구간은 살펴보지 못했습니다)"]),
+    ({"activities": 1}, [PROPOSAL_NOTE.format(0, 1)]),
 ])
-def test_proposal_lines(got, unpinned, lines):
+def test_proposal_lines(got, lines):
     from app.agent.review import ActivityProposal, Proposals, RelationProposal
 
     one = RelationProposal(id="r1", pred="A", succ="B", type="FS", lag=0, reason="")
     new = ActivityProposal(id="P1", name="양생", wbs="1", od=3, after="A", before=None, reason="")
     made = Proposals(relations=[one] * got.get("relations", 0), activities=[new] * got.get("activities", 0),
                      discarded=got.get("discarded", 0), failed=got.get("failed", False), partial=got.get("partial", False))
-    assert import_tool._proposal_lines(made, unpinned) == lines
+    assert import_tool._proposal_lines(made) == lines
 
 
 def test_the_last_draft_is_looked_up_in_this_chat_only(ctx, session):

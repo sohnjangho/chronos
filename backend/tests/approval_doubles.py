@@ -63,7 +63,7 @@ def make_draft(session, schedule: Schedule | None = None, conditions: tuple[dict
     )
 
 
-TABLE_META = {"read_by": "file", "method": "table", "held": ["B"], "promised": False, "unpinned": {}, "cells": {}}
+TABLE_META = {"read_by": "file", "method": "table", "held": ["B"], "promised": False, "cells": {}}
 NEW_TASK = {"name": "사용승인 검사", "wbs": "1", "od": 5, "after": "B", "before": "C", "reason": "준공 전 법정 절차"}
 PROPOSED = {"relations": [{"pred": "A", "succ": "B", "type": "FS", "reason": "앞 작업 뒤"}], "activities": [NEW_TASK]}
 
@@ -81,8 +81,7 @@ def imported_draft(session, *, chat_session_id: int | None, schedule: Schedule |
     conditions = assembled()
     did = create_draft(session, chat_session_id=chat_session_id, domain=domain, level="L3", schedule=schedule,
                        conditions=[Condition.from_dict(d) for d in conditions], report=OK, assumptions=[], imported=meta)
-    got = settle_proposals(schedule, conditions, meta["held"], meta["promised"], PROPOSED if raw is None else raw,
-                           unpinned=meta["unpinned"])
+    got = settle_proposals(schedule, conditions, meta["held"], meta["promised"], PROPOSED if raw is None else raw)
     assert set_proposals(session, get_draft(session, did), got.model_dump(exclude={"failed", "partial"}))
     return did
 

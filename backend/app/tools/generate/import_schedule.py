@@ -19,8 +19,8 @@
   (같은 점검·고침, 가정 출처 「추정」) 초안을 만들고 결과 카드에서 멈춘다 — 승인함에 내지 않는다(저장 요청은 사용자가
   결과 카드·초안 검토에서 한다, agent.gates). 초안·읽기를 저장하므로 mutates.
 - 원본 날짜 지키기: 가져올 때 분야 달력으로 파일 날짜를 맞추고(settle — 날짜에서 기간, 선행 없는 작업 시작 고정), 계산한
-  초안 날짜를 파일 날짜와 대조해 dates·notes 로 알린다(다른 것을 숨기지 않는다). 판독한 행(그림·PDF)은 시작을 고정하지
-  않고 대조만 한다. 알림(notes)은 확인·가져오기 두 단계의 결과와 카드에 모두 싣고 읽기에도 남긴다 — 가져올 때는 실제로 쓴
+  초안 날짜를 파일 날짜와 대조해 dates·notes 로 알린다(다른 것을 숨기지 않는다). 판독한 행(그림·PDF)도 같은 규칙으로
+  시작을 고정한다. 알림(notes)은 확인·가져오기 두 단계의 결과와 카드에 모두 싣고 읽기에도 남긴다 — 가져올 때는 실제로 쓴
   분야 달력으로 다시 계산한 것이다.
 - 파일에서 온 글(이름·WBS·자원 값)은 LLM 에 줄 때 자료 블록(data_block)으로 감싼다. LLM 이 쓴 글(reason)은 한 줄로 줄인다.
 - 제안: 초안이 생기면 결과 카드를 먼저 내고, 그 뒤에(멈춤 요청이 없을 때) 선후 관계·빠진 작업 제안을 만들어
@@ -69,7 +69,7 @@ from app.files.schedule_import import (
 from app.files.schedule_import import data_block as _data
 from app.llm.client import LlmClient, LlmFailed, LlmNotReady
 from app.store import import_readings
-from app.store.drafts import get_draft, review_of, set_proposals
+from app.store.drafts import get_draft, set_proposals
 from app.store.schedules import run as run_schedule
 from app.store.tables import FileRow, ImportReading, ScheduleDraft
 from app.tools.context import ToolContext, ToolError
@@ -105,7 +105,7 @@ NEXT_AFTER_ANCHOR = ("답을 받으면 confirmed=false 와 이 reading_id, `time
                      "답하지 않았으면 `timeline_unknown=true` 로 다시 부른다.")
 READ_NOTE = "작업 {}개의 이름·기간·날짜는 {}에서 읽은 값입니다 — 초안 검토에서 확인하세요"
 TICKS_NOTE = "작업 {}개의 날짜는 눈금 머리글에서 판단한 시작일({}) 기준으로 정한 값입니다 — 초안 검토에서 확인하세요"
-UNPINNED_NOTE = "{}에서 읽은 날짜는 원본과 견주기만 하고 작업을 그 날짜에 고정하지 않습니다."
+READ_DATES_NOTE = "{}에서 읽은 날짜입니다 — 틀린 값이 있으면 가져온 뒤 초안 검토에서 고치세요"
 READ_LABELS = ("이름", "기간", "시작일", "종료일", "선행", "WBS")  # 판독 카드의 「찾은 열」 이름표
 PREVIEW_SHOWN = 10  # 판독 카드에 미리 보일 줄 수
 PREVIEW_ROWS = 20  # 판단에 보여 줄 앞 행 수(숫자는 코드가 센 통계로 따로 준다)
@@ -131,8 +131,6 @@ PROPOSALS_PARTIAL = " (일부 구간은 살펴보지 못했습니다)"
 PROPOSING = "선후 관계와 빠진 작업을 살펴보는 중"  # 제안을 만들기 시작할 때의 한 줄 안내(notice)
 NO_COUNTS = {"relations": 0, "activities": 0, "discarded": 0}
 NO_PROPOSALS = "제안을 만들지 못했습니다 — 가져온 일정은 그대로입니다."
-# 시작을 고정하지 않은 초안(사진·PDF 판독): 제안한 관계의 간격은 원본 날짜로 센 것이다
-FOLLOWS_ORIGINAL = "제안한 선후 관계를 초안 검토에서 받아들이면 날짜가 원본을 따릅니다."
 EXAMPLE_NAME = 30  # 쉬는 날 알림의 예시 작업 이름 글자 수(파일·판독에서 온 글 — 넘으면 「…」)
 JUDGE_MAX_TOKENS = 12000  # 판단 답의 한도. normal 기본(4000)이면 열 대응 답이 잘려 「표를 판단하지 못했습니다」가 잦다
 ESTIMATE_RULES = (
@@ -573,8 +571,8 @@ def _read_card(rows: ImportedRows) -> dict:
 
 
 def _read_lead(rows: ImportedRows, path: str) -> list[str]:
-    """판독한 날짜가 있으면: 그 날짜에 작업을 고정하지 않는다는 알림(맨 앞)."""
-    return [UNPINNED_NOTE.format(READ_WORD[path])] if any(r.start or r.finish for r in rows.rows) else []
+    """판독한 날짜가 있으면: 읽은 값이니 틀린 곳은 초안 검토에서 고치라는 알림(맨 앞)."""
+    return [READ_DATES_NOTE.format(READ_WORD[path])] if any(r.start or r.finish for r in rows.rows) else []
 
 
 async def _check_read(ctx: ToolContext, llm: LlmClient, row: FileRow, first: tuple[str, ...] = ()) -> ImportOut:
@@ -657,7 +655,7 @@ class _Source:
     read: ImportedRows
     plan: Plan  # 표의 열 대응·빈 칸 판단(그림·PDF 는 기본값 — 묻지 않고 추정)
     card: dict  # 결과에 실을 행 수·찾은 열·빠진 것
-    lead: list[str]  # 알림 맨 앞에 둘 것(양식을 못 읽음 · 판독 날짜는 고정하지 않음)
+    lead: list[str]  # 알림 맨 앞에 둘 것(양식을 못 읽음 · 판독한 날짜임)
     said: list[dict]  # 가정에 더할 「판독」 줄
 
 
@@ -740,14 +738,13 @@ async def _generated(ctx: ToolContext, llm: LlmClient, args: ImportIn, rows: Imp
     return result
 
 
-def _proposal_lines(got: Proposals, unpinned: bool) -> list[str]:
-    """제안 결과의 알림 줄. LLM 답을 하나도 받지 못했으면 NO_PROPOSALS, 제안이 0개인 정상 답은 NONE_PROPOSED.
-    unpinned(시작을 고정하지 않은 초안)이고 관계 제안이 있으면 받아들일 때 날짜가 원본을 따른다는 줄을 잇는다."""
+def _proposal_lines(got: Proposals) -> list[str]:
+    """제안 결과의 알림 줄. LLM 답을 하나도 받지 못했으면 NO_PROPOSALS, 제안이 0개인 정상 답은 NONE_PROPOSED."""
     a, b, d = len(got.relations), len(got.activities), got.discarded
     if got.failed:
         return [NO_PROPOSALS]
     line = (PROPOSED.format(a, b) if a or b else NONE_PROPOSED) + (PROPOSALS_DROPPED.format(d) if d else "")
-    return [line + (PROPOSALS_PARTIAL if got.partial else ""), *([FOLLOWS_ORIGINAL] if a and unpinned else [])]
+    return [line + (PROPOSALS_PARTIAL if got.partial else "")]
 
 
 async def _proposed(ctx: ToolContext, llm: LlmClient, draft_id: int) -> tuple[dict, list[str]]:
@@ -759,7 +756,6 @@ async def _proposed(ctx: ToolContext, llm: LlmClient, draft_id: int) -> tuple[di
         got = await propose(ctx, llm, draft)
         if not set_proposals(ctx.session, draft, got.model_dump(exclude={"failed", "partial"})):
             return dict(NO_COUNTS), [NO_PROPOSALS]  # 그 사이 초안이 닫혔다(저장됐거나 승인 대기) — 제안을 붙이지 않는다
-        unpinned = bool((review_of(draft)["import"] or {}).get("unpinned"))
     except Exception as exc:  # noqa: BLE001 — 초안은 이미 있다: 제안 때문에 가져오기가 실패로 끝나지 않게
         logger.warning("제안을 만들지 못했습니다: draft=%s (%s)", draft_id, type(exc).__name__)
         try:
@@ -768,7 +764,7 @@ async def _proposed(ctx: ToolContext, llm: LlmClient, draft_id: int) -> tuple[di
             pass
         return dict(NO_COUNTS), [NO_PROPOSALS]
     counts = {"relations": len(got.relations), "activities": len(got.activities), "discarded": got.discarded}
-    return counts, _proposal_lines(got, unpinned)
+    return counts, _proposal_lines(got)
 
 
 async def _import(ctx: ToolContext, llm: LlmClient, row: FileRow, args: ImportIn,

@@ -7,7 +7,7 @@
 - 빈 칸: 기간 칸이 비었거나 기간 열이 없으면 기간을, 선행 열이 없으면 선행을 추정한다. 선행 열이 있으면 빈 칸은 「선행 없음」(파일 값).
 - 원본 날짜 지키기(settle, 분야 달력이 정해지는 가져오기 때): 기간이 빈 행은 시작~종료 날짜에서 근무일로 세고, 날짜가 있는
   작업은 선행을 추정하지 않으며(선행 없음), 선행 없는 날짜 작업은 파일 시작일에 고정(SNET)한다. 계산 날짜는 원본과 대조한다.
-- 시작 고정은 표 파일을 코드가 읽은 행에만 한다. 사진·PDF 를 LLM 이 판독한 행(hold_starts False)의 날짜는 원본 대조에만 쓴다.
+- 시작 고정은 표 파일을 코드가 읽은 행에도, 사진·PDF 를 LLM 이 판독한 행에도 같은 규칙으로 한다(원본 날짜 지키기).
 - 확인한 읽기를 두었다 그대로 쓰려고 가져온 행은 JSON 으로 오간다(to_json·from_json), 초안에는 출처(meta)를 남긴다.
 - 담당자원: 파일에 적힌 자원만 붙인다(LLM 이 자원을 짓지 않는다). 빈 칸은 추정하지 않고 「미지정」 가정(출처 「추정」)으로 남긴다.
 """
@@ -857,8 +857,6 @@ class ImportedRows:
     duration_unit: Literal["day", "week", "month"] = "day"  # od 의 단위(근무일로 바꾸기 전)
     span_unit: Literal["day", "week", "month"] | None = None  # 눈금 칸 하나의 단위(눈금 길이 아니면 None)
     method: str = ""  # 읽은 길(method_of)
-    # 선행 없는 날짜 작업의 시작을 고정할지(settle). 사진·PDF 를 LLM 이 판독한 행은 False — 날짜는 원본 대조에만 쓴다
-    hold_starts: bool = True
 
     @property
     def blanks(self) -> int:
@@ -875,7 +873,7 @@ class ImportedRows:
         return {"title": self.title, "rows": [row(r) for r in self.rows], "wbs": [dict(n) for n in self.wbs],
                 "snet": self.snet, "fnlt": self.fnlt, "notes": list(self.notes),
                 "skipped": [[reason, count] for reason, count in self.skipped], "duration_unit": self.duration_unit,
-                "span_unit": self.span_unit, "method": self.method, "hold_starts": self.hold_starts}
+                "span_unit": self.span_unit, "method": self.method}
 
     @classmethod
     def from_json(cls, data: dict) -> "ImportedRows":
@@ -889,18 +887,15 @@ class ImportedRows:
                 None if r["resources"] is None else tuple(r["resources"]), r["read_by"], r["od_from"], r["hold"])
         return cls(data["title"], tuple(row(r) for r in data["rows"]), tuple(dict(n) for n in data["wbs"]),
                    data["snet"], data["fnlt"], tuple(data["notes"]), tuple((reason, count) for reason, count in data["skipped"]),
-                   data["duration_unit"], data["span_unit"], data["method"], data["hold_starts"])
+                   data["duration_unit"], data["span_unit"], data["method"])
 
     def meta(self) -> dict:
-        """초안에 남길 출처(검토 칸의 import): 누가 읽었나(판독 행이 하나라도 있으면 llm)·읽은 길·시작을 고정한 작업(held)·
-        에이전트가 시작일을 약속으로 판단했나(promised — 그 SNET 은 제안이 풀지 않는다)·판독 행의 읽은 값(cells — 날짜에서 센
-        기간은 읽은 값이 아니라 None)·원본 시작일이 있고 선행이 없는데 시작을 고정하지 않은 작업과 그 원본 시작일(unpinned —
-        사진·PDF 를 판독한 행. held 와 함께 선후 관계 제안의 후보이고, 간격은 이 원본 날짜로 센다)."""
+        """초안에 남길 출처(검토 칸의 import): 누가 읽었나(판독 행이 하나라도 있으면 llm)·읽은 길·시작을 고정한 작업(held —
+        선후 관계 제안의 후보)·에이전트가 시작일을 약속으로 판단했나(promised — 그 SNET 은 제안이 풀지 않는다)·판독 행의 읽은
+        값(cells — 날짜에서 센 기간은 읽은 값이 아니라 None)."""
         read = [r for r in self.rows if r.read_by == "llm"]
         return {"read_by": "llm" if read else "file", "method": self.method, "held": [r.id for r in self.rows if r.hold],
                 "promised": self.snet,
-                "unpinned": {r.id: r.start.isoformat() for r in self.rows
-                             if r.start and r.preds == () and not r.hold and not self.snet},
                 "cells": {r.id: {"od": None if r.od_from == "dates" else r.od,
                                  "start": r.start.isoformat() if r.start else None,
                                  "finish": r.finish.isoformat() if r.finish else None} for r in read}}
@@ -1147,14 +1142,14 @@ def _settled(r: ImportedRow, rows: ImportedRows, cal: WorkCalendar, days_per_wee
         else:
             notes.append(f"{r.line}행 시작~종료에 근무일이 없어 기간을 추정합니다")
     preds = () if start and r.preds is None else r.preds  # 날짜가 있는 작업은 선행을 추정하지 않는다
-    hold = rows.hold_starts and bool(start) and preds == ()  # 판독(사진·PDF) 행은 고정하지 않는다
+    hold = bool(start) and preds == ()
     return replace(r, start=start, finish=finish, od=od, od_from=od_from, preds=preds, hold=hold)
 
 
 def settle(rows: ImportedRows, calendar: CalendarSpec) -> ImportedRows:
     """파일 날짜를 분야 달력에 맞춘다(행마다): 주·월 눈금은 근무일로 맞추고, 주·월 기간은 근무일로 바꾸고(한도를 넘으면
     비움), 기간이 빈 행은 시작~종료의 근무일로 세고, 날짜가 있는 작업은 선행을 추정하지 않고, 선행 없는 날짜 작업은
-    시작을 고정(hold)한다 — 표 파일을 코드가 읽은 행만(rows.hold_starts). 못 맞춘 칸은 비우고 notes 에 몇 행인지 남긴다.
+    시작을 고정(hold)한다(표 파일의 행도 판독한 행도). 못 맞춘 칸은 비우고 notes 에 몇 행인지 남긴다.
     결과의 기간은 근무일(단위 day, 눈금 없음)."""
     cal, notes = WorkCalendar(calendar), list(rows.notes)
     out = tuple(_settled(r, rows, cal, calendar.days_per_week, notes) for r in rows.rows)

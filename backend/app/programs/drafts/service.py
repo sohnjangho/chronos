@@ -4,9 +4,9 @@
 (위반 글 맨 앞의 작업 id 만 「이름」(id) 로 바꾼다).
 조건이 아니라서 점검에 없는 것 둘도 알린다: 생성이 끝내 넣지 못한 요청 작업(위반 띠), 작업에 묶지 못한 못 박을 날짜(알림 띠).
 가져온 초안은 제안(review_json.proposals)도 넣는다: 선후 관계 제안은 끄지 않은 것, 빠진 작업 제안은 켠 것(agent.review).
-「고치기 전」(base)은 저장된 초안 그대로의 계산이다 — 표 파일은 제안 관계를 넣어도 날짜가 같고, 판독한 초안은 고정이 없어
-받아들인 관계가 작업을 원본 날짜 쪽으로 옮긴다(그 밀림을 그대로 보이고 알림 한 줄을 단다). 고친 결과를 계산할 수 없으면
-(고리 등) ReviewError 라 저장하지 않는다. 제안의 글(까닭·새 작업 이름)은 LLM 이 쓴 것이라 자료로만 내보낸다.
+「고치기 전」(base)은 저장된 초안 그대로의 계산이다 — 제안 관계는 넣어도 날짜가 같다(표 파일도 판독한 초안도 시작을
+고정했고 간격은 그 날짜에서 셌다). 고친 결과를 계산할 수 없으면(고리 등) ReviewError 라 저장하지 않는다. 제안의 글(까닭·새
+작업 이름)은 LLM 이 쓴 것이라 자료로만 내보낸다.
 """
 
 from collections.abc import Callable, Sequence
@@ -59,7 +59,6 @@ NOT_FOUND_MESSAGE = "초안을 찾을 수 없습니다."
 CLOSED_MESSAGE = "이미 저장을 요청한 초안입니다."
 FNLT_NOTE = "이 작업은 파일의 종료 기한이 있어 시작 못 박기가 계산에 들어가지 않습니다"
 UNBOUND_PIN_NOTE = "{}은 작업에 묶지 못했습니다 — 해당 작업에 직접 못 박아 주세요."  # {} = 가정 줄의 이름(못 박을 날짜 「…」)
-MOVED_NOTE = "제안한 선후 관계를 넣어 날짜가 원본 일정을 따라 옮겨졌습니다."
 BROKEN_PROPOSALS_NOTE = "저장된 제안을 읽지 못해 제안 없이 보입니다."
 STALE_PICKS_NOTE = "저장된 제안 선택 가운데 지금 제안에 없는 것은 뺐습니다."
 
@@ -216,13 +215,6 @@ def _effect(schedule: Schedule, conditions: Sequence[Condition], edits: Edits, p
     return one
 
 
-def _moved(source: dict | None, links: Sequence, base: CpmResult, after: CpmResult) -> bool:
-    """판독한 초안에서 받아들인 제안 관계가 고정하지 않은 작업(import.unpinned)을 옮겼나."""
-    unpinned = source.get("unpinned") if isinstance(source, dict) else None
-    unpinned = unpinned if isinstance(unpinned, dict) else {}
-    return any(x.succ in unpinned and after.rows[x.succ].es != base.rows[x.succ].es for x in links)
-
-
 def _computed(session: Session, row: ScheduleDraft, edits: Edits, *, stored: bool = False) -> ReviewOut:
     """초안 + edits 의 화면 모양. 고침을 넣을 수 없으면 ReviewError. stored 는 초안에 저장된 고침(view) — 그 고침의 제안
     칸에서 지금 제안에 없는 id(저장된 제안을 읽지 못했으면 모두)는 버리고 계산한다(검토 창은 늘 열린다)."""
@@ -262,7 +254,7 @@ def _computed(session: Session, row: ScheduleDraft, edits: Edits, *, stored: boo
         violations=[*violations, *_missing_required(review["required"], edits.removed, set(names))],
         notes=[*_unbound_pins(row.assumptions_json or ()), *([BROKEN_PROPOSALS_NOTE] if broken else []),
                *([STALE_PICKS_NOTE] if stale else []),
-               *applied.notes, *([MOVED_NOTE] if _moved(review["import"], links, base, after) else [])],
+               *applied.notes],
         edits=edits,
         newer_draft_id=drafts.newer_draft_id(session, row),
         chat_running=chat_id is not None and turns.is_running(chat_id),

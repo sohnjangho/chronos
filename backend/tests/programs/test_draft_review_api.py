@@ -386,7 +386,6 @@ def test_activity_log_names():
 
 # ── 가져온 초안의 제안: 선후 관계는 켜진 채 · 빠진 작업은 꺼진 채 · 판독 값 ─────────────────────────────
 
-MOVED_NOTE = "제안한 선후 관계를 넣어 날짜가 원본 일정을 따라 옮겨졌습니다."
 BROKEN_NOTE = "저장된 제안을 읽지 못해 제안 없이 보입니다."
 
 
@@ -449,7 +448,7 @@ def test_put_activity_on_recomputes(client, session, admin):
 
 def test_read_values_ride_on_rows(client, session, admin):
     cells = {"A": {"od": 5, "start": "2027-03-02", "finish": "2027-03-08"}}
-    meta = {"read_by": "llm", "method": "photo", "held": ["B"], "promised": False, "unpinned": {}, "cells": cells}
+    meta = {"read_by": "llm", "method": "photo", "held": ["B"], "promised": False, "cells": cells}
     body = client.get(url(imported(session, meta=meta)), headers=admin).json()
     assert rows(body)["A"]["read"] == {"od": 5, "start": "2027-03-02", "finish": "2027-03-08"}
     assert rows(body)["B"]["read"] is None
@@ -501,28 +500,24 @@ def test_proposed_activity_closing_a_cycle_is_422_and_the_review_still_opens(cli
     assert again.status_code == 200 and again.json()["edits"]["activities_on"] == []
 
 
-def test_llm_read_chain_follows_the_original_with_only_the_later_relation(client, session, admin):
-    """판독한 초안은 고정이 없다 — 받아들인 관계가 작업을 원본 쪽으로 옮긴다. A→B 를 끄고 B→C 만 켜면 C 는 원본보다 앞에
-    머문다(B 가 원본 자리에 없으므로). 오류가 아니다 — 계산한 그대로, 밀림도 저장된 초안과 견준 실제 값."""
-    acts = [task("A", 3), task("B", 2), task("C", 2)]
-    starts = {"A": "2027-03-01", "B": "2027-03-08", "C": "2027-03-15"}
-    meta = {"read_by": "llm", "method": "photo", "held": [], "promised": False, "unpinned": starts, "cells": {}}
+def test_llm_read_chain_keeps_the_original_dates_whichever_relations_are_on(client, session, admin):
+    """판독한 초안도 시작을 고정한다 — 제안 관계를 모두 켜든, 하나만 켜든, 모두 끄든 날짜는 판독한 원본 그대로다
+    (받아들인 관계는 그 후행의 고정만 풀고, 간격이 같은 날짜를 만든다). 날짜가 옮겨졌다는 알림도 없다."""
+    pin = {"B": date(2027, 3, 8), "C": date(2027, 3, 15)}
+    acts = [task("A", 3), *(task(i, 2, constraint=Constraint("SNET", day)) for i, day in pin.items())]
+    meta = {"read_by": "llm", "method": "photo", "held": ["B", "C"], "promised": False, "cells": {}}
     raw = {"relations": [{"pred": "A", "succ": "B", "type": "FS", "reason": "앞"},
                          {"pred": "B", "succ": "C", "type": "FS", "reason": "앞"}], "activities": []}
     d = imported(session, schedule=make(acts), meta=meta, raw=raw)
+    original = {"A": ("2027-03-01", "2027-03-03"), "B": ("2027-03-08", "2027-03-09"), "C": ("2027-03-15", "2027-03-16")}
     both = client.get(url(d), headers=admin).json()
-    assert [x["id"] for x in both["proposals"]["relations"]] == ["r1", "r2"]
-    assert dates_of(both) == {"A": ("2027-03-01", "2027-03-03"), "B": ("2027-03-08", "2027-03-09"),
-                              "C": ("2027-03-15", "2027-03-16")}  # 원본 날짜
-    assert both["summary"]["finish_shift"] == 9 and MOVED_NOTE in both["notes"]
-    body = client.put(url(d), json={"relations_off": ["r1"]}, headers=admin).json()
-    b, c = rows(body)["B"], rows(body)["C"]
-    assert (b["start"], b["finish"]) == (b["base_start"], b["base_finish"]) == ("2027-03-01", "2027-03-02")
-    assert c["base_start"] == "2027-03-01" and "2027-03-01" < c["start"] < "2027-03-15"
-    assert c["shift"] > 0 and body["summary"]["finish_shift"] == c["shift"] - 1  # 고치기 전 준공은 A(3/3)
-    assert body["violations"] == [] and body["notes"] == [MOVED_NOTE]
-    off = client.put(url(d), json={"relations_off": ["r1", "r2"]}, headers=admin).json()
-    assert off["summary"]["finish_shift"] == 0 and off["notes"] == []
+    assert [x["id"] for x in both["proposals"]["relations"]] == ["r1", "r2"] and len(both["links"]) == 2
+    for body in (both, client.put(url(d), json={"relations_off": ["r1"]}, headers=admin).json(),
+                 client.put(url(d), json={"relations_off": ["r1", "r2"]}, headers=admin).json()):
+        assert dates_of(body) == original
+        assert {r["id"]: (r["base_start"], r["base_finish"]) for r in body["rows"]} == original
+        assert body["summary"]["finish_shift"] == 0 and body["summary"]["finish"] == "2027-03-16"
+        assert body["violations"] == [] and body["notes"] == []
 
 
 def test_malformed_stored_proposals_read_as_none_with_a_note(client, session, admin):

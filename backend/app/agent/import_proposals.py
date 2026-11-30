@@ -2,12 +2,10 @@
 
 - 판단은 LLM, 숫자는 코드: LLM 답에는 간격·날짜 칸이 없다(PROPOSE_SCHEMA). 간격(lag)은 lag_for 가 계산한 날짜에서 센다 —
   받아들여도 후행의 날짜가 그대로이게.
-- 후보(후행이 될 수 있는 작업)는 「원본 시작일이 있고 선행이 없는 작업」이다. 표 파일은 그 작업의 시작을 고정했으므로(held)
-  초안을 계산한 날짜가 곧 원본 날짜다. 사진·PDF 를 판독한 초안은 고정하지 않았으므로(unpinned: id → 원본 시작일) 그 작업들을
-  원본 시작일에 놓고 계산한 날짜로 간격을 센다 — 받아들이면 작업이 원본 날짜로 간다.
+- 후보(후행이 될 수 있는 작업)는 「원본 시작일이 있고 선행이 없는 작업」이다. 가져오기가 그 작업의 시작을 고정했으므로
+  (held — 표 파일도 사진·PDF 판독도) 초안을 계산한 날짜가 곧 원본 날짜다.
 - 검사(settle_proposals): 없는 작업·후보가 아닌 후행·같은 후행의 둘째·고리·범위 밖 간격은 버리고 센다(discarded). FS 로 이으면
-  간격이 음수인 것은 SS(시작 차이)로 바꾼다. 남은 것을 모두 받아들여 다시 계산해, 표 파일은 날짜가 하나라도 달라지면, 판독한
-  초안은 후행이 원본 시작일(근무일로 맞춘)에 놓이지 않으면 그 제안을 버린다.
+  간격이 음수인 것은 SS(시작 차이)로 바꾼다. 남은 것을 모두 받아들여 다시 계산해 날짜가 하나라도 달라지면 그 제안을 버린다.
 - 파일에서 온 글(작업·WBS 이름)은 자료 블록(data_block)으로 감싸 보내고, LLM 이 쓴 글(까닭·새 작업 이름)은 한 줄 TEXT_CHARS
   자로 줄인다. 제안은 초안에 붙는 제안일 뿐이다 — 여기서 일정에 넣거나 저장하지 않는다.
 - LLM 은 묶음(chunks)마다 한 번(PROPOSE_TIMEOUT_S 까지만 기다린다), 다시 부르지 않는다. 실패·읽지 못한 답이면 그 묶음은
@@ -16,8 +14,6 @@
 """
 
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import replace
-from datetime import date
 
 from app.agent.generation_build import MAX_LAG, MAX_OD
 from app.agent.generation_steps import PROMPTS, strict_object
@@ -29,7 +25,7 @@ from app.agent.review import (
 )
 from app.core.calendar import WorkCalendar
 from app.core.cpm import _AM, _PM, CpmResult, CpmRow, ScheduleError, _sides
-from app.core.model import Activity, Constraint, Schedule
+from app.core.model import Activity, Schedule
 from app.domains.loader import UnknownDomain, resolve_pack
 from app.files.schedule_import import _ANGLES, data_block, note_value
 from app.harness.assemble import prepare_stored
@@ -77,25 +73,6 @@ def chunks(schedule: Schedule) -> list[list[Activity]]:
         else:
             out.extend(group[i:i + CHUNK] for i in range(0, len(group), CHUNK))
     return [c for c in out if c]
-
-
-def _starts(unpinned: Mapping | None) -> dict[str, date]:
-    """고정하지 않은 작업의 원본 시작일(검토 칸의 import.unpinned). 읽지 못하는 값은 뺀다."""
-    out = {}
-    for i, day in (unpinned.items() if isinstance(unpinned, Mapping) else ()):
-        try:
-            out[str(i)] = date.fromisoformat(day)
-        except (TypeError, ValueError):
-            continue
-    return out
-
-
-def _base(schedule: Schedule, conditions: Sequence[dict], starts: Mapping[str, date]) -> CpmResult:
-    """간격을 셀 날짜: 고정하지 않은 작업을 원본 시작일에 놓고(표 파일이 하듯 SNET) 계산한 것. 고정하지 않은 작업이 없으면
-    초안의 계산 그대로다. 계산하지 못하면 ScheduleError."""
-    pinned = tuple(replace(a, constraint=Constraint("SNET", starts[a.id])) if a.id in starts else a
-                   for a in schedule.activities)
-    return run(replace(schedule, activities=pinned), list(conditions))
 
 
 def _cycle(pairs: list[tuple[str, str]], pred: str, succ: str) -> bool:
@@ -151,18 +128,14 @@ def _relations(schedule: Schedule, cal: WorkCalendar, base: CpmResult, candidate
     return kept
 
 
-def _moved(schedule: Schedule, conditions: Sequence[dict], kept: list[RelationProposal], base: CpmResult,
-           targets: Mapping[str, date]) -> set[str]:
-    """kept 를 모두 받아들여 다시 계산했을 때 날짜가 맞지 않는 작업. 표 파일(targets 없음): 처음 계산과 시작·종료가 달라진
-    작업 모두. 판독한 초안: 제안의 후행 가운데 원본 시작일(targets — 근무일로 맞춘)에 놓이지 않은 것. 계산하지 못하면 후행 모두."""
+def _moved(schedule: Schedule, conditions: Sequence[dict], kept: list[RelationProposal], base: CpmResult) -> set[str]:
+    """kept 를 모두 받아들여 다시 계산했을 때 처음 계산(base)과 시작·종료가 달라진 작업. 계산하지 못하면 후행 모두."""
     if not kept:
         return set()
     try:
         after = run(accept_relations(schedule, kept), list(conditions))
     except ScheduleError:
         return {x.succ for x in kept}
-    if targets:
-        return {x.succ for x in kept if after.rows[x.succ].es != targets.get(x.succ, base.rows[x.succ].es)}
     return {i for i, r in after.rows.items() if (r.es, r.ef) != (base.rows[i].es, base.rows[i].ef)}
 
 
@@ -193,24 +166,22 @@ def _activities(schedule: Schedule, items: list) -> tuple[list[ActivityProposal]
     return kept, len(items) - len(kept)
 
 
-def settle_proposals(schedule: Schedule, conditions: Sequence[dict], held: Collection[str], promised: bool, raw: Mapping,
-                     *, unpinned: Mapping | None = None) -> Proposals:
-    """LLM 답(raw)을 검사한 제안. held 는 시작을 고정한 작업, unpinned 는 고정하지 않은 작업의 원본 시작일(판독한 초안) —
-    둘이 후보다. promised(에이전트가 시작일을 약속으로 판단)면 모든 관계 제안이 release=False 다. 버린 것은 discarded 에 센다."""
-    starts = _starts(unpinned)
+def settle_proposals(schedule: Schedule, conditions: Sequence[dict], held: Collection[str], promised: bool,
+                     raw: Mapping) -> Proposals:
+    """LLM 답(raw)을 검사한 제안. held(시작을 고정한 작업)가 후보다. promised(에이전트가 시작일을 약속으로 판단)면 모든
+    관계 제안이 release=False 다. 버린 것은 discarded 에 센다."""
     activities, dropped = _activities(schedule, _items(raw, "activities"))
     items = _items(raw, "relations")
     try:
-        base = _base(schedule, conditions, starts)
+        base = run(schedule, list(conditions))
     except ScheduleError:  # 날짜를 계산하지 못하면 간격을 셀 수 없다
         return Proposals(activities=activities, discarded=dropped + len(items))
     cal = WorkCalendar(prepare_stored(schedule, list(conditions)).calendar)
-    kept = _relations(schedule, cal, base, {*held, *starts}, promised, items)
-    targets = {i: cal.next_workday(day) for i, day in starts.items()}
-    moved = _moved(schedule, conditions, kept, base, targets)
-    if moved:  # 날짜가 맞지 않는 작업을 후행으로 둔 제안을 버리고 한 번 더 확인한다 — 그래도 맞지 않으면 모두 버린다
+    kept = _relations(schedule, cal, base, set(held), promised, items)
+    moved = _moved(schedule, conditions, kept, base)
+    if moved:  # 날짜가 달라진 작업을 후행으로 둔 제안을 버리고 한 번 더 확인한다 — 그래도 달라지면 모두 버린다
         kept = [x for x in kept if x.succ not in moved]
-        if _moved(schedule, conditions, kept, base, targets):
+        if _moved(schedule, conditions, kept, base):
             kept = []
     relations = [x.model_copy(update={"id": f"r{k}"}) for k, x in enumerate(kept, start=1)]
     return Proposals(relations=relations, activities=activities, discarded=dropped + len(items) - len(relations))
@@ -262,12 +233,12 @@ async def propose(ctx: ToolContext, llm: LlmClient, draft: ScheduleDraft) -> Pro
     예외를 내지 않는다. 둘째 묶음부터는 부르기 전에 멈춤 요청을 보고, 멈춤이면 남은 묶음을 건너뛴다(partial)."""
     schedule, conditions = from_json(draft.schedule_json), list(draft.conditions_json or [])
     source = review_of(draft)["import"] or {}
-    held, unpinned = source.get("held") or [], source.get("unpinned") or {}
+    held = source.get("held") or []
     try:
-        base = _base(schedule, conditions, _starts(unpinned))
+        base = run(schedule, conditions)
     except ScheduleError:
         return Proposals(failed=True)
-    candidates = {*held, *unpinned}
+    candidates = set(held)
     domain, raw, asked, lost, skipped = _domain_name(draft.domain), {"relations": [], "activities": []}, 0, 0, False
     for chunk in chunks(schedule):
         if asked and ctx.stop_requested():
@@ -277,5 +248,5 @@ async def propose(ctx: ToolContext, llm: LlmClient, draft: ScheduleDraft) -> Pro
         asked, lost = asked + 1, lost + (got is None)
         for key in raw:
             raw[key] += (got or {}).get(key, [])
-    out = settle_proposals(schedule, conditions, held, bool(source.get("promised")), raw, unpinned=unpinned)
+    out = settle_proposals(schedule, conditions, held, bool(source.get("promised")), raw)
     return out.model_copy(update={"failed": lost == asked, "partial": lost < asked and (lost > 0 or skipped)})

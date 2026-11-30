@@ -6,8 +6,8 @@
   감싼다). 스캔본(글 없음)은 부르지 않고 사진으로 안내한다 — 쪽을 그림으로 바꾸려면 새 라이브러리가 든다.
 - 답은 믿지 않는다(파일 내용이자 모델 출력): 날짜 꼴·범위, 종료 ≥ 시작, 기간 범위, 선행이 가리키는 id, 고리, 이름 빈 줄,
   READ_LIMIT 줄을 코드가 본다. 어긴 칸만 비우고 notes 에 「k번째 줄」로 남긴다(k = 답의 차례 = ImportedRow.line).
-- 모든 행은 출처 「판독」(read_by "llm")이고 날짜 제약은 걸지 않는다(snet·fnlt false, 시작 고정도 없음 hold_starts false —
-  판독 값은 예전 계획의 결과로 보고 원본 대조에만 쓴다).
+- 모든 행은 출처 「판독」(read_by "llm")이다. 날짜를 약속(제약)으로 보지는 않지만(snet·fnlt false), 선행 없는 날짜 작업의
+  시작은 표 파일과 같은 규칙으로 고정한다(settle — 가져온 직후의 날짜가 판독한 날짜와 같게).
 - LLM 이 쓴 글(까닭·메모·알림에 넣는 값)은 한 줄로 접고 길이를 줄인다. 파일의 종류(그림인가 PDF 인가)는 부르는 도구가 가른다.
 """
 
@@ -189,7 +189,7 @@ def rows_from_reading(title: str, method: str, parsed: object) -> ImportedRows:
     skipped = ((NO_NAME, len(items) - len(kept)),) if len(kept) < len(items) else ()
     titles = {code: group for group, code in groups.items()}
     return ImportedRows(title, tuple(out), _wbs_nodes([r.wbs for r in out], title, titles), snet=False, fnlt=False,
-                        notes=tuple(notes), skipped=skipped, method=method, hold_starts=False)
+                        notes=tuple(notes), skipped=skipped, method=method)
 
 
 async def _read(llm: LlmClient, purpose: str, content: str | list[dict], row: FileRow, method: str,

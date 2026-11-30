@@ -131,24 +131,24 @@ def test_meta_says_who_read_and_what_is_held():
         "read_by": "llm", "method": "표에서 읽음", "held": ["1"], "promised": True,
         # 읽은 값만: 날짜에서 센 기간은 읽은 것이 아니다
         "cells": {"1": {"od": None, "start": "2027-03-02", "finish": "2027-03-20"}},
-        "unpinned": {},  # 시작을 고정했다(표 파일)
     }
     plain = ImportedRows("표.csv", (ImportedRow(2, "A", "울타리", "0", 5, (), None, None),), ())
-    assert plain.meta() == {"read_by": "file", "method": "", "held": [], "promised": False, "cells": {},
-                            "unpinned": {}}
+    assert plain.meta() == {"read_by": "file", "method": "", "held": [], "promised": False, "cells": {}}
 
 
-def test_rows_read_from_a_picture_are_not_held_at_their_dates():
-    """판독(사진·PDF) 행: 날짜는 원본으로 남기되(대조) 시작을 고정하지 않는다 — 표 파일을 코드가 읽은 행만 고정한다."""
-    read = settle(rows_from_reading("공정.png", "사진에서 판독", {"rows": PHOTO_ROWS, "notes": []}),
-                  calendar_of("construction"))
-    assert [r.hold for r in read.rows] == [False] * 8 and read.meta()["held"] == []
-    # 고정하지 않은 「원본 시작일이 있고 선행이 없는 작업」과 그 원본 시작일 — 선후 관계 제안의 후보
-    assert read.meta()["unpinned"] == {"1": "2027-03-02", "2": "2027-03-02", "5": "2027-03-02"}
+def test_rows_read_from_a_picture_are_held_like_table_rows():
+    """판독(사진·PDF) 행도 표 파일과 같은 규칙: 선행 없는 날짜 작업은 시작을 고정한다(가져온 직후의 날짜 = 판독한 날짜)."""
+    raw = rows_from_reading("공정.png", "사진에서 판독", {"rows": PHOTO_ROWS, "notes": []})
+    read = settle(raw, calendar_of("construction"))
+    assert [r.id for r in read.rows if r.hold] == ["1", "2", "5"] and read.meta()["held"] == ["1", "2", "5"]
+    assert "unpinned" not in read.meta()
     assert read.rows[0].start == date(2027, 3, 2) and read.rows[0].preds == ()  # 날짜는 그대로, 선행은 추정하지 않는다
+    assert [r.hold for r in read.rows if r.preds] == [False] * 5  # 선행이 적힌 작업은 관계가 날짜를 정한다
     table = settle(ImportedRows("표.csv", (ImportedRow(2, "A", "울타리", "0", 5, (), date(2027, 3, 2), None),), ()),
                    calendar_of("construction"))
     assert [r.hold for r in table.rows] == [True]
+    # 예전에 저장한 읽기에 남은 칸(hold_starts)은 읽을 때 무시한다
+    assert ImportedRows.from_json({**raw.to_json(), "hold_starts": False}) == raw and "hold_starts" not in raw.to_json()
 
 
 def _draft(session, **k) -> int:
@@ -157,8 +157,7 @@ def _draft(session, **k) -> int:
 
 
 def test_draft_keeps_where_it_was_imported_from(session):
-    meta = {"read_by": "file", "method": "표에서 읽음 · 머리줄 1행", "held": ["A"], "promised": False, "cells": {},
-            "unpinned": {}}
+    meta = {"read_by": "file", "method": "표에서 읽음 · 머리줄 1행", "held": ["A"], "promised": False, "cells": {}}
     row = drafts.get_draft(session, _draft(session, imported=meta))
     assert drafts.review_of(row)["import"] == meta
     assert drafts.review_of(drafts.get_draft(session, _draft(session)))["import"] is None
