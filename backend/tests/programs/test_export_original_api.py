@@ -220,6 +220,8 @@ def test_a_package_that_cannot_be_patched_is_off_with_the_patch_reason(client, s
     sha = session.get(FileRow, fid).sha256
     sid, _ = _linked_sid(session, origin_change=lambda o: replace(o, file_id=fid, sha256=sha))
     assert _formats(_options(client, admin, sid), "gantt")["original"] == {"on": False, "reason": UNREADABLE}
+    assert _unavailable(client.post(url(sid, "original/preview"), json={}, headers=admin), UNREADABLE)  # 같은 까닭
+    assert _unavailable(client.post(url(sid, "original/file"), json={}, headers=admin), UNREADABLE)
 
 
 # ── 미리보기와 파일: 한 벌의 자료 ───────────────────────────────────────────────────
@@ -231,7 +233,7 @@ def test_preview_shape(client, session, admin, monkeypatch):
     monkeypatch.setattr(service, "today", lambda: date(2027, 7, 16))
     sid, _ = _linked_sid(session, sched=LONGER)
     p = _preview(client, admin, sid)
-    assert p["file_name"] == "form_ChronOS_2027-07-16.xlsx"
+    assert p["file_name"] == "form_ChronOS_2027-07-16.xlsx" and original.DRAFT_NOTE not in p["notes"]
     assert (p["sheet"], p["sheets"], p["width"]) == (SHEET, ["표지", SHEET, "공종별 집계"], 8)
     assert [r["n"] for r in p["rows"]] == list(range(1, 13))  # 1~11행 + 덧붙는 12행
     assert p["rows"][2]["cells"][:3] == ["No", "공종", "세부 작업"]
@@ -289,6 +291,10 @@ def test_csv_source_downloads_csv(client, session, admin):
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/csv")
     lines = r.content.decode("cp949").split("\r\n")
     assert lines[3].split(",")[5] == "7일"
+    again = client.post(url(sid, "original/file"), json={}, headers=admin)  # token 없이도 된다(책 길과 같음)
+    assert again.status_code == 200 and again.content == r.content
+    r = client.post(url(sid, "original/preview"), json={"sheet": "Sheet1"}, headers=admin)  # CSV 에는 시트가 없다
+    assert r.status_code == 422 and r.json()["code"] == "export_sheets"
 
 
 def test_stale_token_is_409_and_download_is_logged(client, session, admin):  # Review Focus 1
@@ -297,6 +303,7 @@ def test_stale_token_is_409_and_download_is_logged(client, session, admin):  # R
     assert client.patch(f"/api/schedules/{sid}/activities/1", json={"od": 6, "base_version": 1}, headers=admin).status_code == 200
     r = client.post(url(sid, "original/file"), json={"target": "table", "token": p["token"]}, headers=admin)
     assert r.status_code == 409 and r.json()["code"] == "export_stale" and r.json()["message"] == service.STALE
+    assert service.STALE == "미리보기와 내용이 달라졌습니다 — 다시 불러옵니다."  # 일정이 바뀌었다고 단정하지 않는다
     again = _preview(client, admin, sid, target="table")
     assert again["token"] != p["token"] and again["counts"]["changed"] >= 2
     assert client.post(url(sid, "original/file"), json={"target": "table", "token": again["token"]}, headers=admin).status_code == 200
@@ -363,15 +370,30 @@ def test_appending_below_an_excel_table_says_so(client, session, admin):
     assert original.TABLE_NOTE not in _preview(client, admin, sid2)["notes"]  # 덧붙임이 없으면 말하지 않는다
 
 
-def test_a_name_the_csv_encoding_cannot_hold_is_kept(client, session, admin):
-    sid, _ = _linked_sid(session, "form.csv", sched=_changed(added=(Activity("9", "청소 🧹", "task", "0", 2),)))
+def test_a_name_the_csv_encoding_cannot_hold_is_not_appended(client, session, admin):
+    """이름을 원본 인코딩으로 적을 수 없는 작업은 덧붙이지 않는다(이름 빈 줄을 만들지 않는다) — 다음 작업이 그 자리에."""
+    added = (Activity("9", "청소 🧹", "task", "0", 2), Activity("10", "준공 검사", "task", "0", 1))
+    sid, _ = _linked_sid(session, "form.csv", sched=_changed(added=added))
     p = _preview(client, admin, sid)
-    name = next(e for e in p["edits"] if e["field"] == "name")
-    assert (name["kind"], name["note"]) == ("kept", original.ENCODING_KEPT.format("CP949"))
+    assert p["appended"] == [{"row": 12, "activity_id": "10", "name": "준공 검사"}]
+    assert p["not_appended"] == [{"activity_id": "9", "name": "청소 🧹"}]
+    assert original.ENCODING_NOT_APPENDED.format("CP949", 1) in p["notes"]
+    assert not any(e["activity_id"] == "9" for e in p["edits"])
+    r = client.post(url(sid, "original/file"), json={"token": p["token"]}, headers=admin)
+    assert r.status_code == 200
+    lines = r.content.decode("cp949").split("\r\n")
+    assert lines[11].split(",")[:3] == ["10", "", "준공 검사"] and lines[12] == ""
+
+
+def test_an_id_the_csv_encoding_cannot_hold_is_kept(client, session, admin):
+    sid, _ = _linked_sid(session, "form.csv", sched=_changed(added=(Activity("🧹9", "준공 청소", "task", "0", 2),)))
+    p = _preview(client, admin, sid)
+    cell = next(e for e in p["edits"] if e["field"] == "id")
+    assert (cell["kind"], cell["note"]) == ("kept", original.ENCODING_KEPT.format("CP949"))
     assert original.BLOCKED_NOTE.format(1) in p["notes"]
     r = client.post(url(sid, "original/file"), json={"token": p["token"]}, headers=admin)
     assert r.status_code == 200
-    assert r.content.decode("cp949").split("\r\n")[11].split(",")[:3] == ["9", "", ""]
+    assert r.content.decode("cp949").split("\r\n")[11].split(",")[:3] == ["", "", "준공 청소"]
 
 
 # ── 초안 길 ────────────────────────────────────────────────────────────────────
@@ -400,8 +422,9 @@ def test_imported_draft_route(client, session, admin):
     assert body["source"] == {"file_name": "form.xlsx", "sheet": SHEET}
     p = client.post(durl(d, "original/preview"), json={}, headers=admin).json()
     assert len(p["rows"]) == 12 and p["appended"][0]["activity_id"] == "9"
+    assert "_ChronOS_초안_" in p["file_name"] and p["notes"][0] == original.DRAFT_NOTE  # 저장 전 초안임을 밝힌다
     f = client.post(durl(d, "original/file"), json={"token": p["token"]}, headers=admin)
-    assert f.status_code == 200
+    assert f.status_code == 200 and "_ChronOS_%EC%B4%88%EC%95%88_" in f.headers["content-disposition"]
     session.expire_all()
     logs = list(session.scalars(select(ActivityLog).where(ActivityLog.feature.like("내보내기%"))))
     assert [(x.feature, x.schedule_id) for x in logs] == [("내보내기 · 초안 · 원본 양식", None)]
@@ -436,3 +459,74 @@ def test_any_signed_in_user_can_read_the_schedule_options(client, session, user,
     assert client.get(url(sid, "options"), headers=user).status_code == 200
     assert client.get(url(sid, "options")).status_code == 401
     assert client.get(url(99999, "options"), headers=user).status_code == 404
+
+
+def test_a_draft_that_cannot_be_computed_still_answers_options(client, session, admin):
+    d = _imported_draft(session)
+    row = drafts.get_draft(session, d)
+    row.review_json = {**drafts.review_of(row), "edits": {"removed": ["ZZ"]}}  # 없는 작업 — 검토 계산 422
+    session.commit()
+    r = client.get(durl(d, "options"), headers=admin)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert all(s == {"on": False, "reason": original.DRAFT_BROKEN} for t in body["targets"] for s in t["formats"].values())
+    assert body["activities"] == len(FORM) and body["source"] is None
+
+
+# ── 미리보기 상한(줄·열·글) · 숨긴 시트 ──────────────────────────────────────────────
+
+
+def test_a_formula_filled_column_keeps_the_preview_small(client, session, admin):
+    """작업 줄 아래로 수식을 100,000줄 채우고 먼 열(GL)에 글 하나 — 미리보기는 상한 안, 고칠 목록은 그대로."""
+    wb = form()
+    ws = wb[SHEET]
+    for n in range(2, 100_001):
+        ws.cell(n, 9, f'=IF(A{n}="","",A{n})')
+    ws["GL1"] = "먼 칸"
+    ws["A50000"] = "메모"
+    fid, sha = _put_workbook(session, wb, "tall.xlsx")
+    sid, _ = _linked_sid(session, sched=_changed({"1": 7}), origin_change=lambda o: replace(o, file_id=fid, sha256=sha))
+    r = client.post(url(sid, "original/preview"), json={}, headers=admin)
+    assert r.status_code == 200, r.text
+    p = r.json()
+    assert len(r.content) < 60_000, len(r.content)
+    assert len(p["rows"]) <= 11 + original.MARGIN and p["width"] == original.MAX_COLS
+    assert all(len(row["cells"]) == original.MAX_COLS for row in p["rows"])
+    assert original.CUT_NOTE.format(f"1줄·{194 - original.MAX_COLS}열") in p["notes"]
+    f4 = next(e for e in p["edits"] if (e["row"], e["col"]) == (4, 6))
+    assert (f4["kind"], f4["old"], f4["new"]) == ("change", "5", "7")
+    assert p["counts"]["changed"] == sum(e["kind"] == "change" for e in p["edits"]) >= 2
+    f = client.post(url(sid, "original/file"), json={"token": p["token"]}, headers=admin)
+    assert f.status_code == 200
+    got = load_workbook(io.BytesIO(f.content), read_only=True)[SHEET]
+    assert next(got.iter_rows(min_row=4, max_row=4, min_col=6, max_col=6, values_only=True))[0] == 7
+
+
+def test_long_cell_text_is_cut_in_the_preview(client, session, admin):
+    wb = form()
+    wb[SHEET]["H4"] = "가" * 500
+    fid, sha = _put_workbook(session, wb, "long.xlsx")
+    sid, _ = _linked_sid(session, origin_change=lambda o: replace(o, file_id=fid, sha256=sha))
+    cell = _preview(client, admin, sid)["rows"][3]["cells"][7]
+    assert len(cell) == original.MAX_TEXT and cell.endswith("…")
+
+
+def test_a_long_other_sheet_and_hidden_sheets(client, session, admin):
+    """다른 시트가 2,000줄을 넘어도 409 가 아니라 앞 200줄 + 알림. 엑셀에서 숨긴 시트는 탭에 없다."""
+    wb = form()
+    big = wb.create_sheet("큰 시트")
+    for n in range(1, 2_501):
+        big.append([n, f"줄 {n}"])
+    for name, state in (("숨김", "hidden"), ("아주 숨김", "veryHidden")):
+        wb.create_sheet(name).sheet_state = state
+    fid, sha = _put_workbook(session, wb, "many.xlsx")
+    sid, _ = _linked_sid(session, origin_change=lambda o: replace(o, file_id=fid, sha256=sha))
+    whole = _preview(client, admin, sid)
+    assert whole["sheets"] == ["표지", SHEET, "공종별 집계", "큰 시트"]
+    assert original.HIDDEN_NOTE.format(2) in whole["notes"]
+    p = _preview(client, admin, sid, sheet="큰 시트")
+    assert [r["n"] for r in p["rows"]] == list(range(1, original.OTHER_ROWS + 1))
+    assert p["rows"][-1]["cells"] == ["200", "줄 200"]
+    assert original.CUT_NOTE.format("2300줄") in p["notes"]
+    r = client.post(url(sid, "original/preview"), json={"sheet": "숨김"}, headers=admin)
+    assert r.status_code == 422 and r.json()["code"] == "export_sheets"

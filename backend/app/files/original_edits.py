@@ -67,6 +67,7 @@ class SourceSheet:
     width: int
     last_row: int
     merges_read: bool = True  # 병합을 읽었는가(큰 파일·차례 대기 초과·자식 실패면 False — 덧붙이지 않는다)
+    rows_after: int = 0  # max_row 로 읽었을 때 그 아래에 있던 내용 줄 수(칸에는 넣지 않는다)
 
 
 def _kind(cell) -> str:
@@ -77,28 +78,29 @@ def _kind(cell) -> str:
     return {"n": "number", "s": "text"}.get(cell.data_type, "other")
 
 
-def _kinds(path: Path, sheet: str | None) -> dict[tuple[int, int], str]:
-    """칸의 종류(data_only=False 로 연다 — 수식 칸이 수식으로 보인다). 값이 없는 칸은 뺀다."""
+def _kinds(path: Path, sheet: str | None, max_row: int | None = None) -> dict[tuple[int, int], str]:
+    """칸의 종류(data_only=False 로 연다 — 수식 칸이 수식으로 보인다). 값이 없는 칸은 뺀다. max_row 아래는 훑지 않는다."""
     with path.open("rb") as f:
         wb = load_workbook(f, read_only=True, data_only=False)
         try:
             ws = wb[sheet or wb.sheetnames[0]]
             ws.reset_dimensions()
-            return {(n, c): _kind(cell) for n, row in enumerate(ws.iter_rows(), start=1)
+            return {(n, c): _kind(cell) for n, row in enumerate(ws.iter_rows(max_row=max_row), start=1)
                     for c, cell in enumerate(row, start=1) if cell.value is not None}
         finally:
             wb.close()
 
 
-def read_source(path: Path, kind: Literal["sheet", "table"], sheet: str | None) -> SourceSheet:
+def read_source(path: Path, kind: Literal["sheet", "table"], sheet: str | None, max_row: int | None = None) -> SourceSheet:
     """원본 표 파일 → 칸(종류·보일 글)·병합. 엑셀은 두 번 연다: 보일 글·병합은 가져오기가 읽던 길(_xlsx —
-    read_grid 와 같은 검사·병합 읽기), 칸의 종류는 수식이 보이게 따로. CSV 는 모든 칸이 글. 못 읽으면 ImportProblem."""
+    read_grid 와 같은 검사·병합 읽기), 칸의 종류는 수식이 보이게 따로. CSV 는 모든 칸이 글. 못 읽으면 ImportProblem.
+    max_row 를 주면 그 줄까지만 칸에 넣는다(수식 칸의 종류도 그 줄까지만 훑는다) — 그 아래 내용 줄 수는 rows_after."""
     try:
         if kind == "table":
             lines, merges, read, kinds = _csv(path), (), True, {}
         else:
             _, _, lines, styles = _xlsx(path, sheet)
-            merges, read, kinds = tuple(styles.get("merges", ())), "merges" in styles, _kinds(path, sheet)
+            merges, read, kinds = tuple(styles.get("merges", ())), "merges" in styles, _kinds(path, sheet, max_row)
     except extract.ExtractError as e:
         raise ImportProblem(e.reason) from None
     except ImportProblem:
@@ -106,11 +108,14 @@ def read_source(path: Path, kind: Literal["sheet", "table"], sheet: str | None) 
     except Exception as exc:  # 받은 파일은 무엇이든 될 수 있다: 라이브러리 오류는 「손상」으로 본다
         logger.warning("원본 표를 읽지 못했습니다: kind=%s (%s)", kind, type(exc).__name__)
         raise ImportProblem(extract.BROKEN) from exc
+    after = 0 if max_row is None else sum(1 for n, _ in lines if n > max_row)
+    lines = lines if max_row is None else [(n, row) for n, row in lines if n <= max_row]
     texts = {(n, c): t for n, row in lines for c, t in enumerate(row, start=1) if t}
     cells = {k: RawCell(kinds.get(k, "text"), t) for k, t in texts.items()}
     cells.update({k: RawCell("formula", texts.get(k, "")) for k, v in kinds.items() if v == "formula"})
     cells = dict(sorted(cells.items()))
-    return SourceSheet(cells, merges, max((c for _, c in cells), default=0), max((n for n, _ in cells), default=0), read)
+    return SourceSheet(cells, merges, max((c for _, c in cells), default=0), max((n for n, _ in cells), default=0), read,
+                       after)
 
 
 @dataclass(frozen=True)

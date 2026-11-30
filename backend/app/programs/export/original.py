@@ -8,6 +8,7 @@
 
 import hashlib
 import io
+import logging
 from dataclasses import dataclass, replace
 
 from openpyxl import load_workbook
@@ -24,9 +25,14 @@ from app.files.original_edits import (
     edits_token,
     read_source,
 )
-from app.files.schedule_import import ImportProblem, Origin
-from app.files.xlsx_patch import PatchProblem, writes_of
-from app.programs.drafts.service import SAVED_MESSAGE
+from app.files.schedule_import import (
+    ImportProblem,
+    Origin,
+    _full_load,
+    _read_styles,
+    _text,
+)
+from app.files.xlsx_patch import PatchProblem, Write, writes_of
 from app.programs.export import service
 from app.programs.export.book import (
     FORMAT_LABEL,
@@ -42,6 +48,8 @@ from app.store.files import raw_path
 from app.store.sources import get_source
 from app.store.tables import FileRow, ScheduleDraft
 
+logger = logging.getLogger(__name__)
+
 # 까닭 글(앞 다섯은 spec 그대로)
 NO_TABLE = "사진·PDF 로 가져온 일정은 덮어 적을 원본 표가 없습니다"
 NOT_IMPORTED = "이 일정은 가져온 일정이 아닙니다"
@@ -55,13 +63,22 @@ NOT_FOR_TARGET = "원본 양식은 간트·스케줄표·초안에서만 냅니�
 WORD_REPORT_ONLY = "Word 는 보고서만 냅니다"
 NO_XLSX = "{}는 엑셀로 내지 않습니다"  # 보고서
 DRAFT_ONLY = "저장 전 초안에서는 초안만 냅니다"  # 초안 길의 다른 대상
+DRAFT_BROKEN = "초안을 계산할 수 없습니다 — 초안 검토 창에서 확인하세요"  # 열린 초안의 검토 계산이 422
 # 쓸 수 없는 칸(미리보기 때 「그대로 둠」으로 옮긴다)
-BLOCKED = "그대로 둠 — 배열 수식·데이터 표 범위 안의 칸이라 적지 않습니다"
+BLOCKED = "그대로 둠 — 수식·배열 수식·데이터 표 칸은 엑셀이 다시 계산합니다"
 ENCODING_KEPT = "그대로 둠 — 원본 인코딩({})으로 적을 수 없는 글자가 있습니다"
 BLOCKED_NOTE = "적을 수 없는 칸 {}개는 그대로 둡니다"
+ENCODING_NOT_APPENDED = "원본 인코딩({})으로 적을 수 없는 이름이라 덧붙이지 못한 작업 {}개"
 TABLE_NOTE = "덧붙인 줄은 엑셀 표 범위 밖에 놓입니다 — 표 범위는 늘어나지 않습니다"
+DRAFT_NOTE = "초안 · 저장 전 — 확정된 일정이 아닙니다"
+CUT_NOTE = "외 {}은 미리보기에서 생략했습니다"  # 「30줄·134열」
+HIDDEN_NOTE = "숨긴 시트 {}개는 미리보기에 보이지 않습니다"
 UNKNOWN_SHEET = "모르는 시트 이름입니다: {}"
+SHEET_UNREADABLE = "이 시트는 미리 볼 수 없습니다"
 CSV_TYPE = "text/csv"
+# 미리보기 상한: 연결된 시트는 1행부터 「마지막 자료 줄·덧붙는 줄 + MARGIN」까지(최대 MAX_ROWS), 다른 시트는 앞 OTHER_ROWS 줄.
+# 열은 MAX_COLS 까지, 칸 글은 MAX_TEXT 자까지. 파일(사본)은 원본 바이트에서 만들므로 잘리지 않는다.
+MARGIN, MAX_ROWS, OTHER_ROWS, MAX_COLS, MAX_TEXT = 20, 2200, 200, 60, 200
 
 GROUP = {"gantt": "일정", "table": "일정", "cpm": "일정", "progress": "진행·보고", "report": "진행·보고",
          "compare": "검토", "draft": "검토"}
@@ -109,9 +126,8 @@ def _file_row(session: Session, origin: Origin) -> FileRow | None:
     return session.scalar(select(FileRow).where(FileRow.sha256 == origin.sha256))
 
 
-def _state(session: Session, origin: Origin | None, reason: str | None,
-           check: bool) -> tuple[FormatState, FileRow | None, bytes | None]:
-    """(상태, 파일 줄, 원본 바이트). check = 꾸러미를 고칠 수 있는지도 본다(미리보기·파일은 사본을 만들며 같은 검사를 지난다)."""
+def _state(session: Session, origin: Origin | None, reason: str | None) -> tuple[FormatState, FileRow | None, bytes | None]:
+    """(상태, 파일 줄, 원본 바이트). 켜짐/꺼짐과 미리보기·파일이 같은 차례로 본다 — 꾸러미를 고칠 수 없으면 어디서나 같은 까닭."""
     if origin is None:
         return _off(reason or NOT_IMPORTED), None, None
     row = _file_row(session, origin)
@@ -123,20 +139,19 @@ def _state(session: Session, origin: Origin | None, reason: str | None,
     data = path.read_bytes()
     if hashlib.sha256(data).hexdigest() != origin.sha256:
         return _off(FILE_CHANGED), row, None
-    if check:
-        try:
-            if origin.kind == "sheet":
-                xlsx_patch.check_xlsx(data, origin.sheet or "")
-            else:
-                csv_patch.unencodable(data, ())
-        except PatchProblem as e:
-            return _off(e.message), row, None
+    try:
+        if origin.kind == "sheet":
+            xlsx_patch.check_xlsx(data, origin.sheet or "")
+        else:
+            csv_patch.unencodable(data, ())
+    except PatchProblem as e:
+        return _off(e.message), row, None
     return FormatState(on=True), row, data
 
 
 def original_state(session: Session, origin: Origin | None, reason: str | None) -> tuple[FormatState, FileRow | None]:
     """원본 양식 형식의 켜짐/꺼짐(까닭)과 원본 파일 줄. 꾸러미를 고칠 수 없으면(읽을 수 없음·암호·너무 큼…) 꺼짐 + 그 까닭."""
-    state, row, _ = _state(session, origin, reason, check=True)
+    state, row, _ = _state(session, origin, reason)
     return state, row
 
 
@@ -153,13 +168,13 @@ def _static(target: Target, fmt: Format, original: FormatState) -> FormatState:
     return original if target in ORIGINAL_TARGETS else _off(NOT_FOR_TARGET)
 
 
-def targets(original: FormatState, *, draft_route: bool, saved: bool = False) -> list[TargetState]:
-    """일곱 대상 × 네 형식. 일정의 길에서는 초안이 모두 꺼지고(DRAFT_ELSEWHERE), 초안의 길에서는 초안만 켜진다
-    (저장된 초안은 모두 SAVED_MESSAGE)."""
+def targets(original: FormatState, *, draft_route: bool, off: str | None = None) -> list[TargetState]:
+    """일곱 대상 × 네 형식. 일정의 길에서는 초안이 모두 꺼지고(DRAFT_ELSEWHERE), 초안의 길에서는 초안만 켜진다.
+    off 가 있으면 모두 그 까닭으로 꺼진다(저장된 초안 SAVED_MESSAGE · 계산할 수 없는 초안 DRAFT_BROKEN)."""
     out = []
     for target, label in TARGET_LABEL.items():
-        if saved:
-            formats = dict.fromkeys(FORMAT_LABEL, _off(SAVED_MESSAGE))
+        if off is not None:
+            formats = dict.fromkeys(FORMAT_LABEL, _off(off))
         elif draft_route != (target == "draft"):
             formats = dict.fromkeys(FORMAT_LABEL, _off(DRAFT_ONLY if draft_route else DRAFT_ELSEWHERE))
         else:
@@ -213,72 +228,136 @@ def _writable(edits: EditList, origin: Origin, data: bytes) -> EditList:
         replace(e, kind="kept", new="", value=None, write=None, note=note) if id(e) in kept else e for e in edits.edits))
 
 
-def _copy_name(row: FileRow, origin: Origin, view: ScheduleView) -> str:
-    """「{원본 이름(확장자 앞)}_ChronOS_{기준일 또는 오늘}.{원본 확장자}」."""
+def _copy_name(row: FileRow, origin: Origin, view: ScheduleView, draft: bool) -> str:
+    """「{원본 이름(확장자 앞)}_ChronOS_{기준일 또는 오늘}.{원본 확장자}」 — 초안이면 「…_ChronOS_초안_{날짜}…」
+    (원본 칸 밖에는 적지 않으므로 초안 표시는 파일 이름에만)."""
     stem, dot, ext = row.name.rpartition(".")
     if not dot or not stem:
         stem, ext = row.name, "xlsx" if origin.kind == "sheet" else "csv"
     day = view.data_date or service.today()
-    return f"{safe_file_name(stem)}_ChronOS_{day.isoformat()}.{safe_file_name(ext)}"
+    mark = "_초안" if draft else ""
+    return f"{safe_file_name(stem)}_ChronOS{mark}_{day.isoformat()}.{safe_file_name(ext)}"
 
 
-def _prepared(session: Session, view: ScheduleView, origin: Origin, opt: OriginalOptions) -> _Prepared:
-    """미리보기와 파일이 함께 쓰는 한 벌: 원본 확인(꺼졌으면 409 export_unavailable) → 고칠 목록 → 쓸 수 없는 칸 옮김 → 사본."""
-    state, row, data = _state(session, origin, None, check=False)
+def _unwritable_names(view: ScheduleView, origin: Origin, opt: OriginalOptions, data: bytes) -> tuple[set[str], str]:
+    """(CSV 원본 인코딩으로 이름을 적을 수 없어 덧붙이지 않을 작업 id, 인코딩) — 이름이 빈 줄을 만들지 않게."""
+    if origin.kind != "table" or not opt.append or origin.columns.get("name") is None:
+        return set(), ""
+    added = [a for a in view.activities if a.id not in origin.lines]
+    try:
+        bad, encoding = csv_patch.unencodable(data, [Write(k, 1, a.name, "text") for k, a in enumerate(added, start=1)])
+    except PatchProblem as e:
+        raise _unavailable(e.message) from None
+    return {added[k - 1].id for k, _ in bad}, encoding
+
+
+def _prepared(session: Session, view: ScheduleView, origin: Origin, opt: OriginalOptions, draft: bool) -> _Prepared:
+    """미리보기와 파일이 함께 쓰는 한 벌: 원본 확인(꺼졌으면 409 export_unavailable) → 고칠 목록 → 쓸 수 없는 칸 옮김 → 사본.
+    원본은 연결된 줄과 덧붙일 자리 + MARGIN 줄까지만 읽는다(그 아래 수식으로 채운 열이 있어도 칸을 만들지 않는다)."""
+    state, row, data = _state(session, origin, None)
     if not state.on or row is None or data is None:
         raise _unavailable(state.reason or FILE_GONE)
+    added = sum(1 for a in view.activities if a.id not in origin.lines)
     try:
-        source = read_source(raw_path(row.sha256), origin.kind, origin.sheet)
+        source = read_source(raw_path(row.sha256), origin.kind, origin.sheet, origin.last_line + added + MARGIN)
     except ImportProblem as e:
         raise _unavailable(e.message) from None
-    edits = _writable(build_edits(view, origin, source, opt), origin, data)
+    dropped, encoding = _unwritable_names(view, origin, opt, data)
+    shown = view.model_copy(update={"activities": [a for a in view.activities if a.id not in dropped]}) if dropped else view
+    edits = build_edits(shown, origin, source, opt)
+    if dropped:
+        edits = replace(edits, not_appended=edits.not_appended + tuple(a.id for a in view.activities if a.id in dropped),
+                        notes=edits.notes + (ENCODING_NOT_APPENDED.format(encoding, len(dropped)),))
+    edits = _writable(edits, origin, data)
     writes = writes_of(edits, origin)
     try:
         copy = xlsx_patch.patch_xlsx(data, origin.sheet or "", writes) if origin.kind == "sheet" else \
             csv_patch.patch_csv(data, writes)
     except PatchProblem as e:
         raise _unavailable(e.message) from None
-    name = _copy_name(row, origin, view)
+    name = _copy_name(row, origin, view, draft)
     return _Prepared(data, source, edits, name, copy, edits_token(edits, name))
 
 
-def _sheet_names(data: bytes) -> list[str]:
-    """통합 문서의 일반 시트 이름(차트 시트는 뺀다)."""
+def _sheets(data: bytes) -> list[tuple[str, bool]]:
+    """통합 문서의 일반 시트(차트 시트는 뺀다) — (이름, 엑셀에서 숨겼나: hidden·veryHidden)."""
     wb = load_workbook(io.BytesIO(data), read_only=True)
     try:
-        return [ws.title for ws in wb.worksheets]
+        return [(ws.title, ws.sheet_state != "visible") for ws in wb.worksheets]
     finally:
         wb.close()
 
 
-def _rows(source: SourceSheet, extra: dict[tuple[int, int], str]) -> tuple[int, list[dict]]:
-    """(폭, 1행부터 끝까지의 줄) — 칸은 원본 글, extra(덧붙는 칸의 새 글)가 있으면 그것."""
-    texts = {k: c.text for k, c in source.cells.items()} | extra
-    width = max((c for _, c in texts), default=0)
+def _short(text: str) -> str:
+    return text if len(text) <= MAX_TEXT else text[:MAX_TEXT - 1] + "…"
+
+
+def _grid(texts: dict[tuple[int, int], str], last: int, merges, after: int,
+          far: int = 0) -> tuple[int, list[dict], list, str | None]:
+    """(폭, 1행부터 last 줄까지의 줄, 그 안의 병합, 생략 알림). 열은 MAX_COLS 까지, 칸 글은 MAX_TEXT 자까지.
+    after = texts 밖(읽지 않은 아래)에 있던 내용 줄 수, far = texts 밖에서 본 가장 먼 열."""
+    far = max([far, *(c for _, c in texts)])
+    width = min(far, MAX_COLS)
+    rows_cut = len({n for n, _ in texts if n > last}) + after
+    rows = [{"n": n, "cells": [_short(texts.get((n, c), "")) for c in range(1, width + 1)]} for n in range(1, last + 1)]
+    kept = [list(m) for m in merges if m[0] <= last and m[1] <= width]
+    parts = [f"{rows_cut}줄"] * bool(rows_cut) + [f"{far - width}열"] * bool(far > width)
+    return width, rows, kept, CUT_NOTE.format("·".join(parts)) if parts else None
+
+
+def _other(path, data: bytes, sheet: str) -> tuple[int, list[dict], list, str | None]:
+    """다른 시트 탭: 앞 OTHER_ROWS 줄(값만 흘려 읽고 그 밖은 세기만) + 병합(가져오기와 같은 거르개를 지나면)."""
+    texts: dict[tuple[int, int], str] = {}
+    after = far = 0
+    wb = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+    try:
+        ws = wb[sheet]
+        ws.reset_dimensions()
+        for n, raw in enumerate(ws.iter_rows(values_only=True), start=1):
+            got = [(c, t) for c, v in enumerate(raw, start=1) if v is not None and (t := _text(v))]
+            if not got:
+                continue
+            far = max(far, got[-1][0])
+            if n <= OTHER_ROWS:
+                texts |= {(n, c): t for c, t in got}
+            else:
+                after += 1
+    finally:
+        wb.close()
+    styles = _read_styles(path, sheet) if _full_load(path) else None
     last = max((n for n, _ in texts), default=0)
-    return width, [{"n": n, "cells": [texts.get((n, c), "") for c in range(1, width + 1)]} for n in range(1, last + 1)]
+    return _grid(texts, last, (styles or {}).get("merges", ()), after, far)
 
 
 def original_preview(session: Session, view: ScheduleView, origin: Origin, opt: OriginalOptions,
-                     sheet: str | None) -> OriginalPreviewOut:
-    """원본 시트(덧붙는 줄 포함)와 고칠 목록. sheet 가 연결된 시트가 아니면 그 시트의 줄만(고칠 것은 비움) — token·요약은 파일 전체의 것."""
-    p = _prepared(session, view, origin, opt)
-    names = _sheet_names(p.data) if origin.kind == "sheet" else []
-    linked = (origin.sheet or names[0]) if names else None
+                     sheet: str | None, draft: bool = False) -> OriginalPreviewOut:
+    """원본 시트(덧붙는 줄 포함 — 상한 안)와 고칠 목록. sheet 가 연결된 시트가 아니면 그 시트의 앞 줄만(고칠 것은 비움) —
+    token·요약·알림은 파일 전체의 것. 초안이면 알림 맨 앞에 DRAFT_NOTE."""
+    p = _prepared(session, view, origin, opt, draft)
+    every = _sheets(p.data) if origin.kind == "sheet" else []
+    linked = (origin.sheet or every[0][0]) if every else None
+    names = [n for n, hidden in every if not hidden or n == linked]
+    hidden = len(every) - len(names)
     if sheet is not None and sheet != linked and sheet not in names:
         raise ApiError(422, "export_sheets", UNKNOWN_SHEET.format(sheet))
     names_of = {a.id: a.name for a in view.activities}
-    head = {"token": p.token, "file_name": p.file_name, "sheets": names, "notes": list(p.edits.notes),
-            "counts": p.edits.counts(), "summary": p.edits.summary()}
+    notes = [DRAFT_NOTE] * draft + list(p.edits.notes)
+    tail = [HIDDEN_NOTE.format(hidden)] * bool(hidden)
+    head = {"token": p.token, "file_name": p.file_name, "sheets": names, "counts": p.edits.counts(),
+            "summary": p.edits.summary()}
     if sheet is not None and sheet != linked:
         try:
-            other = read_source(raw_path(origin.sha256), "sheet", sheet)
-        except ImportProblem as e:
-            raise _unavailable(e.message) from None
-        width, rows = _rows(other, {})
-        return OriginalPreviewOut(**head, sheet=sheet, width=width, rows=rows, merges=[list(m) for m in other.merges],
-                                  edits=[], appended=[], not_appended=[], missing=[])
-    width, rows = _rows(p.source, {(e.row, e.col): e.new for e in p.edits.edits if e.kind == "append"})
+            width, rows, merges, cut = _other(raw_path(origin.sha256), p.data, sheet)
+        except Exception as exc:  # 받은 파일은 무엇이든 될 수 있다 — 그 탭만 못 보이고 형식은 그대로
+            logger.warning("원본의 다른 시트를 미리 보지 못했습니다 (%s)", type(exc).__name__)
+            raise ApiError(422, "export_sheets", SHEET_UNREADABLE) from exc
+        return OriginalPreviewOut(**head, notes=notes + [cut] * bool(cut) + tail, sheet=sheet, width=width, rows=rows,
+                                  merges=merges, edits=[], appended=[], not_appended=[], missing=[])
+    texts = {k: c.text for k, c in p.source.cells.items() if c.text}
+    texts |= {(e.row, e.col): e.new for e in p.edits.edits if e.kind == "append"}
+    bottom = max([origin.last_line] + [r for r, _ in p.edits.appended])
+    last = min(max((n for n, _ in texts), default=0), bottom + MARGIN, MAX_ROWS)
+    width, rows, merges, cut = _grid(texts, last, p.source.merges, p.source.rows_after)
     name_col = origin.columns.get("name")
     row_ids = {r: aid for aid, r in origin.lines.items()}
 
@@ -287,7 +366,7 @@ def original_preview(session: Session, view: ScheduleView, origin: Origin, opt: 
         return cell.text if cell else ""
 
     return OriginalPreviewOut(
-        **head, sheet=linked, width=width, rows=rows, merges=[list(m) for m in p.source.merges],
+        **head, notes=notes + [cut] * bool(cut) + tail, sheet=linked, width=width, rows=rows, merges=merges,
         edits=[{"row": e.row, "col": e.col, "field": e.field, "kind": e.kind, "old": e.old, "new": e.new,
                 "activity_id": e.activity_id, "name": names_of.get(e.activity_id, ""), "note": e.note}
                for e in p.edits.edits],
@@ -298,9 +377,9 @@ def original_preview(session: Session, view: ScheduleView, origin: Origin, opt: 
 
 
 def original_file(session: Session, view: ScheduleView, origin: Origin, opt: OriginalOptions,
-                  token: str | None = None) -> tuple[bytes, str]:
+                  token: str | None = None, draft: bool = False) -> tuple[bytes, str]:
     """(사본, 파일 이름) — 미리보기와 같은 _prepared. token 이 미리보기의 것과 다르면 409 export_stale."""
-    p = _prepared(session, view, origin, opt)
+    p = _prepared(session, view, origin, opt, draft)
     if token is not None and token != p.token:
         raise ApiError(409, "export_stale", service.STALE)
     return p.copy, p.file_name

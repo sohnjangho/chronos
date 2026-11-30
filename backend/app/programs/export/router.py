@@ -140,13 +140,13 @@ def _draft_linked(session: Session, row) -> tuple[ScheduleView, Origin]:
 @draft_router.post("/original/preview")
 def draft_original_preview(draft_id: int, body: OriginalIn, session: SessionDep, user: EditorDep) -> OriginalPreviewOut:
     view, origin = _draft_linked(session, drafts.find(session, draft_id, user))
-    return original.original_preview(session, view, origin, body.options, body.sheet)
+    return original.original_preview(session, view, origin, body.options, body.sheet, draft=True)
 
 
 @draft_router.post("/original/file")
 def draft_original_file(draft_id: int, body: OriginalIn, request: Request, session: SessionDep,
                         user: EditorDep) -> Response:
     view, origin = _draft_linked(session, drafts.find(session, draft_id, user))
-    data, name = original.original_file(session, view, origin, body.options, token=body.token)
+    data, name = original.original_file(session, view, origin, body.options, token=body.token, draft=True)
     service.log_export(user, None, "draft", "original", f"{DRAFT_PREFIX}/original/file", request.state.device_id)
     return service.xlsx_response(data, name, original.media_type(origin))

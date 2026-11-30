@@ -29,7 +29,7 @@ from app.store.drafts import newer_draft_id
 from app.store.schedules import NotFound, from_json, get_record, load
 from app.store.tables import ScheduleDraft, User
 
-STALE = "그 사이 일정이 바뀌었습니다 — 미리보기를 다시 불러옵니다."
+STALE = "미리보기와 내용이 달라졌습니다 — 다시 불러옵니다."
 UNKNOWN_SHEETS = "모르는 시트 이름입니다: {}"
 NO_SHEETS = "넣을 시트를 하나 이상 고르세요."
 NO_OTHER = "견줄 안을 고르세요."
@@ -119,18 +119,25 @@ def options(session: Session, *, schedule_id: int | None = None, draft: Schedule
         check_schedule(session, schedule_id)
         record = get_record(session, schedule_id)
         schedule, _, _ = load(session, schedule_id)
-        name, version, count, saved = record.name, record.current_version, len(schedule.activities), False
+        name, version, count, off = record.name, record.current_version, len(schedule.activities), None
         origin, reason = original.origin_of(session, schedule_id=schedule_id)
     else:
-        saved = drafts.status_of(session, draft) == "saved"
-        count = len(from_json(draft.schedule_json).activities) if saved else len(drafts.draft_view(session, draft).activities)
+        off = drafts.SAVED_MESSAGE if drafts.status_of(session, draft) == "saved" else None
+        count = len(from_json(draft.schedule_json).activities)
+        if off is None:
+            try:
+                count = len(drafts.draft_view(session, draft).activities)
+            except ApiError as e:  # 넣을 수 없는 고침(422) — 창은 열리고 형식마다 꺼짐 + 까닭
+                if e.status_code != 422:
+                    raise
+                off = original.DRAFT_BROKEN
         name, version = drafts._title(session, draft), None
         origin, reason = original.origin_of(session, draft=draft)
-    if saved:  # 저장된 초안은 모두 꺼진다(원본을 볼 것도 없다)
-        state, row = original.FormatState(on=False, reason=drafts.SAVED_MESSAGE), None
+    if off is not None:  # 저장된·계산할 수 없는 초안은 모두 꺼진다(원본을 볼 것도 없다)
+        state, row = original.FormatState(on=False, reason=off), None
     else:
         state, row = original.original_state(session, origin, reason)
-    targets = original.targets(state, draft_route=draft is not None, saved=saved)
+    targets = original.targets(state, draft_route=draft is not None, off=off)
     source = {"file_name": row.name, "sheet": origin.sheet} if state.on and row is not None and origin is not None else None
     return OptionsOut(schedule_id=schedule_id if draft is None else None, draft_id=None if draft is None else draft.id,
                       name=name, version=version, activities=count, targets=targets, source=source)
