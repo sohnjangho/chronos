@@ -2,9 +2,11 @@
 import { vi } from 'vitest';
 import { useCurrentSchedule } from '../../os/currentSchedule';
 import { useWindows } from '../../os/windowStore';
-import type { Format, Target } from '../../shared/export/open';
+import type { ExportOpen, Format, Target } from '../../shared/export/open';
+import { makeView } from '../../shared/schedule/testKit';
 import { json, signInAsDemo, stubFetch } from '../../test-helpers';
 import type { FormatState, OptionsOut } from './exportApi';
+import { initial, type Options, type State } from './exportState';
 
 // 서버(app/programs/export/original.py)의 까닭 글 — 화면은 받은 글을 그대로 보인다.
 export const WHY = {
@@ -63,6 +65,9 @@ const side = (ref: string, label: string, version: number) => ({
 export const SIDES = [side('current', '지금 일정', 5), side('plan', 'Plan', 1)];
 export const VERSIONS = [5, 4, 3].map((n) => ({ n, note: `버전 ${n}`, by_kind: 'user', by_name: '김하늘', is_plan: n === 1, created_at: '2027-07-01T09:00:00' }));
 
+/** 일정 3 의 보기 자료(가상 「5층 사무동 신축」 줄을 빌려 이름·버전·완료일만 바꿈). */
+export const SCHEDULE_VIEW = makeView({ id: 3, name: '○○ 근린생활시설 신축공사', version: 5, finish: '2027-11-26' });
+
 type Routes = Parameters<typeof stubFetch>[0];
 export let fetchMock: ReturnType<typeof stubFetch>;
 export let titleSpy: ReturnType<typeof vi.fn>;
@@ -77,9 +82,9 @@ export function setup(original: FormatState = NOT_IMPORTED, extra: Routes = {}) 
     '/api/schedules/3/reports': () => json(200, { items: REPORTS }),
     '/api/schedules/3/compare/summary': () => json(200, { sides: SIDES }),
     '/api/schedules/3/versions': () => json(200, VERSIONS),
-    // 「직접 고르기」 기간의 처음 값: 일정의 시작(가장 이른 작업 시작)·완료일 — 쓰는 칸만
-    '/api/schedules/3': () =>
-      json(200, { id: 3, finish: '2027-11-26', activities: [{ id: 'A2', es: '2027-03-09', actual_start: null }, { id: 'A1', es: '2027-03-04', actual_start: '2027-03-02' }] }),
+    // 일정 보기 자료(PDF 쪽이 그린다) — 「직접 고르기」 기간의 처음 값은 가장 이른 작업 시작(실적 2027-03-02)·완료일 2027-11-26
+    '/api/schedules/3': () => json(200, SCHEDULE_VIEW),
+    '/api/drafts/7/export/view': () => json(200, { ...SCHEDULE_VIEW, id: 0, version: 0, name: '초안 #7' }),
     ...extra,
   });
   titleSpy = vi.fn();
@@ -117,3 +122,9 @@ export function ganttBook({ token = 'tok-1', notes = [] as string[], total, body
 /** 미리보기 요청 본문(JSON). n 번째(0부터) 미리보기 요청. */
 export const previewBodies = (path = '/api/schedules/3/export/book/preview') =>
   fetchMock.mock.calls.filter(([u, i]) => u === path && i?.method === 'POST').map(([, i]) => JSON.parse(String(i!.body)) as Record<string, unknown> & { options: Record<string, unknown> });
+
+/** 간트(또는 초안) · 인쇄용 PDF 의 ③ 상태 — 옵션·여는 인자만 바꿔서. */
+export function pdfState(o: Partial<Options> = {}, open: ExportOpen = {}, draft = false): State {
+  const s = initial({ target: draft ? 'draft' : 'gantt', format: 'pdf', ...(draft ? { draft: 7 } : { scheduleId: 3 }), ...open }, capsOf({ original: NOT_IMPORTED, draft }));
+  return { ...s, options: { ...s.options, ...o } };
+}

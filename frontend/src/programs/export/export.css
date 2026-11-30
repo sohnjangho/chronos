@@ -250,6 +250,91 @@
 .xp-bk-more { padding: 0; border: 0; background: none; color: var(--accent-text); font-size: var(--fs-12); cursor: pointer; }
 .xp-alert-line { flex: none; margin: 0; padding: 6px 16px; border-top: 1px solid var(--border); background: var(--tone-warning-bg); color: var(--warning-text); font-size: var(--fs-12); overflow-wrap: anywhere; }
 
+/* ③ 인쇄용 PDF 미리보기(시안 2): 왼쪽 쪽 그림 줄 · 가운데 지금 쪽(이 상자 안에서만 스크롤 — 100% 일 때) · 쪽 넘기기·확대 */
+.xp-pdf { flex: 1; min-height: 0; display: flex; }
+.xp-thumbs { flex: none; box-sizing: border-box; width: 168px; overflow-x: hidden; overflow-y: auto; padding: 10px 8px; border-right: 1px solid var(--border); background: var(--bg-panel); }
+.xp-thumb {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 6px 0 0;
+  border: 0;
+  border-radius: var(--radius-3);
+  background: none;
+  color: var(--fg-muted);
+  font-size: var(--fs-12);
+  cursor: pointer;
+}
+.xp-thumb.is-now { background: var(--tone-info-bg); color: var(--tone-info-fg); font-weight: 700; }
+.xp-thumb-box { flex: none; overflow: hidden; border: 1px solid var(--border-strong); background: var(--bg-panel); }
+.xp-thumb-page { display: block; pointer-events: none; }
+.xp-pv-col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.xp-pv-stage { box-sizing: border-box; flex: 1 1 0; min-height: 0; display: flex; overflow: auto; padding: 16px; }
+.xp-pv-main { flex: none; margin: auto; border: 1px solid var(--border-strong); box-shadow: var(--menu-shadow); }
+.xp-scaled { overflow: hidden; }
+.xp-pv-nav { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 16px; padding: 6px 12px 10px; }
+.xp-pv-pager { display: inline-flex; align-items: center; gap: 8px; }
+.xp-pv-pager .ui-btn { padding: 4px 10px; font-size: var(--fs-12); white-space: nowrap; }
+.xp-pv-count { min-width: 64px; text-align: center; white-space: nowrap; }
+.xp-pv-hint { margin-left: 16px; color: var(--fg-muted); font-weight: 400; }
+
+/* 쪽(종이): 크기는 쪽 틀이 px 로 준다. 글 크기는 종이 위의 크기라 기기 토큰(휴대폰 글꼴)을 따르지 않는다. 흑백은 회색조로. */
+.xp-page {
+  box-sizing: border-box;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg-panel);
+  color: var(--fg);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  line-height: 16px;
+  word-break: keep-all;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+.xp-page.is-mono { filter: grayscale(1); }
+.xp-page-head { box-sizing: border-box; flex: none; display: flex; flex-direction: column; justify-content: center; gap: 2px; overflow: hidden; padding-bottom: 4px; border-bottom: 1px solid var(--border-strong); }
+.xp-page-h1,
+.xp-page-h2 { display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; }
+.xp-page-h1 b { min-width: 0; overflow: hidden; font-size: 16px; line-height: 22px; text-overflow: ellipsis; }
+.xp-page-no { flex: none; font-size: 12px; font-weight: 700; }
+.xp-page-sub { min-width: 0; overflow: hidden; color: var(--fg-muted); text-overflow: ellipsis; }
+.xp-page-draft { flex: none; padding: 0 8px; border-radius: 999px; background: var(--tone-warning-bg); color: var(--warning-text); font-weight: 700; }
+.xp-page-body { flex: none; overflow: hidden; }
+.xp-page-foot { box-sizing: border-box; flex: none; display: flex; align-items: center; justify-content: flex-end; border-top: 1px solid var(--border); color: var(--fg-muted); font-size: 10px; }
+.xp-page-water {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--warning);
+  font-size: 120px;
+  font-weight: 700;
+  opacity: 0.08;
+  white-space: nowrap;
+  transform: rotate(-18deg);
+  pointer-events: none;
+}
+.xp-legend { flex: none; }
+.xp-legend text { font-size: 10px; }
+
+/* 인쇄용 판(print.ts): 화면에서는 숨기고, 인쇄 때는 판만 — 쪽마다 정확히 한 장(@page 크기 = 쪽 크기, 여백 0). */
+#xp-print { display: none; }
+@media print {
+  html,
+  body { width: auto !important; height: auto !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; overflow: visible !important; background: none !important; }
+  body > :not(#xp-print) { display: none !important; }
+  #xp-print { display: block; }
+  #xp-print .xp-page { break-after: page; break-inside: avoid; }
+  #xp-print .xp-page:last-child { break-after: auto; }
+}
+
 /* ── 아래 줄(스크롤 상자 밖) ── */
 .xp-foot { flex: none; display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px 16px; border-top: 1px solid var(--border); background: var(--bg-panel); }
 .xp-foot-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-muted); }
@@ -275,4 +360,6 @@
   .xp-bk-box { margin: 6px 8px 0; }
   .xp-bk-strip { padding: 0 8px; }
   .xp-bk-notes { margin: 4px 8px; max-height: 48px; }
+  .xp-thumbs { display: none; }
+  .xp-pv-stage { padding: 8px; }
 }

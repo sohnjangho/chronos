@@ -4,11 +4,14 @@ import type { ProgramProps } from '../../os/registry';
 import { useWindows } from '../../os/windowStore';
 import { ApiError } from '../../shared/api';
 import { readExportParams, type ExportOpen } from '../../shared/export/open';
+import type { ScheduleView } from '../../shared/schedule/scheduleApi';
 import Button from '../../shared/ui/Button';
 import { BookSummary, useBook, useDownload } from './BookPreview';
 import { base, bookBody, getOptions, spanOf, type OptionsOut, type Source } from './exportApi';
 import { FORMAT_NAME, initial, isOn, picksOf, picksReady, reduce, type Action, type Picks, type State } from './exportState';
-import StepOptions from './StepOptions';
+import { useGanttSet, useGanttView } from './pdf/GanttPages';
+import { PdfPreview } from './pdf/PdfPreview';
+import StepOptions, { TREE } from './StepOptions';
 import StepPreview, { PreviewBar } from './StepPreview';
 import StepTargets from './StepTargets';
 import './export.css';
@@ -90,6 +93,12 @@ function Footer({ s, caps, label, ready, xlsx, onStep, onClose }: { s: State; ca
   );
 }
 
+/** ③ 간트·초안의 인쇄용 PDF: 쪽 묶음을 만들어 미리보기(아래 줄 포함)에 넘긴다. */
+function GanttPdf({ view, s, src, label, onBack }: { view: ScheduleView; s: State; src: Source; label: string; onBack(): void }) {
+  const set = useGanttSet(view, s);
+  return <PdfPreview set={set} state={s} src={src} label={label} onBack={onBack} />;
+}
+
 function Wizard({ caps, open, src, windowId }: { caps: OptionsOut; open: ExportOpen; src: Source; windowId: string }) {
   const scheduleId = src.kind === 'schedule' ? src.id : null;
   const [s, setS] = useState(() => initial(open, caps));
@@ -110,23 +119,32 @@ function Wizard({ caps, open, src, windowId }: { caps: OptionsOut; open: ExportO
     if (book.book && book.target) act({ type: 'sheetNames', target: book.target, names: book.book.all_sheets });
   }, [book.book]); // 새 책이 올 때만
   const xlsx = s.format === 'xlsx' ? { summary: book.book ? <BookSummary book={book.book} /> : '미리보기 불러오는 중…', can: dl.can, run: () => void dl.run() } : null;
+  // 인쇄용 PDF(간트·초안): ③ 에서 일정(초안) 보기 자료를 읽어 쪽을 그린다 — 읽는 동안·못 읽으면 그 글
+  const pdf = useGanttView(src, s.step === 3 && s.format === 'pdf' && TREE.includes(s.target) && ready);
+  const pdfNote = s.step === 3 && s.format === 'pdf' && TREE.includes(s.target) ? (pdf.error ?? '미리보기 불러오는 중…') : undefined;
   return (
     <div className="xp-root">
       <Steps step={s.step} ready={ready} onStep={onStep} />
       {s.step === 3 && <PreviewBar caps={caps} state={s} label={label} onFormat={(format) => act({ type: 'format', format })} onStep={onStep} set={set} onRange={onRange} />}
-      <div className={`xp-body xp-body-${s.step}`}>
-        {s.step === 1 && (
-          <StepTargets caps={caps} state={s} open={open} scheduleId={scheduleId} picks={picks} onPicks={onPicks} onTarget={(target) => act({ type: 'target', target })} onFormat={(format) => act({ type: 'format', format })} />
-        )}
-        {s.step === 2 && <StepOptions state={s} label={label} set={set} onRange={onRange} />}
-        {s.step === 3 && <StepPreview state={s} label={label} book={book} />}
-      </div>
-      {s.step === 3 && dl.message && (
-        <p className="xp-alert-line" role="alert">
-          {dl.message}
-        </p>
+      {pdf.view && pdfNote ? (
+        <GanttPdf view={pdf.view} s={s} src={src} label={label} onBack={() => onStep(2)} />
+      ) : (
+        <>
+          <div className={`xp-body xp-body-${s.step}`}>
+            {s.step === 1 && (
+              <StepTargets caps={caps} state={s} open={open} scheduleId={scheduleId} picks={picks} onPicks={onPicks} onTarget={(target) => act({ type: 'target', target })} onFormat={(format) => act({ type: 'format', format })} />
+            )}
+            {s.step === 2 && <StepOptions state={s} label={label} set={set} onRange={onRange} />}
+            {s.step === 3 && <StepPreview state={s} label={label} book={book} note={pdfNote} />}
+          </div>
+          {s.step === 3 && dl.message && (
+            <p className="xp-alert-line" role="alert">
+              {dl.message}
+            </p>
+          )}
+          <Footer s={s} caps={caps} label={label} ready={ready} xlsx={xlsx} onStep={onStep} onClose={() => useWindows.getState().close(windowId)} />
+        </>
       )}
-      <Footer s={s} caps={caps} label={label} ready={ready} xlsx={xlsx} onStep={onStep} onClose={() => useWindows.getState().close(windowId)} />
     </div>
   );
 }

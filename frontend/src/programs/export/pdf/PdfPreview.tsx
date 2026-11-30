@@ -1,0 +1,178 @@
+// ③ 인쇄용 PDF 미리보기(시안 2): 왼쪽 쪽 그림 줄(보이는 것 + 앞뒤 2개만 그린다) · 가운데 지금 쪽(쪽 맞춤 · 폭 맞춤 · 100%) · 쪽 넘기기 ·
+// 아래 줄 「대상 {이름} · A3 가로 {N}쪽」 + 안내 + [인쇄]. 미리보기에 보이는 쪽 = 인쇄되는 쪽: [인쇄]는 미리보기가 그리는 바로 그 set.render(1…N) 을
+// 인쇄용 판(print.printPages)에 넘긴다. 쪽을 만들 수 없으면(200쪽 넘음·그릴 수 없음) 쪽을 그리지 않고 까닭 글을 보이며 [인쇄]를 끈다.
+import { Fragment, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import Button from '../../../shared/ui/Button';
+import { postPrinted, type Source } from '../exportApi';
+import type { State } from '../exportState';
+import { STOP_TEXT, type Cannot, type PageBox } from './paginate';
+import { printPages } from './print';
+
+/** 대상마다 만드는 쪽 묶음(Task 14 도). render(n) 은 1쪽부터. tooMany·cannot 이면 쪽이 없다(total 0). */
+export interface PageSet { total: number; box: PageBox; render(n: number): ReactNode; tooMany?: number; cannot?: Cannot }
+
+export const PRINT_HINT = '[인쇄] → 브라우저 인쇄 창 → 「PDF로 저장」';
+const THUMB_W = 132;
+const THUMB_LABEL = 30; // 쪽 그림 아래 「n쪽」 자리
+const AROUND = 2; // 보이는 쪽 그림의 앞뒤로 더 그리는 수
+const GUTTER = 32;
+
+type Zoom = 'page' | 'width' | 'full';
+const ZOOMS: [Zoom, string][] = [
+  ['page', '쪽 맞춤'],
+  ['width', '폭 맞춤'],
+  ['full', '100%'],
+];
+
+/** 쪽을 만들 수 없는 까닭 글(없으면 null). */
+export function stopText(set: PageSet): string | null {
+  if (set.tooMany !== undefined) return `${set.tooMany}쪽이 됩니다 — ${STOP_TEXT.tooMany}`;
+  return set.cannot ? STOP_TEXT[set.cannot] : null;
+}
+
+function useSize(ref: RefObject<HTMLElement | null>) {
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const read = () => setSize((p) => (p.w === el.clientWidth && p.h === el.clientHeight ? p : { w: el.clientWidth, h: el.clientHeight }));
+    read();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref]);
+  return size;
+}
+
+/** 쪽을 k 배로 보인다(바깥 상자가 줄어든 크기를 차지한다). */
+function Scaled({ box, k, children }: { box: PageBox; k: number; children: ReactNode }) {
+  return (
+    <div className="xp-scaled" style={{ width: box.w * k, height: box.h * k }}>
+      <div style={{ width: box.w, height: box.h, transform: `scale(${k})`, transformOrigin: '0 0' }}>{children}</div>
+    </div>
+  );
+}
+
+/** 왼쪽 쪽 그림 줄: 자리는 모두(스크롤 길이), 그림은 보이는 것 + 앞뒤 AROUND 개만. */
+function Thumbs({ set, cur, onPick }: { set: PageSet; cur: number; onPick(n: number): void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const size = useSize(ref);
+  const [top, setTop] = useState(0);
+  const k = THUMB_W / set.box.w;
+  const slot = set.box.h * k + THUMB_LABEL;
+  const first = Math.max(0, Math.floor(top / slot) - AROUND);
+  const last = Math.min(set.total - 1, Math.floor((top + size.h) / slot) + AROUND);
+  useLayoutEffect(() => {
+    const el = ref.current; // 지금 쪽의 그림이 보이게
+    if (!el) return;
+    const y = (cur - 1) * slot;
+    if (y < el.scrollTop || y + slot > el.scrollTop + el.clientHeight) el.scrollTop = y;
+  }, [cur, slot]);
+  return (
+    <div className="xp-thumbs" ref={ref} onScroll={(e) => setTop(e.currentTarget.scrollTop)} role="group" aria-label="쪽 그림">
+      {Array.from({ length: set.total }, (_, i) => (
+        <button key={i} type="button" className={`xp-thumb${i + 1 === cur ? ' is-now' : ''}`} style={{ height: slot }} aria-label={`${i + 1}쪽`} aria-current={i + 1 === cur ? 'page' : undefined} onClick={() => onPick(i + 1)}>
+          <span className="xp-thumb-box" style={{ width: THUMB_W, height: set.box.h * k }}>
+            {i >= first && i <= last && (
+              <span className="xp-thumb-page" aria-hidden="true">
+                <Scaled box={set.box} k={k}>
+                  {set.render(i + 1)}
+                </Scaled>
+              </span>
+            )}
+          </span>
+          <span className="xp-thumb-n">{`${i + 1}쪽`}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** 가운데 지금 쪽(쪽 맞춤 · 폭 맞춤 · 100%) — 이 상자 안에서만 스크롤한다. */
+function Stage({ set, n, zoom }: { set: PageSet; n: number; zoom: Zoom }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const { w, h } = useSize(ref);
+  const fitW = (w - GUTTER) / set.box.w;
+  const k = zoom === 'full' || w === 0 ? 1 : Math.max(0.05, zoom === 'width' ? fitW : Math.min(fitW, (h - GUTTER) / set.box.h));
+  return (
+    <div className="xp-pv-stage" ref={ref}>
+      <div className="xp-pv-main" aria-label={`${n}쪽 미리보기`}>
+        <Scaled box={set.box} k={k}>
+          {set.render(n)}
+        </Scaled>
+      </div>
+    </div>
+  );
+}
+
+function Nav({ n, total, zoom, onPage, onZoom }: { n: number; total: number; zoom: Zoom; onPage(n: number): void; onZoom(z: Zoom): void }) {
+  return (
+    <div className="xp-pv-nav">
+      <span className="xp-pv-pager" role="group" aria-label="쪽 넘기기">
+        <Button disabled={n <= 1} onClick={() => onPage(n - 1)}>
+          ‹ 이전 쪽
+        </Button>
+        <b className="xp-pv-count">{`${n} / ${total}쪽`}</b>
+        <Button disabled={n >= total} onClick={() => onPage(n + 1)}>
+          다음 쪽 ›
+        </Button>
+      </span>
+      <span className="xp-seg" role="group" aria-label="확대">
+        {ZOOMS.map(([z, name]) => (
+          <button key={z} type="button" aria-pressed={z === zoom} onClick={() => onZoom(z)}>
+            {name}
+          </button>
+        ))}
+      </span>
+    </div>
+  );
+}
+
+/** 미리보기(스크롤 상자) + 아래 줄(스크롤 상자 밖 — 창 최소 크기에서도 [인쇄]가 보인다). */
+export function PdfPreview({ set, state, src, label, onBack }: { set: PageSet; state: State; src: Source; label: string; onBack(): void }) {
+  const [cur, setCur] = useState(1);
+  const [zoom, setZoom] = useState<Zoom>('page');
+  const n = Math.min(Math.max(1, cur), Math.max(1, set.total));
+  const stop = stopText(set);
+  const can = !stop && set.total > 0;
+  const o = state.options;
+  const onPrint = () => {
+    void postPrinted(src, state.target).catch(() => undefined); // 기록을 남기지 못해도 인쇄는 한다
+    void printPages(
+      Array.from({ length: set.total }, (_, i) => <Fragment key={i}>{set.render(i + 1)}</Fragment>),
+      set.box,
+    );
+  };
+  return (
+    <>
+      <div className="xp-body xp-body-3">
+        {stop || !can ? (
+          <div className="xp-pv-empty" role="status" aria-label="미리보기">
+            <b>쪽을 만들 수 없습니다</b>
+            <span>{stop ?? '그릴 쪽이 없습니다'}</span>
+          </div>
+        ) : (
+          <div className="xp-pdf">
+            <Thumbs set={set} cur={n} onPick={setCur} />
+            <div className="xp-pv-col">
+              <Stage set={set} n={n} zoom={zoom} />
+              <Nav n={n} total={set.total} zoom={zoom} onPage={setCur} onZoom={setZoom} />
+            </div>
+          </div>
+        )}
+      </div>
+      <footer className="xp-foot" role="group" aria-label="내보내기 단추">
+        <span className="xp-foot-note">
+          <b>{`대상 ${label} · ${o.paper} ${o.landscape ? '가로' : '세로'} ${can ? `${set.total}쪽` : '— 쪽 없음'}`}</b>
+          <span className="xp-pv-hint">{PRINT_HINT}</span>
+        </span>
+        <span className="xp-gap" />
+        <Button onClick={onBack}>← 이전</Button>
+        <Button variant="primary" disabled={!can} title={can ? undefined : (stop ?? undefined)} onClick={onPrint}>
+          인쇄…
+        </Button>
+      </footer>
+    </>
+  );
+}

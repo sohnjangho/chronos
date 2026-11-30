@@ -206,3 +206,22 @@ test('phone fonts: month numbers are measured with the real token size and never
   expect(ends.slice(0, -1).every((end, i) => end <= x[i + 1])).toBe(true);
   expect(cells.filter((c) => c.getAttribute('textLength')).map((c) => c.textContent)).toEqual(['10', '11', '12']);
 });
+
+// 내보내기 Task 12: 인쇄 쪽은 날 폭이 아주 작을 수 있다 — sparse 면 주 눈금을 이름 붙인 주에만, 아주 좁은 달은 줄을 긋지 않는다(겹치지 않게).
+test('sparse header draws week ticks only at labelled weeks and skips lines of very narrow months', () => {
+  const scale = makeScale('2027-01-04', '2029-12-30', (3 * 365) * 0.1, 0); // 하루 0.1px · 한 주 0.7px · 한 달 약 3px
+  const dense = render(<Header scale={scale} />).container;
+  const ticks = dense.querySelectorAll('.gantt-head-tick').length;
+  const sparse = render(<Header scale={scale} sparse />).container;
+  const weekTexts = sparse.querySelectorAll('.gantt-week').length;
+  expect(sparse.querySelectorAll('.gantt-head-tick').length).toBe(weekTexts);
+  expect(weekTexts).toBeLessThan(ticks);
+  const xs = [...sparse.querySelectorAll('.gantt-week')].map((t) => Number(t.getAttribute('x')));
+  expect(xs.every((x, i) => i === 0 || x - xs[i - 1] >= 36)).toBe(true);
+  const monthLines = [...sparse.querySelectorAll('line.gantt-head-line')].filter((l) => l.getAttribute('y2') === '42' && l.getAttribute('x1') === l.getAttribute('x2'));
+  expect(monthLines.length).toBe(0);
+  // 넓은 달(하루 12px)은 sparse 여도 그대로
+  const wide = render(<Header scale={makeScale('2027-03-01', '2027-05-31', 92 * 12, 0)} sparse />).container;
+  expect(wide.querySelectorAll('.gantt-head-tick').length).toBe(wide.querySelectorAll('.gantt-week').length);
+  expect(wide.querySelectorAll('.gantt-month').length).toBe(3);
+});

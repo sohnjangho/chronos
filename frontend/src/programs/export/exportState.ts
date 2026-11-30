@@ -10,10 +10,10 @@ export interface Options {
   append: boolean; changedOnly: boolean;                                                                      // 원본 양식
 }
 
-/** A3 · 가로 · 여백 10mm · 주 단위 · 덧붙임 켬 · 나머지 꺼짐/없음. */
+/** A3 · 가로 · 여백 10mm · 쪽마다 머리·꼬리(시안 2) · 주 단위 · 덧붙임 켬 · 나머지 꺼짐/없음. */
 export const DEFAULT_OPTIONS: Options = {
   sheets: null, barUnit: 'week', usePlan: false, fileName: null,
-  paper: 'A3', landscape: true, marginMm: 10, mono: false, headFoot: false,
+  paper: 'A3', landscape: true, marginMm: 10, mono: false, headFoot: true,
   range: null, fitWidth: false, expandAll: false, leftColumns: [],
   cpmMode: 'fit',
   append: true, changedOnly: false,

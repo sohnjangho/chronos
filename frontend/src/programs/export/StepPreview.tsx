@@ -1,5 +1,5 @@
 // ③ 미리보기·내보내기. 위 줄(PreviewBar): 고른 것 한 줄 + 형식 바꾸기(대상은 그대로) + 자주 바꾸는 옵션 + [①·② 바꾸기].
-// 가운데(StepPreview): 형식에 따라 엑셀 표(BookPreview) · PDF 쪽 · 원본 양식 미리보기 — PDF·원본 양식·Word 는 아직 「미리보기 준비 중」.
+// 가운데(StepPreview): 형식에 따라 엑셀 표(BookPreview) · 원본 양식 미리보기 — 간트·초안의 PDF 쪽은 Export 가 pdf/PdfPreview 로 놓는다(그 밖은 아직 「미리보기 준비 중」).
 import type { ReactNode } from 'react';
 import type { Format } from '../../shared/export/open';
 import { FORMATS } from '../../shared/export/open';
@@ -19,7 +19,7 @@ const K = ({ k, children }: { k: string; children: ReactNode }) => (
   </span>
 );
 
-/** 자주 바꾸는 옵션(설계 3절 보완 2): 용지·방향·기간 범위(PDF) · 칸 단위·시트 고르기(엑셀). ② 에는 전체가 그대로 있다. */
+/** 자주 바꾸는 옵션(설계 3절 보완 2): 용지·방향·기간 범위·칸 단위(PDF) · 칸 단위·시트 고르기(엑셀). ② 에는 전체가 그대로 있다. 칸 단위는 엑셀·PDF 가 같은 값(barUnit)이다. */
 function Quick({ state, set, onRange }: { state: State; set: Patch; onRange(): void }) {
   const { format, target, options: o } = state;
   return (
@@ -35,6 +35,11 @@ function Quick({ state, set, onRange }: { state: State; set: Patch; onRange(): v
           {RANGED.includes(target) && (
             <K k="기간">
               <Range o={o} set={set} onRange={onRange} />
+            </K>
+          )}
+          {TREE.includes(target) && (
+            <K k="칸 단위">
+              <BarUnit o={o} set={set} />
             </K>
           )}
         </>
@@ -109,8 +114,15 @@ export function PreviewBar({ caps, state, label, onFormat, onStep, set, onRange 
   );
 }
 
-export default function StepPreview({ state, label, book }: { state: State; label: string; book: BookState }) {
+/** note: 형식의 미리보기가 아직 놓이지 않은 까닭(읽는 중 · 못 읽음) — 있으면 「준비 중」 대신 그 글. */
+export default function StepPreview({ state, label, book, note }: { state: State; label: string; book: BookState; note?: string }) {
   if (state.format === 'xlsx') return <BookPreview state={book} />;
+  if (note)
+    return (
+      <div className="xp-pv-empty" role="status" aria-label="미리보기">
+        <b>{note}</b>
+      </div>
+    );
   return (
     <div className="xp-pv-empty" role="status" aria-label="미리보기">
       <b>미리보기 준비 중</b>

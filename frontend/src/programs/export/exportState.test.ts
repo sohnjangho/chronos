@@ -46,9 +46,10 @@ describe('initial', () => {
   });
 
   it('옵션은 기본값에서 시작하고 연 곳의 보이는 칸을 왼쪽 칸으로 받는다', () => {
+    // Task 12: 쪽마다 머리·꼬리는 시안 2 의 ② 처럼 켜짐이 기본(Task 9 는 꺼짐)
     expect(DEFAULT_OPTIONS).toEqual({
       sheets: null, barUnit: 'week', usePlan: false, fileName: null,
-      paper: 'A3', landscape: true, marginMm: 10, mono: false, headFoot: false,
+      paper: 'A3', landscape: true, marginMm: 10, mono: false, headFoot: true,
       range: null, fitWidth: false, expandAll: false, leftColumns: [], cpmMode: 'fit',
       append: true, changedOnly: false,
     });

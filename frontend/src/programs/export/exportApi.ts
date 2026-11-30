@@ -1,7 +1,7 @@
 // 내보내기 API — 서버(app/programs/export/schemas.py) 모양 그대로. 일정의 길과 초안의 길은 앞 주소만 다르다.
 import { api } from '../../shared/api';
 import { reviewApi } from '../../shared/draftReview';
-import { getSchedule } from '../../shared/schedule/scheduleApi';
+import { getSchedule, type ScheduleView } from '../../shared/schedule/scheduleApi';
 import type { Format, Target } from '../../shared/export/open';
 import { picksOf, type Picks, type State } from './exportState';
 
@@ -56,3 +56,12 @@ export function bookBody(s: State, picks: Picks = picksOf(s.open)): object {
 }
 
 export const previewBook = (src: Source, body: object): Promise<BookPreview> => api<BookPreview>(`${base(src)}/book/preview`, { method: 'POST', body: JSON.stringify(body) });
+
+// ---- 인쇄용 PDF(설계 5절): 쪽은 화면이 그린다 — 서버는 초안의 보기 자료와 인쇄 기록만 ----
+
+/** 초안의 일정 보기 자료(검토 계산 그대로 — id 0 · 버전 0). */
+export const getDraftView = (id: number): Promise<ScheduleView> => api<ScheduleView>(`/api/drafts/${id}/export/view`);
+
+/** [인쇄]를 눌렀다는 기록(접속 기록 한 줄). 초안 길은 target 을 보지 않는다. */
+export const postPrinted = (src: Source, target: Target): Promise<void> =>
+  api<void>(`${base(src)}/printed`, { method: 'POST', body: JSON.stringify({ target, format: 'pdf' }) });

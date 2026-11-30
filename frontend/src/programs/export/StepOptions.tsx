@@ -145,6 +145,11 @@ function PdfOptions({ target, o, set, onRange }: { target: Target; o: Options; s
           <Range o={o} set={set} onRange={onRange} />
         </Row>
       )}
+      {TREE.includes(target) && (
+        <Row k="간트 칸 단위">
+          <BarUnit o={o} set={set} />
+        </Row>
+      )}
       {target === 'cpm' && (
         <Row k="쪽 나누기">
           <Seg label="쪽 나누기" value={o.cpmMode} choices={[['fit', '한 장에 맞춤'], ['tile', '여러 장으로 나눔']]} onPick={(cpmMode) => set({ cpmMode })} />

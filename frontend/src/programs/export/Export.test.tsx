@@ -60,7 +60,8 @@ describe('지시서 시험', () => {
     setup(IMPORTED);
     await renderExport({ id: '3', target: 'gantt', format: 'pdf', from: '간트' });
     expect(chip(3)).toHaveAttribute('aria-current', 'step');
-    expect(screen.getByRole('status', { name: '미리보기' })).toHaveTextContent('미리보기 준비 중');
+    // Task 12: 간트 · PDF 는 「준비 중」 대신 쪽 미리보기가 놓인다
+    expect(await screen.findByRole('group', { name: '쪽 넘기기' })).toBeInTheDocument();
     await userEvent.click(chip(1));
     expect(screen.getByRole('heading', { name: /무엇을 내보낼까요/ })).toBeInTheDocument();
     expect(within(targets()).getByRole('button', { name: /간트/ })).toHaveTextContent('간트에서 엶');

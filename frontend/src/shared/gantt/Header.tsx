@@ -122,8 +122,14 @@ function monthLabels(scale: Scale, fs: { small: number; month: number }) {
   });
 }
 
-/** 날짜 머리(SVG): 달 · 주(월요일, 좁으면 건너뛴다) · 세로선 이름표. 차트와 같은 폭이다. */
-export default function Header({ scale, marks = [] }: { scale: Scale; marks?: HeaderMark[] }) {
+/** 아주 좁은 달(px)은 sparse 일 때 줄을 긋지 않는다. */
+const MIN_MONTH_LINE = 4;
+
+/**
+ * 날짜 머리(SVG): 달 · 주(월요일, 좁으면 건너뛴다) · 세로선 이름표. 차트와 같은 폭이다.
+ * sparse(인쇄 쪽 — 날 폭이 아주 작을 수 있다): 주 눈금은 이름을 붙인 주에만, MIN_MONTH_LINE 보다 좁은 달은 줄 없이.
+ */
+export default function Header({ scale, marks = [], sparse = false }: { scale: Scale; marks?: HeaderMark[]; sparse?: boolean }) {
   const w = width(scale);
   const step = Math.max(1, Math.ceil(36 / (7 * scale.pxPerDay)));
   const svgRef = useRef<SVGSVGElement>(null);
@@ -135,7 +141,7 @@ export default function Header({ scale, marks = [] }: { scale: Scale; marks?: He
         <rect className="gantt-head-bg" width={w} height={HEADER_H} />
         {monthLabels(scale, fs).map((m, i) => (
           <g key={`m${i}`}>
-            <line className="gantt-head-line" x1={m.x} x2={m.x} y1={0} y2={42} />
+            {(!sparse || m.w >= MIN_MONTH_LINE) && <line className="gantt-head-line" x1={m.x} x2={m.x} y1={0} y2={42} />}
             <text
               className={`gantt-month${m.tight ? ' is-tight' : ''}`}
               x={m.x + (m.tight ? 2 : 6)}
@@ -149,7 +155,7 @@ export default function Header({ scale, marks = [] }: { scale: Scale; marks?: He
         <line className="gantt-head-line" x1={0} x2={w} y1={22} y2={22} />
         {weeks(scale).map((t, i) => (
           <g key={t.x}>
-            <line className="gantt-head-tick" x1={t.x} x2={t.x} y1={22} y2={42} />
+            {(!sparse || i % step === 0) && <line className="gantt-head-tick" x1={t.x} x2={t.x} y1={22} y2={42} />}
             {i % step === 0 && (
               <text className="gantt-week" x={t.x + 3} y={36}>
                 {t.label}
