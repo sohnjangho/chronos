@@ -23,14 +23,15 @@ from tests.schedules import sample
 MINE = {"user_id": 1, "chat_session_id": 10, "schedule_id": None, "file_id": 5, "sha256": "a" * 64}
 
 
-def _saved(session, **over) -> int:
-    return save_reading(session, **{**MINE, **over}, sheet="공정표", kind="table", payload={"layout": {}, "columns": {}})
+def _saved(session, sheet: str | None = "공정표", payload: dict | None = None, **over) -> int:
+    return save_reading(session, **{**MINE, **over}, sheet=sheet, kind="table",
+                        payload={"layout": {}, "columns": {}, "shown": True} if payload is None else payload)
 
 
 def test_reading_is_found_only_for_its_chat_and_file(session):
     rid = _saved(session)
     got = find_reading(session, rid, **MINE)
-    assert got is not None and (got.kind, got.sheet, got.payload_json) == ("table", "공정표", {"layout": {}, "columns": {}})
+    assert got is not None and (got.kind, got.sheet, got.payload_json) == ("table", "공정표", {"layout": {}, "columns": {}, "shown": True})
     assert find_reading(session, rid, **{**MINE, "chat_session_id": 11}) is None  # 다른 대화
     assert find_reading(session, rid, **{**MINE, "file_id": 6}) is None  # 다른 파일
     assert find_reading(session, rid + 1, **MINE) is None  # 없는 id
@@ -159,3 +160,19 @@ def test_draft_keeps_where_it_was_imported_from(session):
     drafts.set_edits(session, row, {"removed": ["A"]})  # 검토 고침이 출처를 지우지 않는다
     session.expire_all()
     assert drafts.review_of(drafts.get_draft(session, row.id))["import"] == meta
+
+
+def test_latest_reading_follows_the_sheet_the_call_named(session):
+    """호출이 시트를 주었으면 그 시트의 읽기만 고른다(주지 않았으면 가장 새 것)."""
+    first, second = _saved(session, sheet="공정표"), _saved(session, sheet="메모")
+    assert latest_reading(session, **MINE, kind="table").id == second
+    assert latest_reading(session, **MINE, kind="table", sheet="공정표").id == first
+    assert latest_reading(session, **MINE, kind="table", sheet="없는 시트") is None
+
+
+def test_latest_reading_skips_one_that_never_showed_a_card(session):
+    """시작 연·월 질문만 띄운 읽기(카드를 낸 적 없음 — shown 없음)는 id 없는 가져오기가 고르지 않는다. id 로는 찾는다."""
+    shown = _saved(session)
+    asked = _saved(session, payload={"layout": {}, "columns": {}})
+    assert latest_reading(session, **MINE, kind="table").id == shown
+    assert find_reading(session, asked, **MINE) is not None

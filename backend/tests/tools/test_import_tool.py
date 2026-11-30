@@ -148,6 +148,15 @@ def importing(fid: int, **over) -> dict:
     return {"file_id": fid, "confirmed": True, "domain": "construction", "level": "L2", **over}
 
 
+async def confirmed_import(ctx, llm, args: dict):
+    """확인(공정표 판단 + 대본 맨 앞의 열 대응 답) → 그 읽기로 가져오기. 가져올 때는 열 대응을 판단하지 않으므로, 열 대응 답이
+    있는 시험은 이 두 걸음으로 간다(확인이 실패하면 그 결과를 돌려준다). LLM 호출은 예전 「가져올 때 열 대응」보다 하나 많다."""
+    llm._script.insert(0, reply({"is_schedule": True, "reason": "공정표"}))
+    checked = await call("schedule.import", {"file_id": args["file_id"]}, ctx)
+    if not checked.ok:
+        return checked
+    return await call("schedule.import", {**args, "reading_id": checked.output["reading_id"]}, ctx)
+
 def test_import_tool_is_registered():
     spec = {t.name: t for t in list_tools()}["schedule.import"]
     assert spec.mutates and spec.description  # 초안·승인 건을 저장한다
@@ -186,7 +195,7 @@ async def test_column_judgment_longer_than_the_normal_limit_is_read(ctx, llm, se
     long_plan = csv_plan()
     long_plan["usage"]["completion_tokens"] = MAX_TOKENS["normal"] + 1000
     llm.push(long_plan, estimate(est("B", 4), est("D", 2)))
-    r = await call("schedule.import", importing(fid), ctx)
+    r = await confirmed_import(ctx, llm, importing(fid))
     assert r.ok, r.error
     assert r.output["step"] == "drafted"
     assert llm.bodies[0]["max_tokens"] == JUDGE_MAX_TOKENS > MAX_TOKENS["normal"]
@@ -242,7 +251,7 @@ async def test_import_keeps_file_values_and_marks_estimates(ctx, llm, session):
         est("B", 4), est("D", 2),
         est("X", 3),  # 파일에 없는 액티비티 — 버린다
     ))
-    r = await call("schedule.import", importing(fid), ctx)
+    r = await confirmed_import(ctx, llm, importing(fid))
     assert r.ok, r.error
     assert r.output["step"] == "drafted"
     draft = get_draft(session, r.output["draft"]["draft_id"])
@@ -265,29 +274,29 @@ async def test_import_keeps_file_values_and_marks_estimates(ctx, llm, session):
 async def test_import_asks_when_agent_decides_to(ctx, events, llm, session):
     fid = put(session, big_xlsx(), "사무동_공정표.xlsx", "sheet")
     llm.push(plan(blanks="ask", questions=QUESTIONS))
-    r = await call("schedule.import", importing(fid, level="L4"), ctx)
+    r = await confirmed_import(ctx, llm, importing(fid, level="L4"))
     assert r.ok, r.error
     out = r.output
     assert out["step"] == "asked" and out["questionnaire"]["mode"] == "questionnaire" and out["draft"] is None
-    assert [e.type for e in events] == ["questionnaire", "open_window"]  # 기존 질문지 도구 그대로
+    assert [e.type for e in events] == ["card", "questionnaire", "open_window"]  # 확인 카드 뒤 — 기존 질문지 도구 그대로
     record = session.get(QuestionnaireRecord, out["questionnaire"]["id"])
     assert (record.purpose, len(record.questions_json)) == ("generate", 3)
     assert {"label": "액티비티", "value": "120개", "source": "파일"} in record.prefilled_json
-    assert len(llm.bodies) == 1  # 추정(생성 루프)은 부르지 않았다
+    assert len(llm.bodies) == 2  # 확인의 판단 두 번뿐 — 추정(생성 루프)은 부르지 않았다
     assert session.scalars(select(ScheduleDraft)).all() == []
 
 
 async def test_answers_go_to_the_estimate_without_asking_again(ctx, events, llm, session):
     fid = put(session, big_xlsx(), "사무동_공정표.xlsx", "sheet")
     llm.push(plan(blanks="ask", questions=QUESTIONS), estimate(*(est(aid, 3) for aid in BIG_IDS)))
-    r = await call("schedule.import", importing(
+    r = await confirmed_import(ctx, llm, importing(
         fid, level="L4", answers=[{"question": "공종 묶음 1의 기간 기준은?", "answer": "공종마다 3일"}],
         assumed=[{"question": "자재 반입 제약", "assumption": "제약 없음"}],
-    ), ctx)
+    ))
     assert r.ok, r.error
     assert r.output["step"] == "drafted" and r.output["draft"]["activity_count"] == 120
     assert "questionnaire" not in [e.type for e in events]
-    text = user_text(llm, 1)
+    text = user_text(llm, 2)
     assert "공종 묶음 1의 기간 기준은?: 공종마다 3일 (질문지)" in text and "자재 반입 제약: 제약 없음 (가정)" in text
     assert "A1600 | 5층 사무동 공종 61 | 1.3 | ? | A1590" in text  # 빈 칸은 '?'(5/1 노동절 토 ~ 5/2 일 — 근무일 없음)
     assert "A1010 | 5층 사무동 공종 2 | 1.1 | 2 | A1000" in text  # 기간은 파일 날짜에서 센 근무일, 파일 값은 그대로
@@ -298,7 +307,7 @@ async def test_import_stops_at_the_result_card_and_the_save_request_goes_to_appr
     루프는 저장 단추 턴에만 실행한다)이 승인함에 낸다."""
     fid = put(session, PRED_CSV.encode(), "기초_공정.csv", "table")
     llm.push(csv_plan(), estimate(est("B", 4), est("D", 2)))
-    r = await call("schedule.import", importing(fid), ctx)
+    r = await confirmed_import(ctx, llm, importing(fid))
     assert r.ok, r.error
     assert "approval" not in r.output and session.scalars(select(Approval)).all() == []
     assert events[-1].type == "card" and {"kind": "generation_result", "reviewable": True}.items() <= events[-1].data.items()
@@ -320,7 +329,7 @@ async def test_llm_dates_are_ignored(ctx, llm, session):
             est("D", 2, start="2030-02-01", constraint={"type": "SNET", "date": "2030-02-01"}),
         ]}),
     )
-    r = await call("schedule.import", importing(fid), ctx)
+    r = await confirmed_import(ctx, llm, importing(fid))
     assert r.ok, r.error
     draft = get_draft(session, r.output["draft"]["draft_id"])
     assert draft.schedule_json["start"] == "2027-03-02"  # 파일의 가장 이른 시작일(코드가 고름)
@@ -333,7 +342,7 @@ async def test_llm_dates_are_ignored(ctx, llm, session):
 async def test_file_dates_become_constraints_when_agent_says_so(ctx, llm, session):
     fid = put(session, PRED_CSV.encode(), "기초_공정.csv", "table")
     llm.push(csv_plan(start_constraint=True, finish_constraint=True), estimate(est("B", 4), est("D", 2)))
-    r = await call("schedule.import", importing(fid), ctx)
+    r = await confirmed_import(ctx, llm, importing(fid))
     assert r.ok, r.error
     draft = get_draft(session, r.output["draft"]["draft_id"])
     got = {a["id"]: a["constraint"] for a in draft.schedule_json["activities"]}
@@ -345,9 +354,9 @@ async def test_file_dates_become_constraints_when_agent_says_so(ctx, llm, sessio
 async def test_complete_file_needs_no_estimate_call(ctx, llm, session):
     fid = put(session, COMPLETE_CSV.encode(), "기초_공정_완성.csv", "table")
     llm.push(csv_plan())
-    r = await call("schedule.import", importing(fid), ctx)
+    r = await confirmed_import(ctx, llm, importing(fid))
     assert r.ok, r.error
-    assert len(llm.bodies) == 1  # 열 대응만 — 빈 칸이 없으니 생성 루프가 LLM 을 부르지 않는다
+    assert len(llm.bodies) == 2  # 확인의 판단 두 번뿐 — 빈 칸이 없으니 생성 루프가 LLM 을 부르지 않는다
     out = r.output
     assert out["draft"]["ok"] and out["draft"]["activity_count"] == 6 and out["draft"]["draft_id"] is not None
     assert [a for a in out["draft"]["assumptions"] if a["source"] == "추정"] == []
@@ -356,10 +365,10 @@ async def test_complete_file_needs_no_estimate_call(ctx, llm, session):
 async def test_a_blank_row_left_out_is_sent_back(ctx, llm, session):
     fid = put(session, PRED_CSV.encode(), "기초_공정.csv", "table")
     llm.push(csv_plan(), estimate(est("B", 4)), estimate(est("B", 4), est("D", 2)))
-    r = await call("schedule.import", importing(fid), ctx)
+    r = await confirmed_import(ctx, llm, importing(fid))
     assert r.ok, r.error
     assert [x["violations"] for x in r.output["draft"]["rounds"]] == [-1, 0]
-    assert "답에 없습니다: D" in user_text(llm, 2)  # 같은 고침 루프로 돌려보낸다
+    assert "답에 없습니다: D" in user_text(llm, 3)  # 같은 고침 루프로 돌려보낸다
 
 
 async def test_importing_needs_domain_and_level(ctx, llm, session):
@@ -373,7 +382,7 @@ async def test_unreadable_cell_is_blanked_and_estimated(ctx, llm, session):
     """못 읽는 칸(5행 기간 「2주」)은 그 칸만 비워 추정으로 가져온다 — 가져오기 전체를 멈추지 않는다."""
     fid = put(session, PRED_CSV.replace("C,기초 거푸집,3", "C,기초 거푸집,2주").encode(), "기초_공정.csv", "table")
     llm.push(csv_plan(), estimate(est("B", 4), est("C", 3), est("D", 2)))
-    r = await call("schedule.import", importing(fid), ctx)
+    r = await confirmed_import(ctx, llm, importing(fid))
     assert r.ok, r.error
     draft = get_draft(session, r.output["draft"]["draft_id"])
     assert {a["id"]: a["od"] for a in draft.schedule_json["activities"]}["C"] == 3
@@ -440,9 +449,9 @@ async def test_estimate_request_shows_the_resource_column(ctx, llm, session):
     blanked = PARALLEL_RES_CSV.replace("2층 철근 배근,3,,2027-03-02,2027-03-04", "2층 철근 배근,,,,")  # 날짜도 없어야 빈 칸(추정)
     fid = put(session, blanked.encode(), "골조_담당_빈칸.csv", "table")
     llm.push(csv_plan(resource_col="담당자원"), estimate(est("B", 3)))
-    r = await call("schedule.import", importing(fid), ctx)
+    r = await confirmed_import(ctx, llm, importing(fid))
     assert r.ok, r.error
-    text = user_text(llm, 1)
+    text = user_text(llm, 2)
     assert "id | 이름 | WBS | 기간 | 선행 | 자원" in text
     for line in ("A | 1층 골조 | 0 | 5 | - | 골조팀", "B | 2층 철근 배근 | 0 | ? | - | 골조팀", "C | 외장 패널 | 0 | 4 | - | 미지정"):
         assert line in text
@@ -468,21 +477,21 @@ async def test_repair_asks_only_for_blank_rows(ctx, llm, session):
     """I2: 가져오기의 고침 지시는 repair.md 의 「activities 전부」 대신 '?' 칸 행만 내라고 한다."""
     fid = put(session, PRED_CSV.encode(), "기초_공정.csv", "table")
     llm.push(csv_plan(), estimate(est("B", 4)), estimate(est("B", 4), est("D", 2)))
-    r = await call("schedule.import", importing(fid), ctx)
+    r = await confirmed_import(ctx, llm, importing(fid))
     assert r.ok, r.error
-    assert schedule_import.REPAIR_NOTE in user_text(llm, 2)
-    assert schedule_import.REPAIR_NOTE not in user_text(llm, 1)  # 처음 초안에는 요청 글의 규칙만
+    assert schedule_import.REPAIR_NOTE in user_text(llm, 3)
+    assert schedule_import.REPAIR_NOTE not in user_text(llm, 2)  # 처음 초안에는 요청 글의 규칙만
 
 
 async def test_import_repairs_at_most_twice(ctx, events, llm, session):
-    """I3: 가져오기는 max_rounds=2 — 두 번 깨지면 멈춘다(LLM: 열 대응 1 + 초안 2).
+    """I3: 가져오기는 max_rounds=2 — 두 번 깨지면 멈춘다(LLM: 확인의 판단 2 + 초안 2).
     A2(리뷰): 초안이 하나도 없으면 generate.run 처럼 실패한 단계로 끝난다(결과 카드는 그대로 띄운다)."""
     fid = put(session, PRED_CSV.encode(), "기초_공정.csv", "table")
     llm.push(csv_plan(), *(estimate(est("B", 4)) for _ in range(4)))
-    r = await call("schedule.import", importing(fid), ctx)
+    r = await confirmed_import(ctx, llm, importing(fid))
     assert not r.ok and r.error
     card = next(e.data for e in events if e.data.get("kind") == "generation_result")
-    assert (card["ok"], card["draft_id"]) == (False, None) and len(llm.bodies) == 3
+    assert (card["ok"], card["draft_id"]) == (False, None) and len(llm.bodies) == 4
     assert session.scalars(select(Approval)).all() == []
 
 
@@ -490,7 +499,7 @@ async def test_answers_mean_the_import_was_confirmed(ctx, events, llm, session):
     """I1(리뷰): 질문지 답(answers·assumed)을 넣어 부르면 confirmed 를 빠뜨려도 가져오기다(확인 단계로 되돌아가지 않는다)."""
     fid = put(session, PRED_CSV.encode(), "기초_공정.csv", "table")
     llm.push(csv_plan(), estimate(est("B", 4), est("D", 2)))
-    r = await call("schedule.import", importing(fid, confirmed=False, answers=[{"question": "B 기간", "answer": "4일"}]), ctx)
+    r = await confirmed_import(ctx, llm, importing(fid, confirmed=False, answers=[{"question": "B 기간", "answer": "4일"}]))
     assert r.ok, r.error
     assert r.output["step"] == "drafted" and r.output["draft"]["draft_id"] is not None
 
@@ -515,17 +524,16 @@ async def test_401_rows_are_refused_by_the_exact_count_after_judgment(ctx, event
 
 
 async def test_import_reuses_the_columns_shown_on_the_card(ctx, llm, session):
-    """M7: columns 를 받으면 열 대응을 다시 판단하지 않는다(빈 칸 판단만 묻고, 그 답의 열 대응은 쓰지 않는다)."""
+    """M7: columns 를 받으면 가져올 때 LLM 판단이 없다(열 대응도, 빈 칸을 물을지도) — 빈 칸은 추정으로 간다."""
     fid = put(session, PRED_CSV.encode(), "기초_공정.csv", "table")
-    wrong = csv_plan(duration_col="종료", start_constraint=True)  # 열 대응·날짜 판단이 달라져도 넘긴 것을 쓴다
-    llm.push(wrong, estimate(est("B", 4), est("D", 2)))
+    llm.push(estimate(est("B", 4), est("D", 2)))
     r = await call("schedule.import", importing(fid, columns=CSV_COLUMNS), ctx)
     assert r.ok, r.error
     draft = get_draft(session, r.output["draft"]["draft_id"])
     assert {a["id"]: a["od"] for a in draft.schedule_json["activities"]} == {"S": 0, "A": 5, "B": 4, "C": 3, "D": 2, "F": 0}
     held = {a["id"]: a["constraint"] for a in draft.schedule_json["activities"] if a["constraint"]}
     assert held == {"S": {"type": "SNET", "date": "2027-03-02"}}  # 넘긴 대로 날짜 제약 없음 — 선행 없는 S 만 시작 고정
-    assert r.output["columns"] == CSV_COLUMNS
+    assert r.output["columns"] == CSV_COLUMNS and len(llm.bodies) == 1  # 추정 한 번뿐
 
 
 def test_guide_says_to_call_import_again_after_the_questionnaire():
@@ -565,7 +573,7 @@ def result_card_of(events: list) -> dict:
 async def test_import_reports_that_dates_equal_the_file(ctx, events, llm, session):
     fid = put(session, DATED_CSV.encode(), "기초_공정_날짜.csv", "table")
     llm.push(csv_plan())
-    r = await call("schedule.import", importing(fid), ctx)
+    r = await confirmed_import(ctx, llm, importing(fid))
     assert r.ok, r.error
     dates = r.output["dates"]
     assert (dates["compared"], dates["differ"], dates["items"]) == (4, 0, [])  # S 시작 · A 시작·종료 · B 종료
@@ -577,7 +585,7 @@ async def test_import_reports_which_dates_differ(ctx, events, llm, session):
     text = DATED_CSV.replace("C,기초 거푸집,3,A SS+2,,", "C,기초 거푸집,3,A SS+2,2027-03-09,")
     fid = put(session, text.encode(), "기초_공정_다름.csv", "table")
     llm.push(csv_plan())
-    r = await call("schedule.import", importing(fid), ctx)
+    r = await confirmed_import(ctx, llm, importing(fid))
     assert r.ok, r.error
     dates = r.output["dates"]
     assert (dates["compared"], dates["differ"]) == (5, 1)
@@ -590,7 +598,7 @@ async def test_import_of_an_undated_file_has_no_date_line(ctx, events, llm, sess
     text = "ID,작업,기간,선행\nA,울타리,5,\nB,터파기,3,A\n"
     fid = put(session, text.encode(), "날짜_없는_공정.csv", "table")
     llm.push(csv_plan(start_col=None, finish_col=None))
-    r = await call("schedule.import", importing(fid), ctx)
+    r = await confirmed_import(ctx, llm, importing(fid))
     assert r.ok, r.error
     assert r.output["dates"] is None and "notes" not in result_card_of(events)
 
@@ -600,9 +608,9 @@ async def test_durations_from_dates_are_noted_as_assumptions(ctx, llm, session):
     text = "ID,작업,선행,시작,종료\nA,울타리,,2027-03-02,2027-03-06\nB,터파기,A,2027-03-08,2027-03-10\n"
     fid = put(session, text.encode(), "기간_없는_공정.csv", "table")
     llm.push(csv_plan(duration_col=None))
-    r = await call("schedule.import", importing(fid), ctx)
+    r = await confirmed_import(ctx, llm, importing(fid))
     assert r.ok, r.error
-    assert len(llm.bodies) == 1  # 열 대응만 — 날짜에서 기간을 셌으니 추정하지 않는다
+    assert len(llm.bodies) == 2  # 확인의 판단 두 번뿐 — 날짜에서 기간을 셌으니 추정하지 않는다
     draft = get_draft(session, r.output["draft"]["draft_id"])
     assert {a["id"]: a["od"] for a in draft.schedule_json["activities"]} == {"A": 5, "B": 3}
     assert {"label": "기간", "value": "작업 2개의 기간은 파일의 시작~종료 날짜에서 근무일로 셌습니다",
@@ -638,7 +646,7 @@ async def test_off_day_file_dates_are_compared_on_workdays(ctx, events, llm, ses
             "B,터파기,3,A,2027-03-15,2027-03-18\n")
     fid = put(session, text.encode(), "주5일_공정.csv", "table")
     llm.push(csv_plan())
-    r = await call("schedule.import", importing(fid, domain="general"), ctx)
+    r = await confirmed_import(ctx, llm, importing(fid, domain="general"))
     assert r.ok, r.error
     dates = r.output["dates"]
     assert (dates["compared"], dates["differ"]) == (4, 1)
@@ -651,7 +659,7 @@ async def test_settle_notes_reach_the_result_card(ctx, events, llm, session):
     text = "ID,작업,기간,선행,시작,종료\nA,울타리,5,,,\nB,터파기,,A,2027-03-07,2027-03-07\n"  # B: 일요일 하루
     fid = put(session, text.encode(), "일요일_공정.csv", "table")
     llm.push(csv_plan(), estimate(est("B", 2)))
-    r = await call("schedule.import", importing(fid), ctx)
+    r = await confirmed_import(ctx, llm, importing(fid))
     assert r.ok, r.error
     assert "3행 시작~종료에 근무일이 없어 기간을 추정합니다" in result_card_of(events)["notes"]
 
@@ -675,7 +683,7 @@ async def test_unrunnable_draft_says_dates_were_not_compared(ctx, events, llm, s
     monkeypatch.setattr(import_tool, "run_schedule", broken)
     fid = put(session, DATED_CSV.encode(), "기초_공정_날짜.csv", "table")
     llm.push(csv_plan())
-    r = await call("schedule.import", importing(fid), ctx)
+    r = await confirmed_import(ctx, llm, importing(fid))
     assert r.ok, r.error
     assert r.output["dates"] is None and result_card_of(events)["notes"] == ["원본 날짜와 견주지 못했습니다"]
 

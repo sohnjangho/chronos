@@ -8,9 +8,10 @@
   다시 부르면 LLM 없이 저장한 양식으로 읽어 카드를 낸다.
 - confirmed=true(가져오기): reading_id 의 읽기를 그대로 쓴다 — 표는 저장한 양식·열 대응으로 코드가 다시 읽고, 그림·PDF 는
   저장한 행을 쓴다(LLM 이 다시 판단·판독하지 않는다). 읽기는 만든 사용자·대화·일정·파일(그때의 내용)의 것이고 한 번만 쓴다
-  (store.import_readings). reading_id 를 빼고 오면 이 대화의 안 쓴 가장 새 읽기를 쓴다. 쓸 읽기가 없으면(낡은 id 포함)
-  넘긴 id 를 쓸 수 없으면 오류 대신 확인 단계로 넘어가 새 카드를 띄운다. 이 대화에 확인한 읽기가 아예 없는 표만 예전처럼
-  (첫 줄 머리 + columns 또는 열 대응 판단) 가져오고, 그림·PDF 는 그때도 확인 단계로 넘어간다.
+  (store.import_readings). reading_id 를 빼고 오면 이 대화에서 확인 카드를 낸 안 쓴 가장 새 읽기를 쓴다.
+  쓸 읽기가 없으면(넘긴 id 가 낡았거나, 빼고 왔는데 그런 읽기가 없음) 오류로 끝내지 않고 확인 단계로 넘어가 새 카드를 띄운다 —
+  카드에 보인 적 없는 행으로는 가져오지 않는다. 가져올 때 양식·열 대응을 정하는 LLM 호출은 없다.
+  하나 남긴 예전 길: 읽기가 없는 표에 호출이 columns 를 넘겼으면 첫 줄 머리 + 그 열 대응으로 가져온다(빈 칸은 묻지 않고 추정).
   물을 것이 있으면 기존 질문지 도구(ask.questionnaire)로 묻고 멈춘다. 아니면(또는 답을 받았으면) 생성 루프가 빈 칸만 추정해
   (같은 점검·고침, 가정 출처 「추정」) 초안을 만들고 결과 카드에서 멈춘다 — 승인함에 내지 않는다(저장 요청은 사용자가
   결과 카드·초안 검토에서 한다, agent.gates). 초안·읽기를 저장하므로 mutates.
@@ -22,16 +23,18 @@
 """
 
 import asyncio
+import logging
 import re
 from dataclasses import dataclass, replace
 from datetime import date
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from sqlalchemy.exc import SQLAlchemyError
 
 import app.tools.generate as package
 from app.agent.events import AgentEvent
-from app.agent.generation import generate
+from app.agent.generation import GenResult, generate
 from app.agent.generation_steps import PROMPTS, strict_object
 from app.core.cpm import ScheduleError
 from app.core.model import CalendarSpec, Schedule
@@ -62,12 +65,15 @@ from app.tools.generate.run import RunOut, result_card
 from app.tools.generate.run import _out as run_out
 from app.tools.registry import call, tool
 
+logger = logging.getLogger(__name__)
+
 NEED_LEVEL = "가져오려면 분야(domain)와 정밀도(level)를 정해 주세요. 정밀도는 액티비티 수(rows)에 맞게 고릅니다."
 ASK_TITLE = "공정표 가져오기 — 빈 칸 확인"
 LAYOUT_FALLBACK = "표 읽는 법을 판단하지 못해 첫 줄을 머리줄로 읽었습니다."
 NEXT_AFTER_CHECK = (  # 확인 결과에 붙는 다음 할 일(I1: 모델이 확인만 되풀이하지 않게)
     "요약 카드를 띄웠다. 카드 내용을 한두 문장으로 말하고 턴을 끝낸다 — 같은 인자로 다시 부르지 않는다. "
-    "사용자가 [일정 초안으로 가져오기]를 누르거나 가져오라고 하면 그때 confirmed=true 와 domain·level, 위 reading_id 그대로 다시 부른다"
+    "카드를 확인해 달라고 청하고 이 턴에는 가져오지 않는다(이 턴의 confirmed=true 는 실행되지 않는다). 사용자가 다음 턴에 "
+    "[일정 초안으로 가져오기]를 누르거나 가져오라고 하면 그때 confirmed=true 와 domain·level, 위 reading_id 그대로 다시 부른다"
     "(domain·level 은 위 값이 카드에 보인 기본값이다 — 대화에서 따로 정했으면 그것). 가져오면 초안을 만들고 멈춘다 — "
     "사용자가 [초안 검토]나 [이대로 저장 요청]으로 저장을 요청한다."
 )
@@ -398,11 +404,12 @@ class _Unusable(Exception):
 
 
 def _found(ctx: ToolContext, row: FileRow, args: ImportIn) -> ImportReading | None:
-    """쓸 읽기: reading_id 가 있으면 그것, 없으면 이 사용자·대화·일정·파일(지금 내용)의 안 쓴 가장 새 읽기. 둘 다 이
-    사용자·대화·일정·파일의 것이고 아직 쓰지 않은 것만 — 아니면 None(reading_id 가 가리키는 줄이 있는지는 드러내지 않는다)."""
+    """쓸 읽기: reading_id 가 있으면 그것, 없으면 이 사용자·대화·일정·파일(지금 내용)의 안 쓴 가장 새 읽기(확인 카드를 낸
+    것만, 호출이 시트를 주었으면 그 시트의 것만). 둘 다 이 사용자·대화·일정·파일의 것이고 아직 쓰지 않은 것만 — 아니면
+    None(reading_id 가 가리키는 줄이 있는지는 드러내지 않는다)."""
     owner, path = _owner(ctx, row), PATHS[row.kind]
     if args.reading_id is None:
-        return import_readings.latest_reading(ctx.session, **owner, kind=path)
+        return import_readings.latest_reading(ctx.session, **owner, kind=path, sheet=args.sheet)
     got = import_readings.find_reading(ctx.session, args.reading_id, **owner)
     return got if got is not None and got.kind == path else None
 
@@ -440,7 +447,7 @@ def _table_card(ctx: ToolContext, row: FileRow, table: Table, plan: Plan, reason
     settled = imports.settle(rows, _calendar(card["domain"]))
     imports.check_blanks(settled)  # 추정을 부르기 전에 멈춘다(빈 칸 수는 열 대응에 달려 있다)
     notes = [*first, *_lead(payload["fell_back"]), *settled.notes]
-    rid = _kept(ctx, row, table.sheet, payload | {"notes": notes, "domain": card["domain"]}, stored)
+    rid = _kept(ctx, row, table.sheet, payload | {"notes": notes, "domain": card["domain"], "shown": True}, stored)
     card |= {"blank_rows": settled.blanks, "read_by": settled.meta()["read_by"], "method": rows.method,
              "notes": _shown(notes), "skipped": _skipped(rows), "reading_id": rid}
     ctx.emit(AgentEvent("card", {"kind": "schedule_file", **card}))
@@ -538,7 +545,8 @@ async def _check_read(ctx: ToolContext, llm: LlmClient, row: FileRow, first: tup
     settled = imports.settle(rows, _calendar(card["domain"]))  # 빈 칸 수·알림은 기본 분야 달력으로 맞춘 뒤의 것
     imports.check_blanks(settled)
     notes = [*first, *_read_lead(rows, path), *settled.notes]
-    rid = _kept(ctx, row, None, {"rows": rows.to_json(), "reason": read.reason, "notes": notes, "domain": card["domain"]})
+    rid = _kept(ctx, row, None, {"rows": rows.to_json(), "reason": read.reason, "notes": notes, "domain": card["domain"],
+                                 "shown": True})
     card |= {"read_by": "llm", "method": rows.method, "skipped": _skipped(rows), "notes": _shown(notes),
              "preview": [{"name": r.name, "od": r.od, "start": r.start.isoformat() if r.start else None,
                           "finish": r.finish.isoformat() if r.finish else None} for r in rows.rows[:PREVIEW_SHOWN]],
@@ -606,19 +614,18 @@ class _Source:
     card: dict  # 결과에 실을 행 수·찾은 열·빠진 것
     lead: list[str]  # 알림 맨 앞에 둘 것(양식을 못 읽음 · 판독 날짜는 고정하지 않음)
     said: list[dict]  # 가정에 더할 「판독」 줄
-    judge: bool = False  # 빈 칸을 물을지 에이전트 판단을 받는다(읽기 없이 columns 만 넘긴 예전 길)
 
 
 def _read_said(rows: ImportedRows, value: str) -> list[dict]:
     return [{"label": "판독", "value": value, "source": "판독"}] if any(r.read_by == "llm" for r in rows.rows) else []
 
 
-async def _table_source(ctx: ToolContext, llm: LlmClient, args: ImportIn, stored: ImportReading | None) -> _Source:
-    """표 파일에서 가져올 것. 읽기가 있으면 저장한 양식·열 대응으로 코드가 다시 읽는다(LLM 판단 없음, args.columns·sheet 는
-    보지 않는다). 없으면(이 대화에 확인한 읽기가 없는 예전 길) 첫 줄 머리 + columns(없으면 열 대응 판단)."""
+async def _table_source(ctx: ToolContext, args: ImportIn, stored: ImportReading | None) -> _Source:
+    """표 파일에서 가져올 것(LLM 판단 없음). 읽기가 있으면 저장한 양식·열 대응으로 코드가 다시 읽는다(args.columns·sheet 는
+    보지 않는다). 없으면 호출이 columns 를 넘긴 예전 길: 첫 줄 머리 + 그 열 대응(빈 칸은 묻지 않고 추정)."""
     if stored is None:
         table = _table(await _grid(ctx, args.file_id, args.sheet), FIRST_ROW)
-        plan = imports.plan_from(args.columns.model_dump(), table) if args.columns else await _plan(llm, table, ctx)
+        plan = imports.plan_from(args.columns.model_dump(), table)
         lead: list[str] = []
     else:
         table, plan, payload = _stored_table(await _grid(ctx, args.file_id, stored.sheet), stored)
@@ -627,7 +634,7 @@ async def _table_source(ctx: ToolContext, llm: LlmClient, args: ImportIn, stored
     read = imports.convert(table, plan)  # 액티비티 400 한도는 여기서 — 추정 LLM 전
     anchor = table.layout.timeline.anchor_date if table.layout.timeline else None
     said = _read_said(read, TICKS_NOTE.format(sum(r.read_by == "llm" for r in read.rows), anchor))
-    return _Source(table, read, plan, imports.card(table, plan), lead, said, judge=stored is None and bool(args.columns))
+    return _Source(table, read, plan, imports.card(table, plan), lead, said)
 
 
 def _read_source(row: FileRow, stored: ImportReading) -> _Source:
@@ -642,53 +649,60 @@ def _read_source(row: FileRow, stored: ImportReading) -> _Source:
                    _read_lead(read, path), said)
 
 
-async def _draft(ctx: ToolContext, llm: LlmClient, args: ImportIn, rows: ImportedRows, said: list[dict],
-                 notes: list[str]) -> tuple[RunOut, dict | None, list[str]]:
-    """settle 한 행으로 초안을 만들고 원본과 대조한다 → (결과, ImportOut.dates, 알림 전부). 결과 카드는 초안이 있으면 검토
-    단추를 띄운다(reviewable — generate.run 과 같다). 알림은 대조 줄 뒤에 notes(읽기·settle 알림)를 잇는다."""
+def _release(ctx: ToolContext, stored: ImportReading | None) -> None:
+    """잡았던 읽기를 풀어 준다. 풀다가 난 문제는 기록만 한다(지금 올라가는 예외·결과를 가리지 않는다)."""
+    if stored is None:
+        return
+    try:
+        import_readings.release(ctx.session, stored)
+    except (SQLAlchemyError, OSError) as exc:  # 풀지 못해도 그 읽기는 쓰인 것으로 남을 뿐이다(다음에 다시 확인)
+        logger.warning("읽기를 풀지 못했습니다: reading=%s (%s)", stored.id, type(exc).__name__)
+
+
+async def _generated(ctx: ToolContext, llm: LlmClient, args: ImportIn, rows: ImportedRows, said: list[dict],
+                     stored: ImportReading | None) -> GenResult:
+    """settle 한 행으로 초안을 만든다. 읽기(stored)는 만들기 전에 한 번만 잡고(그 사이 쓰였으면 _Unusable), 초안이 하나도
+    안 나왔거나 만드는 중에 예외가 나면 풀어 준다 — 초안이 나온 뒤에는 무슨 일이 있어도 쓰인 것이다."""
+    if stored is not None and not import_readings.claim(ctx.session, stored):
+        raise _Unusable
     facts = _facts(rows, args)
     assumed = [{"label": a.question, "value": a.assumption, "source": "가정"} for a in args.assumed]
     try:
         result = await generate(ctx, llm, domain=args.domain, level=args.level, request=_request(rows), facts=facts,
                                 assumptions=[*assumed, *rows.source_notes(), *said], fixed=rows,
                                 max_rounds=2)  # 파일 값이 많아 고칠 것이 적다
-    except UnknownDomain:
-        raise ToolError(f"올바르지 않은 분야입니다: {args.domain}") from None
-    out = run_out(result)
-    made = result.draft_id is not None and result.schedule is not None
-    dates, lines = _compared(rows, result.schedule, result.conditions) if made else (None, [])
-    ctx.emit(result_card(out, reviewable=out.draft_id is not None, notes=_shown(lines + notes)))
-    return out, dates, lines + notes
+    except BaseException as exc:
+        _release(ctx, stored)
+        if isinstance(exc, UnknownDomain):
+            raise ToolError(f"올바르지 않은 분야입니다: {args.domain}") from None
+        raise
+    if result.draft_id is None:
+        _release(ctx, stored)
+    return result
 
 
 async def _import(ctx: ToolContext, llm: LlmClient, row: FileRow, args: ImportIn,
                   stored: ImportReading | None) -> ImportOut:
-    """가져오기. stored(확인한 읽기)가 없으면 예전 표 길(첫 줄 머리)이다. 읽기가 깨졌거나 그 사이 쓰였으면 _Unusable."""
-    path = PATHS[row.kind]
+    """가져오기(양식·열 대응을 정하는 LLM 호출 없음). stored(확인한 읽기)가 없으면 호출이 columns 를 넘긴 예전 표 길이다.
+    읽기가 깨졌거나 그 사이 쓰였으면 _Unusable. 결과 카드는 초안이 있으면 검토 단추를 띄운다(reviewable — generate.run 과
+    같다). 알림은 원본 대조 줄 뒤에 읽기·settle 알림을 잇는다."""
     calendar = _calendar(args.domain)
-    got = await _table_source(ctx, llm, args, stored) if path == "table" else _read_source(row, stored)
+    got = await _table_source(ctx, args, stored) if PATHS[row.kind] == "table" else _read_source(row, stored)
     rows = imports.settle(got.read, calendar)  # 실제로 쓰는 분야 달력으로 원본 날짜를 맞춘 뒤의 빈 칸으로 묻고 추정한다
     imports.check_blanks(rows)  # 빈 칸 150 한도 — 추정 LLM 전
     plan, card = got.plan, got.card | {"read_by": rows.meta()["read_by"]}
     rid = stored.id if stored is not None else None
-    answered = bool(args.answers or args.assumed)
-    if rows.blanks and not answered and got.judge:  # 열 대응은 넘긴 것 그대로, 빈 칸을 물을지만 판단을 받는다
-        judged = await _plan(llm, got.src, ctx)
-        plan = plan.model_copy(update={"blanks": judged.blanks, "questions": judged.questions, "reason": judged.reason})
     notes = got.lead + list(rows.notes)  # 이 달력으로 다시 계산한 알림(확인 카드의 것은 기본 분야 달력 기준)
-    if rows.blanks and plan.blanks == "ask" and plan.questions and not answered:
+    if rows.blanks and plan.blanks == "ask" and plan.questions and not (args.answers or args.assumed):
         return _out("asked", got.src, True, plan.reason, card, notes=notes, reading_id=rid, next=NEXT_AFTER_ASK,
                     questionnaire=await _ask(ctx, args, plan, rows))
-    if stored is not None and not import_readings.claim(ctx.session, stored):  # 읽기는 한 번만 — 초안을 만들기 전에 잡는다
-        raise _Unusable
-    made = False
-    try:
-        draft, dates, told = await _draft(ctx, llm, args, rows, got.said, notes)
-        made = draft.draft_id is not None
-    finally:
-        if stored is not None and not made:  # 초안을 만들지 못했다 — 읽기를 풀어 준다
-            import_readings.release(ctx.session, stored)
-    if not made and not ctx.stop_requested():  # 초안이 하나도 없다 — generate.run 처럼 실패한 단계로(A2)
+    result = await _generated(ctx, llm, args, rows, got.said, stored)
+    draft = run_out(result)
+    made = result.draft_id is not None and result.schedule is not None
+    dates, lines = _compared(rows, result.schedule, result.conditions) if made else (None, [])
+    told = lines + notes
+    ctx.emit(result_card(draft, reviewable=draft.draft_id is not None, notes=_shown(told)))
+    if draft.draft_id is None and not ctx.stop_requested():  # 초안이 하나도 없다 — generate.run 처럼 실패한 단계로(A2)
         raise ToolError(draft.reason or "일정 초안을 만들지 못했습니다.")
     if stored is not None and made:  # 실제로 쓴 달력의 알림을 읽기에 남긴다
         import_readings.set_payload(ctx.session, stored, {**stored.payload_json, "notes": told, "domain": args.domain})
@@ -703,16 +717,16 @@ async def _check(ctx: ToolContext, llm: LlmClient, row: FileRow, args: ImportIn,
 
 
 async def _run(ctx: ToolContext, llm: LlmClient, row: FileRow, args: ImportIn, confirmed: bool) -> ImportOut:
-    """확인이냐 가져오기냐. 가져오라고 왔는데 넘긴 reading_id 를 쓸 수 없으면 오류로 끝내지 않고 확인 단계로 넘어가 새
-    카드를 띄운다. reading_id 를 빼고 왔으면 이 대화의 안 쓴 가장 새 읽기를 쓰고, 그것도 없으면 표는 예전 길(첫 줄 머리 +
-    columns 또는 열 대응 판단)로 가져오고 그림·PDF 는 확인 단계로 넘어간다."""
+    """확인이냐 가져오기냐. 가져오라고 왔는데 쓸 읽기가 없으면(넘긴 reading_id 가 낡았거나, 빼고 왔는데 이 대화에 카드를 낸
+    안 쓴 읽기가 없음) 오류로 끝내지 않고 확인 단계로 넘어가 새 카드를 띄운다 — 표도 그림·PDF 도. 읽기 없이 가져오는 것은
+    호출이 columns 를 넘긴 표(예전 길)뿐이다."""
     if not confirmed:
         answered = args.timeline_start is not None or args.timeline_unknown
         if args.reading_id is not None and answered and PATHS[row.kind] == "table":
             return await _check_answered(ctx, row, args)
         return await _check(ctx, llm, row, args)
     stored = _found(ctx, row, args)
-    legacy = args.reading_id is None and PATHS[row.kind] == "table"
+    legacy = args.reading_id is None and args.columns is not None and PATHS[row.kind] == "table"
     if stored is None and not legacy:
         raise _Unusable
     return await _import(ctx, llm, row, args, stored)

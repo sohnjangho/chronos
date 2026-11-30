@@ -623,8 +623,9 @@ class _Turn:
         return row is not None and row.kind == "image"
 
     def _import_again(self, call: _Call) -> str | None:
-        """이 턴에 이미 가져온 파일을 다시 가져오거나 같은 확인을 다시 하면 실행하지 않을 까닭(I1·I2). 이 턴에 그림 한 장을
-        확인했으면 다른 그림은 실행하지 않는다(사진은 한 번에 한 장). 아니면 None."""
+        """이 턴에 이미 가져온 파일을 다시 가져오거나 같은 확인을 다시 하면 실행하지 않을 까닭(I1·I2). 이 턴에 확인한 파일은
+        이 턴에 가져오지 않는다(카드를 사용자가 본 뒤에). 이 턴에 그림 한 장을 확인했으면 다른 그림은 실행하지 않는다
+        (사진은 한 번에 한 장). 아니면 None."""
         if call.name != "schedule.import" or not isinstance(call.arguments, dict):
             return None
         fid = str(call.arguments.get("file_id"))
@@ -638,8 +639,9 @@ class _Turn:
             return NO_DRAFT_AGAIN.format(fid)
         if call.arguments.get("confirmed") is not True and ("checked", fid, call.arguments.get("sheet")) in self.import_seen:
             return CHECK_AGAIN.format(fid)
-        # 단추 턴: 가져오라고 불렀는데 도구가 (읽기를 쓸 수 없어) 다시 확인해 새 카드를 띄웠다 — 이 턴에는 그 카드로 가져오지 않는다
-        if self._button_import(call.name, call.arguments) and any(seen[:2] == ("checked", fid) for seen in self.import_seen):
+        # 이 턴에 그 파일을 확인했으면(처음 확인이든, 가져오라고 왔는데 읽기를 쓸 수 없어 도구가 다시 확인했든) 이 턴에는
+        # 가져오지 않는다 — 사용자가 본 적 없는 카드로는 가져오지 않는다. 낡은 읽기의 다시 확인도 그래서 턴에 파일마다 한 번이다
+        if call.arguments.get("confirmed") is True and any(seen[:2] == ("checked", fid) for seen in self.import_seen):
             return CHECK_AGAIN.format(fid)
         return None
 
