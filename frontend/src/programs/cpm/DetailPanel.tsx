@@ -3,8 +3,8 @@
 import type { ReactNode } from 'react';
 import { dot, KIND_LABEL, percent } from '../../shared/schedule/format';
 import type { Activity, Relation, ScheduleView } from '../../shared/schedule/scheduleApi';
-import { md } from './cards';
-import { edgeKey, relLabel } from './layout';
+import { md } from '../../shared/cpm/cards';
+import { edgeKey, relLabel } from '../../shared/cpm/layout';
 
 /** 2027.05.06 ~ 07.14(같은 해면 끝의 해를 뺀다 — 글자만 견준다). */
 function span(start: string, finish: string): string {

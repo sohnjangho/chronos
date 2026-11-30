@@ -1,8 +1,8 @@
 // 마일스톤 추적: Plan 대비 실적(끝난 것)·예측(아직 안 온 것, 승인·반영된 지연만). 상태·차이는 서버 값.
 import Badge, { type Tone } from '../../shared/ui/Badge';
 import Table from '../../shared/ui/Table';
-import { days, md, signed } from './format';
-import type { MilestoneStatus, ProgressData } from './progressApi';
+import { days, md, signed } from '../../shared/progress/format';
+import type { MilestoneStatus, ProgressData } from '../../shared/progress/progressApi';
 
 type Milestone = ProgressData['milestones'][number];
 

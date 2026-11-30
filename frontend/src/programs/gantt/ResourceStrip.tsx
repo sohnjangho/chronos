@@ -4,7 +4,7 @@ import { LaneBar } from '../../shared/gantt/Bars';
 import { barRect, type Scale } from '../../shared/gantt/scale';
 import { dot } from '../../shared/schedule/format';
 import type { ScheduleView } from '../../shared/schedule/scheduleApi';
-import { planOf } from './model';
+import { planOf } from '../../shared/gantt/model';
 import type { Viewport } from './useViewport';
 
 const LANE_H = 24;

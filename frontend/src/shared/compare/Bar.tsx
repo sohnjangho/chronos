@@ -1,7 +1,8 @@
 // 비교판 막대 하나(서버 날짜 → shared/gantt 눈금 자리). OD 0 은 ◆. 색은 class(기준 is-base · 비교는 change 이름).
-import { barRect, x, type Scale } from '../../shared/gantt/scale';
+import { barRect, x, type Scale } from '../gantt/scale';
 import type { RowCell } from './compareApi';
 import { dot } from './rows';
+import './compare.css';
 
 export const ROW_H = 36;
 

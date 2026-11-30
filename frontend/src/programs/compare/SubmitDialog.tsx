@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { refreshApprovals } from '../../os/approvals';
 import { ApiError } from '../../shared/api';
 import Button from '../../shared/ui/Button';
-import { messageOf, submitScenario } from './compareApi';
+import { messageOf, submitScenario } from '../../shared/compare/compareApi';
 import Dialog from './Dialog';
 
 interface Props {

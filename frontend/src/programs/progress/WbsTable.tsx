@@ -1,7 +1,7 @@
 // WBS 묶음별: 가중치 · 진도 막대(실적 채움 + 계획 위치 눈금) · 계획 · 실적 · 차이(%p). 값은 서버 값.
 import Table from '../../shared/ui/Table';
-import { pct, signed } from './format';
-import type { ProgressData } from './progressApi';
+import { pct, signed } from '../../shared/progress/format';
+import type { ProgressData } from '../../shared/progress/progressApi';
 
 type Row = ProgressData['wbs'][number];
 

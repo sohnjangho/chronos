@@ -1,7 +1,7 @@
 // [복사본 버리기] 확인. 버리면 비교 목록에서 빠진다(일정은 그대로). 거절은 서버 글 그대로.
 import { useState } from 'react';
 import Button from '../../shared/ui/Button';
-import { discardScenario, messageOf } from './compareApi';
+import { discardScenario, messageOf } from '../../shared/compare/compareApi';
 import Dialog from './Dialog';
 
 interface Props {

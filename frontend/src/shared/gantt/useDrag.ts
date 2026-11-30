@@ -3,11 +3,11 @@
 // OD 는 끈 구간의 날마다 서버 근무 달력(주 근무일 수·그 액티비티 태그의 작업 금지 기간)으로 쉬는 날을 빼고 센 어림이다
 // (공휴일은 서버가 주지 않아 모른다 — 놓은 뒤 서버가 계산한 막대가 진짜).
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { addDays, barRect, type Scale } from '../../shared/gantt/scale';
-import { dot } from '../../shared/schedule/format';
-import type { Activity, ScheduleView } from '../../shared/schedule/scheduleApi';
-import type { ScheduleState } from '../../shared/schedule/scheduleStore';
-import { useScheduleStore, useWindowId } from '../../shared/schedule/scope';
+import { addDays, barRect, type Scale } from './scale';
+import { dot } from '../schedule/format';
+import type { Activity, ScheduleView } from '../schedule/scheduleApi';
+import type { ScheduleState } from '../schedule/scheduleStore';
+import { useScheduleStore, useWindowId } from '../schedule/scope';
 import { planOf } from './model';
 
 export type DragMode = 'move' | 'od' | 'click';

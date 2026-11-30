@@ -1,6 +1,6 @@
 // 「보고서」 왼쪽 칸: 보고서 만들기 · 보고서 이력 · 양식 목록 · 양식 파일 학습.
 import Button from '../../shared/ui/Button';
-import { deleteReport } from './reportsApi';
+import { deleteReport } from '../../shared/reports/reportsApi';
 import { CADENCE_TEXT, toDraft, type ReportsCtl } from './reportsController';
 
 function CreateForm({ c }: { c: ReportsCtl }) {

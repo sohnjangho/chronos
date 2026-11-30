@@ -10,9 +10,9 @@ import { ancestors, NO_FILTER, wbsTree, type RowFilter } from '../../shared/sche
 import type { ScheduleView } from '../../shared/schedule/scheduleApi';
 import type { ScheduleState } from '../../shared/schedule/scheduleStore';
 import { useSchedule, useScheduleStore, useSelect, useWindowId } from '../../shared/schedule/scope';
-import { groupKeys, rowsFor, type GanttRow, type GroupBy } from './grouping';
+import { groupKeys, rowsFor, type GanttRow, type GroupBy } from '../../shared/gantt/grouping';
 import type { Editing } from './LeftGrid';
-import type { Layers } from './model';
+import type { Layers } from '../../shared/gantt/model';
 import type { Viewport } from './useViewport';
 
 /** 층·묶는 기준·접기·찾기·거르기. 처음 묶는 기준은 그 분야의 표시 설정(없으면 WBS), 사용자가 바꾸면 그대로 둔다. */

@@ -1,10 +1,10 @@
 // CPM 그림 판: 관계선 아래, 카드 위. 판 안에서만 스크롤하고(창은 밀리지 않음) 확대·축소·맞춤은 왼쪽 아래.
 import { useId, useMemo, type RefObject } from 'react';
 import type { ScheduleView } from '../../shared/schedule/scheduleApi';
-import type { Layers } from './cards';
-import Edges, { ArrowDefs } from './Edges';
-import type { Network } from './layout';
-import NodeCard from './NodeCard';
+import type { Layers } from '../../shared/cpm/cards';
+import Edges, { ArrowDefs } from '../../shared/cpm/Edges';
+import type { Network } from '../../shared/cpm/layout';
+import NodeCard from '../../shared/cpm/NodeCard';
 import { ZOOM_STEP, type Net } from './useNetwork';
 
 interface CanvasProps {

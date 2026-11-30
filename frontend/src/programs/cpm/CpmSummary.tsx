@@ -1,6 +1,6 @@
 // CPM 요약 줄 넷: Plan 준수율 · 크리티컬 경로 총 변동 · 만회 계획 달성률 · 프로젝트 완료 편차. 일정 버전이 바뀌면 다시 읽는다.
 import { useEffect, useState } from 'react';
-import { md } from './cards';
+import { md } from '../../shared/cpm/cards';
 import { getCpmBlock, getRecovery, type CpmBlock, type Recovery } from './cpmApi';
 
 type Loaded<T> = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ok'; value: T };

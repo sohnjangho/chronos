@@ -3,8 +3,8 @@
 import { useState } from 'react';
 import Popover from '../../shared/schedule/Popover';
 import Button from '../../shared/ui/Button';
-import type { Layers } from './cards';
-import type { ViewMode } from './layout';
+import type { Layers } from '../../shared/cpm/cards';
+import type { ViewMode } from '../../shared/cpm/layout';
 
 const LAYERS: { key: keyof Layers; label: string }[] = [
   { key: 'plan', label: 'Plan' },

@@ -1,4 +1,4 @@
-import type { ReportBlock } from './reportsApi';
+import type { ReportBlock } from '../../shared/reports/reportsApi';
 
 export function ReportChart({ chart }: { chart: NonNullable<ReportBlock['chart']> }) {
   const points = chart.points ?? [];

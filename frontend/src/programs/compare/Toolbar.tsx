@@ -5,7 +5,7 @@ import { useId, type RefObject } from 'react';
 import Badge from '../../shared/ui/Badge';
 import Button from '../../shared/ui/Button';
 import { VisualButton } from '../../shared/visual/VisualFrame';
-import type { SideOut } from './compareApi';
+import type { SideOut } from '../../shared/compare/compareApi';
 import PlanPicker, { type PlanGroup } from './PlanPicker';
 
 export type View = 'overlay' | 'side' | 'diff';

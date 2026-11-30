@@ -4,8 +4,8 @@ import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { downloadSvgImage } from '../../shared/gantt/exportImage';
 import { dot } from '../../shared/schedule/format';
-import type { ProgressData } from './progressApi';
-import { CurveSvg, legend } from './SCurveCard';
+import type { ProgressData } from '../../shared/progress/progressApi';
+import { CurveSvg, legend } from '../../shared/progress/CurveSvg';
 
 const W = 1200;
 const H = 600;

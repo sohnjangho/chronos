@@ -1,9 +1,10 @@
 // CPM 관계선(SVG): 꺾은선 + 화살촉 + 관계 글(FS·SS+15). 누르면 관계 고치기. 두 끝 자리가 바뀐 선만 다시 계산한다(memo).
 // Tab 차례에는 넣지 않는다(카드 사이를 Tab 으로 다 지나지 않게) — 키보드로는 상세의 선행·후행 목록에서 고친다.
 import { memo, type KeyboardEvent } from 'react';
-import type { RelType } from '../../shared/schedule/scheduleApi';
+import type { RelType } from '../schedule/scheduleApi';
 import { edgeKey, route, type NetEdge, type Pos } from './layout';
 import { textWidth } from './NodeCard';
+import './cpm.css';
 
 const TAG_H = 15;
 

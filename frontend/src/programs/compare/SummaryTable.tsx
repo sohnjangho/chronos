@@ -3,8 +3,8 @@
 // 당김 효과 칸 둘(계획 5): 「준공 반영」 n일 중 m일(PM 11-24 표기, 경고면 주의 색 — 반영이 당긴 날보다 많으면 자원이 섞인 것이라
 // 숫자 그대로·경고 색 없음) · 「다음 결정 줄」(두 줄까지 줄 바꿈). 따로 셀 수 없으면 까닭 글(accel_reason), 당김이 없으면 「—」.
 import Badge from '../../shared/ui/Badge';
-import type { Accel, Peak, SideOut } from './compareApi';
-import { deltaText, dot, floatText, toneOf } from './rows';
+import type { Accel, Peak, SideOut } from '../../shared/compare/compareApi';
+import { deltaText, dot, floatText, toneOf } from '../../shared/compare/rows';
 
 const peakText = (p: Peak | null) => (p ? `${p.name} ${p.need}/${p.capacity}` : '—');
 const chainText = (a: Accel) => a.next_chain.map((c) => c.name || c.activity_id).join(' → ');

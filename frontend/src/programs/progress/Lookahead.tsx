@@ -1,7 +1,7 @@
 // 앞으로 3주(서버가 정한 Data Date ~ +20일): 시작 예정 · 종료 예정 · 선행 미완(막힌 시작).
 // 막힌 까닭은 서버 글 그대로("선행 미완료: A, C · 선행 미착수: B").
-import { md } from './format';
-import type { ProgressData } from './progressApi';
+import { md } from '../../shared/progress/format';
+import type { ProgressData } from '../../shared/progress/progressApi';
 
 interface Item {
   key: string;

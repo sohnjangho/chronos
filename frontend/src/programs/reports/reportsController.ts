@@ -25,7 +25,7 @@ import {
   type ReportTemplateItem,
   type StyleMemory,
   type TemplateSection,
-} from './reportsApi';
+} from '../../shared/reports/reportsApi';
 
 export interface DraftTemplateState {
   mode: 'new' | 'edit' | 'readonly';

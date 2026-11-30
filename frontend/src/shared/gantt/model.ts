@@ -1,13 +1,13 @@
 // 간트 그리기 자료: 보일 기간 · 관계선 · 세로선 · 표 칸 글. 날짜는 서버 값을 자리로 바꾸기만 한다.
-import type { HeaderMark } from '../../shared/gantt/Header';
-import type { LinkEnd } from '../../shared/gantt/layout';
-import type { LinkItem } from '../../shared/gantt/Links';
-import { barRect, x, type Scale } from '../../shared/gantt/scale';
-import { dot } from '../../shared/schedule/format';
-import type { Activity, PredItem, ScheduleView } from '../../shared/schedule/scheduleApi';
-import type { CellCtx } from '../../shared/schedule/columns';
-import { format } from '../../shared/schedule/predecessors';
-import { wbsLabel } from '../../shared/schedule/rows';
+import type { HeaderMark } from './Header';
+import type { LinkEnd } from './layout';
+import type { LinkItem } from './Links';
+import { barRect, x, type Scale } from './scale';
+import { dot } from '../schedule/format';
+import type { Activity, PredItem, ScheduleView } from '../schedule/scheduleApi';
+import type { CellCtx } from '../schedule/columns';
+import { format } from '../schedule/predecessors';
+import { wbsLabel } from '../schedule/rows';
 import type { GanttRow } from './grouping';
 import type { ConditionMarks } from './marks';
 

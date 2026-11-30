@@ -1,7 +1,7 @@
 // 기준 ▾ / 비교 ▾: 묶음(현재·Plan / 버전 / 만약에 복사본)과 찾기로 안을 고른다. 판은 창 안에서 넘치지 않게 자리를 맞춘다.
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import PickList from '../../os/PickList';
-import type { SideOut, VersionItem } from './compareApi';
+import type { SideOut, VersionItem } from '../../shared/compare/compareApi';
 
 export interface PlanItem {
   ref: string;

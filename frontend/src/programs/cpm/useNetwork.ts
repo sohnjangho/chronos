@@ -4,7 +4,7 @@ import {
   useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
   type Dispatch, type KeyboardEvent, type PointerEvent, type RefObject, type SetStateAction,
 } from 'react';
-import { CARD_H, CARD_W, PAD, type Network, type Pos } from './layout';
+import { CARD_H, CARD_W, PAD, type Network, type Pos } from '../../shared/cpm/layout';
 
 export const ZOOM_STEP = 1.25;
 const ZOOM_MIN = 0.1;

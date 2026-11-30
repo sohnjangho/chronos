@@ -1,9 +1,10 @@
 // CPM 카드(SVG): 머리(◇ 마일스톤·ID·상태) / 이름 / Plan 대비 칩 / 줄 / 진도 막대. 층을 끄면 그 층의 것만 빠진다.
 // 자리(x, y)가 바뀐 카드만 다시 그린다(memo) — 200개에서 끌어도 끊기지 않게.
 import { memo, type KeyboardEvent, type PointerEvent } from 'react';
-import type { Activity } from '../../shared/schedule/scheduleApi';
+import type { Activity } from '../schedule/scheduleApi';
 import { cardRows, planChip, statusLabel, type Layers } from './cards';
 import { CARD_H, CARD_W } from './layout';
+import './cpm.css';
 
 const HEAD_H = 26;
 const LEFT = 10;

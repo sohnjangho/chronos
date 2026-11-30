@@ -53,3 +53,15 @@
 .gantt-arrow { fill: var(--fg-muted); opacity: calc(var(--gt-link-opacity, 0.9) * 0.78); }
 .gantt-arrow.critical { fill: var(--gt-cpm, var(--danger)); opacity: var(--gt-link-opacity, 0.9); }
 .gantt-svg .gantt-lag { font-size: 10px; fill: var(--fg-muted); }
+
+/* 작업 금지 띠(BlockedBands): 빗금 + 위 이름표, 그 꼬리표 줄은 더 진하게. 막대를 누르는 데 방해하지 않는다. */
+.gt-blocked { pointer-events: none; }
+.gt-hatch-bg { fill: var(--danger); fill-opacity: 0.05; }
+.gt-hatch { stroke: var(--danger); stroke-width: 1.5; stroke-opacity: 0.35; }
+.gt-band-row { fill: var(--danger); fill-opacity: 0.16; }
+.gantt-svg .gt-band-label {
+  font-size: var(--fs-11); font-weight: 700; fill: var(--danger-text); pointer-events: none;
+  paint-order: stroke; stroke: var(--bg-panel); stroke-width: 3px; stroke-linejoin: round;
+}
+/* 끌어 옮길 수 있는 막대 묶음(ChartRows) */
+.gt-movable { cursor: grab; }

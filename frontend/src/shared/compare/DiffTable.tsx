@@ -3,6 +3,7 @@
 import type { RowOut } from './compareApi';
 import { cellText } from './Bar';
 import { CHANGE_LABEL, deltaText, odText, toneOf } from './rows';
+import './compare.css';
 
 const titleOf = (r: RowOut) => [r.base && `기준 ${cellText(r.base)}`, r.other && `비교 ${cellText(r.other)}`].filter(Boolean).join('\n');
 

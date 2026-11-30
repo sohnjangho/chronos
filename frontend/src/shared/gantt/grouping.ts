@@ -1,6 +1,6 @@
 // 간트 줄: WBS 나무(기본) 또는 주요 자원별 줄. 묶음 줄의 요약 막대는 아래 액티비티의 Plan(plan_start~plan_finish) 범위다.
-import type { Activity, ScheduleView, Wbs } from '../../shared/schedule/scheduleApi';
-import { activityMatcher, filterCount, NO_FILTER, wbsLabel, wbsTree, type RowFilter } from '../../shared/schedule/rows';
+import type { Activity, ScheduleView, Wbs } from '../schedule/scheduleApi';
+import { activityMatcher, filterCount, NO_FILTER, wbsLabel, wbsTree, type RowFilter } from '../schedule/rows';
 
 export type GroupBy = 'wbs' | 'resource';
 

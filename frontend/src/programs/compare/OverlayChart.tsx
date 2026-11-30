@@ -3,9 +3,9 @@
 // 차트는 남은 폭에 꼭 맞춘다 — 창이 가로로 밀리지 않는다. 날짜 → px 는 shared/gantt 눈금만 쓴다.
 import Header from '../../shared/gantt/Header';
 import { makeScale, type Scale } from '../../shared/gantt/scale';
-import type { CompareOut, RowOut } from './compareApi';
-import Bar, { dueX, extentOf, ROW_H } from './Bar';
-import { CHANGE_LABEL, deadlinesOf, deltaText, odText, spanOf, toneOf } from './rows';
+import type { CompareOut, RowOut } from '../../shared/compare/compareApi';
+import Bar, { dueX, extentOf, ROW_H } from '../../shared/compare/Bar';
+import { CHANGE_LABEL, deadlinesOf, deltaText, odText, spanOf, toneOf } from '../../shared/compare/rows';
 import { useWidth } from './useWidth';
 
 type Mode = 'wide' | 'mid' | 'narrow';

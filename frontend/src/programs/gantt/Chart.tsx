@@ -1,8 +1,8 @@
 // 오른쪽 차트: 날짜 머리(가로로 따라옴) + 본문(이것만 스크롤, 보이는 줄만 SVG 로 그림).
 import { ROW_H } from '../../shared/gantt/Bars';
 import Header from '../../shared/gantt/Header';
-import ChartRows, { type ChartModel } from './ChartRows';
-import { headerMarks } from './model';
+import ChartRows, { type ChartModel } from '../../shared/gantt/ChartRows';
+import { headerMarks } from '../../shared/gantt/model';
 import type { Viewport } from './useViewport';
 
 export default function Chart({ m, vp }: { m: ChartModel; vp: Viewport }) {

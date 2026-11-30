@@ -1,7 +1,7 @@
 // 일정 수행 지수 추이(서버 spi_trend): 1.00 선 · 0.90 선("0.90 아래: 대응 필요")과 그 아래 칠함 · 최근 값.
-import { md } from './format';
-import type { ProgressData } from './progressApi';
-import { xScale } from './scurve';
+import { md } from '../../shared/progress/format';
+import type { ProgressData } from '../../shared/progress/progressApi';
+import { xScale } from '../../shared/progress/scurve';
 import { useWidth } from './useWidth';
 
 const H = 180;

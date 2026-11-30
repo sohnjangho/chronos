@@ -4,8 +4,8 @@ import { useWindows } from '../../os/windowStore';
 import Badge from '../../shared/ui/Badge';
 import Button from '../../shared/ui/Button';
 import Table from '../../shared/ui/Table';
-import { days } from './format';
-import type { ProgressData } from './progressApi';
+import { days } from '../../shared/progress/format';
+import type { ProgressData } from '../../shared/progress/progressApi';
 
 type Delay = ProgressData['top_delays'][number];
 

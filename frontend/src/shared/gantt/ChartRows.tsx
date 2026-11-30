@@ -5,15 +5,16 @@ import type { PointerEvent as ReactPointerEvent } from 'react';
 import {
   Band, Bar, Due, EndHandle, FloatTail, Ghost, GhostMilestone, Label, labelWidth, LaneBar, Milestone, ROW_H, Summary, TRACK_MID, TrackBar, VLine,
   Weekends,
-} from '../../shared/gantt/Bars';
-import Links from '../../shared/gantt/Links';
-import { barRect, weekends, x, type Scale } from '../../shared/gantt/scale';
-import { dot, statusBadge } from '../../shared/schedule/format';
-import type { Activity, ScheduleView } from '../../shared/schedule/scheduleApi';
+} from './Bars';
+import Links from './Links';
+import { barRect, weekends, x, type Scale } from './scale';
+import { dot, statusBadge } from '../schedule/format';
+import type { Activity, ScheduleView } from '../schedule/scheduleApi';
 import { BlockedBands, BlockedLabels } from './BlockedBands';
 import type { GanttRow } from './grouping';
 import { anchorOf, linkItems, planOf, trackOf, type Layers, type Track, type VMark } from './model';
 import { dragLabel, dragRules, draggedOdRect, draggedStart, type DragMode, type DragState } from './useDrag';
+import './gantt.css';
 
 type Dates = { start: string; finish: string };
 

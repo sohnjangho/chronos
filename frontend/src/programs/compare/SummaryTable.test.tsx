@@ -1,9 +1,9 @@
 // 비교판 요약 표의 당김 효과 칸 둘(계획 5 Task 6): 「준공 반영」 n일 중 m일 · 「다음 결정 줄」. 값은 서버 SideOut.accel 그대로.
 import { render, screen, within } from '@testing-library/react';
 import { expect, test } from 'vitest';
-import type { SideOut } from './compareApi';
+import type { SideOut } from '../../shared/compare/compareApi';
 import SummaryTable from './SummaryTable';
-import { CURRENT, RECOVERY } from './testKit';
+import { CURRENT, RECOVERY } from '../../shared/compare/testKit';
 
 const chain = [
   { activity_id: 'A1500', name: '커튼월 공장 제작', point: true },

@@ -5,8 +5,8 @@ import { createRoot } from 'react-dom/client';
 import { ROW_H } from '../../shared/gantt/Bars';
 import { downloadSvgImage } from '../../shared/gantt/exportImage';
 import Header, { HEADER_H } from '../../shared/gantt/Header';
-import ChartRows, { type ChartModel } from './ChartRows';
-import { headerMarks } from './model';
+import ChartRows, { type ChartModel } from '../../shared/gantt/ChartRows';
+import { headerMarks } from '../../shared/gantt/model';
 
 const ID_W = 120;
 const NAME_W = 240;

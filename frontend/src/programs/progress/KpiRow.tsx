@@ -2,9 +2,9 @@
 // (계획 공정률 · 실적 공정률(차이 %p) · 일정 수행 지수 · 준공 · 작업(마일스톤 제외)). 값은 모두 서버 값.
 import type { ReactNode } from 'react';
 import Badge from '../../shared/ui/Badge';
-import { days, md, pct, signed } from './format';
-import type { ProgressData } from './progressApi';
-import { weekLabel } from './scurve';
+import { days, md, pct, signed } from '../../shared/progress/format';
+import type { ProgressData } from '../../shared/progress/progressApi';
+import { weekLabel } from '../../shared/progress/scurve';
 
 function finishText(delta: number | null): string {
   if (delta === null) return 'Plan 준공 없음';

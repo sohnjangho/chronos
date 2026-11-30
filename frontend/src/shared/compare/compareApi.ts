@@ -1,6 +1,6 @@
 // 비교판 API. 모양은 서버 app/programs/scenarios/schemas.py 그대로(Task 34 비교·요약, Task 26 복사본 제출·버리기).
 // 날짜(YYYY-MM-DD)·차이(근무일)·기한·위반 수는 모두 서버 계산값이다. 화면은 날짜를 계산하지 않는다.
-import { api, ApiError } from '../../shared/api';
+import { api, ApiError } from '../api';
 
 /** 안: current · plan · v:<n> · s:<복사본 id>. 서버와 같은 꼴만 받는다. */
 export const REF = /^(current|plan|v:[1-9]\d{0,9}|s:[1-9]\d{0,9})$/;

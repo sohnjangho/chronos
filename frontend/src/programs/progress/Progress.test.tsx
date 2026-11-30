@@ -8,7 +8,7 @@ import { setup } from '../../shared/schedule/testKit';
 import manifest from './index';
 import Progress from './Progress';
 import { json } from '../../test-helpers';
-import { lastUrl, mockProgress, P, progressUrls, stubProgressApi } from './testKit';
+import { lastUrl, mockProgress, P, progressUrls, stubProgressApi } from '../../shared/progress/testKit';
 
 const downloadSvgImage = vi.hoisted(() => vi.fn(async () => 'png' as const));
 vi.mock('../../shared/gantt/exportImage', () => ({ downloadSvgImage }));

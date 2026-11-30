@@ -1,7 +1,7 @@
 // 공정률 시험 전용 도우미: Task 24 진행 API 시험의 응답 값 그대로(가상 일정)와 가짜 진행 API.
 // 화면 코드는 이 파일을 import 하지 않는다.
 import { vi } from 'vitest';
-import { fetchMock } from '../../shared/schedule/testKit';
+import { fetchMock } from '../schedule/testKit';
 import { json } from '../../test-helpers';
 import type { ProgressData } from './progressApi';
 

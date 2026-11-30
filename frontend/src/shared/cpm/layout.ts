@@ -1,7 +1,7 @@
 // CPM 네트워크 배치: 보이는 노드를 고르고(전체·크리티컬·선택 이웃·WBS), 가장 긴 선행 사슬 깊이를 열로, 같은 열은 (ES, WBS, ID) 차례로 줄을 둔다.
 // 관계선은 꺾은선(가로·세로만). 날짜는 계산하지 않는다 — ES 는 차례를 정할 때 글자로 견줄 뿐이다.
-import { format } from '../../shared/schedule/predecessors';
-import type { Activity, Relation, RelType, ScheduleView } from '../../shared/schedule/scheduleApi';
+import { format } from '../schedule/predecessors';
+import type { Activity, Relation, RelType, ScheduleView } from '../schedule/scheduleApi';
 
 export const CARD_W = 248, CARD_H = 168, GAP_X = 96, GAP_Y = 32, PAD = 24;
 /** 카드 옆으로 나갔다 들어오는 짧은 꺾임 길이. */

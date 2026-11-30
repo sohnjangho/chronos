@@ -1,0 +1,42 @@
+/* CPM 네트워크 SVG(NodeCard·Edges). 색·글꼴은 tokens.css 변수만(두 테마). CPM 창의 그림 판과 내보내기 창이 같이 쓴다. */
+.cpm-svg { display: block; user-select: none; -webkit-user-select: none; font-family: var(--font-sans); }
+.cpm-card { cursor: grab; }
+.cpm-card:focus { outline: none; }
+.cpm-card-bg { fill: var(--bg-panel); }
+.cpm-card-head { fill: var(--bg-panel-alt); }
+.cpm-card-head.critical { fill: var(--tone-danger-bg); }
+.cpm-card-frame { fill: none; stroke: var(--border-strong); stroke-width: 1.5; }
+.cpm-card-frame.critical { stroke: var(--danger); }
+.cpm-card.is-selected .cpm-card-frame,
+.cpm-card:focus-visible .cpm-card-frame { stroke: var(--accent); stroke-width: 2.5; }
+.cpm-card-halo { fill: none; stroke: var(--accent); stroke-opacity: 0.3; stroke-width: 4; }
+.cpm-card-id { font-size: var(--fs-12); font-weight: 700; fill: var(--fg); }
+.cpm-card-id.critical { fill: var(--danger-text); }
+.cpm-card-name { font-size: var(--fs-13); font-weight: 700; fill: var(--fg); }
+.cpm-k { font-size: var(--fs-12); fill: var(--fg-muted); }
+.cpm-v { font-size: var(--fs-12); fill: var(--fg); font-variant-numeric: tabular-nums; }
+.cpm-pill rect { fill: var(--bg-panel); stroke: var(--border); }
+.cpm-pill text { font-size: var(--fs-11); fill: var(--fg); }
+.cpm-chip text { font-size: var(--fs-11); font-weight: 500; }
+.cpm-chip.is-danger rect { fill: var(--tone-danger-bg); }
+.cpm-chip.is-danger text { fill: var(--danger-text); }
+.cpm-chip.is-success rect { fill: var(--tone-success-bg); }
+.cpm-chip.is-success text { fill: var(--success-text); }
+.cpm-chip.is-neutral rect { fill: var(--bg-app); }
+.cpm-chip.is-neutral text { fill: var(--fg-muted); }
+.cpm-progress { fill: var(--success); }
+
+.cpm-edge { cursor: pointer; }
+.cpm-edge:focus { outline: none; }
+.cpm-edge-hit { fill: none; stroke: transparent; stroke-width: 12; pointer-events: stroke; }
+.cpm-edge-line { fill: none; stroke: var(--fg-muted); stroke-width: 1.5; }
+.cpm-edge-line.critical { stroke: var(--danger); stroke-width: 2; }
+.cpm-edge:hover .cpm-edge-line,
+.cpm-edge:focus-visible .cpm-edge-line,
+.cpm-edge.is-editing .cpm-edge-line { stroke: var(--accent); stroke-width: 2.5; }
+.cpm-edge-tag rect { fill: var(--bg-panel); stroke: var(--border-strong); }
+.cpm-edge-tag text { font-size: var(--fs-11); fill: var(--fg); }
+.cpm-edge-tag.critical rect { stroke: var(--danger); }
+.cpm-edge-tag.critical text { fill: var(--danger-text); }
+.cpm-arrow { fill: var(--fg-muted); }
+.cpm-arrow.critical { fill: var(--danger); }

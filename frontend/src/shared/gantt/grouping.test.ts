@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { makeView } from './testKit';
+import { makeView } from '../schedule/testKit';
 import { groupKeys, rowsFor } from './grouping';
 
 const view = makeView();

@@ -1,0 +1,12 @@
+/* S-커브 그림(CurveSvg). 색·글꼴은 tokens.css 변수만(두 테마). 공정률 창의 일정 수행 지수 추이·그림 내보내기도 .pg-axis 를 쓴다. */
+.pg-curve { display: block; }
+.pg-grid { stroke: var(--border); stroke-width: 1; }
+.pg-grid.is-base { stroke: var(--border-strong); }
+.pg-axis { fill: var(--fg-muted); font-family: var(--font-sans); font-size: var(--fs-11); }
+.pg-bar-plan { fill: var(--border-strong); }
+.pg-bar-actual { fill: var(--success); fill-opacity: 0.45; }
+.pg-line-plan { fill: none; stroke: var(--fg-muted); stroke-width: 2.5; }
+.pg-line-actual { fill: none; stroke: var(--success); stroke-width: 3.5; }
+.pg-line-forecast { fill: none; stroke: var(--danger); stroke-width: 2.5; stroke-dasharray: 6 5; }
+.pg-dd { stroke: var(--warning); stroke-width: 2; }
+.pg-dd-label { fill: var(--warning-text); font-family: var(--font-sans); font-size: var(--fs-12); font-weight: 500; }

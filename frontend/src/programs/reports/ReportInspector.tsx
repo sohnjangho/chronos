@@ -1,7 +1,7 @@
 // 「보고서」 오른쪽 양식 패널: 양식 항목(자료 연결) · 말투·표기(기억된 작성 규칙).
 import Badge from '../../shared/ui/Badge';
 import Button from '../../shared/ui/Button';
-import { BINDING_OPTIONS, type DataBinding, type TemplateSection } from './reportsApi';
+import { BINDING_OPTIONS, type DataBinding, type TemplateSection } from '../../shared/reports/reportsApi';
 import { CADENCE_TEXT, bindingKindOf, type DraftTemplateState, type ReportsCtl } from './reportsController';
 
 interface PaneProps {

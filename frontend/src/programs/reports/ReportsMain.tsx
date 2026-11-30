@@ -4,7 +4,7 @@ import Badge from '../../shared/ui/Badge';
 import Button from '../../shared/ui/Button';
 import { ReportChart } from './ReportCharts';
 import { CADENCE_TEXT, type ReportsCtl } from './reportsController';
-import { exportReportFile, type ReportBlock, type ReportDetail } from './reportsApi';
+import { exportReportFile, type ReportBlock, type ReportDetail } from '../../shared/reports/reportsApi';
 
 function Toolbar({ c }: { c: ReportsCtl }) {
   const { activeReport, busy, scheduleId } = c;

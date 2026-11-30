@@ -1,7 +1,7 @@
 // 간트에 그릴 조건 표시: 준공 기한(finish_by)과 마일스톤 기한(milestone_by). 조건·규칙 GET(Task 18)을 읽는다.
 // 꺼졌거나 뒤 겹에 진 조건(state 'off')은 그리지 않는다. 날짜는 조건에 적힌 그대로다(계산하지 않음).
 import { useEffect, useState } from 'react';
-import { api } from '../../shared/api';
+import { api } from '../api';
 
 export interface FinishBy {
   id: string;

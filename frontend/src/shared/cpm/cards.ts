@@ -1,6 +1,6 @@
 // CPM 카드 글: 상태·Plan 대비 칩·줄(ES/EF · LS/LF · OD/RD · TF/진도 · Plan). 서버 값을 글로 바꾸기만 한다(날짜 계산 없음).
-import { percent } from '../../shared/schedule/format';
-import type { Activity } from '../../shared/schedule/scheduleApi';
+import { percent } from '../schedule/format';
+import type { Activity } from '../schedule/scheduleApi';
 
 export interface Layers {
   plan: boolean;

@@ -1,6 +1,6 @@
 // 진행 API(Task 24): GET /api/schedules/{id}/progress?unit=week|month. 모양은 서버 ProgressOut 그대로.
 // 공정률·S-커브·지연·앞으로 3주는 모두 서버(app/core) 계산값이다. 날짜는 YYYY-MM-DD, 퍼센트는 소수 1자리.
-import { api } from '../../shared/api';
+import { api } from '../api';
 
 export type Unit = 'week' | 'month';
 export type MilestoneStatus = '완료' | '예정' | '지연' | '앞섬';

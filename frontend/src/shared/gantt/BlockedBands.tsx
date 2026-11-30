@@ -1,10 +1,11 @@
 // 작업 금지 기간 띠(Task 40): 일정 달력의 금지 기간(calendar.blocked)마다 차트 전체 높이의 빗금 띠와 위 이름표
 // 「<꼬리표> 작업 금지」. 그 꼬리표를 단 액티비티 줄에서는 띠를 더 진하게 칠한다. 날짜는 서버 값의 자리만 쓴다.
 import { useId } from 'react';
-import { labelWidth, ROW_H } from '../../shared/gantt/Bars';
-import { barRect, type Scale } from '../../shared/gantt/scale';
-import { dot } from '../../shared/schedule/format';
+import { labelWidth, ROW_H } from './Bars';
+import { barRect, type Scale } from './scale';
+import { dot } from '../schedule/format';
 import type { GanttRow } from './grouping';
+import './gantt.css';
 
 export type BlockedPeriod = { tag: string; start: string; finish: string };
 

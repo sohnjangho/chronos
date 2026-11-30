@@ -1,4 +1,4 @@
-import { api, failure, requestHeaders } from '../../shared/api';
+import { api, failure, requestHeaders } from '../api';
 
 export type Cadence = 'monthly' | 'quarterly';
 export type BlockKind = 'prose' | 'kpi' | 'table' | 'chart' | 'manual';

@@ -10,8 +10,8 @@ import Popover from '../../shared/schedule/Popover';
 import { filterCount, type RowFilter } from '../../shared/schedule/rows';
 import type { Wbs } from '../../shared/schedule/scheduleApi';
 import { ColResizeHandle } from '../../shared/schedule/useColWidths';
-import type { GanttRow } from './grouping';
-import type { Layers } from './model';
+import type { GanttRow } from '../../shared/gantt/grouping';
+import type { Layers } from '../../shared/gantt/model';
 import type { Viewport } from './useViewport';
 
 export interface Editing {

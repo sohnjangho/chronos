@@ -11,7 +11,7 @@ import manifest from './index';
 import {
   C, CURRENT, DELAY, PLAN, RECOVERY, S,
   compareUrls, holdNext, lastBody, lastUrl, mockCompare, mockDiscard, mockSubmit, mockSummary, mockVersions, stubCompareApi, summaryCalls, V, writes,
-} from './testKit';
+} from '../../shared/compare/testKit';
 
 let openSpy: ReturnType<typeof vi.fn>;
 const realOpen = useWindows.getState().open; // beforeEach 가 바꾸기 전의 진짜 open

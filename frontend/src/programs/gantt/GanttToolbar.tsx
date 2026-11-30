@@ -8,8 +8,8 @@ import Popover from '../../shared/schedule/Popover';
 import { GANTT_PALETTE, type GanttColors } from '../../shared/schedule/ganttColors';
 import ContactButton from '../../shared/outreach/ContactButton';
 import { PICK_ROW, useCanContact } from '../../shared/outreach/contactKit';
-import type { GroupBy } from './grouping';
-import type { Layers } from './model';
+import type { GroupBy } from '../../shared/gantt/grouping';
+import type { Layers } from '../../shared/gantt/model';
 
 export interface ToolbarProps {
   layers: Layers;

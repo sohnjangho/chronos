@@ -1,7 +1,7 @@
 // 비교판 자료: 요약 표·버전 목록·두 안 비교를 읽는다. 비교의 기본값은 새로 읽은 요약·버전으로만 고른다(defaultOther).
 // 다시 읽는 동안에는 앞 값을 그대로 보이고 refreshing 으로 알린다(빈 화면으로 바꾸지 않는다).
 import { useCallback, useEffect, useState } from 'react';
-import { getCompare, getSummary, getVersions, messageOf, type CompareOut, type SideOut, type VersionItem } from './compareApi';
+import { getCompare, getSummary, getVersions, messageOf, type CompareOut, type SideOut, type VersionItem } from '../../shared/compare/compareApi';
 
 /** refreshing: 앞 값이고 새 값을 읽는 중. */
 export type Load<T> = { kind: 'loading' } | { kind: 'ready'; data: T; refreshing?: boolean } | { kind: 'failed'; message: string };
