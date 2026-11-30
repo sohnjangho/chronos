@@ -456,7 +456,7 @@ def _meanings(text: str) -> set[date]:
 @pytest.mark.parametrize("order", ["ymd", "mdy", "dmy"])
 def test_export_reads_a_two_digit_text_as_the_import_accepted_it(order):
     """가져오기 검증(_grounded)이 받아들인 (글, 날짜) 짝마다 내보내기는 같은 날짜로 읽거나 꼴 모름 — 다른 날짜로 읽는 경우 0."""
-    checked, wrong = 0, []
+    checked, same, wrong = 0, 0, []
     day0 = date(2027, 1, 1)
     for k in range(365):
         for text in _texts(day0 + timedelta(days=k)):
@@ -467,4 +467,6 @@ def test_export_reads_a_two_digit_text_as_the_import_accepted_it(order):
                 shape = date_shape(text, order, got)
                 if shape is not None and (shape.year, shape.month, shape.day) != (got.year, got.month, got.day):
                     wrong.append((text, got, shape.roles))
+                same += shape is not None and (shape.year, shape.month, shape.day) == (got.year, got.month, got.day)
     assert checked > 3000 and wrong == []
+    assert same > 0.5 * checked  # 「꼴 모름」으로만 비켜 가지 않는다 — 절반 넘게 같은 날짜로 읽는다
