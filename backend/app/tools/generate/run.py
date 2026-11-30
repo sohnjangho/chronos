@@ -7,6 +7,7 @@ base_draft_id(초안 검토의 「에이전트에게 맞춰 달라고 하기」)
 일정에서 고침 회차만 돌아 새 초안을 만든다 — 분야·정밀도·조건·가정은 그 초안의 것이고 모델이 넘긴 것은 쓰지 않는다.
 """
 
+from collections.abc import Sequence
 from datetime import date
 from typing import Literal
 
@@ -155,15 +156,16 @@ def _out(r: GenResult) -> RunOut:
     )
 
 
-def result_card(out: RunOut, *, reviewable: bool = False) -> AgentEvent:
+def result_card(out: RunOut, *, reviewable: bool = False, notes: Sequence[str] = ()) -> AgentEvent:
     """대화에 보일 결과 카드: 준공·액티비티 수·크리티컬 수·가정·위반과 점검하지 않은 조건 수.
     reviewable(generate.run 이 초안을 만들었을 때만): 카드가 [초안 검토]·[이대로 저장 요청] 단추를 띄운다 — 가져오기 카드에는
-    싣지 않는다(바로 승인함)."""
+    싣지 않는다(바로 승인함). notes: 카드에 보일 알림 줄(가져오기의 원본 대조) — 비면 칸이 없다."""
     data = out.model_dump(mode="json")
     keys = ("ok", "draft_id", "finish", "activity_count", "critical_count", "assumptions", "violations")
     card = {"kind": "generation_result", **{k: data[k] for k in keys}}
     card |= {"uncheckable_count": len(out.uncheckable), "invalid_count": len(out.invalid)}
     card |= {"conflict": data["conflict"], "reason": data["reason"]}
+    card |= {"notes": list(notes)} if notes else {}
     return AgentEvent("card", card | ({"reviewable": True} if reviewable else {}))
 
 

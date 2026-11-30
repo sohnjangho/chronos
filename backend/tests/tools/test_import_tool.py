@@ -16,6 +16,7 @@ from sqlalchemy import select
 
 import app.tools.generate as generate_tools
 from app.agent import context
+from app.core.model import Constraint
 from app.files import schedule_import
 from app.llm.client import MAX_TOKENS, LlmClient
 from app.store.drafts import get_draft
@@ -38,6 +39,7 @@ HEADER = ["작업 ID", "작업명", "WBS", "선행 작업", "시작일", "종료
 FIRST = date(2027, 3, 2)
 JUDGE_MAX_TOKENS = 12000  # I4: 표 판단은 normal 기본 한도(4000)보다 길게 받는다
 BIG_IDS = [f"A{1000 + 10 * i}" for i in range(120)]
+BIG_NO_WORKDAY = 18  # big_xlsx 120행 가운데 주 5일 달력으로 시작~종료(이틀)에 근무일이 없는 행(토~일 17 · 일~5/3 대체 공휴일 1)
 
 # 선행이 있는 작은 공정표. B·D 는 기간이 비었다. C 는 A 시작 2일 뒤 시작(SS+2).
 PRED_CSV = (
@@ -156,7 +158,8 @@ async def test_detect_card_counts_rows_by_code(ctx, events, llm, session):
     assert cards == [{
         "kind": "schedule_file", "file_id": fid, "sheet": "공정표", "rows": 120,
         "columns_found": ["작업 ID", "작업명", "WBS", "선행 작업", "시작일", "종료일"], "missing": ["기간"],
-        "columns": BIG_COLUMNS, "over_limit": False, "blank_rows": 120, "blank_limit": 150,
+        # 빈 칸 행 = 기본 분야(general, 주 5일) 달력으로 시작~종료에 근무일이 없는 행(토·일 이틀 등) — 나머지는 날짜에서 센다
+        "columns": BIG_COLUMNS, "over_limit": False, "blank_rows": BIG_NO_WORKDAY, "blank_limit": 150,
         "read_by": "file", "method": "표에서 읽음 · 머리줄 1행", "skipped": [], "notes": [],  # 양식 답 없음 → 첫 줄 머리
         "domain": "general", "level": "L4",  # I1: 가져오기 기본값(일정 없는 대화 · 120행)
     }]
@@ -245,7 +248,8 @@ async def test_import_keeps_file_values_and_marks_estimates(ctx, llm, session):
         ("S", "A", "FS", 0), ("A", "B", "FS", 0), ("A", "C", "SS", 2), ("B", "D", "FS", 0), ("C", "D", "FS", 0),
         ("D", "F", "FS", 0),
     }
-    assert all(a.constraint is None for a in s.activities)  # 에이전트가 날짜 제약을 두지 않았다
+    # 에이전트가 날짜 제약을 두지 않았다 — 선행 없는 날짜 작업(S)만 파일 시작일에 고정(원본 날짜 지키기)
+    assert {a.id: a.constraint for a in s.activities if a.constraint} == {"S": Constraint("SNET", date(2027, 3, 2))}
     estimated = [(a["label"], a["value"]) for a in draft.assumptions_json if a["source"] == "추정"]
     assert estimated == [("B 터파기", "기간 4일"), ("D 지하 방수", "기간 2일")]
     assert [a["label"] for a in r.output["draft"]["assumptions"] if a["source"] == "추정"] == ["B 터파기", "D 지하 방수"]
@@ -278,7 +282,8 @@ async def test_answers_go_to_the_estimate_without_asking_again(ctx, events, llm,
     assert "questionnaire" not in [e.type for e in events]
     text = user_text(llm, 1)
     assert "공종 묶음 1의 기간 기준은?: 공종마다 3일 (질문지)" in text and "자재 반입 제약: 제약 없음 (가정)" in text
-    assert "A1010 | 5층 사무동 공종 2 | 1.1 | ? | A1000" in text  # 빈 칸은 '?', 파일 값은 그대로 보인다
+    assert "A1600 | 5층 사무동 공종 61 | 1.3 | ? | A1590" in text  # 빈 칸은 '?'(5/1 노동절 토 ~ 5/2 일 — 근무일 없음)
+    assert "A1010 | 5층 사무동 공종 2 | 1.1 | 2 | A1000" in text  # 기간은 파일 날짜에서 센 근무일, 파일 값은 그대로
 
 
 async def test_import_goes_to_approvals(ctx, events, llm, session):
@@ -423,7 +428,8 @@ async def test_import_keeps_file_resources_without_moving_file_dates(ctx, llm, s
 
 async def test_estimate_request_shows_the_resource_column(ctx, llm, session):
     """A6-1: 빈 칸을 추정할 때 요청 표에 자원 열 — 빈 자원 칸은 「미지정」(추정할 칸 '?' 가 아니다)."""
-    fid = put(session, PARALLEL_RES_CSV.replace("2층 철근 배근,3,", "2층 철근 배근,,").encode(), "골조_담당_빈칸.csv", "table")
+    blanked = PARALLEL_RES_CSV.replace("2층 철근 배근,3,,2027-03-02,2027-03-04", "2층 철근 배근,,,,")  # 날짜도 없어야 빈 칸(추정)
+    fid = put(session, blanked.encode(), "골조_담당_빈칸.csv", "table")
     llm.push(csv_plan(resource_col="담당자원"), estimate(est("B", 3)))
     r = await call("schedule.import", importing(fid), ctx)
     assert r.ok, r.error
@@ -508,7 +514,8 @@ async def test_import_reuses_the_columns_shown_on_the_card(ctx, llm, session):
     assert r.ok, r.error
     draft = get_draft(session, r.output["draft"]["draft_id"])
     assert {a["id"]: a["od"] for a in draft.schedule_json["activities"]} == {"S": 0, "A": 5, "B": 4, "C": 3, "D": 2, "F": 0}
-    assert all(a["constraint"] is None for a in draft.schedule_json["activities"])
+    held = {a["id"]: a["constraint"] for a in draft.schedule_json["activities"] if a["constraint"]}
+    assert held == {"S": {"type": "SNET", "date": "2027-03-02"}}  # 넘긴 대로 날짜 제약 없음 — 선행 없는 S 만 시작 고정
     assert r.output["columns"] == CSV_COLUMNS
 
 
@@ -534,3 +541,75 @@ async def test_table_is_read_off_the_event_loop(ctx, llm, session, monkeypatch):
     r = await call("schedule.import", {"file_id": fid}, ctx)
     assert r.ok, r.error
     assert seen == [False]
+
+
+# ---- 원본 날짜 지키기(Task 5) ----
+
+# COMPLETE_CSV 에서 B 의 기간을 파일 날짜(3/8~3/12 = 5 근무일)에 맞춘 표 — 계산 날짜가 파일 날짜와 모두 같다.
+DATED_CSV = COMPLETE_CSV.replace("B,터파기,4,A", "B,터파기,5,A")
+
+
+def result_card_of(events: list) -> dict:
+    return next(e.data for e in events if e.type == "card" and e.data.get("kind") == "generation_result")
+
+
+async def test_import_reports_that_dates_equal_the_file(ctx, events, llm, session):
+    fid = put(session, DATED_CSV.encode(), "기초_공정_날짜.csv", "table")
+    llm.push(csv_plan())
+    r = await call("schedule.import", importing(fid), ctx)
+    assert r.ok, r.error
+    dates = r.output["dates"]
+    assert (dates["compared"], dates["differ"], dates["items"]) == (4, 0, [])  # S 시작 · A 시작·종료 · B 종료
+    assert result_card_of(events)["notes"] == ["원본 날짜와 같습니다(대조 4개)"]
+
+
+async def test_import_reports_which_dates_differ(ctx, events, llm, session):
+    """선행(A SS+2)이 있는 C 의 파일 시작(3/9)이 계산(3/4)과 다르다 — 숨기지 않고 대조로 알린다."""
+    text = DATED_CSV.replace("C,기초 거푸집,3,A SS+2,,", "C,기초 거푸집,3,A SS+2,2027-03-09,")
+    fid = put(session, text.encode(), "기초_공정_다름.csv", "table")
+    llm.push(csv_plan())
+    r = await call("schedule.import", importing(fid), ctx)
+    assert r.ok, r.error
+    dates = r.output["dates"]
+    assert (dates["compared"], dates["differ"]) == (5, 1)
+    assert dates["items"] == [{"id": "C", "name": "기초 거푸집", "side": "start", "file": "2027-03-09",
+                               "computed": "2027-03-04", "days": -4}]
+    assert result_card_of(events)["notes"] == ["원본과 날짜가 다른 작업 1개 — C 시작 -4일"]
+
+
+async def test_import_of_an_undated_file_has_no_date_line(ctx, events, llm, session):
+    text = "ID,작업,기간,선행\nA,울타리,5,\nB,터파기,3,A\n"
+    fid = put(session, text.encode(), "날짜_없는_공정.csv", "table")
+    llm.push(csv_plan(start_col=None, finish_col=None))
+    r = await call("schedule.import", importing(fid), ctx)
+    assert r.ok, r.error
+    assert r.output["dates"] is None and "notes" not in result_card_of(events)
+
+
+async def test_durations_from_dates_are_noted_as_assumptions(ctx, llm, session):
+    """기간 열이 없는 표: 날짜에서 센 기간은 가정 한 줄(출처 「파일 날짜」)로 남고, 추정(LLM)할 칸이 아니다."""
+    text = "ID,작업,선행,시작,종료\nA,울타리,,2027-03-02,2027-03-06\nB,터파기,A,2027-03-08,2027-03-10\n"
+    fid = put(session, text.encode(), "기간_없는_공정.csv", "table")
+    llm.push(csv_plan(duration_col=None))
+    r = await call("schedule.import", importing(fid), ctx)
+    assert r.ok, r.error
+    assert len(llm.bodies) == 1  # 열 대응만 — 날짜에서 기간을 셌으니 추정하지 않는다
+    draft = get_draft(session, r.output["draft"]["draft_id"])
+    assert {a["id"]: a["od"] for a in draft.schedule_json["activities"]} == {"A": 5, "B": 3}
+    assert {"label": "기간", "value": "작업 2개의 기간은 파일의 시작~종료 날짜에서 근무일로 셌습니다",
+            "source": "파일 날짜"} in draft.assumptions_json
+    assert r.output["dates"]["differ"] == 0
+
+
+async def test_column_names_with_angle_brackets_are_mapped_back(ctx, events, llm, session):
+    """리뷰 이월 2: 「기간<일>」 열은 판단 글에 「기간‹일›」로 보이고 그 이름으로 돌아온다 — 진짜 머리 이름으로 되돌려 쓴다."""
+    text = "ID,작업,기간<일>,선행\nA,울타리,5,\nB,터파기,3,A\n"
+    fid = put(session, text.encode(), "꺾쇠_공정.csv", "table")
+    llm.push(reply({"is_schedule": True, "reason": "공정표"}),
+             csv_plan(duration_col="기간‹일›", start_col=None, finish_col=None))
+    r = await call("schedule.import", {"file_id": fid}, ctx)
+    assert r.ok, r.error
+    assert "기간‹일›" in user_text(llm, 1) and "기간<일>" not in user_text(llm, 1)
+    card = next(e.data for e in events if e.type == "card")
+    assert card["columns"]["duration_col"] == "기간<일>" and "기간<일>" in card["columns_found"]
+    assert (card["missing"], card["blank_rows"]) == ([], 0)

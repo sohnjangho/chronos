@@ -8,6 +8,8 @@
   바꾼다(파일 값 그대로). 물을 것이 있으면 기존 질문지 도구(ask.questionnaire)로 묻고 멈춘다. 아니면(또는 답을 받았으면)
   생성 루프가 빈 칸만 추정해(같은 점검·고침, 가정 출처 「추정」) 초안을 만들고, 기존 첫 저장 길(out.submit_change →
   승인함)로 낸다. 날짜는 코드가 계산한다. 초안·승인 건을 저장하므로 mutates.
+- 원본 날짜 지키기: 가져올 때 분야 달력으로 파일 날짜를 맞추고(settle — 날짜에서 기간, 선행 없는 작업 시작 고정), 계산한
+  초안 날짜를 파일 날짜와 대조해 dates·결과 카드 notes 로 알린다(다른 것을 숨기지 않는다).
 """
 
 import asyncio
@@ -20,6 +22,8 @@ import app.tools.generate as package
 from app.agent.events import AgentEvent
 from app.agent.generation import generate
 from app.agent.generation_steps import PROMPTS, strict_object
+from app.core.cpm import ScheduleError
+from app.core.model import CalendarSpec, Schedule
 from app.domains.loader import UnknownDomain
 from app.files import schedule_import as imports
 from app.files.schedule_import import (
@@ -35,6 +39,7 @@ from app.files.schedule_import import (
     Table,
 )
 from app.llm.client import LlmClient, LlmFailed, LlmNotReady
+from app.store.schedules import run as run_schedule
 from app.tools.context import ToolContext, ToolError
 from app.tools.generate.run import RunOut, result_card
 from app.tools.generate.run import _out as run_out
@@ -58,6 +63,8 @@ LINE_SLACK = 40  # 사전 검사에서 제목·머리 줄 몫으로 봐주는 �
 TOO_MANY_LINES = "표가 {}줄입니다. 한 번에 작업 " + f"{imports.MAX_ACTIVITIES}개까지 가져올 수 있습니다 — 표를 나눠 주세요."
 NO_NAME_COLUMN = "작업 이름 열을 찾지 못해 가져올 수 없습니다. {}열: {} — 어느 열이 작업 이름인지 알려 주시면 다시 읽겠습니다."
 NAMES_SHOWN = 10  # 이름 열을 못 찾았을 때 알려 줄 열 이름 수
+DIFFS_SHOWN = 10  # ImportOut.dates 에 실을 원본과 다른 날짜 수
+SIDE_WORD = {"start": "시작", "finish": "종료"}
 JUDGE_MAX_TOKENS = 12000  # 판단 답의 한도. normal 기본(4000)이면 열 대응 답이 잘려 「표를 판단하지 못했습니다」가 잦다
 ESTIMATE_RULES = (
     "- 파일 값은 그대로 쓴다: id·이름·WBS 와 파일에 있는 기간·선행은 코드가 파일 값으로 덮어쓴다.",
@@ -163,6 +170,9 @@ class ImportOut(BaseModel):
     questionnaire: dict | None = None  # asked: ask.questionnaire 의 결과
     draft: RunOut | None = None  # drafted: generate.run 과 같은 모양(가정의 source "추정" = 추정한 칸)
     approval: dict | None = None  # drafted: out.submit_change 의 결과(applied=false 면 승인 대기)
+    # drafted: 원본 대조 {compared: 대조한 파일 날짜 수, differ: 날짜가 다른 작업 수, items: 다른 날짜 앞 10개}.
+    # 초안이 없거나 파일에 날짜가 하나도 없으면 None
+    dates: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -242,6 +252,10 @@ def _shown(notes: list[str]) -> list[str]:
 async def _plan(llm: LlmClient, table: Table, ctx: ToolContext) -> Plan:
     """열 대응·빈 칸·날짜 제약(에이전트 판단, prompts/import_map.md). 코드가 센 열 통계를 함께 보낸다."""
     parsed = await _judge(llm, "import_map", _data(f"{_preview(table)}\n{_stats(table)}"), PLAN_SCHEMA, ctx)
+    if isinstance(parsed, dict):  # 자료 블록에서 꺾쇠를 바꾼 열 이름(「기간‹일›」)으로 답한 것을 진짜 머리 이름으로 되돌린다
+        back = {h.translate(_ANGLES): h for h in reversed(table.header)}
+        parsed = {k: back.get(v, v) if k in COLUMNS and isinstance(v, str) and v not in table.header else v
+                  for k, v in parsed.items()}
     return imports.plan_from(parsed, table)
 
 
@@ -302,14 +316,15 @@ async def _check(ctx: ToolContext, llm: LlmClient, grid: Grid, args: ImportIn) -
         return _out("checked", table, False, found.reason)
     plan = await _plan(llm, table, ctx)
     card = imports.card(table, plan)
-    if card["blank_rows"] > imports.BLANK_LIMIT:  # 추정을 부르기 전에 멈춘다(빈 칸 수는 열 대응에 달려 있다)
-        raise ImportProblem(imports.TOO_MANY_BLANKS.format(card["blank_rows"]))
     _name_known(table, plan)
     rows = imports.convert(table, plan)  # 건너뛴 줄·알림을 카드에 싣는다(가져올 수 없으면 여기서 ImportProblem)
-    notes = ([LAYOUT_FALLBACK] if found.fell_back else []) + list(rows.notes)
-    card |= {"read_by": "file", "method": rows.method, "notes": _shown(notes),
-             "skipped": [{"reason": reason, "count": count} for reason, count in rows.skipped]}
     card |= imports.defaults(ctx.session, ctx.schedule_id, card["rows"])  # 카드 단추가 쓸 기본 분야·정밀도(I1)
+    # 빈 칸 수는 기본 분야 달력으로 맞춘 뒤 센다(날짜에서 기간을 센 행은 빈 칸이 아니다) — 카드의 읽기 결과는 그대로
+    settled = imports.settle(rows, _calendar(card["domain"]))
+    imports.check_blanks(settled)  # 추정을 부르기 전에 멈춘다(빈 칸 수는 열 대응에 달려 있다)
+    notes = ([LAYOUT_FALLBACK] if found.fell_back else []) + list(rows.notes)
+    card |= {"blank_rows": settled.blanks, "read_by": "file", "method": rows.method, "notes": _shown(notes),
+             "skipped": [{"reason": reason, "count": count} for reason, count in rows.skipped]}
     ctx.emit(AgentEvent("card", {"kind": "schedule_file", **card}))
     return _out("checked", table, True, found.reason, card, next=NEXT_AFTER_CHECK)
 
@@ -325,22 +340,59 @@ async def _ask(ctx: ToolContext, args: ImportIn, plan: Plan, rows: ImportedRows)
     return asked.output or {}
 
 
-async def _draft(ctx: ToolContext, llm: LlmClient, args: ImportIn, rows: ImportedRows) -> RunOut:
+def _calendar(domain: str) -> CalendarSpec:
+    try:
+        return imports.calendar_of(domain)
+    except UnknownDomain:
+        raise ToolError(f"올바르지 않은 분야입니다: {domain}") from None
+
+
+def _compared(rows: ImportedRows, schedule: Schedule, conditions: list) -> dict | None:
+    """원본 대조(ImportOut.dates): 초안을 화면과 같게 계산해 파일 날짜와 견준다. 대조할 날짜가 없으면 None."""
+    try:
+        cpm = run_schedule(schedule, [c.to_dict() for c in conditions])
+    except ScheduleError:  # 달력 조건이 일할 날을 없앤 경우 — 대조하지 않는다
+        return None
+    compared = sum((r.start is not None) + (r.finish is not None) for r in rows.rows if r.id in cpm.rows)
+    if not compared:
+        return None
+    items = imports.date_diffs(rows, cpm, schedule.calendar)
+    return {"compared": compared, "differ": len({x["id"] for x in items}), "items": items[:DIFFS_SHOWN]}
+
+
+def _date_line(dates: dict | None) -> list[str]:
+    """결과 카드 notes 의 원본 대조 한 줄(날짜가 없는 파일은 줄 없음)."""
+    if dates is None:
+        return []
+    if not dates["items"]:
+        return [f"원본 날짜와 같습니다(대조 {dates['compared']}개)"]
+    first, k = dates["items"][0], dates["differ"]
+    return [f"원본과 날짜가 다른 작업 {k}개 — {first['id']} {SIDE_WORD[first['side']]} {first['days']:+d}일"
+            + (" 외" if k > 1 else "")]
+
+
+async def _draft(ctx: ToolContext, llm: LlmClient, args: ImportIn, rows: ImportedRows) -> tuple[RunOut, dict | None]:
+    """settle 한 행으로 초안을 만들고 원본과 대조한다 → (결과, ImportOut.dates)."""
     facts = _facts(rows, args)
     assumed = [{"label": a.question, "value": a.assumption, "source": "가정"} for a in args.assumed]
     try:
         result = await generate(ctx, llm, domain=args.domain, level=args.level, request=_request(rows), facts=facts,
-                                assumptions=assumed, fixed=rows, max_rounds=2)  # 파일 값이 많아 고칠 것이 적다
+                                assumptions=[*assumed, *rows.source_notes()], fixed=rows,
+                                max_rounds=2)  # 파일 값이 많아 고칠 것이 적다
     except UnknownDomain:
         raise ToolError(f"올바르지 않은 분야입니다: {args.domain}") from None
     out = run_out(result)
-    ctx.emit(result_card(out))
-    return out
+    made = result.draft_id is not None and result.schedule is not None
+    dates = _compared(rows, result.schedule, result.conditions) if made else None
+    ctx.emit(result_card(out, notes=_date_line(dates)))
+    return out, dates
 
 
 async def _import(ctx: ToolContext, llm: LlmClient, table: Table, args: ImportIn) -> ImportOut:
     plan = imports.plan_from(args.columns.model_dump(), table) if args.columns else await _plan(llm, table, ctx)
-    rows = imports.convert(table, plan)  # 액티비티 400·빈 칸 150 한도는 여기서 — 추정 LLM 전
+    rows = imports.convert(table, plan)  # 액티비티 400 한도는 여기서 — 추정 LLM 전
+    rows = imports.settle(rows, _calendar(args.domain))  # 분야 달력으로 원본 날짜를 맞춘 뒤의 빈 칸으로 묻고 추정한다
+    imports.check_blanks(rows)  # 빈 칸 150 한도 — 추정 LLM 전
     card = imports.card(table, plan)
     answered = bool(args.answers or args.assumed)
     if rows.blanks and not answered and args.columns:  # 열 대응은 넘긴 것 그대로, 빈 칸을 물을지만 판단을 받는다
@@ -348,7 +400,7 @@ async def _import(ctx: ToolContext, llm: LlmClient, table: Table, args: ImportIn
         plan = plan.model_copy(update={"blanks": judged.blanks, "questions": judged.questions, "reason": judged.reason})
     if rows.blanks and plan.blanks == "ask" and plan.questions and not answered:
         return _out("asked", table, True, plan.reason, card, questionnaire=await _ask(ctx, args, plan, rows))
-    draft = await _draft(ctx, llm, args, rows)
+    draft, dates = await _draft(ctx, llm, args, rows)
     if draft.draft_id is None and not ctx.stop_requested():  # 초안이 하나도 없다 — generate.run 처럼 실패한 단계로(A2)
         raise ToolError(draft.reason or "일정 초안을 만들지 못했습니다.")
     approval = None
@@ -357,7 +409,7 @@ async def _import(ctx: ToolContext, llm: LlmClient, table: Table, args: ImportIn
         if not sent.ok:
             raise ToolError(f"초안({draft.draft_id})은 만들었지만 승인 요청을 내지 못했습니다: {sent.error}")
         approval = sent.output
-    return _out("drafted", table, True, plan.reason, card, draft=draft, approval=approval)
+    return _out("drafted", table, True, plan.reason, card, draft=draft, approval=approval, dates=dates)
 
 
 @tool(

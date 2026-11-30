@@ -5,6 +5,8 @@
 - 표 읽기: 글 뽑기(app.files.extract — 칸·인코딩·압축 폭탄 검사를 같이 씀)는 앞 200행뿐이라 원본을 다시 다 읽는다.
 - 기간은 근무일 정수(「5일」), 선행은 화면 shared/schedule/predecessors.ts 꼴(「A1, A4 SS+15」), 숫자는 ASCII 만.
 - 빈 칸: 기간 칸이 비었거나 기간 열이 없으면 기간을, 선행 열이 없으면 선행을 추정한다. 선행 열이 있으면 빈 칸은 「선행 없음」(파일 값).
+- 원본 날짜 지키기(settle, 분야 달력이 정해지는 가져오기 때): 기간이 빈 행은 시작~종료 날짜에서 근무일로 세고, 날짜가 있는
+  작업은 선행을 추정하지 않으며(선행 없음), 선행 없는 날짜 작업은 파일 시작일에 고정(SNET)한다. 계산 날짜는 원본과 대조한다.
 - 담당자원: 파일에 적힌 자원만 붙인다(LLM 이 자원을 짓지 않는다). 빈 칸은 추정하지 않고 「미지정」 가정(출처 「추정」)으로 남긴다.
 """
 
@@ -36,10 +38,13 @@ from pydantic import (
 from sqlalchemy.orm import Session
 
 from app.agent.generation_build import MAX_ACTIVITIES, MAX_LAG, MAX_OD, DraftProblem
-from app.core.model import Constraint, Resource, Schedule
-from app.domains.loader import levels
+from app.core.calendar import WorkCalendar
+from app.core.cpm import CpmResult
+from app.core.model import CalendarSpec, Constraint, Resource, Schedule
+from app.domains.loader import levels, resolve_pack
 from app.files import extract
 from app.files.sheet_styles import STYLE_ITEMS_LIMIT
+from app.harness.assemble import holidays_of
 from app.llm.client import LlmReply, Usage
 from app.store import files
 from app.store.schedules import NotFound, get_record
@@ -99,6 +104,8 @@ NO_NAME_SKIP = "이름·ID 가 없는 줄"
 NO_GROUPS = "묶음 제목 줄을 가려낼 수 없어 모든 줄을 작업으로 읽었습니다."
 GROUP_NAME = 60  # 묶음 제목 → WBS 이름의 글자 수
 GROUP_LINES = 20  # 알림에 보일 묶음 제목 줄 번호 수
+MONTH_DAYS = {5: 22, 6: 26, 7: 30}  # 기간 1개월의 근무일(주 근무일 수마다)
+UNIT_WORD = {"week": "주", "month": "개월"}
 
 
 class ImportProblem(Exception):
@@ -765,6 +772,8 @@ class ImportedRow:
     finish: date | None
     resources: tuple[str, ...] | None = ()  # 파일의 담당자원. None = 열은 있는데 빈 칸, () = 자원 열 없음
     read_by: Literal["file", "llm"] = "file"  # "llm" = 날짜를 anchor_date 에서 센 눈금으로 정했다(판독)
+    od_from: Literal["file", "dates"] | None = None  # 기간의 출처(settle 뒤): 파일 기간 칸 · 시작~종료 날짜에서 셈
+    hold: bool = False  # 파일 시작일을 「이 날 시작」(SNET)으로 건다(settle 뒤: 시작일이 있고 선행 없음)
 
     @property
     def blank(self) -> bool:
@@ -805,9 +814,19 @@ class ImportedRows:
     def blanks(self) -> int:
         return sum(r.blank for r in self.rows)
 
+    def source_notes(self) -> list[dict]:
+        """가정 줄(묶어서 한 줄씩): 시작~종료 날짜에서 기간을 센 작업 수."""
+        if n := sum(r.od_from == "dates" for r in self.rows):
+            return [{"label": "기간", "value": f"작업 {n}개의 기간은 파일의 시작~종료 날짜에서 근무일로 셌습니다",
+                     "source": "파일 날짜"}]
+        return []
+
     def merge(self, reply: LlmReply | None) -> LlmReply:
         """LLM 답에 파일 값을 덮는다(파일 행만·파일 차례, None 이면 파일 값만). 읽을 수 없는 답(JSON 아님·잘림)은 그대로
-        두고(깨진 초안), 빈 칸 행이 답에 없으면 DraftProblem(같은 고침 루프로 돌려보낸다)."""
+        두고(깨진 초안), 빈 칸 행이 답에 없으면 DraftProblem(같은 고침 루프로 돌려보낸다). 기간은 근무일이어야 한다 —
+        주·월 단위나 눈금 날짜가 남은 행(settle 전)이면 ValueError."""
+        if self.duration_unit != "day" or self.span_unit is not None:
+            raise ValueError("기간이 근무일로 바뀌기 전의 행입니다 — settle 을 먼저 부릅니다")
         reply = reply or LlmReply("", [], "file", Usage(0, 0, None), parsed={})
         if not isinstance(reply.parsed, dict) or reply.finish_reason == "length":
             return reply
@@ -821,7 +840,9 @@ class ImportedRows:
         return replace(reply, parsed={"wbs": None, "activities": [r.merged(got.get(r.id, {}), ids) for r in self.rows]})
 
     def constrain(self, schedule: Schedule) -> Schedule:
-        """파일 값을 일정에: 에이전트가 고른 대로 시작일(SNET)·종료일(FNLT) 제약(날짜는 파일 값)과 담당자원 열의 자원.
+        """파일 값을 일정에: 제약(날짜는 파일 값, 작업마다 하나 — 이 차례로 먼저 맞는 것)과 담당자원 열의 자원.
+        에이전트가 고른 시작일 제약(snet) → SNET · 선행 없는 날짜 작업(hold) → SNET(파일 시작일) · 에이전트가 고른 종료일
+        제약(fnlt) → FNLT. 선행이 있는 작업은 snet 이 아니면 SNET 을 걸지 않는다.
 
         자원은 Schedule.resources 에도 둔다(액티비티 자원 id 는 늘 일정의 자원이다). 용량은 파일에 없어 그 자원을 쓰는
         행 수로 둔다 — 겹쳐 써도 넘치지 않으니 자원 맞춤이 파일 날짜를 옮기지 않는다."""
@@ -835,7 +856,7 @@ class ImportedRows:
                 return a
             if r.resources:
                 a = replace(a, resources=tuple(ids[n] for n in r.resources))
-            if self.snet and r.start:
+            if (self.snet or r.hold) and r.start:
                 return replace(a, constraint=Constraint("SNET", r.start))
             if self.fnlt and r.finish:
                 return replace(a, constraint=Constraint("FNLT", r.finish))
@@ -953,7 +974,8 @@ def _dates(got: dict[str, str], span: tuple[date | None, date | None], n: int, n
 
 def convert(table: Table, p: Plan) -> ImportedRows:
     """행 → 액티비티(파일 값 그대로, 값의 꼴은 table.layout). 못 읽는 칸은 그 칸만 비우고 notes 에 남긴다(기간 → 추정할
-    빈 칸, 선행 → 없음, 날짜 → 없음). 이름 열 없음·행 0·한도 초과·겹치는 ID·고리·빈 칸 너무 많음은 ImportProblem."""
+    빈 칸, 선행 → 없음, 날짜 → 없음). 이름 열 없음·행 0·한도 초과·겹치는 ID·고리는 ImportProblem. 기간은 아직 파일의
+    단위(duration_unit)다 — 근무일로 바꾸기와 빈 칸 한도(check_blanks)는 settle 뒤."""
     if table.index(p.name_col) is None:
         raise ImportProblem("작업 이름 열을 찾지 못해 가져올 수 없습니다.")
     rows = _cells(table, p)
@@ -985,10 +1007,69 @@ def convert(table: Table, p: Plan) -> ImportedRows:
         out.append(ImportedRow(n, i, got["name_col"] or i, groups.get(n, got["wbs_col"] or ROOT), od,
                                tuple(preds or ()) if has["pred_col"] else None, start, finish, named,
                                "llm" if from_span and table.span_read_by == "llm" else "file"))
-    if (blank := sum(r.blank for r in out)) > BLANK_LIMIT:  # LLM 을 부르기 전에(코드가 센다)
-        raise ImportProblem(TOO_MANY_BLANKS.format(blank))
     if looped := _cycle(out):
         raise ImportProblem(f"선행 관계가 고리를 이룹니다: {', '.join(looped[:10])}. 표를 고쳐 다시 올려 주세요.")
     return ImportedRows(table.title, tuple(out), _wbs_nodes([r.wbs for r in out], table.title, titles),
                         p.start_constraint, p.finish_constraint, notes=tuple(notes), skipped=tuple(skipped),
                         duration_unit=layout.duration_unit, span_unit=table.span_unit, method=method_of(table))
+
+
+def calendar_of(domain: str) -> CalendarSpec:
+    """분야의 기본 달력(generation_build.setting 과 같은 셈). 없는 분야면 UnknownDomain."""
+    cal = resolve_pack(domain).default_calendar
+    return CalendarSpec(cal.days_per_week, holidays_of(cal.holidays))
+
+
+def _settled(r: ImportedRow, rows: ImportedRows, cal: WorkCalendar, days_per_week: int, notes: list[str]) -> ImportedRow:
+    start, finish, od = r.start, r.finish, r.od
+    if rows.span_unit in ("week", "month"):  # 눈금 칸의 첫날·끝 날을 근무일로 맞춘다
+        start, finish = (start and cal.next_workday(start)), (finish and cal.prev_workday(finish))
+        if start and finish and finish < start:
+            notes.append(f"{r.line}행 눈금 막대 안에 근무일이 없어 시작일·종료일을 비웠습니다")
+            start = finish = None
+    if od is not None and rows.duration_unit != "day":
+        od *= days_per_week if rows.duration_unit == "week" else MONTH_DAYS[days_per_week]
+        if od > MAX_OD:
+            notes.append(f"{r.line}행 기간 {r.od}{UNIT_WORD[rows.duration_unit]}는 근무일 {od}일로 한도({MAX_OD}일)를 넘어 "
+                         "비웠습니다")
+            od = None
+    od_from: Literal["file", "dates"] | None = (r.od_from or "file") if od is not None else None
+    if od is None and start and finish:
+        n = cal.workdays_between(start - timedelta(days=1), finish)
+        if n > MAX_OD:
+            notes.append(f"{r.line}행 시작~종료가 근무일 {n}일로 한도({MAX_OD}일)를 넘어 기간을 추정합니다")
+        elif n >= 1:
+            od, od_from = n, "dates"
+        else:
+            notes.append(f"{r.line}행 시작~종료에 근무일이 없어 기간을 추정합니다")
+    preds = () if start and r.preds is None else r.preds  # 날짜가 있는 작업은 선행을 추정하지 않는다
+    return replace(r, start=start, finish=finish, od=od, od_from=od_from, preds=preds, hold=bool(start) and preds == ())
+
+
+def settle(rows: ImportedRows, calendar: CalendarSpec) -> ImportedRows:
+    """파일 날짜를 분야 달력에 맞춘다(행마다): 주·월 눈금은 근무일로 맞추고, 주·월 기간은 근무일로 바꾸고(한도를 넘으면
+    비움), 기간이 빈 행은 시작~종료의 근무일로 세고, 날짜가 있는 작업은 선행을 추정하지 않고, 선행 없는 날짜 작업은
+    시작을 고정(hold)한다. 못 맞춘 칸은 비우고 notes 에 몇 행인지 남긴다. 결과의 기간은 근무일(단위 day, 눈금 없음)."""
+    cal, notes = WorkCalendar(calendar), list(rows.notes)
+    out = tuple(_settled(r, rows, cal, calendar.days_per_week, notes) for r in rows.rows)
+    return replace(rows, rows=out, notes=tuple(notes), duration_unit="day", span_unit=None)
+
+
+def check_blanks(rows: ImportedRows) -> None:
+    """빈 칸 행이 BLANK_LIMIT 를 넘으면 ImportProblem — 추정 LLM 을 부르기 전에(코드가 센다, settle 뒤)."""
+    if rows.blanks > BLANK_LIMIT:
+        raise ImportProblem(TOO_MANY_BLANKS.format(rows.blanks))
+
+
+def date_diffs(rows: ImportedRows, cpm: CpmResult, calendar: CalendarSpec) -> list[dict]:
+    """원본 대조: 파일 날짜가 있는 쪽마다 계산 날짜(시작 es · 종료 ef)와 다르면 한 줄. days = 파일 → 계산의 근무일 수
+    (계산이 늦으면 +)."""
+    cal, out = WorkCalendar(calendar), []
+    for r in rows.rows:
+        if (got := cpm.rows.get(r.id)) is None:
+            continue
+        for side, file, computed in (("start", r.start, got.es), ("finish", r.finish, got.ef)):
+            if file and file != computed:
+                out.append({"id": r.id, "name": r.name, "side": side, "file": file, "computed": computed,
+                            "days": cal.workdays_between(file, computed)})
+    return out
