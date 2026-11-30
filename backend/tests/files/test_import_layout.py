@@ -12,8 +12,10 @@ from app.files.schedule_import import (
     ANCHOR_NOTE,
     FIRST_ROW,
     GRID_CELL,
+    GRID_TEXT_LIMIT,
     NO_COLOURS,
     TICKS_UNREAD,
+    Grid,
     Layout,
     Timeline,
     grid_text,
@@ -221,3 +223,46 @@ def test_grid_text_shows_colour_runs_and_cuts_at_40_rows_and_30_cols(session, ad
     assert lines[38] == "36 | " + " | ".join(f"v{k}" for k in range(1, 31)) + " … (+5칸, 끝 열 AI, 끝 값 v35)"
     assert lines[42] == "40 | 작업 40" and not any(x.startswith("41 |") for x in lines)
     assert lines[43:] == ["병합: B10:C10", "색칠(행: 열 범위): 3: B~C, E"]
+
+
+def odd_grid(cell: str = "a") -> Grid:
+    """이상한 격자: 이름 200자 · 시트 200개(이름 60자) · 앞 40줄에 병합 500개 · 1행은 한 칸 건너 색칠 1000구간."""
+    merges = sorted((1 + k % 40, 2 * (k // 40) + 1, 1 + k % 40, 2 * (k // 40) + 2) for k in range(500))
+    return Grid(1, "가" * 200 + ".xlsx", "시" * 60, ["시" * 60] + [f"시트{k}" for k in range(199)],
+                [(n, [cell] * 30) for n in range(1, 41)], tuple(merges), {1: tuple(range(1, 2000, 2)), 2: (1, 2)})
+
+
+def test_grid_text_caps_every_line():
+    lines = grid_text(odd_grid()).split("\n")
+    assert lines[0].startswith(f"파일: {'가' * 80} … (+125) · 시트: {'시' * 40} … (+20) (모든 시트: {'시' * 40} … (+20), 시트0,")
+    assert lines[0].endswith(", 시트28 … (+170))")
+    merges = next(x for x in lines if x.startswith("병합: "))
+    assert merges.count(":") == 101 and merges.endswith(" … (+400)")
+    colours = next(x for x in lines if x.startswith("색칠"))
+    assert colours.startswith("색칠(행: 열 범위): 1: A, C, E,") and colours.endswith(" … (+980) · 2: A~B")
+    assert len("\n".join(lines)) <= GRID_TEXT_LIMIT
+
+
+def test_grid_text_has_a_total_limit():
+    text = grid_text(odd_grid("나" * 40))
+    assert len(text) <= GRID_TEXT_LIMIT and text.endswith("\n(길어서 줄였습니다)")
+
+
+@pytest.mark.parametrize("name", ["titled.xlsx", "two_row_header.xlsx", "gantt_bars.xlsx", "p6_export.xlsx"])
+def test_fixture_grid_texts_are_not_cut(session, admin_user, name):
+    text = grid_text(grid_of(session, name))
+    assert " … (+" not in text and "길어서 줄였습니다" not in text
+
+
+@pytest.mark.parametrize("parsed, usable", [
+    ({"header_rows": [10**9], "data_start": 10**9 + 1}, False),
+    ({"header_rows": [2, 3], "data_start": 4, "timeline": {"first_col": "C", "last_col": "N", "date_row": 10**9,
+                                                           "unit": "week"}}, False),
+    ({"header_rows": [2, 3], "data_start": 10**9}, True),
+])
+def test_huge_numbers_in_a_layout(session, admin_user, parsed, usable):
+    grid = grid_of(session, "gantt_bars.xlsx")
+    got = layout_from(parsed, grid)
+    assert (got is not None) is usable
+    if got is not None:
+        assert table_from(grid, got).rows == []

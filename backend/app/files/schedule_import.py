@@ -82,6 +82,10 @@ _LETTERS = re.compile(r"[A-Z]{1,3}", re.ASCII)  # Layout 의 열 글자
 _ISO_DAY = re.compile(r"(\d{4})-(\d{2})-(\d{2})", re.ASCII)  # Timeline.anchor_date 의 꼴
 
 GRID_ROWS, GRID_COLS, GRID_CELL = 40, 30, 30  # LLM 에 보이는 격자: 앞 줄 수 · 줄마다 열 수 · 칸 글자 수
+GRID_MERGES, GRID_RUNS = 100, 20  # 격자 글의 병합 범위 수 · 색칠 줄마다 구간 수(색칠 줄 수는 GRID_ROWS 안)
+GRID_SHEETS, GRID_SHEET_NAME, GRID_FILE_NAME = 30, 40, 80  # 시트 이름 수 · 시트 이름 글자 수 · 파일 이름 글자 수
+GRID_TEXT_LIMIT = 20_000  # 격자 글 전체 글자 수(마지막 안전망 — 넘으면 뒤를 자른다)
+GRID_CUT = "(길어서 줄였습니다)"
 TICKS_UNREAD = "눈금의 날짜를 알 수 없어 날짜 없이 가져옵니다."
 NO_COLOURS = "칸 색을 읽지 못해 날짜 없이 가져옵니다."
 ANCHOR_NOTE = "눈금이 날짜 칸이 아니어서 머리글에서 판단한 시작일({}) 기준으로 날짜를 정했습니다(판독)."
@@ -550,23 +554,37 @@ def _cut(text: str) -> str:
     return text if len(text) <= GRID_CELL else text[:GRID_CELL] + "…"
 
 
+def _clip(text: str, limit: int) -> str:
+    """이름을 limit 자까지(넘으면 「 … (+n)」)."""
+    return text if len(text) <= limit else f"{text[:limit]} … (+{len(text) - limit})"
+
+
+def _first(items: list[str], limit: int, sep: str) -> str:
+    """앞 limit 개를 sep 로 잇는다(넘으면 「 … (+n)」)."""
+    more = f" … (+{len(items) - limit})" if len(items) > limit else ""
+    return sep.join(items[:limit]) + more
+
+
 def _runs(cols: tuple[int, ...]) -> str:
-    """색칠된 열 번호(오름차순) → 「C~E, G」(떨어진 구간은 쉼표)."""
+    """색칠된 열 번호(오름차순) → 「C~E, G」(떨어진 구간은 쉼표, GRID_RUNS 개까지)."""
     parts, begin = [], 0
     for i, c in enumerate(cols):
         if i == 0 or c != cols[i - 1] + 1:
             begin = c
         if i == len(cols) - 1 or cols[i + 1] != c + 1:
             parts.append(col_letter(c) if begin == c else f"{col_letter(begin)}~{col_letter(c)}")
-    return ", ".join(parts)
+    return _first(parts, GRID_RUNS, ", ")
 
 
 def grid_text(grid: Grid) -> str:
     """LLM 에 보일 격자 글(판단 없이 값 그대로): 파일·시트, 앞 GRID_ROWS 줄(빈 줄 포함, 줄마다 GRID_COLS 열·칸마다
-    GRID_CELL 자까지), 앞 줄의 병합 범위와 색칠 구간."""
+    GRID_CELL 자까지), 앞 줄의 병합 범위와 색칠 구간. 이름·목록은 GRID_* 상한에서 「 … (+n)」로 줄이고, 글 전체는
+    GRID_TEXT_LIMIT 자에서 자른다(받은 파일이 무엇이든 LLM 에 가는 글의 크기가 정해져 있게)."""
     width, last = max(len(cells) for _, cells in grid.lines), grid.lines[-1][0]
     by_row = dict(grid.lines)
-    out = [f"파일: {grid.name}" + (f" · 시트: {grid.sheet} (모든 시트: {', '.join(grid.sheets)})" if grid.sheet else ""),
+    sheets = _first([_clip(s, GRID_SHEET_NAME) for s in grid.sheets], GRID_SHEETS, ", ")
+    out = [f"파일: {_clip(grid.name, GRID_FILE_NAME)}"
+           + (f" · 시트: {_clip(grid.sheet, GRID_SHEET_NAME)} (모든 시트: {sheets})" if grid.sheet else ""),
            f"전체 {last}줄 · 열 A~{col_letter(width)} · 앞 {GRID_ROWS}줄(빈 줄 포함, 칸은 {GRID_CELL}자까지):",
            "   | " + " | ".join(col_letter(c) for c in range(1, min(width, GRID_COLS) + 1))]
     for n in range(1, min(last, GRID_ROWS) + 1):
@@ -576,10 +594,11 @@ def grid_text(grid: Grid) -> str:
             line += f" … (+{len(cells) - GRID_COLS}칸, 끝 열 {col_letter(len(cells))}, 끝 값 {_cut(cells[-1])})"
         out.append(line)
     if merges := [f"{col_letter(c1)}{r1}:{col_letter(c2)}{r2}" for r1, c1, r2, c2 in grid.merges if r1 <= GRID_ROWS]:
-        out.append("병합: " + ", ".join(merges))
+        out.append("병합: " + _first(merges, GRID_MERGES, ", "))
     if runs := [f"{n}: {_runs(cols)}" for n, cols in grid.fills.items() if n <= GRID_ROWS]:
-        out.append("색칠(행: 열 범위): " + " · ".join(runs))
-    return "\n".join(out)
+        out.append("색칠(행: 열 범위): " + " · ".join(runs))  # 줄 수는 GRID_ROWS 안
+    text = "\n".join(out)
+    return text if len(text) <= GRID_TEXT_LIMIT else text[:GRID_TEXT_LIMIT - len(GRID_CUT) - 1] + "\n" + GRID_CUT
 
 
 class Plan(BaseModel):
