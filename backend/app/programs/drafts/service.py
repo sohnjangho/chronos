@@ -60,6 +60,7 @@ FNLT_NOTE = "이 작업은 파일의 종료 기한이 있어 시작 못 박기�
 UNBOUND_PIN_NOTE = "{}은 작업에 묶지 못했습니다 — 해당 작업에 직접 못 박아 주세요."  # {} = 가정 줄의 이름(못 박을 날짜 「…」)
 MOVED_NOTE = "제안한 선후 관계를 넣어 날짜가 원본 일정을 따라 옮겨졌습니다."
 BROKEN_PROPOSALS_NOTE = "저장된 제안을 읽지 못해 제안 없이 보입니다."
+STALE_PICKS_NOTE = "저장된 제안 선택 가운데 지금 제안에 없는 것은 뺐습니다."
 
 
 def _owner(session: Session, row: ScheduleDraft) -> int | None:
@@ -190,6 +191,16 @@ def _proposals_out(schedule: Schedule, edits: Edits, proposals: Proposals,
     return ProposalsOut(relations=relations, activities=activities, discarded=proposals.discarded)
 
 
+def _known_picks(edits: Edits, proposals: Proposals | None) -> tuple[Edits, bool]:
+    """저장된 고침의 제안 칸에서 지금 제안에 없는 id 를 뺀 것과, 뺀 것이 있었나."""
+    relations = {x.id for x in proposals.relations} if proposals is not None else set()
+    activities = {x.id for x in proposals.activities} if proposals is not None else set()
+    off = [i for i in edits.relations_off if i in relations]
+    on = [i for i in edits.activities_on if i in activities]
+    stale = (len(off), len(on)) != (len(edits.relations_off), len(edits.activities_on))
+    return edits.model_copy(update={"relations_off": off, "activities_on": on}), stale
+
+
 def _after(applied_schedule: Schedule, conditions: Sequence[Condition]) -> CpmResult:
     """고친 뒤의 계산. 계산할 수 없으면(제안과 파일 관계가 고리를 이루는 등) ReviewError."""
     try:
@@ -221,14 +232,16 @@ def _moved(source: dict | None, links: Sequence, base: CpmResult, after: CpmResu
 
 
 def _computed(session: Session, row: ScheduleDraft, edits: Edits, *, stored: bool = False) -> ReviewOut:
-    """초안 + edits 의 화면 모양. 고침을 넣을 수 없으면 ReviewError. stored 는 초안에 저장된 고침(view) — 저장된 제안을
-    읽지 못했으면 그 고침의 제안 칸은 버리고 계산한다(검토 창은 늘 열린다)."""
+    """초안 + edits 의 화면 모양. 고침을 넣을 수 없으면 ReviewError. stored 는 초안에 저장된 고침(view) — 그 고침의 제안
+    칸에서 지금 제안에 없는 id(저장된 제안을 읽지 못했으면 모두)는 버리고 계산한다(검토 창은 늘 열린다)."""
     schedule = from_json(row.schedule_json)
     conditions = read_conditions(row.conditions_json)[0]
     review = drafts.review_of(row)
     proposals, broken = _proposals_of(review, schedule)
-    if broken and stored:
-        edits = edits.model_copy(update={"relations_off": [], "activities_on": []})
+    stale = False
+    if stored:
+        edits, stale = _known_picks(edits, proposals)
+        stale = stale and not broken  # 읽지 못한 제안은 BROKEN_PROPOSALS_NOTE 가 알린다
     applied = apply_review(schedule, conditions, edits, proposals)
     base = run(schedule, list(row.conditions_json))
     after = _after(applied.schedule, applied.conditions)
@@ -256,6 +269,7 @@ def _computed(session: Session, row: ScheduleDraft, edits: Edits, *, stored: boo
         wbs=list(row.schedule_json["wbs"]), rows=rows, summary=summary,
         violations=[*violations, *_missing_required(review["required"], edits.removed, set(names))],
         notes=[*_unbound_pins(row.assumptions_json or ()), *([BROKEN_PROPOSALS_NOTE] if broken else []),
+               *([STALE_PICKS_NOTE] if stale else []),
                *applied.notes, *([MOVED_NOTE] if _moved(review["import"], links, base, after) else [])],
         edits=edits,
         newer_draft_id=drafts.newer_draft_id(session, row),

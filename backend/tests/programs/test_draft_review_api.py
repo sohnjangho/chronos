@@ -535,3 +535,32 @@ def test_other_users_imported_draft_is_404(client, session, user, admin):
     d = imported(session, owner_id=_user_id(session, "admin"))
     for res in (client.get(url(d), headers=user), client.put(url(d), json={"relations_off": ["r1"]}, headers=user)):
         assert res.status_code == 404
+
+
+STALE_NOTE = "저장된 제안 선택 가운데 지금 제안에 없는 것은 뺐습니다."
+
+
+def test_stored_picks_that_are_no_longer_proposed_are_dropped_with_a_note(client, session, admin):
+    d = imported(session)
+    row = drafts.get_draft(session, d)
+    row.review_json = {**drafts.review_of(row), "edits": {**NO_EDITS, "relations_off": ["r1", "r7"], "activities_on": ["P9"]}}
+    session.commit()
+    res = client.get(url(d), headers=admin)
+    assert res.status_code == 200
+    body = res.json()
+    assert (body["edits"]["relations_off"], body["edits"]["activities_on"]) == (["r1"], [])
+    assert body["proposals"]["relations"][0]["on"] is False and body["links"] == []
+    assert body["notes"] == [STALE_NOTE]
+
+
+def test_stored_picks_that_still_match_add_no_note(client, session, admin):
+    d = imported(session)
+    client.put(url(d), json={"relations_off": ["r1"], "activities_on": ["P1"]}, headers=admin)
+    body = client.get(url(d), headers=admin).json()
+    assert STALE_NOTE not in body["notes"] and body["edits"]["activities_on"] == ["P1"]
+
+
+def test_removing_a_switched_on_proposed_activity_says_where_to_turn_it_off(client, session, admin):
+    d = imported(session)
+    res = client.put(url(d), json={"activities_on": ["P1"], "removed": ["P1"]}, headers=admin)
+    assert res.status_code == 422 and res.json()["message"] == "제안으로 넣은 작업은 제안 띠에서 끕니다: P1"

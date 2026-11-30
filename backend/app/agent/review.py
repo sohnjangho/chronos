@@ -14,6 +14,7 @@
 - 저장된 제안(review_json.proposals)은 read_proposals 로 읽는다 — 꼴이나 짝이 맞지 않으면 제안이 없는 것으로 본다.
 """
 
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import date
@@ -22,10 +23,14 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from app.core.model import Activity, Relation, Schedule
+from app.files.schedule_import import note_value
 from app.harness.conditions import Condition, validate_params
 
 REVIEW_SOURCE = "초안 검토"
 _PIN_KINDS = ("start_on", "milestone_by")  # (시작, 종료)
+ID_CHARS = 64  # 고침 목록의 id 글자 수 한도
+_LIST_LABELS = {"removed": "뺀 작업", "start_pins": "시작 못 박기", "finish_pins": "종료 못 박기",
+                "relations_off": "끈 선후 관계 제안", "activities_on": "켠 빠진 작업 제안"}
 
 
 class Edits(BaseModel):
@@ -112,7 +117,24 @@ def edit_counts(conditions: Sequence[Condition], edits: Edits) -> tuple[int, int
     return len(set(edits.removed)), len(_changed_pins(conditions, edits))
 
 
+def _check_lists(schedule: Schedule, edits: Edits, proposals: Proposals | None) -> None:
+    """다섯 고침 목록: id 는 ID_CHARS 자까지 · 목록 길이는 초안의 작업·제안 수까지 · 같은 id 는 한 번. 제안이 없는 초안의
+    제안 목록은 첫 id 를 없는 제안으로 알린다."""
+    relations, activities = (proposals.relations, proposals.activities) if proposals is not None else ((), ())
+    for key, known in (("removed", schedule.activities), ("start_pins", schedule.activities),
+                       ("finish_pins", schedule.activities), ("relations_off", relations), ("activities_on", activities)):
+        ids, label = list(getattr(edits, key)), _LIST_LABELS[key]
+        if any(len(i) > ID_CHARS for i in ids):
+            raise ReviewError(f"id 는 {ID_CHARS}자까지입니다 — {label}")
+        if len(ids) > len(known):
+            raise ReviewError(f"고침이 너무 많습니다 — {label} {len(ids)}개(초안에 {len(known)}개)" if known
+                              else f"없는 제안입니다: {ids[0]}")
+        if twice := next((i for i, k in Counter(ids).items() if k > 1), None):
+            raise ReviewError(f"고침에 같은 id 가 두 번 있습니다 — {label}: {twice}")
+
+
 def _check(schedule: Schedule, edits: Edits, proposals: Proposals | None) -> None:
+    _check_lists(schedule, edits, proposals)
     kinds = {a.id: a.kind for a in schedule.activities}
     for ids, known in ((edits.relations_off, proposals.relations if proposals is not None else ()),
                        (edits.activities_on, proposals.activities if proposals is not None else ())):
@@ -120,7 +142,10 @@ def _check(schedule: Schedule, edits: Edits, proposals: Proposals | None) -> Non
         for pid in ids:
             if pid not in have:
                 raise ReviewError(f"없는 제안입니다: {pid}")
+    added = {x.id for x in turned_on(proposals, edits)}
     for aid in [*edits.removed, *edits.start_pins, *edits.finish_pins]:
+        if aid in added:
+            raise ReviewError(f"제안으로 넣은 작업은 제안 띠에서 끕니다: {aid}")
         if aid not in kinds:
             raise ReviewError(f"없는 작업입니다: {aid}")
     if any(kinds[aid] != "task" for aid in edits.removed):
@@ -212,7 +237,7 @@ def _insert(schedule: Schedule, x: ActivityProposal, removed: set[str], notes: l
     """빠진 작업 제안 하나를 넣고 after → 작업 → before 를 FS 0 으로 잇는다(뺀 쪽·없는 쪽은 잇지 않는다)."""
     after, before = (i if i is not None and i not in removed else None for i in (x.after, x.before))
     if after is not None and before is not None and _reaches(schedule.relations, before, after):
-        raise ReviewError(f"제안한 작업 「{x.name}」을 넣으면 선후 관계가 고리가 되어 넣을 수 없습니다.")
+        raise ReviewError(f"제안한 작업 「{note_value(x.name)}」을 넣으면 선후 관계가 고리가 되어 넣을 수 없습니다.")  # LLM 이 쓴 이름
     links = [*([Relation(after, x.id, "FS", 0)] if after is not None else []),
              *([Relation(x.id, before, "FS", 0)] if before is not None else [])]
     notes.append(f"제안한 작업 「{x.name}」을 넣었습니다.")

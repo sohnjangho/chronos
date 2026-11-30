@@ -331,3 +331,64 @@ def test_stored_proposals_are_read(imp, p):
 ])
 def test_malformed_stored_proposals_read_as_none(imp, broken):
     assert read_proposals(broken, imp) is None
+
+
+# ── 고침 목록: 겹침·한도·id 길이 · 제안으로 넣은 작업 · 고리 글의 이름 ─────────────────────────────────
+
+@pytest.mark.parametrize("edits, text", [
+    (Edits(removed=["A", "A"]), "고침에 같은 id 가 두 번 있습니다 — 뺀 작업: A"),
+    (Edits(removed=[f"X{i}" for i in range(6)]), "고침이 너무 많습니다 — 뺀 작업 6개(초안에 5개)"),
+    (Edits(start_pins={f"X{i}": None for i in range(6)}), "고침이 너무 많습니다 — 시작 못 박기 6개(초안에 5개)"),
+    (Edits(finish_pins={f"X{i}": None for i in range(6)}), "고침이 너무 많습니다 — 종료 못 박기 6개(초안에 5개)"),
+    (Edits(removed=["A" * 65]), "id 는 64자까지입니다 — 뺀 작업"),
+    (Edits(finish_pins={"B" * 65: None}), "id 는 64자까지입니다 — 종료 못 박기"),
+])
+def test_edit_lists_are_unique_and_bounded(s, edits, text):
+    with pytest.raises(ReviewError) as e:
+        apply_review(s, [], edits)
+    assert e.value.message == text
+
+
+@pytest.mark.parametrize("edits, text", [
+    (Edits(relations_off=["r1", "r1"]), "고침에 같은 id 가 두 번 있습니다 — 끈 선후 관계 제안: r1"),
+    (Edits(relations_off=["r1", "r2", "r3"]), "고침이 너무 많습니다 — 끈 선후 관계 제안 3개(초안에 2개)"),
+    (Edits(activities_on=["P1", "P1"]), "고침이 너무 많습니다 — 켠 빠진 작업 제안 2개(초안에 1개)"),
+    (Edits(activities_on=["P" * 65]), "id 는 64자까지입니다 — 켠 빠진 작업 제안"),
+])
+def test_proposal_lists_are_unique_and_bounded(imp, p, edits, text):
+    with pytest.raises(ReviewError) as e:
+        apply_review(imp, [], edits, p)
+    assert e.value.message == text
+
+
+def test_duplicate_activity_proposal_is_refused(imp, p):
+    two = p.model_copy(update={"activities": [P1, P1.model_copy(update={"id": "P2"})]})
+    with pytest.raises(ReviewError) as e:
+        apply_review(imp, [], Edits(activities_on=["P2", "P2"]), two)
+    assert e.value.message == "고침에 같은 id 가 두 번 있습니다 — 켠 빠진 작업 제안: P2"
+
+
+@pytest.mark.parametrize("edits", [
+    Edits(activities_on=["P1"], removed=["P1"]),
+    Edits(activities_on=["P1"], start_pins={"P1": date(2027, 3, 15)}),
+    Edits(activities_on=["P1"], finish_pins={"P1": None}),
+])
+def test_switched_on_proposed_activity_is_turned_off_in_the_band(imp, p, edits):
+    with pytest.raises(ReviewError) as e:
+        apply_review(imp, [], edits, p)
+    assert e.value.message == "제안으로 넣은 작업은 제안 띠에서 끕니다: P1"
+
+
+def test_proposed_activity_that_is_off_is_not_an_activity(imp, p):
+    with pytest.raises(ReviewError) as e:
+        apply_review(imp, [], Edits(removed=["P1"]), p)
+    assert e.value.message == "없는 작업입니다: P1"
+
+
+def test_cycle_message_folds_the_llm_name_to_one_short_line(imp, p):
+    name = "되돌이\n작업  " + "가" * 40  # LLM 이 쓴 이름: 줄바꿈·겹친 빈칸·긴 글
+    back = P1.model_copy(update={"id": "P2", "name": name, "after": "C", "before": "B"})
+    with pytest.raises(ReviewError) as e:
+        apply_review(imp, [], Edits(activities_on=["P2"]), p.model_copy(update={"activities": [P1, back]}))
+    shown = ("되돌이 작업 " + "가" * 40)[:29] + "…"
+    assert e.value.message == f"제안한 작업 「{shown}」을 넣으면 선후 관계가 고리가 되어 넣을 수 없습니다."
