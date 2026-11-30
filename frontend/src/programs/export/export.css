@@ -280,6 +280,7 @@
 .xp-pv-pager .ui-btn { padding: 4px 10px; font-size: var(--fs-12); white-space: nowrap; }
 .xp-pv-count { min-width: 64px; text-align: center; white-space: nowrap; }
 .xp-pv-hint { margin-left: 16px; color: var(--fg-muted); font-weight: 400; }
+.xp-pv-warn { margin-left: 16px; color: var(--warning-text); font-weight: 700; }
 .xp-note-line { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0; padding: 6px 16px; border-bottom: 1px solid var(--border); background: var(--tone-info-bg); color: var(--tone-info-fg); font-size: var(--fs-12); overflow-wrap: anywhere; }
 
 /* 쪽 나눔 보기(시안 3): 전체 간트 위에 쪽 칸(파란 점선) · 쪽 이름표 · 경계 손잡이. 끄는 동안은 안내선만 움직인다. */
@@ -392,6 +393,17 @@
 }
 .xp-legend { flex: none; }
 .xp-legend text { font-size: 10px; }
+
+/* 표 쪽(스케줄표 · 공정률 표 · 달라진 작업 표): 줄 높이는 TablePages 의 TH_H·TR_H 그대로, 넘치는 글은 칸 안에서 줄임. 폭을 넘으면 .xp-fit 이 통째로 줄인다. */
+.xp-fit { transform-origin: 0 0; }
+.xp-tbl { table-layout: fixed; border-collapse: collapse; font-size: 11px; line-height: 14px; }
+.xp-tbl th,
+.xp-tbl td { box-sizing: border-box; padding: 0 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; border-bottom: 1px solid var(--border); }
+.xp-tbl th { background: var(--bg-panel-alt); color: var(--fg-muted); font-weight: 700; border-bottom-color: var(--border-strong); }
+.xp-tbl .is-num { text-align: right; font-variant-numeric: tabular-nums; }
+.xp-tbl .xp-tbl-empty { color: var(--fg-muted); text-align: center; }
+.xp-tbl .is-good { color: var(--success-text); }
+.xp-tbl .is-bad { color: var(--danger-text); }
 
 /* ── 아래 줄(스크롤 상자 밖) ── */
 .xp-foot { flex: none; display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px 16px; border-top: 1px solid var(--border); background: var(--bg-panel); }

@@ -11,6 +11,7 @@ import { base, bookBody, getOptions, spanOf, type OptionsOut, type Source } from
 import { FORMAT_NAME, initial, isOn, picksOf, picksReady, reduce, type Action, type Options, type Picks, type State } from './exportState';
 import { BreakView } from './pdf/BreakView';
 import { useGanttPages, useGanttSetOf, useGanttView } from './pdf/GanttPages';
+import { OTHER, useOtherSet } from './pdf/OtherPdf';
 import { PdfPreview } from './pdf/PdfPreview';
 import StepOptions, { TREE } from './StepOptions';
 import StepPreview, { PreviewBar } from './StepPreview';
@@ -132,13 +133,17 @@ function Wizard({ caps, open, src, windowId }: { caps: OptionsOut; open: ExportO
   const xlsx = s.format === 'xlsx' ? { summary: book.book ? <BookSummary book={book.book} /> : '미리보기 불러오는 중…', can: dl.can, run: () => void dl.run() } : null;
   // 인쇄용 PDF(간트·초안): ③ 에서 일정(초안) 보기 자료를 읽어 쪽을 그린다 — 읽는 동안·못 읽으면 그 글
   const pdf = useGanttView(src, s.step === 3 && s.format === 'pdf' && TREE.includes(s.target) && ready);
-  const pdfNote = s.step === 3 && s.format === 'pdf' && TREE.includes(s.target) ? (pdf.error ?? '미리보기 불러오는 중…') : undefined;
+  // 그 밖의 대상(스케줄표 · CPM · 공정률 · 비교): 대상마다의 자료로 쪽 묶음을
+  const other = useOtherSet(src, s, picks, caps.name, s.step === 3 && s.format === 'pdf' && OTHER.includes(s.target) && ready);
+  const pdfNote = s.step === 3 && s.format === 'pdf' && TREE.includes(s.target) ? (pdf.error ?? '미리보기 불러오는 중…') : other.note;
   return (
     <div className="xp-root">
       <Steps step={s.step} ready={ready} onStep={onStep} />
       {s.step === 3 && <PreviewBar caps={caps} state={s} label={label} onFormat={(format) => act({ type: 'format', format })} onStep={onStep} set={set} onRange={onRange} />}
       {pdf.view && pdfNote ? (
         <GanttPdf view={pdf.view} s={s} src={src} label={label} onBack={() => onStep(2)} patch={set} onUndoCuts={() => act({ type: 'undoCuts' })} />
+      ) : other.set ? (
+        <PdfPreview set={other.set} state={s} src={src} label={label} onBack={() => onStep(2)} />
       ) : (
         <>
           <div className={`xp-body xp-body-${s.step}`}>

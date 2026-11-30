@@ -36,7 +36,7 @@ export function useGanttView(src: Source, on: boolean): { view: ScheduleView | n
 }
 
 /** 글 폭 어림(px 글꼴): 한글 1 · 그 밖 0.6. */
-const textW = (t: string, px: number) => [...t].reduce((n, ch) => n + (/[가-힣]/.test(ch) ? 1 : 0.6), 0) * px;
+export const textW = (t: string, px: number) => [...t].reduce((n, ch) => n + (/[가-힣]/.test(ch) ? 1 : 0.6), 0) * px;
 
 /**
  * 쪽 나누기: 줄(접힌 묶음은 여는 인자 그대로 · 「펼쳐서」면 모두) × 기간(고른 범위, 없으면 일정 전체). 초안에는 조건 표시가 없다.

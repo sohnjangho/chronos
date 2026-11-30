@@ -185,9 +185,9 @@ function PdfOptions({ target, o, set, onRange }: { target: Target; o: Options; s
         </span>
       </Row>
       {LEFT.includes(target) && (
-        <Row k="왼쪽 표 칸">
+        <Row k={target === 'table' ? '보이는 칸' : '왼쪽 표 칸'}>
           <LeftColumns o={o} set={set} />
-          <span className="xp-muted xp-hint">{o.leftColumns.length ? '' : '고르지 않으면 연 화면에 보이던 칸 그대로'}</span>
+          <span className="xp-muted xp-hint">{o.leftColumns.length ? '' : target === 'table' ? '고르지 않으면 스케줄표의 기본 칸' : '고르지 않으면 연 화면에 보이던 칸 그대로'}</span>
         </Row>
       )}
     </>

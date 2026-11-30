@@ -9,8 +9,11 @@ import type { CutsCleared, State } from '../exportState';
 import { STOP_TEXT, type Cannot, type PageBox } from './paginate';
 import { printPages } from './print';
 
-/** 대상마다 만드는 쪽 묶음(Task 14 도). render(n, 출력 일시) — n 은 1쪽부터, 출력 일시는 미리보기가 정한다. tooMany·cannot 이면 쪽이 없다(total 0). */
-export interface PageSet { total: number; box: PageBox; render(n: number, printedAt: string): ReactNode; tooMany?: number; cannot?: Cannot }
+/**
+ * 대상마다 만드는 쪽 묶음(Task 14 도). render(n, 출력 일시) — n 은 1쪽부터, 출력 일시는 미리보기가 정한다. tooMany·cannot 이면 쪽이 없다(total 0).
+ * note: 쪽은 만들었지만 아래 줄에 덧붙일 한 줄(예 스케줄표의 「칸이 많아 글이 작습니다」).
+ */
+export interface PageSet { total: number; box: PageBox; render(n: number, printedAt: string): ReactNode; tooMany?: number; cannot?: Cannot; note?: string }
 
 export const PRINT_HINT = '[인쇄] → 브라우저 인쇄 창 → 「PDF로 저장」';
 const THUMB_W = 132;
@@ -226,6 +229,7 @@ export function PdfPreview({ set, state, src, label, onBack, breaks, onUndoCuts 
       <footer className="xp-foot" role="group" aria-label="내보내기 단추">
         <span className="xp-foot-note">
           <b>{`대상 ${label} · ${o.paper} ${o.landscape ? '가로' : '세로'} ${can ? `${set.total}쪽` : '— 쪽 없음'}`}</b>
+          {can && set.note && <span className="xp-pv-warn">{set.note}</span>}
           <span className="xp-pv-hint">{PRINT_HINT}</span>
         </span>
         <span className="xp-gap" />
