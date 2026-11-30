@@ -148,6 +148,12 @@ describe('쪽 나눔 보기', () => {
     expect(calls.rows.at(-1)).toEqual([3]);
     expect(screen.getByRole('status')).toHaveTextContent('이 뒤의 옮긴 경계 1개는 자동으로 돌아갔습니다');
     expect(sep('4쪽과 7쪽 사이 줄 경계')).not.toHaveClass('is-after');
+    // 고침 1회차: 같은 경계를 이어서 옮기는 동안은 알림이 남고, 다른 경계를 옮기면 내린다
+    fireEvent.keyDown(sep('1쪽과 4쪽 사이 줄 경계'), { key: 'ArrowUp' });
+    expect(calls.rows.at(-1)).toEqual([2]);
+    expect(screen.getByRole('status')).toHaveTextContent('이 뒤의 옮긴 경계 1개는 자동으로 돌아갔습니다');
+    fireEvent.keyDown(sep('1쪽과 2쪽 사이 주 경계'), { key: 'ArrowLeft' });
+    expect(screen.getByRole('status')).toHaveTextContent('');
   });
 
   it('한 쪽에 들어가는 데보다 뒤로는 옮겨지지 않는다', () => {

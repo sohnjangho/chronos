@@ -128,8 +128,8 @@ const KEYS: Record<Kind, Record<string, number>> = { row: { ArrowUp: -1, ArrowDo
 /** 끌기·화살표 키 → 옮긴 경계. 끄는 동안의 자리(drag)만 상태로 갖는다. */
 function useCuts({ plan, onRowCuts, onDateCuts }: Pick<Props, 'plan' | 'onRowCuts' | 'onDateCuts'>, k: number) {
   const [drag, setDrag] = useState<Drag | null>(null);
-  // 「자동으로 돌아갔습니다」는 이 옮김이 낸 나눔에만 — 쪽 나눔이 밖에서 바뀌면(옵션·[자동으로]) 내린다
-  const [note, setNote] = useState<{ text: string; pending: boolean } | null>(null);
+  // 「자동으로 돌아갔습니다」는 이 옮김(같은 경계를 이어 옮기는 동안)이 낸 나눔에만 — 다른 경계를 옮기거나 쪽 나눔이 밖에서 바뀌면(옵션·[자동으로]) 내린다
+  const [note, setNote] = useState<{ text: string; kind: Kind; i: number; pending: boolean } | null>(null);
   const [seen, setSeen] = useState(plan);
   if (seen !== plan) {
     setSeen(plan);
@@ -139,7 +139,8 @@ function useCuts({ plan, onRowCuts, onDateCuts }: Pick<Props, 'plan' | 'onRowCut
     const { cuts, at } = snap(plan, kind, i, to);
     if (at === nowOf(plan, kind, i)) return; // 그 자리 그대로면 아무것도 바꾸지 않는다(뒤 경계도 그대로)
     const lost = Array.from({ length: cutsOf(plan, kind) - i - 1 }, (_, j) => i + 1 + j).filter((j) => movedOf(plan, kind, j)).length;
-    setNote(lost ? { text: `이 뒤의 옮긴 경계 ${lost}개는 자동으로 돌아갔습니다`, pending: true } : null);
+    const same = note && note.kind === kind && note.i === i;
+    setNote(lost ? { text: `이 뒤의 옮긴 경계 ${lost}개는 자동으로 돌아갔습니다`, kind, i, pending: true } : same ? { ...note, pending: true } : null);
     if (kind === 'row') onRowCuts(cuts as number[]);
     else onDateCuts(cuts as string[]);
   };
