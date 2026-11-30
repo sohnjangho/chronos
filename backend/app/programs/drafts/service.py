@@ -10,7 +10,8 @@
 """
 
 from collections.abc import Callable, Sequence
-from datetime import date
+from datetime import UTC, date
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session
 
@@ -37,6 +38,7 @@ from app.core.calendar import WorkCalendar
 from app.core.cpm import CpmResult, ScheduleError
 from app.core.model import Activity, Schedule
 from app.errors import ApiError
+from app.harness.assemble import prepare_stored
 from app.harness.checks import CheckReport, check
 from app.harness.conditions import Condition, read_conditions
 from app.programs.drafts.schemas import (
@@ -50,17 +52,21 @@ from app.programs.drafts.schemas import (
     RowOut,
     SummaryOut,
 )
+from app.programs.schedule.schemas import ScheduleView
 from app.store import approvals, chats, drafts
 from app.store.messages import schedule_error_message
 from app.store.schedules import NotFound, from_json, run
 from app.store.tables import ScheduleDraft, ScheduleRecord, User
+from app.store.view import view_from
 
 NOT_FOUND_MESSAGE = "초안을 찾을 수 없습니다."
 CLOSED_MESSAGE = "이미 저장을 요청한 초안입니다."
+SAVED_MESSAGE = "이미 저장된 초안입니다 — 저장된 일정에서 내보내세요."
 FNLT_NOTE = "이 작업은 파일의 종료 기한이 있어 시작 못 박기가 계산에 들어가지 않습니다"
 UNBOUND_PIN_NOTE = "{}은 작업에 묶지 못했습니다 — 해당 작업에 직접 못 박아 주세요."  # {} = 가정 줄의 이름(못 박을 날짜 「…」)
 BROKEN_PROPOSALS_NOTE = "저장된 제안을 읽지 못해 제안 없이 보입니다."
 STALE_PICKS_NOTE = "저장된 제안 선택 가운데 지금 제안에 없는 것은 뺐습니다."
+SEOUL = ZoneInfo("Asia/Seoul")
 
 
 def _owner(session: Session, row: ScheduleDraft) -> int | None:
@@ -266,6 +272,33 @@ def _computed(session: Session, row: ScheduleDraft, edits: Edits, *, stored: boo
             schedule, edits, proposals, _effect(schedule, conditions, edits, proposals, after.finish)),
         links=[LinkOut(id=x.id, pred=x.pred, succ=x.succ, type=x.type, lag=x.lag) for x in links],
     )
+
+
+def draft_view(session: Session, row: ScheduleDraft) -> ScheduleView:
+    """저장 전 초안의 일정 보기 자료(내보내기). 저장된 고침·제안을 _computed 와 같은 apply_review·_after 로 계산한 것 —
+    검토 창·결과 카드와 같은 날짜·작업 수. id 0 · 버전 0 · 이름 _title · 가중치 기간 비례 · Plan 없음.
+    저장된 초안이면 409(저장된 일정에서 내보낸다), 고침을 넣을 수 없으면 422."""
+    if status_of(session, row) == "saved":
+        raise ApiError(409, "draft_saved", SAVED_MESSAGE)
+    schedule = from_json(row.schedule_json)
+    conditions = read_conditions(row.conditions_json)[0]
+    review = drafts.review_of(row)
+    proposals, _ = _proposals_of(review, schedule)
+    edits, _ = known_picks(Edits.model_validate(review["edits"]), proposals)
+    try:
+        applied = apply_review(schedule, conditions, edits, proposals)
+        cpm = _after(applied.schedule, applied.conditions)
+    except ReviewError as e:
+        raise ApiError(422, "invalid_review", e.message) from None
+    ready = prepare_stored(applied.schedule, [c.to_dict() for c in applied.conditions])  # _after 의 run 과 같은 준비
+    head = {"id": 0, "name": _title(session, row), "domain": row.domain, "level": row.level, "weight_mode": "duration"}
+    return ScheduleView.model_validate(view_from(head, 0, applied.schedule, ready, cpm, None))
+
+
+def draft_stamp(row: ScheduleDraft) -> str:
+    """「초안 · 저장 전 · 2026-11-30 14:20」(만든 때, 서울 시각). 시간대 없는 값은 UTC 로 본다(SQLite)."""
+    made = row.created_at if row.created_at.tzinfo else row.created_at.replace(tzinfo=UTC)
+    return f"초안 · 저장 전 · {made.astimezone(SEOUL):%Y-%m-%d %H:%M}"
 
 
 def view(session: Session, row: ScheduleDraft) -> ReviewOut:

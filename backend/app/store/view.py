@@ -34,7 +34,7 @@ from app.store.schedules import (
     to_json,
 )
 
-__all__ = ["Plan", "plan_changed", "plan_of", "plan_source", "plan_with", "run", "view_data", "view_of"]
+__all__ = ["Plan", "plan_changed", "plan_of", "plan_source", "plan_with", "run", "view_data", "view_from", "view_of"]
 
 
 @dataclass(frozen=True)
@@ -223,19 +223,27 @@ def view_of(
     cpm = ready 의 run 결과, plan = Plan(plan_of), n = 보일 버전 번호. 없는 일정이면 NotFound.
     """
     record = get_record(session, schedule_id)
-    activities = _activities(schedule, ready.calendar, cpm, plan, record.weight_mode)
+    head = {"id": record.id, "name": record.name, "domain": record.domain, "level": record.level,
+            "weight_mode": record.weight_mode}
+    return view_from(head, n, schedule, ready, cpm, plan)
+
+
+def view_from(head: dict, n: int, schedule: Schedule, ready: Schedule, cpm: CpmResult, plan: CpmResult | Plan | None) -> dict:
+    """view_of 의 몸통: 일정 줄 없이 head = {id, name, domain, level, weight_mode} 로 만든 같은 자료.
+    저장 전 초안(drafts.service.draft_view)이 이것으로 일정 보기 자료를 만든다."""
+    activities = _activities(schedule, ready.calendar, cpm, plan, head["weight_mode"])
     snapshot = to_json(schedule)
     return {
-        "id": record.id,
-        "name": record.name,
-        "domain": record.domain,
-        "level": record.level,
+        "id": head["id"],
+        "name": head["name"],
+        "domain": head["domain"],
+        "level": head["level"],
         "version": n,
         "data_date": schedule.data_date,
         "finish": cpm.finish,
         "plan_finish": plan.finish if plan else None,
-        "weight_mode": record.weight_mode,
-        "display": _display(record.domain),
+        "weight_mode": head["weight_mode"],
+        "display": _display(head["domain"]),
         "calendar": {
             "days_per_week": ready.calendar.days_per_week,
             "blocked": _blocked(ready.calendar, schedule.start, cpm.finish),
@@ -248,7 +256,7 @@ def view_of(
             "critical_count": sum(a["critical"] for a in activities),
             "negative_float_count": sum(a["tf"] < 0 for a in activities),
             "warning_count": sum(a["status"].startswith("late") for a in activities),
-            "weight_missing": _weight_missing(schedule, record.weight_mode),
+            "weight_missing": _weight_missing(schedule, head["weight_mode"]),
         },
     }
 

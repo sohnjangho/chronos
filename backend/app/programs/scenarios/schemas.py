@@ -84,6 +84,7 @@ class RowCell(BaseModel):
     start: str
     finish: str
     od: int
+    critical: bool  # 그 안의 계산에서 크리티컬인가(내보내기 「크리티컬 바뀜」)
 
 
 class RowOut(BaseModel):
@@ -102,6 +103,7 @@ class CompareOut(BaseModel):
     other: SideOut
     rows: list[RowOut]  # 기준 차례, 다음 비교에만 있는 것
     changed_count: int  # change 가 same 이 아닌 줄 수
+    finish_delta: int  # 기준 준공 → 비교 준공(기준 쪽 달력의 근무일, other − base)
 
 
 class CompareSummaryOut(BaseModel):

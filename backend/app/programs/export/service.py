@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app import db
 from app.errors import ApiError
+from app.programs.drafts import service as drafts
 from app.programs.export.book import (
     FORMAT_LABEL,
     TARGET_LABEL,
@@ -18,15 +19,20 @@ from app.programs.export.book import (
     book_token,
 )
 from app.programs.export.book_gantt import gantt_book, table_book
+from app.programs.export.book_more import compare_book, draft_book, progress_book
 from app.programs.export.schemas import BookIn
+from app.programs.progress.service import progress
+from app.programs.scenarios.compare import compare
 from app.programs.schedule.service import get_view
 from app.store import activity
 from app.store.schedules import NotFound, get_record
-from app.store.tables import User
+from app.store.tables import ScheduleDraft, User
 
 STALE = "그 사이 일정이 바뀌었습니다 — 미리보기를 다시 불러옵니다."
 UNKNOWN_SHEETS = "모르는 시트 이름입니다: {}"
 NO_SHEETS = "넣을 시트를 하나 이상 고르세요."
+NO_OTHER = "견줄 안을 고르세요."
+DRAFT_PRINT = "초안 인쇄는 초안에서 알립니다."
 XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 SEOUL = ZoneInfo("Asia/Seoul")
 
@@ -57,16 +63,36 @@ def _check_sheets(book: Book, asked: list[str] | None) -> None:
 
 def book_of(session: Session, schedule_id: int, body: BookIn) -> tuple[Book, str]:
     """(책, token). 미리보기와 파일이 함께 쓴다. token 은 책 전체의 해시(book_token) — 버전·이름·가중치 방식·옵션·날짜
-    무엇이 달라져도 책이 달라지면 token 도 달라진다. progress·compare 는 Task 4."""
-    view = get_view(session, schedule_id)
-    if body.target == "gantt":
-        book = gantt_book(view, body.options, today=today())
-    elif body.target == "table":
-        book = table_book(view, body.options, today=today())
+    무엇이 달라져도 책이 달라지면 token 도 달라진다."""
+    if body.target == "progress":
+        out = progress(session, schedule_id, body.unit)
+        book = progress_book(out, get_record(session, schedule_id).name, today=today(), opt=body.options)
+    elif body.target == "compare":
+        if body.other is None:
+            raise ApiError(422, "export_other", NO_OTHER)
+        out = compare(session, schedule_id, body.base, body.other)
+        record = get_record(session, schedule_id)
+        book = compare_book(out, record.name, record.current_version, today=today(), opt=body.options)
     else:
-        raise ApiError(422, "export_target", f"{TARGET_LABEL[body.target]} 엑셀은 아직 만들 수 없습니다.")
+        view = get_view(session, schedule_id)
+        maker = gantt_book if body.target == "gantt" else table_book
+        book = maker(view, body.options, today=today())
     _check_sheets(book, body.options.sheets)
     return book, book_token(book)
+
+
+def draft_book_of(session: Session, row: ScheduleDraft, body: BookIn) -> tuple[Book, str]:
+    """초안 책과 token(book_of 와 같은 책의 해시). body.target 은 보지 않는다. 저장된 초안 409·넣을 수 없는 고침 422."""
+    view = drafts.draft_view(session, row)
+    book = draft_book(view, body.options, drafts.draft_stamp(row), today=today())
+    _check_sheets(book, body.options.sheets)
+    return book, book_token(book)
+
+
+def check_draft_open(session: Session, row: ScheduleDraft) -> None:
+    """저장된 초안은 내보내지 않는다(저장된 일정에서) — 409."""
+    if drafts.status_of(session, row) == "saved":
+        raise ApiError(409, "draft_saved", drafts.SAVED_MESSAGE)
 
 
 def log_export(user: User, schedule_id: int | None, target: Target, fmt: Format, route: str,

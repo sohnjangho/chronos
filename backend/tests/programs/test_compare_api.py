@@ -59,13 +59,14 @@ def test_compare_rows(client, admin, sid_chain, scenario_A):
     assert r["other"]["finish"] == "2027-03-16" and r["base"]["deadline_float"] == -3
 
 
+# 칸에 critical 이 더해졌다(내보내기 Task 4 — 비교 책의 「크리티컬 바뀜」)
 def test_row_shape_and_order(client, admin, sid_chain, scenario_A):
     r = compare(client, admin, sid_chain, "current", f"s:{scenario_A}").json()
     assert [x["activity_id"] for x in r["rows"]] == ["A", "B", "C"]
     assert r["rows"][1] == {
         "activity_id": "B", "name": "작업 B", "wbs": "1",
-        "base": {"start": "2027-03-09", "finish": "2027-03-12", "od": 4},
-        "other": {"start": "2027-03-04", "finish": "2027-03-09", "od": 4},
+        "base": {"start": "2027-03-09", "finish": "2027-03-12", "od": 4, "critical": True},
+        "other": {"start": "2027-03-04", "finish": "2027-03-09", "od": 4, "critical": True},
         "start_delta": -3, "finish_delta": -3, "change": "pulled",
     }
 
@@ -83,6 +84,7 @@ def test_sides(client, admin, sid_chain, scenario_A):
                           "accel_reason": None}  # 당김 효과 칸 없이 만든 만회안
 
 
+# 칸에 critical 이 더해졌다(내보내기 Task 4 — 비교 책의 「크리티컬 바뀜」)
 def test_versions_added_and_removed(client, admin, session, sid_chain):
     current = load(session, sid_chain)[0]
     v2 = replace(current, activities=(*current.activities[:2], task("D", 2)),
@@ -95,7 +97,7 @@ def test_versions_added_and_removed(client, admin, session, sid_chain):
     assert [x["activity_id"] for x in r["rows"]] == ["A", "B", "C", "D"]
     assert (rows["C"]["other"], rows["C"]["start_delta"], rows["C"]["change"]) == (None, None, "removed")
     assert (rows["D"]["base"], rows["D"]["finish_delta"], rows["D"]["change"]) == (None, None, "added")
-    assert rows["D"]["other"] == {"start": "2027-03-15", "finish": "2027-03-16", "od": 2}
+    assert rows["D"]["other"] == {"start": "2027-03-15", "finish": "2027-03-16", "od": 2, "critical": True}
     assert r["changed_count"] == 2 and r["base"]["stale"] is False
 
 

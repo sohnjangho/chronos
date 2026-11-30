@@ -176,7 +176,7 @@ def _cell(side: _Side, a: Activity | None) -> dict | None:
     if a is None:
         return None
     row = side.lv.cpm.rows[a.id]
-    return {"start": row.es.isoformat(), "finish": row.ef.isoformat(), "od": a.od}
+    return {"start": row.es.isoformat(), "finish": row.ef.isoformat(), "od": a.od, "critical": row.critical}
 
 
 def _rows(base: _Side, other: _Side) -> list[dict]:
@@ -208,7 +208,8 @@ def _explained(error: ScheduleError) -> ApiError:
 
 
 def compare(session: Session, schedule_id: int, base_ref: str, other_ref: str) -> dict:
-    """두 안의 비교: {base, other, rows, changed_count}. 확인 차례: 404 → ref 422 → 계산 422."""
+    """두 안의 비교: {base, other, rows, changed_count, finish_delta}. 확인 차례: 404 → ref 422 → 계산 422.
+    finish_delta = 기준 준공 → 비교 준공(기준 쪽 달력의 근무일, other − base) — 내보내기 「요약」의 완료일 차이."""
     board = _Board(session, schedule_id)
     base, other = board.side(base_ref), board.side(other_ref)
     try:
@@ -216,7 +217,8 @@ def compare(session: Session, schedule_id: int, base_ref: str, other_ref: str) -
         rows = _rows(base, other)
     except ScheduleError as e:
         raise _explained(e) from None
-    return {**out, "rows": rows, "changed_count": sum(r["change"] != "same" for r in rows)}
+    finish_delta = WorkCalendar(base.ready.calendar).workdays_between(base.lv.finish, other.lv.finish)
+    return {**out, "rows": rows, "changed_count": sum(r["change"] != "same" for r in rows), "finish_delta": finish_delta}
 
 
 def summary(session: Session, schedule_id: int) -> dict:

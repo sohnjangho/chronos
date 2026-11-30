@@ -5,11 +5,13 @@ from sqlalchemy.orm import Session
 
 from app.db import get_session
 from app.errors import ApiError
+from app.programs.drafts import service as drafts
 from app.programs.export import service
 from app.programs.export.book import preview
 from app.programs.export.schemas import BookIn, BookPreviewOut, PrintedIn
 from app.programs.export.xlsx_write import write_xlsx
-from app.security.deps import current_user
+from app.programs.schedule.schemas import ScheduleView
+from app.security.deps import current_user, require_editor
 from app.store.tables import User
 
 # 일정을 볼 수 있는 사람(로그인한 사람)은 누구나. 접속 기록은 미들웨어가 아니라 여기서 내려받기·인쇄만 적는다.
@@ -18,6 +20,7 @@ router = APIRouter(prefix=PREFIX, tags=["export"], dependencies=[Depends(current
 
 SessionDep = Annotated[Session, Depends(get_session)]
 UserDep = Annotated[User, Depends(current_user)]
+EditorDep = Annotated[User, Depends(require_editor)]
 
 
 @router.post("/book/preview")
@@ -38,7 +41,44 @@ def book_file(schedule_id: int, body: BookIn, request: Request, session: Session
 
 @router.post("/printed", status_code=204)
 def printed(schedule_id: int, body: PrintedIn, request: Request, session: SessionDep, user: UserDep) -> Response:
-    """화면이 [인쇄]를 누를 때 부른다 — 기록만 남긴다."""
+    """화면이 [인쇄]를 누를 때 부른다 — 기록만 남긴다. 초안은 초안 길(초안을 볼 수 있는 사람만)로."""
+    if body.target == "draft":
+        raise ApiError(422, "export_target", service.DRAFT_PRINT)
     service.check_schedule(session, schedule_id)
     service.log_export(user, schedule_id, body.target, body.format, f"{PREFIX}/printed", request.state.device_id)
+    return Response(status_code=204)
+
+
+# 저장 전 초안: 그 초안을 볼 수 있는 사람만(초안 검토 API 와 같은 require_editor + drafts.find — 남의 초안은 404).
+DRAFT_PREFIX = "/api/drafts/{draft_id}/export"
+draft_router = APIRouter(prefix=DRAFT_PREFIX, tags=["export"])
+
+
+@draft_router.get("/view")
+def draft_view(draft_id: int, session: SessionDep, user: EditorDep) -> ScheduleView:
+    """인쇄용 PDF 가 그릴 초안의 일정 보기 자료(검토 계산 그대로)."""
+    return drafts.draft_view(session, drafts.find(session, draft_id, user))
+
+
+@draft_router.post("/book/preview")
+def draft_book_preview(draft_id: int, body: BookIn, session: SessionDep, user: EditorDep) -> BookPreviewOut:
+    book, token = service.draft_book_of(session, drafts.find(session, draft_id, user), body)
+    return BookPreviewOut(token=token, **preview(book))
+
+
+@draft_router.post("/book/file")
+def draft_book_file(draft_id: int, body: BookIn, request: Request, session: SessionDep, user: EditorDep) -> Response:
+    book, token = service.draft_book_of(session, drafts.find(session, draft_id, user), body)
+    if body.token is not None and body.token != token:
+        raise ApiError(409, "export_stale", service.STALE)
+    data = write_xlsx(book)
+    service.log_export(user, None, "draft", "xlsx", f"{DRAFT_PREFIX}/book/file", request.state.device_id)
+    return service.xlsx_response(data, book.file_name)
+
+
+@draft_router.post("/printed", status_code=204)
+def draft_printed(draft_id: int, body: PrintedIn, request: Request, session: SessionDep, user: EditorDep) -> Response:
+    """초안 [인쇄] 기록. body.target 은 보지 않는다(늘 초안)."""
+    service.check_draft_open(session, drafts.find(session, draft_id, user))
+    service.log_export(user, None, "draft", body.format, f"{DRAFT_PREFIX}/printed", request.state.device_id)
     return Response(status_code=204)
