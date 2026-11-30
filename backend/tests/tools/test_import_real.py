@@ -16,7 +16,7 @@ import app.tools.generate as generate_tools
 from app.core.model import Constraint
 from app.files import schedule_cells
 from app.files.schedule_cells import CELLS_FAILED
-from app.files.schedule_import import FIRST_ROW, Plan
+from app.files.schedule_import import FIRST_ROW, ImportedRow, ImportedRows, Plan
 from app.llm.client import LlmClient, LlmNotReady
 from app.store.drafts import get_draft, review_of
 from app.store.schedules import from_json, run
@@ -249,6 +249,17 @@ async def test_interpreted_date_dropped_at_import_shows_the_real_count_and_why(c
     assert "LLM 이 해석한 칸 1개(예: 2행 종료일 '3/6' → 2027-03-06) — 확인 카드의 값을 확인하세요" in result
     assert dropped in result and r.output["dates"]["unread"] == 1
     assert import_tool.UNREAD_DATES.format(1) in result
+
+
+@pytest.mark.parametrize(("mine", "source"), [("A", "파일(LLM 해석 포함)"), ("B", "파일")])
+def test_start_date_fact_says_when_the_earliest_start_was_interpreted(mine, source):
+    """최종 검토 M3: 착공일(가장 이른 시작일)이 LLM 이 해석한 시작일이면 출처 글이 그것을 말한다."""
+    rows = ImportedRows("공정.csv", tuple(
+        ImportedRow(k, i, f"작업 {i}", "0", 3, (), date(2027, 3, d), date(2027, 3, d + 2),
+                    interpreted=("start",) if i == mine else ())
+        for k, (i, d) in enumerate((("A", 2), ("B", 8)), start=2)), ({"code": "0", "name": "공정.csv", "parent": None},))
+    facts = import_tool._facts(rows, import_tool.ImportIn(file_id=1))
+    assert facts[1] == {"label": "착공일", "value": "2027-03-02", "source": source}
 
 
 async def test_reading_without_cells_imports_as_before(ctx, llm, session):

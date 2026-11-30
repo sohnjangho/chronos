@@ -402,11 +402,14 @@ def _request(rows: ImportedRows) -> str:
 
 
 def _facts(rows: ImportedRows, args: ImportIn) -> list[dict]:
-    """알고 있는 것: 액티비티 수, 가장 이른 시작일(착공일 — 코드가 고른다), 질문지 답. 파일 이름은 요청 글의 자료 블록에 있다."""
+    """알고 있는 것: 액티비티 수, 가장 이른 시작일(착공일 — 코드가 고른다, LLM 이 해석한 시작일이면 출처에 그렇게), 질문지 답.
+    파일 이름은 요청 글의 자료 블록에 있다."""
     source = "판독" if any(r.read_by == "llm" for r in rows.rows) else "파일"
     out = [{"label": "가져온 파일", "value": f"액티비티 {len(rows.rows)}개", "source": "파일"}]
     if starts := [r.start for r in rows.rows if r.start]:
-        out.append({"label": "착공일", "value": min(starts).isoformat(), "source": source})
+        first = min(starts)
+        mixed = source == "파일" and any(r.start == first and "start" in r.interpreted for r in rows.rows)
+        out.append({"label": "착공일", "value": first.isoformat(), "source": "파일(LLM 해석 포함)" if mixed else source})
     return out + [{"label": a.question, "value": a.answer, "source": "질문지"} for a in args.answers]
 
 
