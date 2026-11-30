@@ -4,7 +4,7 @@
 import { useMemo, useState } from 'react';
 import Button from '../../shared/ui/Button';
 import { useDownload, useLatest } from './BookPreview';
-import { DRAFT_NOTE, groupsOf, type ChangeItem } from './changes';
+import { groupsOf, type ChangeItem } from './changes';
 import ChangesPanel from './ChangesPanel';
 import { base, originalBody, previewOriginal, type OriginalPreview as Preview, type Source } from './exportApi';
 import type { State } from './exportState';
@@ -17,9 +17,9 @@ function usePreview(src: Source, body: ReturnType<typeof originalBody> | null) {
   return useLatest(key, () => previewOriginal(src, body!));
 }
 
-/** 위 줄: 요약(서버 글) · 덧붙이지 못한 작업 알림(서버 글) · 범례 · 부르는 중. */
+/** 위 줄: 요약(서버 글) · 덧붙이지 못한 작업 수(목록이 있을 때 — 까닭은 판의 알림) · 범례 · 부르는 중. */
 function Summary({ p, loading }: { p: Preview; loading: boolean }) {
-  const unappended = p.counts.not_appended > 0 ? (p.notes.find((n) => n.includes('덧붙이지')) ?? `덧붙이지 못한 작업 ${p.counts.not_appended}개`) : null;
+  const unappended = p.not_appended.length ? `덧붙이지 못한 작업 ${p.counts.not_appended}개` : null;
   return (
     <div className="xp-og-sum">
       <p role="status" aria-label="바뀌는 것 요약">
@@ -69,7 +69,8 @@ function Tabs({ p, tab, onTab }: { p: Preview; tab: string | null; onTab(t: stri
   );
 }
 
-function Foot({ p, label, action, can, onBack, onRun }: { p: Preview | null; label: string; action: string; can: boolean; onBack(): void; onRun(): void }) {
+/** p: 지금 옵션의 미리보기(부르는 중이면 앞 것, 실패면 null — 낡은 수를 남기지 않는다). */
+function Foot({ p, failed, label, action, can, onBack, onRun }: { p: Preview | null; failed: boolean; label: string; action: string; can: boolean; onBack(): void; onRun(): void }) {
   const nothing = p && p.counts.changed === 0 && p.counts.appended === 0;
   return (
     <footer className="xp-foot" role="group" aria-label="내보내기 단추">
@@ -82,7 +83,7 @@ function Foot({ p, label, action, can, onBack, onRun }: { p: Preview | null; lab
           </>
         ) : (
           <>
-            <b>{label}</b> · 원본 양식 — 미리보기 불러오는 중
+            <b>{label}</b> · 원본 양식 — {failed ? '미리보기를 불러오지 못했습니다' : '미리보기 불러오는 중'}
           </>
         )}
       </span>
@@ -103,8 +104,9 @@ export default function OriginalPreview({ src, state, label, action, onBack }: {
   const main = usePreview(src, body);
   const other = usePreview(src, tab ? originalBody(state, tab) : null);
   const dl = useDownload(src, body, { book: main.data, loading: main.loading, error: main.error, reload: main.reload }, 'original/file');
-  const p = main.data;
-  const groups = useMemo(() => (p ? groupsOf(p) : []), [p]);
+  const draft = src.kind === 'draft'; // 초안 띠·알림 묶음은 서버 글이 아니라 대상으로 가른다
+  const p = main.error ? null : main.data; // 다시 부르기가 실패하면 앞 요약·판·수를 남기지 않는다
+  const groups = useMemo(() => (p ? groupsOf(p, draft) : []), [p, draft]);
   const item = groups.flatMap((g) => g.items).find((i) => i.key === cur?.key);
   const focus = cur && item && item.row > 0 && !item.outside ? { row: item.row, col: item.col ?? 1, seq: cur.seq } : null;
   const onGo = (i: ChangeItem) => {
@@ -115,15 +117,15 @@ export default function OriginalPreview({ src, state, label, action, onBack }: {
   return (
     <>
       <div className="xp-body xp-body-3">
-        {main.error && !p ? (
+        {main.error ? (
           <Failed text={main.error} onRetry={main.reload} />
         ) : !p ? (
           <Loading />
         ) : (
           <>
-            {p.notes[0] === DRAFT_NOTE && (
+            {draft && p.notes[0] && (
               <p className="xp-og-draft" role="note" aria-label="초안">
-                {DRAFT_NOTE}
+                {p.notes[0]}
               </p>
             )}
             <Summary p={p} loading={main.loading || (!!tab && other.loading)} />
@@ -148,7 +150,7 @@ export default function OriginalPreview({ src, state, label, action, onBack }: {
           {dl.message}
         </p>
       )}
-      <Foot p={p} label={label} action={action} can={dl.can} onBack={onBack} onRun={() => void dl.run()} />
+      <Foot p={p} failed={!!main.error} label={label} action={action} can={dl.can} onBack={onBack} onRun={() => void dl.run()} />
     </>
   );
 }

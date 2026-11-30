@@ -285,6 +285,7 @@
 .xp-og-table tbody th { position: sticky; left: 0; z-index: 1; background: var(--bg-panel-alt); color: var(--fg-muted); text-align: center; }
 .xp-og-table thead th.xp-og-corner { left: 0; z-index: 3; }
 .xp-og-table .xp-og-gap td { height: auto; padding: 0; border: 0; background: none; }
+.xp-og-table .xp-og-skip td { background: var(--bg-panel-alt); color: var(--fg-muted); text-align: center; letter-spacing: 0.02em; }
 .xp-og-table td.is-change { outline: 1px solid var(--warning); outline-offset: -2px; background: var(--tone-warning-bg); }
 .xp-og-old { color: var(--fg-muted); }
 .xp-og-new { color: var(--warning-text); font-weight: 700; }

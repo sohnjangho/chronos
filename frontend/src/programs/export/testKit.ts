@@ -140,9 +140,10 @@ const day = (k: number) => `2027.${String(3 + Math.floor(k / 28)).padStart(2, '0
 
 /**
  * 「전체공정」(가상 ○○ 근린생활시설 신축공사): 1행 제목(A1:H1 병합) · 2행 작성 글 · 3행 머리 · 4행부터 작업 tasks 줄 · 끝에 덧붙는 줄 둘.
- * 6행은 일정에서 찾지 못한 줄 · 7행 E·F, 8행 D·E·F 바뀜 · 9행 E 수식 · 10행 F 그대로 둠. counts·summary 는 서버가 센 것(38개 — 목록보다 많다).
+ * 6행은 일정에서 찾지 못한 줄 · 7행 E·F, 8행 D·E·F 바뀜 · 9행 E 수식 · 10행 F 그대로 둠. 서버와 같은 모양: 줄은 1행부터 빠짐없이,
+ * counts 는 목록 길이와 같고 summary 는 그 수로 만든 서버 글(EditList.summary), 자료 시작 줄 data_start = 4.
  */
-export function originalPreview({ token = 'otok-1', tasks = 25, notes = ['수식 칸의 값은 엑셀이 다시 계산합니다 — ChronOS 가 계산한 값과 다를 수 있습니다.'], empty = false, merges = [[1, 1, 1, 8]] as number[][], width = 8, extraEdits = [] as OEdit[] } = {}) {
+export function originalPreview({ token = 'otok-1', tasks = 25, notes = ['수식 칸의 값은 엑셀이 다시 계산합니다 — ChronOS 가 계산한 값과 다를 수 있습니다.'], empty = false, merges = [[1, 1, 1, 8]] as number[][], width = 8, extraEdits = [] as OEdit[], notAppended = [] as { activity_id: string; name: string }[] } = {}) {
   const first = 4;
   const taskRows = Array.from({ length: tasks }, (_, k) => {
     const n = first + k;
@@ -177,25 +178,29 @@ export function originalPreview({ token = 'otok-1', tasks = 25, notes = ['수식
     const row = rows.find((r) => r.n === e.row);
     if (row && e.kind !== 'append' && e.col <= row.cells.length) row.cells[e.col - 1] = e.old;
   }
+  const count = (k: OEdit['kind']) => edits.filter((e) => e.kind === k).length;
+  const counts = { changed: count('change'), appended: appendedRows.length, missing: empty ? 0 : 1, formula: count('formula'), kept: count('kept'), not_appended: notAppended.length };
   return {
     token,
     file_name: '공정표_v2_최종_ChronOS_2027-07-16.xlsx',
     sheet: '전체공정',
     sheets: ['표지', '전체공정', '공종별 집계'],
     width,
+    data_start: 4 as number | null,
     rows,
     merges,
     edits,
     appended: appendedRows.map((r) => ({ row: r.n, activity_id: `N${r.n}`, name: r.cells[2] })),
-    not_appended: [],
+    not_appended: notAppended,
     missing: empty ? [] : [{ row: 6, activity_id: null, name: '가설 전기 인입(한전)' }],
     notes: empty ? [] : notes,
-    counts: empty ? { changed: 0, appended: 0, missing: 0, formula: 0, kept: 0, not_appended: 0 } : { changed: 38, appended: 2, missing: 1, formula: 1, kept: 1, not_appended: 0 },
-    summary: empty ? '날짜·기간 칸 0개 바뀜 · 끝에 덧붙는 작업 0개 · 일정에서 찾지 못한 줄 0개' : '날짜·기간 칸 38개 바뀜 · 끝에 덧붙는 작업 2개 · 일정에서 찾지 못한 줄 1개',
+    counts,
+    summary: `날짜·기간 칸 ${counts.changed}개 바뀜 · 끝에 덧붙는 작업 ${counts.appended}개 · 일정에서 찾지 못한 줄 ${counts.missing}개`,
   };
 }
 
-/** 다른 시트 탭(앞 줄만 · 고칠 것은 비움 — token·요약·알림은 파일 전체의 것). */
+/** 다른 시트 탭(서버처럼 1행부터 빠짐없이 앞 줄만 · 고칠 것은 비움 · data_start 없음 — token·요약·알림은 파일 전체의 것). */
 export function otherSheet(name: string, base = originalPreview()) {
-  return { ...base, sheet: name, width: 2, rows: [{ n: 3, cells: ['', '5층 사무동 신축공사'] }, { n: 5, cells: ['', '전체 공정표'] }], merges: [], edits: [], appended: [], not_appended: [], missing: [] };
+  const cells = ['', '', '5층 사무동 신축공사', '', '전체 공정표', '가상건설 공무팀'];
+  return { ...base, sheet: name, width: 2, data_start: null, rows: cells.map((t, i) => ({ n: i + 1, cells: ['', t] })), merges: [], edits: [], appended: [], not_appended: [], missing: [] };
 }

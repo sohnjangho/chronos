@@ -83,6 +83,7 @@ export interface OriginalEdit { row: number; col: number; field: string; kind: '
 export interface OriginalPreview {
   token: string; file_name: string; sheet: string | null; sheets: string[];
   width: number; rows: { n: number; cells: string[] }[]; merges: number[][]; // 병합 [첫 행, 첫 열, 끝 행, 끝 열] — 끝은 격자 밖일 수 있다
+  data_start: number | null; // 연결된 시트의 자료 시작 줄(그 위가 머리) — 다른 시트 탭은 null
   edits: OriginalEdit[]; appended: { row: number; activity_id: string; name: string }[]; not_appended: { activity_id: string; name: string }[];
   missing: { row: number; activity_id: string | null; name: string }[]; notes: string[];
   counts: Record<'changed' | 'appended' | 'missing' | 'formula' | 'kept' | 'not_appended', number>; summary: string;

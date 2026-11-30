@@ -16,17 +16,21 @@ function noticeOf(item: ChangeItem | undefined): string | null {
   return null;
 }
 
+/** 판 목록을 지금 항목이 보이게 굴린다(목록 상자 안에서만 — 창 전체를 굴리지 않는다). 위에서 1/3 자리에. */
+function reveal(list: HTMLElement | null) {
+  const el = list?.querySelector<HTMLElement>('[aria-current="true"]');
+  if (!list || !el) return;
+  const top = el.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop;
+  if (top < list.scrollTop || top + el.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = Math.max(0, top - list.clientHeight / 3);
+}
+
 function Item({ item, current, onGo }: { item: ChangeItem; current: boolean; onGo(i: ChangeItem): void }) {
-  const ref = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (current) ref.current?.scrollIntoView?.({ block: 'nearest' });
-  }, [current]);
   if (item.group === 'notes') return <li className="xp-cp-note">{item.label}</li>;
   const name = item.row ? `${item.row}행 ${item.label}${item.cols ? ` ${item.cols}` : ''}` : `${item.label} — 덧붙이지 못함`;
   return (
     <li>
       <button
-        ref={ref} type="button" className={`xp-cp-item is-${item.group}`} aria-label={name} aria-current={current ? 'true' : undefined}
+        type="button" className={`xp-cp-item is-${item.group}`} aria-label={name} aria-current={current ? 'true' : undefined}
         title={item.note} onClick={() => onGo(item)}
       >
         {item.row > 0 && <span className="xp-cp-row">{`${item.row}행`}</span>}
@@ -79,13 +83,23 @@ export default function ChangesPanel({ groups, current, onGo }: { groups: Change
     if (item) onGo(item);
   };
   const notice = noticeOf(groups.flatMap((g) => g.items).find((i) => i.key === current));
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => reveal(list.current), [current, found]);
+  useEffect(() => {
+    // 창 크기가 바뀌어 판이 표 아래로 가거나 높이가 달라져도 지금 항목이 보이게
+    const el = list.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => reveal(el));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   return (
     <aside className="xp-cp" aria-label="바뀌는 것">
       <h3 className="xp-cp-title">바뀌는 것</h3>
       <input className="xp-input xp-cp-find" type="search" aria-label="행 번호·작업 이름 찾기" placeholder="행 번호·작업 이름 찾기" value={query} onChange={(e) => setQuery(e.target.value)} />
-      <div className="xp-cp-nav" role="group" aria-label="바뀐 칸 이동">
+      <div className="xp-cp-nav" role="group" aria-label="줄 이동">
         <Button onClick={() => go(-1)} disabled={!nav.length}>‹ 이전</Button>
-        <span className="xp-cp-count">{`${at + 1} / ${nav.length}`}</span>
+        <span className="xp-cp-count">{`${at + 1} / ${nav.length}줄`}</span>
         <Button onClick={() => go(1)} disabled={!nav.length}>다음 ›</Button>
       </div>
       {notice && (
@@ -93,7 +107,7 @@ export default function ChangesPanel({ groups, current, onGo }: { groups: Change
           {notice}
         </p>
       )}
-      <div className="xp-cp-list">
+      <div className="xp-cp-list" ref={list}>
         {!groups.length ? (
           <p className="xp-muted">바뀌는 칸이 없습니다</p>
         ) : !found.length ? (

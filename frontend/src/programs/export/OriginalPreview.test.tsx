@@ -40,10 +40,10 @@ describe('원본 양식 미리보기(지시서 시험)', () => {
   it('요약 글은 서버가 센 것을 그대로 보인다', async () => {
     await open({ [PREVIEW]: () => json(200, originalPreview()) });
     await loaded();
-    expect(screen.getByRole('status', { name: '바뀌는 것 요약' })).toHaveTextContent('날짜·기간 칸 38개 바뀜 · 끝에 덧붙는 작업 2개 · 일정에서 찾지 못한 줄 1개');
-    // 아래 줄도 서버의 수(목록은 5칸뿐이지만 38)
+    expect(screen.getByRole('status', { name: '바뀌는 것 요약' })).toHaveTextContent('날짜·기간 칸 5개 바뀜 · 끝에 덧붙는 작업 2개 · 일정에서 찾지 못한 줄 1개');
+    // 아래 줄도 서버의 수(counts)
     const foot = screen.getByRole('group', { name: '내보내기 단추' });
-    expect(foot).toHaveTextContent('원본 사본에 38칸 덮어 적기 · 2줄 덧붙임');
+    expect(foot).toHaveTextContent('원본 사본에 5칸 덮어 적기 · 2줄 덧붙임');
     expect(foot).toHaveTextContent('올린 원본 파일은 바뀌지 않음');
     expect(downloadButton()).toHaveTextContent('내려받기 (.xlsx)');
     // 처음 요청: 연결된 시트(null) · 덧붙임 켬 · 지금 일정
@@ -90,31 +90,38 @@ describe('원본 양식 미리보기(지시서 시험)', () => {
     expect(screen.getByRole('list', { name: '범례' })).toHaveTextContent(/바뀌는 칸.*덧붙음.*못 찾음/);
   });
 
+  // 까닭: 검토(고침 1회차) — 수에 단위(「n / m줄」), 짚는 차례는 행 번호 차례(6 → 7 → 8 → 9 → 10 → 204 → 205)
   it('[다음]을 누르면 표가 그 줄로 간다', async () => {
     await open({ [PREVIEW]: () => json(200, originalPreview({ tasks: 200 })) });
     await loaded();
-    const nav = within(panel()).getByRole('group', { name: '바뀐 칸 이동' });
-    expect(nav).toHaveTextContent('0 / 7');
-    await userEvent.click(within(nav).getByRole('button', { name: /다음/ }));
-    expect(nav).toHaveTextContent('1 / 7');
+    const nav = within(panel()).getByRole('group', { name: '줄 이동' });
+    const next = () => userEvent.click(within(nav).getByRole('button', { name: /다음/ }));
+    expect(nav).toHaveTextContent('0 / 7줄');
+    await next();
+    expect(nav).toHaveTextContent('1 / 7줄');
+    expect(row(6)).toHaveClass('is-current');
+    await next();
     expect(row(7)).toHaveClass('is-current');
-    await userEvent.click(within(nav).getByRole('button', { name: /다음/ }));
-    expect(row(8)).toHaveClass('is-current');
-    expect(row(7)).not.toHaveClass('is-current');
+    expect(row(6)).not.toHaveClass('is-current');
+    await next();
     expect(cellAt(8, 4)).toHaveClass('is-focus'); // 그 줄의 첫 바뀌는 칸
     // 덧붙는 줄(204행)까지: 표 상자가 그 줄 자리로 내려간다(줄 높이 고정 — 위에 세 줄 남김)
-    await userEvent.click(within(nav).getByRole('button', { name: /다음/ }));
+    await next();
+    await next();
+    await next();
+    expect(nav).toHaveTextContent('6 / 7줄');
     const box = table().closest('.xp-og-box') as HTMLElement;
     expect(box.scrollTop).toBe((204 - 1 - 3) * ROW_H);
     fireEvent.scroll(box);
     expect(row(204)).toHaveClass('is-current');
     // 판의 그 항목이 지금 것
     expect(within(panel()).getByRole('button', { name: /^204행/ })).toHaveAttribute('aria-current', 'true');
-    // [이전]은 처음에서 끝으로 돈다
+    // [다음]은 끝에서 처음으로, [이전]은 처음에서 끝으로 돈다
+    await next();
+    await next();
+    expect(nav).toHaveTextContent('1 / 7줄');
     await userEvent.click(within(nav).getByRole('button', { name: /이전/ }));
-    await userEvent.click(within(nav).getByRole('button', { name: /이전/ }));
-    await userEvent.click(within(nav).getByRole('button', { name: /이전/ }));
-    expect(nav).toHaveTextContent('7 / 7');
+    expect(nav).toHaveTextContent('7 / 7줄');
   });
 
   it('판의 묶음은 접고 펼 수 있고 찾기로 줄어든다', async () => {
@@ -128,16 +135,16 @@ describe('원본 양식 미리보기(지시서 시험)', () => {
     await userEvent.click(toggle(/^알림 1줄/));
     expect(within(p).getByText(/수식 칸의 값은/)).toBeInTheDocument();
     // 바뀌는 칸 묶음 접기
-    expect(toggle(/^날짜·기간 칸 38개/)).toHaveAttribute('aria-expanded', 'true');
-    await userEvent.click(toggle(/^날짜·기간 칸 38개/));
+    expect(toggle(/^날짜·기간 칸 5개/)).toHaveAttribute('aria-expanded', 'true');
+    await userEvent.click(toggle(/^날짜·기간 칸 5개/));
     expect(within(p).queryByRole('button', { name: /^8행/ })).toBeNull();
-    await userEvent.click(toggle(/^날짜·기간 칸 38개/));
+    await userEvent.click(toggle(/^날짜·기간 칸 5개/));
     expect(within(p).getByRole('button', { name: /^8행/ })).toHaveTextContent('D·E·F');
     // 찾기: 작업 이름 · 줄 번호
     const find = within(p).getByRole('searchbox', { name: '행 번호·작업 이름 찾기' });
     await userEvent.type(find, '잔토');
     expect(within(p).getAllByRole('button', { name: /^\d+행/ }).map((b) => b.getAttribute('aria-label')?.split(' ')[0])).toEqual(['8행']);
-    expect(within(p).getByRole('group', { name: '바뀐 칸 이동' })).toHaveTextContent('0 / 1');
+    expect(within(p).getByRole('group', { name: '줄 이동' })).toHaveTextContent('0 / 1줄');
     await userEvent.clear(find);
     await userEvent.type(find, '6');
     expect(within(p).getAllByRole('button', { name: /^\d+행/ }).map((b) => b.getAttribute('aria-label')?.split(' ')[0])).toEqual(['6행']);
@@ -146,15 +153,18 @@ describe('원본 양식 미리보기(지시서 시험)', () => {
     expect(within(p).getByText('찾는 줄이 없습니다')).toBeInTheDocument();
   });
 
+  // 까닭: 검토(고침 1회차) — 「첫 표시 줄 위 10줄」 어림이 바뀌지 않은 작업 줄(4·5행)을 머리로 남겼다. 머리는 서버의 자료 시작 줄(data_start) 위 줄만.
   it('바뀐 줄만 보기', async () => {
     await open({ [PREVIEW]: () => json(200, originalPreview()) });
     await loaded();
     expect(row(5)).toBeDefined();
     await userEvent.click(within(screen.getByRole('group', { name: '자주 바꾸는 옵션' })).getByRole('checkbox', { name: '바뀐 줄만 보기' }));
-    // 머리(첫 바뀌는 줄 위) · 바뀌는 · 덧붙는 · 못 찾은 · 그대로 두는 칸이 있는 줄만
+    // 머리(자료 시작 4행 위) · 바뀌는 · 덧붙는 · 못 찾은 · 그대로 두는 칸이 있는 줄만 — 숨긴 줄 자리에 「… n줄」
     const shown = within(table()).getAllByRole('row').map((r) => r.querySelector('th')?.textContent).filter((t) => t && /^\d+$/.test(t));
-    expect(shown).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '29', '30']);
+    expect(shown).toEqual(['1', '2', '3', '6', '7', '8', '9', '10', '29', '30']);
+    expect(row(4)).toBeUndefined();
     expect(row(11)).toBeUndefined();
+    expect(within(table()).getAllByRole('row').filter((r) => r.classList.contains('xp-og-skip')).map((r) => r.textContent)).toEqual(['… 2줄', '… 18줄']);
     // 미리보기는 다시 부르지 않는다(화면만의 옵션)
     await new Promise((r) => setTimeout(r, 400));
     expect(previewBodies(PATH)).toHaveLength(1);
@@ -265,6 +275,31 @@ describe('원본 양식 미리보기(넘겨받은 것)', () => {
     await open({ [PREVIEW]: () => json(409, { code: 'export_unavailable', message: '원본 파일이 자료함에서 완전히 지워져 덮어 적을 수 없습니다', detail: null }) });
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('원본 파일이 자료함에서 완전히 지워져 덮어 적을 수 없습니다'));
     expect(downloadButton()).toBeDisabled();
+  });
+
+  it('옵션을 바꾼 뒤 다시 부르기가 실패하면 낡은 요약·판·수를 남기지 않는다', async () => {
+    let fail = false;
+    await open({ [PREVIEW]: () => (fail ? json(500, { code: 'x', message: '서버 오류입니다.', detail: null }) : json(200, originalPreview())) });
+    await loaded();
+    fail = true;
+    await userEvent.click(within(screen.getByRole('group', { name: '자주 바꾸는 옵션' })).getByRole('checkbox', { name: '없는 작업 끝에 덧붙임' }));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('서버 오류입니다.'));
+    expect(screen.queryByRole('status', { name: '바뀌는 것 요약' })).toBeNull();
+    expect(screen.queryByRole('complementary', { name: '바뀌는 것' })).toBeNull();
+    expect(screen.getByRole('group', { name: '내보내기 단추' })).not.toHaveTextContent('덮어 적기');
+    expect(downloadButton()).toBeDisabled();
+    // [다시 불러오기] 가 되면 돌아온다
+    fail = false;
+    await userEvent.click(screen.getByRole('button', { name: '다시 불러오기' }));
+    await loaded();
+    expect(screen.getByRole('status', { name: '바뀌는 것 요약' })).toBeInTheDocument();
+  });
+
+  it('덧붙이지 못한 작업이 있으면 요약 옆에 그 수(목록으로 정한다)', async () => {
+    await open({ [PREVIEW]: () => json(200, originalPreview({ notAppended: [{ activity_id: 'N9', name: '준공 청소' }] })) });
+    await loaded();
+    expect(screen.getByRole('status', { name: '바뀌는 것 요약' })).toHaveTextContent('덧붙이지 못한 작업 1개');
+    expect(within(panel()).getByRole('button', { name: '준공 청소 — 덧붙이지 못함' })).toBeInTheDocument();
   });
 
   it('칸의 글은 글로만 그린다', async () => {

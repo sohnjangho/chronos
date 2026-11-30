@@ -11,14 +11,31 @@ const OVER = 10; // 보이는 줄 위아래로 더 그리는 줄
 const ABOVE = 3; // 짚은 줄 위에 남기는 줄
 const NUM_W = 48;
 const FALLBACK_H = 600; // 높이를 아직 모를 때(시험 환경 포함)
-const HEAD_MAX = 10; // 「바뀐 줄만 보기」에서 남기는 머리 — 첫 표시 줄 위의 줄(이만큼까지)
 const MISSING = '일정에서 찾지 못함 — 그대로 둠';
 const APPENDED = '끝에 덧붙임 (ChronOS 에서 더한 작업)';
 const FORMULA = '수식 — 엑셀이 다시 계산';
 
 type Row = OriginalPreview['rows'][number];
+/** 「바뀐 줄만 보기」에서 숨긴 줄 자리(한 줄 — 「… n줄」). n: 숨긴 첫 줄 번호. */
+interface Skip { skip: number; n: number }
+type Line = Row | Skip;
+const isSkip = (l: Line): l is Skip => 'skip' in l;
 type Merge = [number, number, number, number];
 export interface Focus { row: number; col: number; seq: number }
+
+/** 「바뀐 줄만 보기」: 머리(서버의 자료 시작 줄 위)와 표시 줄만 — 숨긴 줄이 이어진 자리마다 「… n줄」 한 줄. */
+function onlyChanged(rows: Row[], marked: Set<number>, dataStart: number): Line[] {
+  const out: Line[] = [];
+  let hidden: Skip | null = null;
+  for (const r of rows) {
+    if (r.n < dataStart || marked.has(r.n)) {
+      hidden = null;
+      out.push(r);
+    } else if (hidden) hidden.skip++;
+    else out.push((hidden = { skip: 1, n: r.n }));
+  }
+  return out;
+}
 
 /** 격자에서 쓰는 찾아보기: 칸의 고칠 것 · 줄의 병합(격자에 맞춰 자른 것) · 덧붙는/못 찾은 줄 · 표시 줄. */
 function indexOf(p: OriginalPreview, changedOnly: boolean) {
@@ -33,8 +50,7 @@ function indexOf(p: OriginalPreview, changedOnly: boolean) {
   const appended = new Set(p.appended.map((a) => a.row));
   const missing = new Set(p.missing.map((m) => m.row));
   const marked = new Set([...p.edits.map((e) => e.row), ...appended, ...missing]);
-  const first = Math.min(...marked, HEAD_MAX + 1);
-  const shown = changedOnly && marked.size ? p.rows.filter((r) => marked.has(r.n) || r.n < first) : p.rows;
+  const shown = changedOnly && marked.size ? onlyChanged(p.rows, marked, p.data_start ?? 1) : p.rows;
   const byN = new Map(p.rows.map((r) => [r.n, r]));
   return { edits, merges, appended, missing, shown, byN };
 }
@@ -86,10 +102,11 @@ function cellsOf(r: Row, i: number, from: number, to: number, ix: Index, width: 
   for (let c = 1; c <= width; c++) {
     const m = ms.find((x) => x[1] <= c && c <= x[3]);
     if (m) {
-      const above = i > from && ix.shown[i - 1].n >= m[0];
+      const prev = ix.shown[i - 1];
+      const above = i > from && !isSkip(prev) && prev.n >= m[0];
       if (c === m[1] && !above) {
         let rows = 1;
-        while (i + rows < to && ix.shown[i + rows].n <= m[2]) rows++;
+        while (i + rows < to && !isSkip(ix.shown[i + rows]) && ix.shown[i + rows].n <= m[2]) rows++;
         out.push({ col: c, span: m[3] - m[1] + 1, rows, text: ix.byN.get(m[0])?.cells[m[1] - 1] ?? '', e: ix.edits.get(`${m[0]}:${m[1]}`) });
       }
       c = m[3];
@@ -152,7 +169,7 @@ export default function OriginalSheet({ p, changedOnly, focus }: { p: OriginalPr
   const px = useMemo(() => widthsOf(p, ix), [p, ix]);
   const nw = noteW(ix);
   const { box, top, setTop, h } = useBox();
-  const at = focus ? ix.shown.findIndex((r) => r.n === focus.row) : -1;
+  const at = focus ? ix.shown.findIndex((r) => !isSkip(r) && r.n === focus.row) : -1;
   useEffect(() => {
     const el = box.current;
     if (!el || !focus || at < 0) return;
@@ -192,9 +209,16 @@ export default function OriginalSheet({ p, changedOnly, focus }: { p: OriginalPr
               <td colSpan={cols} style={{ height: from * ROW_H }} />
             </tr>
           )}
-          {ix.shown.slice(from, to).map((r, k) => (
-            <SheetRow key={r.n} r={r} i={from + k} from={from} to={to} ix={ix} width={p.width} focus={focus} />
-          ))}
+          {ix.shown.slice(from, to).map((r, k) =>
+            isSkip(r) ? (
+              <tr key={`s${r.n}`} className="xp-og-skip">
+                <th aria-hidden="true" />
+                <td colSpan={cols - 1}>{`… ${r.skip}줄`}</td>
+              </tr>
+            ) : (
+              <SheetRow key={r.n} r={r} i={from + k} from={from} to={to} ix={ix} width={p.width} focus={focus} />
+            ),
+          )}
           {to < ix.shown.length && (
             <tr aria-hidden="true" className="xp-og-gap">
               <td colSpan={cols} style={{ height: (ix.shown.length - to) * ROW_H }} />

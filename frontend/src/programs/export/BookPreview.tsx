@@ -23,19 +23,19 @@ const messageOf = (e: unknown) => (e instanceof ApiError ? e.message : '요청�
 export interface BookState { book: Book | null; target: Target | null; loading: boolean; error: string | null; reload(): void }
 
 /** key 가 null 이면 부르지 않는다. key 가 바뀌면 DEBOUNCE_MS 뒤에 한 번 load — 늦게 온 앞 요청의 답은 버린다. 부르는 동안 앞 답은 남는다.
- * 엑셀 책(useBook)과 원본 양식 미리보기가 함께 쓴다. code: 실패한 답의 서버 code(있으면). */
+ * 엑셀 책(useBook)과 원본 양식 미리보기가 함께 쓴다. */
 export function useLatest<T>(key: string | null, load: () => Promise<T>) {
-  const [st, setSt] = useState<{ data: T | null; loading: boolean; error: string | null; code: string | null }>({ data: null, loading: key !== null, error: null, code: null });
+  const [st, setSt] = useState<{ data: T | null; loading: boolean; error: string | null }>({ data: null, loading: key !== null, error: null });
   const [tick, setTick] = useState(0);
   const seq = useRef(0);
   useEffect(() => {
     const n = ++seq.current;
     if (key === null) return;
-    setSt((x) => ({ ...x, loading: true, error: null, code: null }));
+    setSt((x) => ({ ...x, loading: true, error: null }));
     const timer = setTimeout(() => {
       load()
-        .then((data) => n === seq.current && setSt({ data, loading: false, error: null, code: null }))
-        .catch((e: unknown) => n === seq.current && setSt((x) => ({ ...x, loading: false, error: messageOf(e), code: e instanceof ApiError ? e.code : null })));
+        .then((data) => n === seq.current && setSt({ data, loading: false, error: null }))
+        .catch((e: unknown) => n === seq.current && setSt((x) => ({ ...x, loading: false, error: messageOf(e) })));
     }, DEBOUNCE_MS);
     return () => clearTimeout(timer);
   }, [key, tick]); // load 는 key 로 정해진다

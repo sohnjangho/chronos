@@ -1,9 +1,6 @@
 // 「바뀌는 것」 판의 목록: 서버가 준 고칠 목록(자르지 않은 것)을 줄마다 한 항목으로 묶는다. 수는 서버가 센 것(counts)을 제목에 쓴다.
 import type { OriginalEdit, OriginalPreview } from './exportApi';
 
-/** 초안이면 서버가 알림 맨 앞에 넣는 글(original.DRAFT_NOTE) — 화면은 요약 위 띠로 보이고 알림 묶음에는 다시 넣지 않는다. */
-export const DRAFT_NOTE = '초안 · 저장 전 — 확정된 일정이 아닙니다';
-
 export type Group = 'changed' | 'appended' | 'not_appended' | 'missing' | 'kept' | 'notes';
 /** row 0 = 표에 줄이 없는 항목(덧붙이지 못한 작업 · 알림). col: 짚을 때 강조할 첫 칸. outside: 미리보기 격자(상한) 밖. */
 export interface ChangeItem { key: string; row: number; label: string; cols: string; group: Group; col?: number; outside?: boolean; note?: string }
@@ -27,12 +24,15 @@ function byRow(edits: OriginalEdit[], group: Group, prefix: string, inGrid: (row
   });
 }
 
-/** 판의 묶음(바뀌는 칸 / 덧붙임 / 덧붙이지 못함 / 찾지 못함 / 그대로 둠 / 알림) — 빈 묶음은 뺀다. */
-export function groupsOf(p: OriginalPreview): ChangeGroup[] {
+/**
+ * 판의 묶음(바뀌는 칸 / 덧붙임 / 덧붙이지 못함 / 찾지 못함 / 그대로 둠 / 알림) — 빈 묶음은 뺀다.
+ * draft: 대상이 초안 — 서버는 알림 맨 앞에 초안 글을 넣는다. 화면은 그 글을 요약 위 띠로 보이고 알림 묶음에는 다시 넣지 않는다.
+ */
+export function groupsOf(p: OriginalPreview, draft = false): ChangeGroup[] {
   const rows = new Set(p.rows.map((r) => r.n));
   const inGrid = (row: number, col: number) => rows.has(row) && col <= p.width;
   const c = p.counts;
-  const notes = p.notes.filter((n) => n !== DRAFT_NOTE);
+  const notes = draft ? p.notes.slice(1) : p.notes;
   const groups: ChangeGroup[] = [
     { group: 'changed', title: `날짜·기간 칸 ${c.changed}개`, items: byRow(p.edits.filter((e) => e.kind === 'change'), 'changed', 'c', inGrid) },
     {
@@ -61,8 +61,9 @@ export function matches(item: ChangeItem, query: string): boolean {
   return n ? item.row === Number(n[1]) : item.label.toLowerCase().includes(q);
 }
 
-/** [이전]/[다음]으로 짚는 항목: 표에 줄이 있는 것(판의 차례). */
-export const navigable = (groups: ChangeGroup[]): ChangeItem[] => groups.flatMap((g) => g.items).filter((i) => i.row > 0);
+/** [이전]/[다음]으로 짚는 항목: 표에 줄이 있는 것 — 묶음을 넘어 행 번호 차례(같은 줄이면 판의 차례). */
+export const navigable = (groups: ChangeGroup[]): ChangeItem[] =>
+  groups.flatMap((g) => g.items).filter((i) => i.row > 0).sort((a, b) => a.row - b.row);
 
 /** [이전]/[다음] — 끝에서 돈다. 지금 것이 없으면 [다음]은 처음, [이전]은 끝. */
 export function step(items: ChangeItem[], current: string | null, dir: 1 | -1): string | null {
