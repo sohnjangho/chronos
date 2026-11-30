@@ -19,15 +19,6 @@ export const DEFAULT_OPTIONS: Options = {
   append: true, changedOnly: false,
 };
 
-/** 엑셀 책의 시트(서버 book_gantt·book_more 와 같은 이름·차례). 엑셀을 내지 않는 대상은 없다. */
-export const SHEETS: Partial<Record<Target, readonly string[]>> = {
-  gantt: ['일정', '선후 관계', '요약'],
-  table: ['일정', '선후 관계', '요약'],
-  draft: ['일정', '선후 관계', '요약'],
-  progress: ['공정률', '요약'],
-  compare: ['달라진 작업', '요약'],
-};
-
 /** 형식 이름(카드·위 줄 꼬리표)과 짧은 이름(형식 바꾸기 단추·대상 카드의 형식 줄). */
 export const FORMAT_NAME: Record<Format, string> = { xlsx: '엑셀 (.xlsx)', pdf: '인쇄용 PDF', original: '원본 양식', docx: 'Word (.docx)' };
 export const FORMAT_SHORT: Record<Format, string> = { xlsx: '엑셀', pdf: '인쇄용 PDF', original: '원본 양식', docx: 'Word' };
@@ -39,17 +30,25 @@ export const picksReady = (t: Target, p: Picks): boolean =>
 /** 여는 인자에 실려 온 고른 것(기준이 없으면 지금 일정). */
 export const picksOf = (open: ExportOpen): Picks => ({ report: open.report ?? null, base: open.base ?? 'current', other: open.other ?? null });
 
-/** 그 대상에 있는 시트만 남긴다. 남는 것이 없거나 모두면 null(= 모두). */
-function fitSheets(sheets: string[] | null, t: Target): string[] | null {
-  if (sheets === null) return null;
-  const all = SHEETS[t] ?? [];
+/** 그 대상의 시트(all — 미리보기가 준 목록)에 있는 것만 남긴다. 목록을 모르거나 남는 것이 없거나 모두면 null(= 모두). */
+function fitSheets(sheets: string[] | null, all: readonly string[] | undefined): string[] | null {
+  if (sheets === null || !all) return null;
   const kept = all.filter((x) => sheets.includes(x));
   return kept.length === 0 || kept.length === all.length ? null : kept;
 }
 
-export interface State { step: 1 | 2 | 3; target: Target; format: Format; options: Options; open: ExportOpen }
+/** sheetNames: 대상마다 엑셀 책이 낼 수 있는 시트 이름(미리보기 응답의 all_sheets — 화면은 따로 적어 두지 않는다). */
+export interface State { step: 1 | 2 | 3; target: Target; format: Format; options: Options; open: ExportOpen; sheetNames: Partial<Record<Target, string[]>> }
 
-export type Action = { type: 'step'; step: 1 | 2 | 3 } | { type: 'target'; target: Target } | { type: 'format'; format: Format } | { type: 'options'; patch: Partial<Options> };
+export type Action =
+  | { type: 'step'; step: 1 | 2 | 3 }
+  | { type: 'target'; target: Target }
+  | { type: 'format'; format: Format }
+  | { type: 'options'; patch: Partial<Options> }
+  | { type: 'sheetNames'; target: Target; names: string[] };
+
+const sameList = (a: readonly string[] | undefined, b: readonly string[]) => !!a && a.length === b.length && a.every((x, i) => x === b[i]);
+const withSheets = (s: State, sheets: string[] | null): Options => (sheets === s.options.sheets ? s.options : { ...s.options, sheets });
 
 export const formatsOf = (caps: OptionsOut, t: Target) => caps.targets.find((x) => x.target === t)?.formats;
 export const isOn = (caps: OptionsOut, t: Target, f: Format): boolean => formatsOf(caps, t)?.[f]?.on === true;
@@ -69,10 +68,10 @@ export function initial(open: ExportOpen, caps: OptionsOut): State {
   const format = isOn(caps, target, wanted) ? wanted : (firstOn(caps, target) ?? wanted);
   const direct = open.target !== undefined && open.format !== undefined && open.step === undefined;
   const step = direct && target === asked && format === open.format && picksReady(target, picksOf(open)) ? 3 : 1;
-  return { step, target, format, options, open };
+  return { step, target, format, options, open, sheetNames: {} };
 }
 
-/** 꺼진 조합으로는 가지 않는다(대상을 바꿔 지금 형식이 꺼지면 첫 켜진 형식으로, 시트 고르기는 그 대상의 시트로). 형식만 바꾸면 대상은 그대로. 바뀐 것이 없으면 같은 상태. */
+/** 꺼진 조합으로는 가지 않는다(대상을 바꿔 지금 형식이 꺼지면 첫 켜진 형식으로, 시트 고르기는 그 대상의 시트로 — 목록을 아직 모르면 모두). 형식만 바꾸면 대상은 그대로. 바뀐 것이 없으면 같은 상태. */
 export function reduce(s: State, a: Action, caps: OptionsOut): State {
   switch (a.type) {
     case 'step':
@@ -82,12 +81,16 @@ export function reduce(s: State, a: Action, caps: OptionsOut): State {
       if (a.target === s.target) return s;
       const format = isOn(caps, a.target, s.format) ? s.format : firstOn(caps, a.target);
       if (!format) return s;
-      const sheets = fitSheets(s.options.sheets, a.target);
-      return { ...s, target: a.target, format, options: sheets === s.options.sheets ? s.options : { ...s.options, sheets } };
+      return { ...s, target: a.target, format, options: withSheets(s, fitSheets(s.options.sheets, s.sheetNames[a.target])) };
     }
     case 'format':
       return a.format === s.format || !isOn(caps, s.target, a.format) ? s : { ...s, format: a.format };
     case 'options':
       return { ...s, options: { ...s.options, ...a.patch } };
+    case 'sheetNames': {
+      if (sameList(s.sheetNames[a.target], a.names)) return s;
+      const sheetNames = { ...s.sheetNames, [a.target]: a.names };
+      return { ...s, sheetNames, options: a.target === s.target ? withSheets(s, fitSheets(s.options.sheets, a.names)) : s.options };
+    }
   }
 }

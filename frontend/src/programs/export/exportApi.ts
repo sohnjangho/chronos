@@ -3,6 +3,7 @@ import { api } from '../../shared/api';
 import { reviewApi } from '../../shared/draftReview';
 import { getSchedule } from '../../shared/schedule/scheduleApi';
 import type { Format, Target } from '../../shared/export/open';
+import { picksOf, type Picks, type State } from './exportState';
 
 export interface FormatState { on: boolean; reason: string | null }
 export interface OptionsOut { schedule_id: number | null; draft_id: number | null; name: string; version: number | null; activities: number;
@@ -33,3 +34,25 @@ export async function spanOf(src: Source): Promise<{ start: string; end: string 
     return null;
   }
 }
+
+// ---- 엑셀(설계 4절): 서버가 만든 「책」을 미리보기(앞 50줄 + 전체 줄 수)와 파일이 함께 쓴다 ----
+
+export interface BookPreview { token: string; file_name: string; notes: string[]; all_sheets: string[];
+  sheets: { name: string; widths: number[]; head_rows: number; total_rows: number; rows: { v: string | number | null; k: 'text' | 'number' | 'date' | 'blank'; fill: string | null; bold: boolean }[][] }[] }
+
+/**
+ * BookIn 모양(target · options · unit · base · other). 초안 길은 target 을 보지 않으므로 'gantt'.
+ * 스케줄표의 칸은 여는 인자로 온 보이는 칸(없으면 null = 서버 기본 칸). 공정률 단위는 여는 인자(없으면 주). 비교는 ① 에서 고른 두 안.
+ */
+export function bookBody(s: State, picks: Picks = picksOf(s.open)): object {
+  const o = s.options;
+  return {
+    target: s.target === 'draft' ? 'gantt' : s.target,
+    options: { sheets: o.sheets, bar_unit: o.barUnit, use_plan: o.usePlan, columns: s.target === 'table' && o.leftColumns.length ? o.leftColumns : null, file_name: o.fileName },
+    unit: s.open.unit ?? 'week',
+    base: picks.base,
+    other: picks.other,
+  };
+}
+
+export const previewBook = (src: Source, body: object): Promise<BookPreview> => api<BookPreview>(`${base(src)}/book/preview`, { method: 'POST', body: JSON.stringify(body) });

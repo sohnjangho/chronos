@@ -1,11 +1,12 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useCurrentSchedule } from '../../os/currentSchedule';
 import type { ProgramProps } from '../../os/registry';
 import { useWindows } from '../../os/windowStore';
 import { ApiError } from '../../shared/api';
 import { readExportParams, type ExportOpen } from '../../shared/export/open';
 import Button from '../../shared/ui/Button';
-import { base, getOptions, spanOf, type OptionsOut, type Source } from './exportApi';
+import { BookSummary, useBook, useDownload } from './BookPreview';
+import { base, bookBody, getOptions, spanOf, type OptionsOut, type Source } from './exportApi';
 import { FORMAT_NAME, initial, isOn, picksOf, picksReady, reduce, type Action, type Picks, type State } from './exportState';
 import StepOptions from './StepOptions';
 import StepPreview, { PreviewBar } from './StepPreview';
@@ -56,12 +57,17 @@ const HINT = {
   2: '옵션을 바꾼 뒤 미리보기에서 확인합니다',
 } as const;
 
+/** ③ 엑셀의 아래 줄: 요약(파일 이름 · 시트 수 · 줄 수)과 [내려받기] — 미리보기가 준비됐을 때만 켜진다. 다른 형식은 아직 꺼진 채. */
+interface Xlsx { summary: ReactNode; can: boolean; run(): void }
+
 /** 바닥 줄(스크롤 상자 밖 — 창 최소 크기에서도 보인다). ③ 의 [내려받기]/[인쇄]는 미리보기가 놓일 때까지 꺼져 있다. */
-function Footer({ s, caps, label, ready, onStep, onClose }: { s: State; caps: OptionsOut; label: string; ready: boolean; onStep(n: 1 | 2 | 3): void; onClose(): void }) {
+function Footer({ s, caps, label, ready, xlsx, onStep, onClose }: { s: State; caps: OptionsOut; label: string; ready: boolean; xlsx: Xlsx | null; onStep(n: 1 | 2 | 3): void; onClose(): void }) {
   return (
     <footer className="xp-foot" role="group" aria-label="내보내기 단추">
       <span className="xp-foot-note">
-        {s.step === 3 ? (
+        {s.step === 3 && xlsx ? (
+          xlsx.summary
+        ) : s.step === 3 ? (
           <>
             <b>{label}</b> · {FORMAT_NAME[s.format]} — 미리보기 준비 중
           </>
@@ -72,7 +78,7 @@ function Footer({ s, caps, label, ready, onStep, onClose }: { s: State; caps: Op
       <span className="xp-gap" />
       {s.step === 1 ? <Button onClick={onClose}>취소</Button> : <Button onClick={() => onStep(s.step === 3 ? 2 : 1)}>← 이전</Button>}
       {s.step === 3 ? (
-        <Button variant="primary" disabled title="미리보기가 준비되면 누를 수 있습니다">
+        <Button variant="primary" disabled={!xlsx?.can} title={xlsx?.can ? undefined : '미리보기가 준비되면 누를 수 있습니다'} onClick={xlsx?.run}>
           {actionLabel(s, caps)}
         </Button>
       ) : (
@@ -96,6 +102,14 @@ function Wizard({ caps, open, src, windowId }: { caps: OptionsOut; open: ExportO
   const onStep = (n: 1 | 2 | 3) => act({ type: 'step', step: n === 1 || ready ? n : 1 });
   const set = (patch: Partial<State['options']>) => act({ type: 'options', patch });
   const onRange = () => void spanOf(src).then((range) => range && act({ type: 'options', patch: { range } }));
+  // 엑셀: ②·③ 에서 미리보기를 부른다(② 에서는 시트 목록을 얻으려고). 받은 시트 목록은 그 대상의 것으로 기억한다.
+  const body = s.step > 1 && s.format === 'xlsx' && ready ? bookBody(s, picks) : null;
+  const book = useBook(src, body, s.target);
+  const dl = useDownload(src, body, book);
+  useEffect(() => {
+    if (book.book && book.target) act({ type: 'sheetNames', target: book.target, names: book.book.all_sheets });
+  }, [book.book]); // 새 책이 올 때만
+  const xlsx = s.format === 'xlsx' ? { summary: book.book ? <BookSummary book={book.book} /> : '미리보기 불러오는 중…', can: dl.can, run: () => void dl.run() } : null;
   return (
     <div className="xp-root">
       <Steps step={s.step} ready={ready} onStep={onStep} />
@@ -105,9 +119,14 @@ function Wizard({ caps, open, src, windowId }: { caps: OptionsOut; open: ExportO
           <StepTargets caps={caps} state={s} open={open} scheduleId={scheduleId} picks={picks} onPicks={onPicks} onTarget={(target) => act({ type: 'target', target })} onFormat={(format) => act({ type: 'format', format })} />
         )}
         {s.step === 2 && <StepOptions state={s} label={label} set={set} onRange={onRange} />}
-        {s.step === 3 && <StepPreview state={s} label={label} />}
+        {s.step === 3 && <StepPreview state={s} label={label} book={book} />}
       </div>
-      <Footer s={s} caps={caps} label={label} ready={ready} onStep={onStep} onClose={() => useWindows.getState().close(windowId)} />
+      {s.step === 3 && dl.message && (
+        <p className="xp-alert-line" role="alert">
+          {dl.message}
+        </p>
+      )}
+      <Footer s={s} caps={caps} label={label} ready={ready} xlsx={xlsx} onStep={onStep} onClose={() => useWindows.getState().close(windowId)} />
     </div>
   );
 }

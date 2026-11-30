@@ -1,9 +1,10 @@
 // ③ 미리보기·내보내기. 위 줄(PreviewBar): 고른 것 한 줄 + 형식 바꾸기(대상은 그대로) + 자주 바꾸는 옵션 + [①·② 바꾸기].
-// 가운데(StepPreview): 형식에 따라 엑셀 표 · PDF 쪽 · 원본 양식 미리보기가 놓일 자리 — 지금은 「미리보기 준비 중」.
+// 가운데(StepPreview): 형식에 따라 엑셀 표(BookPreview) · PDF 쪽 · 원본 양식 미리보기 — PDF·원본 양식·Word 는 아직 「미리보기 준비 중」.
 import type { ReactNode } from 'react';
 import type { Format } from '../../shared/export/open';
 import { FORMATS } from '../../shared/export/open';
 import Button from '../../shared/ui/Button';
+import BookPreview, { type BookState } from './BookPreview';
 import type { OptionsOut } from './exportApi';
 import { FORMAT_NAME, FORMAT_SHORT, formatsOf, type Options, type State } from './exportState';
 import { BarUnit, Orient, Paper, Range, RANGED, Sheets, TREE } from './StepOptions';
@@ -46,7 +47,7 @@ function Quick({ state, set, onRange }: { state: State; set: Patch; onRange(): v
             </K>
           )}
           <K k="시트">
-            <Sheets target={target} o={o} set={set} />
+            <Sheets names={state.sheetNames[target]} o={o} set={set} />
           </K>
         </>
       )}
@@ -108,7 +109,8 @@ export function PreviewBar({ caps, state, label, onFormat, onStep, set, onRange 
   );
 }
 
-export default function StepPreview({ state, label }: { state: State; label: string }) {
+export default function StepPreview({ state, label, book }: { state: State; label: string; book: BookState }) {
+  if (state.format === 'xlsx') return <BookPreview state={book} />;
   return (
     <div className="xp-pv-empty" role="status" aria-label="미리보기">
       <b>미리보기 준비 중</b>

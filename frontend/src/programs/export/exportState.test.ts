@@ -92,8 +92,13 @@ describe('reduce', () => {
     expect(pick(x)).toEqual([3, 'gantt', 'original']);
   });
 
+  // Task 10: 시트 목록은 화면이 따로 들지 않고 미리보기가 준 것(all_sheets)을 대상마다 기억해 쓴다 — 그래서 목록을 먼저 알려 준다
   it('대상을 바꾸면 시트 고르기를 그 대상의 시트에 맞춘다', () => {
-    const g = reduce(initial({ target: 'gantt', format: 'xlsx', step: 1 }, SCHEDULE), { type: 'options', patch: { sheets: ['일정'] } }, SCHEDULE);
+    let known = initial({ target: 'gantt', format: 'xlsx', step: 1 }, SCHEDULE);
+    for (const [target, names] of [['progress', ['공정률', '요약']], ['table', ['일정', '선후 관계', '요약']]] as const) {
+      known = reduce(known, { type: 'sheetNames', target, names: [...names] }, SCHEDULE);
+    }
+    const g = reduce(known, { type: 'options', patch: { sheets: ['일정'] } }, SCHEDULE);
     // 공정률에는 「일정」 시트가 없다 → 남는 것이 없으니 기본(모두)
     expect(reduce(g, { type: 'target', target: 'progress' }, SCHEDULE).options.sheets).toBeNull();
     // 남는 것은 그대로
@@ -102,6 +107,20 @@ describe('reduce', () => {
     expect(reduce(two, { type: 'target', target: 'table' }, SCHEDULE).options.sheets).toEqual(['일정', '요약']);
     // 엑셀이 없는 대상(CPM)으로 가면 기본으로
     expect(reduce(two, { type: 'target', target: 'cpm' }, SCHEDULE).options.sheets).toBeNull();
+    // 아직 미리보기를 못 본 대상(목록 모름)으로 가면 기본(모두) — 모르는 이름을 서버에 보내지 않는다
+    expect(reduce(two, { type: 'target', target: 'compare' }, SCHEDULE).options.sheets).toBeNull();
+  });
+
+  it('미리보기가 준 시트 목록을 대상마다 기억하고 지금 대상의 고른 시트를 그 목록에 맞춘다', () => {
+    const s = reduce(initial({ target: 'gantt', format: 'xlsx' }, SCHEDULE), { type: 'options', patch: { sheets: ['일정', '없는 시트'] } }, SCHEDULE);
+    const x = reduce(s, { type: 'sheetNames', target: 'gantt', names: ['일정', '선후 관계', '요약'] }, SCHEDULE);
+    expect(x.sheetNames.gantt).toEqual(['일정', '선후 관계', '요약']);
+    expect(x.options.sheets).toEqual(['일정']);
+    // 같은 목록이 다시 오면 같은 상태
+    expect(reduce(x, { type: 'sheetNames', target: 'gantt', names: ['일정', '선후 관계', '요약'] }, SCHEDULE)).toBe(x);
+    // 다른 대상의 목록은 기억만 한다
+    const y = reduce(x, { type: 'sheetNames', target: 'progress', names: ['공정률', '요약'] }, SCHEDULE);
+    expect(y.options).toBe(x.options);
   });
 
   it('옵션은 바꾼 칸만 덮는다', () => {

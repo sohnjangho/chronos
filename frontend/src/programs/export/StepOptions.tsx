@@ -1,9 +1,9 @@
 // ② 옵션: Options 전체를 형식·대상에 맞는 묶음으로. ③ 위 줄의 자주 바꾸는 옵션(Quick)도 같은 부품을 쓴다.
-// 옵션은 화면 상태일 뿐이다 — 미리보기·파일에 싣는 것은 형식마다의 미리보기(뒤 작업)가 한다.
+// 옵션은 화면 상태일 뿐이다 — 미리보기·파일에 싣는 것은 형식마다의 미리보기(엑셀은 exportApi.bookBody)가 한다.
 import type { ReactNode } from 'react';
 import type { Format, Target } from '../../shared/export/open';
 import { COLUMNS } from '../../shared/schedule/columns';
-import { FORMAT_NAME, SHEETS, type Options, type State } from './exportState';
+import { FORMAT_NAME, type Options, type State } from './exportState';
 
 type Patch = (patch: Partial<Options>) => void;
 
@@ -69,9 +69,10 @@ export function Range({ o, set, onRange }: { o: Options; set: Patch; onRange(): 
   );
 }
 
-/** 시트 고르기: 모두 켜져 있으면 null(모두). 하나는 남긴다. */
-export function Sheets({ target, o, set }: { target: Target; o: Options; set: Patch }) {
-  const all = SHEETS[target] ?? [];
+/** 시트 고르기: 모두 켜져 있으면 null(모두). 하나는 남긴다. 목록(names)은 미리보기가 준 이 대상의 시트 — 아직 모르면 읽는 중. */
+export function Sheets({ names, o, set }: { names: readonly string[] | undefined; o: Options; set: Patch }) {
+  if (!names) return <span className="xp-muted">시트 목록을 읽는 중…</span>;
+  const all = names;
   const picked = o.sheets ?? all;
   const toggle = (name: string, on: boolean) => {
     const next = all.filter((s) => (s === name ? on : picked.includes(s)));
@@ -88,11 +89,11 @@ export function Sheets({ target, o, set }: { target: Target; o: Options; set: Pa
   );
 }
 
-function XlsxOptions({ target, o, set }: { target: Target; o: Options; set: Patch }) {
+function XlsxOptions({ target, o, set, names }: { target: Target; o: Options; set: Patch; names?: readonly string[] }) {
   return (
     <>
       <Row k="시트">
-        <Sheets target={target} o={o} set={set} />
+        <Sheets names={names} o={o} set={set} />
       </Row>
       {TREE.includes(target) && (
         <Row k="간트 칸 단위">
@@ -183,7 +184,7 @@ function OriginalOptions({ o, set }: { o: Options; set: Patch }) {
   );
 }
 
-const BODY: Record<Format, (p: { target: Target; o: Options; set: Patch; onRange(): void }) => ReactNode> = {
+const BODY: Record<Format, (p: { target: Target; o: Options; set: Patch; onRange(): void; names?: readonly string[] }) => ReactNode> = {
   xlsx: XlsxOptions,
   pdf: PdfOptions,
   original: OriginalOptions,
@@ -199,7 +200,7 @@ export default function StepOptions({ state, label, set, onRange }: { state: Sta
         <span className="xp-tag">{FORMAT_NAME[state.format]}</span>
         <span className="xp-muted">① 에서 고름</span>
       </p>
-      <Body target={state.target} o={state.options} set={set} onRange={onRange} />
+      <Body target={state.target} o={state.options} set={set} onRange={onRange} names={state.sheetNames[state.target]} />
     </div>
   );
 }

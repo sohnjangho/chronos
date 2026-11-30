@@ -85,3 +85,35 @@ export function setup(original: FormatState = NOT_IMPORTED, extra: Routes = {}) 
   titleSpy = vi.fn();
   useWindows.setState({ setTitle: titleSpy } as never);
 }
+
+// ---- 엑셀 미리보기(서버 app/programs/export/book.py preview() 모양 그대로) ----
+type Kind = 'text' | 'number' | 'date' | 'blank';
+type BookCell = { v: string | number | null; k: Kind; fill: string | null; bold: boolean };
+export const cell = (v: string | number | null, k: Kind = 'text', fill: string | null = null, bold = false): BookCell => ({ v, k, fill, bold });
+const HEAD_FILL = 'DCE3EE';
+const head = (...names: string[]) => names.map((n) => cell(n, 'text', HEAD_FILL, true));
+
+/** 간트 책: 「일정」(표 3칸 + 막대 2칸) · 「선후 관계」 · 「요약」. 일정 줄은 body 개(머리 + 묶음 + 작업), 전체 줄 수는 total. */
+export function ganttBook({ token = 'tok-1', notes = [] as string[], total, body = 2, sheets = ['일정', '선후 관계', '요약'] }: { token?: string; notes?: string[]; total?: number; body?: number; sheets?: string[] } = {}) {
+  const rows = [
+    head('WBS', 'ID', '작업명', '3/1', '3/8'),
+    [cell('1', 'text', 'EEF1F6', true), cell(null, 'blank', 'EEF1F6', true), cell('1. 가설·토공', 'text', 'EEF1F6', true), cell(null, 'blank'), cell(null, 'blank')],
+    ...Array.from({ length: body }, (_, i) => [cell(`1.${i + 1}`), cell(`A10${i + 1}0`), cell(i === 0 ? '착공·가설 울타리' : `<b>작업 ${i + 1}</b>`), cell(null, 'blank', 'E5484D'), cell(null, 'blank', i === 0 ? null : '5B8DEF')]),
+  ];
+  const all = {
+    일정: { name: '일정', widths: [10, 10, 30, 5, 5], head_rows: 1, total_rows: total ?? rows.length, rows },
+    '선후 관계': { name: '선후 관계', widths: [12, 12, 8, 8], head_rows: 1, total_rows: 2, rows: [head('선행', '후행', '종류', '간격'), [cell('A1010'), cell('A1020'), cell('FS'), cell(0, 'number')]] },
+    요약: { name: '요약', widths: [16, 24, 12], head_rows: 1, total_rows: 3, rows: [head('항목', '값'), [cell('일정 이름'), cell('○○ 근린생활시설 신축공사')], [cell('기준일'), cell('2027-07-16', 'date')]] },
+  } as const;
+  return {
+    token,
+    file_name: '○○ 근린생활시설 신축공사_v5_간트_2027-07-16.xlsx',
+    notes,
+    all_sheets: ['일정', '선후 관계', '요약'],
+    sheets: sheets.map((n) => all[n as keyof typeof all]),
+  };
+}
+
+/** 미리보기 요청 본문(JSON). n 번째(0부터) 미리보기 요청. */
+export const previewBodies = (path = '/api/schedules/3/export/book/preview') =>
+  fetchMock.mock.calls.filter(([u, i]) => u === path && i?.method === 'POST').map(([, i]) => JSON.parse(String(i!.body)) as Record<string, unknown> & { options: Record<string, unknown> });
