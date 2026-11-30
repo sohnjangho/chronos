@@ -6,7 +6,7 @@ from pathlib import Path
 
 from sqlalchemy import select
 
-from app.files.schedule_import import Layout, Timeline
+from app.files.schedule_import import Layout, Plan, Timeline
 from app.store.files import raw_path
 from app.store.tables import FileRow, User
 
@@ -19,6 +19,14 @@ LAYOUTS = {  # 시험 파일 넷의 정답 양식(표 읽는 법) — 파일 이
                          timeline=Timeline(first_col="C", last_col="N", date_row=3, unit="week",
                                            anchor_date=date(2027, 3, 1))),
     "p6_export": Layout(date_order="dmy", pred_style="attached"),
+}
+PLANS = {  # 시험 파일 넷의 정답 열 대응(LAYOUTS 로 읽은 머리의 열 이름)
+    "titled": Plan(id_col="번호", name_col="작업명", duration_col="기간(일)", start_col="시작일", finish_col="종료일",
+                   pred_col="선행"),
+    "two_row_header": Plan(id_col="ID", name_col="작업명", start_col="계획 시작", finish_col="계획 종료"),
+    "gantt_bars": Plan(id_col="번호", name_col="작업명"),
+    "p6_export": Plan(id_col="Activity ID", name_col="Activity Name", duration_col="Original Duration",
+                      start_col="Start", finish_col="Finish", pred_col="Predecessors", wbs_col="WBS Code"),
 }
 
 

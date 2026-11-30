@@ -4,6 +4,7 @@ LLM 은 부르지 않는다(판단은 tests/tools/test_import_tool.py). 자료�
 """
 
 import hashlib
+import importlib
 import io
 from datetime import UTC, date, datetime
 
@@ -14,18 +15,23 @@ from app.core.model import Activity, CalendarSpec, Relation, Schedule
 from app.files.schedule_import import (
     ROW_LIMIT,
     ImportProblem,
+    Layout,
     Plan,
     card,
     convert,
     day,
     duration,
+    method_of,
     plan_from,
     predecessors,
+    read_grid,
     read_table,
+    table_from,
 )
 from app.store.files import raw_path
 from app.store.schedules import run
 from app.store.tables import FileRow
+from tests.import_files import LAYOUTS, PLANS, put_data, put_fixture
 
 
 def put(session, admin_user, data: bytes, name: str, kind: str, **fields) -> int:
@@ -154,14 +160,137 @@ def test_without_id_or_predecessor_columns(session, admin_user):
     assert rows.blanks == 3 and [n["code"] for n in rows.wbs] == ["0"]
 
 
-def test_convert_lists_every_unreadable_cell(session, admin_user):
-    bad = "ID,작업,기간,선행,시작\nA,울타리,2주,,2027-03-02\nB,터파기,3,Z9,3월 2일\nA,중복,1,,\n"
+@pytest.mark.parametrize("text, unit, n", [("3주", "week", 3), ("2 weeks", "week", 2), ("2개월", "month", 2),
+                                           ("5d", "day", 5), ("4", "week", 4), ("1 wk", "week", 1), ("3m", "month", 3),
+                                           ("6 근무일", "day", 6), ("2달", "month", 2), ("1주일", "week", 1)])
+def test_duration_units(text, unit, n):
+    assert duration(text, unit) == n
+
+
+def test_duration_unit_mismatch():
+    pytest.raises(ValueError, duration, "2주", "day")
+    pytest.raises(ValueError, duration, "5일", "week")
+    pytest.raises(ValueError, duration, "3 weeks", "month")
+
+
+def test_date_orders():
+    assert day("03/02/2027", "mdy") == date(2027, 3, 2) and day("03/02/2027", "dmy") == date(2027, 2, 3)
+    assert day("3.2.2027", "mdy") == date(2027, 3, 2) and day("2027-03-02", "dmy") == date(2027, 3, 2)  # 연도가 앞이면 하나뿐
+    pytest.raises(ValueError, day, "03/02/27", "mdy")  # 두 자리 연도는 읽지 않는다
+    pytest.raises(ValueError, day, "13/02/2027", "mdy")
+    pytest.raises(ValueError, day, "03/02/2027")  # ymd(기본)는 지금 그대로
+
+
+def test_attached_predecessors():
+    ids = {"A1000", "A1010", "A1020", "PROFS"}
+    assert predecessors("A1010SS+2d; A1020, PROFS", ids, "attached") == [
+        {"pred": "A1010", "type": "SS", "lag": 2}, {"pred": "A1020", "type": "FS", "lag": 0},
+        {"pred": "PROFS", "type": "FS", "lag": 0}]
+    assert predecessors("A1000FS; A1020ff-3일", ids, "attached") == [
+        {"pred": "A1000", "type": "FS", "lag": 0}, {"pred": "A1020", "type": "FF", "lag": -3}]
+    for text in ("Z9FS", "A1000XX", "A1000SS+999d"):
+        pytest.raises(ValueError, predecessors, text, ids, "attached")
+
+
+UNREADABLE = (  # 5행 기간 「2주」(단위 day) · 6행 선행 「ZZ」 · 7행 시작일 「3월 2일」
+    "ID,작업,기간,선행,시작\n"
+    "A,울타리,5,,2027-03-02\nB,터파기,3,A,2027-03-09\nC,버림,2,B,2027-03-12\n"
+    "D,철근,2주,C,2027-03-15\nE,거푸집,4,ZZ,2027-03-20\nF,타설,1,E,3월 2일\n"
+)
+
+
+def test_unreadable_cell_blanks_only_that_cell(session, admin_user):
     plan = Plan(id_col="ID", name_col="작업", duration_col="기간", pred_col="선행", start_col="시작")
-    with pytest.raises(ImportProblem) as caught:
-        convert(table_of(session, admin_user, bad), plan)
-    message = caught.value.message
-    for part in ["2행 기간 '2주'", "3행 선행: 없는 액티비티입니다: Z9", "3행 시작일 '3월 2일'", "4행 ID 가 겹칩니다: A"]:
-        assert part in message
+    rows = convert(table_of(session, admin_user, UNREADABLE), plan)
+    assert len(rows.rows) == 6
+    assert rows.rows[3].od is None and rows.rows[3].start == date(2027, 3, 15)  # 기간만 비웠다(추정할 칸)
+    assert rows.rows[4].preds == () and rows.rows[4].od == 4  # 선행만 비웠다
+    assert rows.rows[5].start is None and rows.rows[5].preds == ({"pred": "E", "type": "FS", "lag": 0},)
+    assert rows.notes == ("5행 기간 '2주' — 읽지 못해 비웠습니다", "6행 선행: 없는 액티비티입니다: ZZ — 비웠습니다",
+                          "7행 시작일 '3월 2일' — 읽지 못해 비웠습니다")
+    assert rows.blanks == 1
+
+
+def test_finish_before_start_blanks_the_finish(session, admin_user):
+    text = "ID,작업,기간,시작,종료\nA,울타리,5,2027-03-10,2027-03-02\nB,터파기,3,2027-03-02,2027-03-04\n"
+    plan = Plan(id_col="ID", name_col="작업", duration_col="기간", start_col="시작", finish_col="종료")
+    rows = convert(table_of(session, admin_user, text), plan)
+    assert [(r.start, r.finish) for r in rows.rows] == [(date(2027, 3, 10), None),
+                                                        (date(2027, 3, 2), date(2027, 3, 4))]
+    assert rows.notes == ("2행 종료일이 시작일보다 앞서 종료일을 비웠습니다",)
+
+
+def test_duplicate_ids_and_cycles_still_refuse(session, admin_user):
+    dup = "ID,작업,기간,선행\nA,울타리,1,\nB,터파기,2주,ZZ\nA,중복,1,\n"
+    with pytest.raises(ImportProblem, match="4행 ID 가 겹칩니다: A"):
+        convert(table_of(session, admin_user, dup), PLAN)
+    looped = "ID,작업,기간,선행\nA,울타리,1,B\nB,터파기,2,A\nC,방수,2주,\n"
+    with pytest.raises(ImportProblem, match="고리를 이룹니다: A, B"):
+        convert(table_of(session, admin_user, looped), PLAN)
+
+
+def fixture_rows(session, name: str):
+    """시험 파일 name 을 정답 양식(LAYOUTS)으로 읽고 정답 열 대응(PLANS)으로 바꾼다."""
+    table = table_from(read_grid(session, put_fixture(session, f"{name}.xlsx"), None), LAYOUTS[name])
+    return table, convert(table, PLANS[name])
+
+
+def made_dates(rows_name: str) -> dict:
+    """make.py 가 파일에 쓴 날짜(id → (시작, 종료))."""
+    make = importlib.import_module("tests.fixtures.import.make")
+    return make.dates(getattr(make, rows_name))
+
+
+def test_group_rows_become_wbs(session, admin_user):
+    _, rows = fixture_rows(session, "two_row_header")
+    assert [r.id for r in rows.rows] == ["1-1", "1-2", "1-3", "2-1", "2-2", "2-3"]
+    assert [r.wbs for r in rows.rows] == ["G1"] * 3 + ["G2"] * 3
+    assert rows.wbs == ({"code": "G1", "name": "1. 토목", "parent": None}, {"code": "G2", "name": "2. 골조", "parent": None})
+    assert ("묶음 제목 줄 — WBS 이름으로 씀", 2) in rows.skipped
+    made = made_dates("TWO_ROW")
+    assert {r.id: (r.start, r.finish) for r in rows.rows} == made  # 날짜는 월/일/연 글로 읽었다
+    assert {r.read_by for r in rows.rows} == {"file"} and rows.method == "표에서 읽음 · 머리줄 1~2행"
+
+
+def test_group_rows_are_ignored_when_every_row_would_be_a_group(session, admin_user):
+    def read(text: str):
+        return table_from(read_grid(session, put_data(session, text.encode(), "묶음.csv"), None), Layout(group_rows=True))
+    names_only = convert(read("작업\n터파기\n기초\n방수\n"), Plan(name_col="작업"))  # 기간·날짜 열이 없다: 가리지 않는다
+    assert [r.name for r in names_only.rows] == ["터파기", "기초", "방수"] and names_only.notes == ()
+    every = convert(read("작업,기간\n터파기,\n기초,\n"), Plan(name_col="작업", duration_col="기간"))
+    assert [r.name for r in every.rows] == ["터파기", "기초"] and {r.wbs for r in every.rows} == {"0"}
+    assert every.notes == ("묶음 제목 줄을 가려낼 수 없어 모든 줄을 작업으로 읽었습니다.",) and every.skipped == ()
+
+
+def test_rows_without_name_and_id_are_counted(session, admin_user):
+    rows = convert(table_of(session, admin_user, "ID,작업,기간\nA,울타리,5\n,,3\nB,터파기,2\n"), PLAN)
+    assert [r.id for r in rows.rows] == ["A", "B"] and rows.skipped == (("이름·ID 가 없는 줄", 1),)
+
+
+def test_rows_dated_from_an_anchor_are_marked_read_by_llm(session, admin_user):
+    table, rows = fixture_rows(session, "gantt_bars")
+    assert [(r.line, r.read_by) for r in rows.rows] == [(4, "llm"), (5, "llm"), (6, "llm"), (7, "llm"), (8, "file"),
+                                                        (9, "llm")]
+    assert (rows.rows[0].start, rows.rows[0].finish) == (date(2027, 3, 1), date(2027, 3, 21))
+    assert (rows.rows[4].start, rows.rows[4].finish) == (None, None)  # 색 없는 줄 — 날짜 없음
+    assert (rows.span_unit, rows.duration_unit) == ("week", "day")
+    assert rows.method == "표에서 읽음 · 머리줄 2~3행 · 막대 색칠 간트" and rows.notes[:len(table.notes)] == table.notes
+
+
+def test_p6_file_is_read(session, admin_user):
+    _, rows = fixture_rows(session, "p6_export")
+    assert len(rows.rows) == 8 and rows.rows[0].od == 5 and rows.notes == ()
+    assert rows.rows[3].preds == ({"pred": "A1010", "type": "SS", "lag": 2}, {"pred": "A1020", "type": "FS", "lag": 0})
+    assert rows.rows[1].preds == ({"pred": "A1000", "type": "FS", "lag": 0},)
+    assert {r.id: (r.start, r.finish) for r in rows.rows} == made_dates("P6")  # 일/월/연 글
+    assert [r.wbs for r in rows.rows[:4]] == ["1.1", "1.1", "1.1", "1.2"] and rows.method == "표에서 읽음 · 머리줄 1행"
+
+
+def test_titled_file_keeps_skipped_rows_and_method(session, admin_user):
+    table, rows = fixture_rows(session, "titled")
+    assert rows.skipped == (("건너뛸 줄(B열이 빔)", 1),) == table.skipped and method_of(table) == "표에서 읽음 · 머리줄 4행"
+    assert {r.id: (r.start, r.finish) for r in rows.rows} == made_dates("TITLED")
+    assert rows.rows[3].preds == ({"pred": "2", "type": "FS", "lag": 0}, {"pred": "3", "type": "SS", "lag": 1})
 
 
 def test_cycles_in_the_file_are_refused(session, admin_user):

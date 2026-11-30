@@ -73,11 +73,16 @@ _COL = re.compile(r"[A-Za-z]{1,3}", re.ASCII)
 _SHEET_REF = re.compile(rb'<(?:\w+:)?(mergeCell|dimension|c|row)\b[^<>]*?\b(?:ref|r)="([^"<>]*)"')
 _RANGE = re.compile(rb"([A-Za-z]{1,3})(\d{1,7})(?::([A-Za-z]{1,3})(\d{1,7}))?")
 
-_DURATION = re.compile(r"(\d+)(?:\.0+)?\s*(?:일|근무일|d|days?)?", re.IGNORECASE | re.ASCII)
+_UNIT_WORDS = {"day": r"근무일|일|days?|d", "week": r"주일|주|weeks?|wks?|w", "month": r"개월|달|월|months?|mons?|m"}
+_DURATIONS = {unit: re.compile(rf"(\d+)(?:\.0+)?\s*(?:{words})?", re.IGNORECASE | re.ASCII)
+              for unit, words in _UNIT_WORDS.items()}  # 기간 단위마다(숫자만이면 그 단위)
 _PART = re.compile(r"(\S+)(?:\s+(FS|SS|FF|SF)([+-]\d+)?)?", re.IGNORECASE | re.ASCII)
 _LAG_ONLY = re.compile(r"(\S+?)([+-]\d+)", re.ASCII)
+_ATTACHED = re.compile(r"(.+?)(FS|SS|FF|SF)([+-]\d+)?(?:d|일|days?)?", re.IGNORECASE | re.ASCII)  # 「A1010SS+2d」
+_ATTACHED_SPLIT = re.compile(r"[,;]")
 _RESOURCE_SPLIT = re.compile(r"[,/]")
 _DAY = re.compile(r"(\d{4})\s*(?:[-./]|년)\s*(\d{1,2})\s*(?:[-./]|월)\s*(\d{1,2})\s*일?(?:[ T].*)?", re.ASCII)
+_DAY_LAST = re.compile(r"(\d{1,2})[-./](\d{1,2})[-./](\d{4})(?:[ T].*)?", re.ASCII)  # mdy·dmy(연도는 네 자리만)
 _LETTERS = re.compile(r"[A-Z]{1,3}", re.ASCII)  # Layout 의 열 글자
 _ISO_DAY = re.compile(r"(\d{4})-(\d{2})-(\d{2})", re.ASCII)  # Timeline.anchor_date 의 꼴
 
@@ -89,6 +94,10 @@ GRID_CUT = "(길어서 줄였습니다)"
 TICKS_UNREAD = "눈금의 날짜를 알 수 없어 날짜 없이 가져옵니다."
 NO_COLOURS = "칸 색을 읽지 못해 날짜 없이 가져옵니다."
 ANCHOR_NOTE = "눈금이 날짜 칸이 아니어서 머리글에서 판단한 시작일({}) 기준으로 날짜를 정했습니다(판독)."
+GROUP_SKIP = "묶음 제목 줄 — WBS 이름으로 씀"  # skipped 의 까닭
+NO_NAME_SKIP = "이름·ID 가 없는 줄"
+NO_GROUPS = "묶음 제목 줄을 가려낼 수 없어 모든 줄을 작업으로 읽었습니다."
+GROUP_NAME = 60  # 묶음 제목 → WBS 이름의 글자 수
 
 
 class ImportProblem(Exception):
@@ -479,25 +488,27 @@ def _counted(anchor: date, unit: str, k: int) -> date:
     return date(anchor.year + m // 12, m % 12 + 1, 1)
 
 
-def _tick_periods(cells: list[str], t: Timeline, first: int, last: int) -> list[tuple[date, date] | None]:
-    """눈금 칸마다 (첫날, 끝 날) — 파일 값. 날짜로 읽지 못한 칸은 None."""
+def _tick_periods(cells: list[str], t: Timeline, first: int, last: int,
+                  order: Literal["ymd", "mdy", "dmy"]) -> list[tuple[date, date] | None]:
+    """눈금 칸마다 (첫날, 끝 날) — 파일 값(날짜 순서는 Layout.date_order). 날짜로 읽지 못한 칸은 None."""
     out: list[tuple[date, date] | None] = []
     for c in range(first, last + 1):
         try:
-            d = day(cells[c - 1] if c <= len(cells) else "")
+            d = day(cells[c - 1] if c <= len(cells) else "", order)
             out.append((d, _period_end(d, t.unit)))
         except (ValueError, OverflowError):
             out.append(None)
     return out
 
 
-def _spans(grid: Grid, cells: list[str], t: Timeline, lines: list[int], notes: list[str]):
+def _spans(grid: Grid, cells: list[str], t: Timeline, lines: list[int], notes: list[str],
+           order: Literal["ymd", "mdy", "dmy"]):
     """(spans, span_read_by, needs_anchor). 줄마다 눈금 범위 안 색칠된 첫 열의 첫날 ~ 끝 열의 끝 날."""
     if not grid.fills:
         notes.append(NO_COLOURS)
         return None, "file", False
     first, last = col_number(t.first_col) or 0, col_number(t.last_col) or 0
-    periods, by = _tick_periods(cells, t, first, last), "file"
+    periods, by = _tick_periods(cells, t, first, last, order), "file"
     if not any(periods):  # 눈금이 날짜 칸이 아니다: LLM 이 판단한 첫날에서 코드가 센다(판독)
         if t.anchor_date is None:
             notes.append(TICKS_UNREAD)
@@ -543,7 +554,8 @@ def table_from(grid: Grid, layout: Layout) -> Table:
     header = keep(_joined([rows.get(n, []) for n in heads]))
     width = max([len(header), *(len(cells) for _, cells in data)])
     notes = list(grid.notes)
-    spans, by, ask = _spans(grid, rows.get(t.date_row, []), t, [n for n, _ in data], notes) if t else (None, "file", False)
+    spans, by, ask = (_spans(grid, rows.get(t.date_row, []), t, [n for n, _ in data], notes, layout.date_order)
+                      if t else (None, "file", False))
     return Table(grid.file_id, grid.name, grid.sheet, grid.sheets, _header(header, width), data, layout=layout,
                  spans=spans, span_unit=t.unit if t and spans is not None else None, span_read_by=by, needs_anchor=ask,
                  skipped=((f"건너뛸 줄({layout.skip_if_blank_col}열이 빔)", skipped),) if skipped else (),
@@ -668,16 +680,34 @@ def defaults(session: Session, schedule_id: int | None, rows: int) -> dict:
     return {"domain": domain, "level": level}
 
 
-def duration(text: str) -> int:
-    """근무일 정수. 못 읽으면 ValueError."""
-    m = _DURATION.fullmatch(text.strip())
+def duration(text: str, unit: Literal["day", "week", "month"] = "day") -> int:
+    """그 단위(day 는 근무일)의 정수 — 뒷말이 다른 단위면(단위 day 에 「2주」) 읽지 않는다. 못 읽으면 ValueError."""
+    m = _DURATIONS[unit].fullmatch(text.strip())
     if m is None or int(m.group(1)) > MAX_OD:
         raise ValueError(text)
     return int(m.group(1))
 
 
-def predecessors(text: str, ids: set[str]) -> list[dict]:
-    """「A1010, A1040 SS+15」 → [{pred, type, lag}]. 종류가 없으면 FS, 간격이 없으면 0. 틀리면 ValueError(까닭)."""
+def _attached(part: str, ids: set[str]) -> dict:
+    """붙여 쓴 선행 한 개(「A1010SS+2d」·「A1000FS」·「A1020」) → {pred, type, lag}. 틀리면 ValueError(까닭)."""
+    if part in ids:
+        return {"pred": part, "type": "FS", "lag": 0}
+    m = _ATTACHED.fullmatch(part)
+    if m is None:
+        raise ValueError(f"선행 형식이 맞지 않습니다: {part}")
+    if m[1] not in ids:
+        raise ValueError(f"없는 액티비티입니다: {m[1]}")
+    lag = int(m[3] or 0)
+    if abs(lag) > MAX_LAG:
+        raise ValueError(f"선행 간격이 너무 큽니다: {part}")
+    return {"pred": m[1], "type": m[2].upper(), "lag": lag}
+
+
+def predecessors(text: str, ids: set[str], style: Literal["spaced", "attached"] = "spaced") -> list[dict]:
+    """「A1010, A1040 SS+15」(spaced) · 「A1010SS+2d; A1020」(attached: 쉼표·쌍반점) → [{pred, type, lag}].
+    종류가 없으면 FS, 간격이 없으면 0. 틀리면 ValueError(까닭)."""
+    if style == "attached":
+        return [_attached(part, ids) for part in (p.strip() for p in _ATTACHED_SPLIT.split(text)) if part]
     out = []
     for part in (p.strip() for p in text.split(",")):
         if not part:
@@ -700,8 +730,14 @@ def resources(text: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(n for n in (part.strip() for part in _RESOURCE_SPLIT.split(text)) if n))
 
 
-def day(text: str) -> date:
-    m = _DAY.fullmatch(text.strip())
+def day(text: str, order: Literal["ymd", "mdy", "dmy"] = "ymd") -> date:
+    """날짜 글 → date. ymd 는 연도가 앞(지금 그대로), mdy·dmy 는 「03/02/2027」 꼴도 그 순서로 읽는다(연도가 앞인
+    글은 순서가 하나뿐이라 어느 순서든 읽는다). 두 자리 연도는 읽지 않는다. 못 읽으면 ValueError."""
+    text = text.strip()
+    if order != "ymd" and (m := _DAY_LAST.fullmatch(text)):
+        a, b = int(m[1]), int(m[2])
+        return date(int(m[3]), *((a, b) if order == "mdy" else (b, a)))
+    m = _DAY.fullmatch(text)
     if m is None:
         raise ValueError(text)
     return date(int(m[1]), int(m[2]), int(m[3]))
@@ -724,6 +760,7 @@ class ImportedRow:
     start: date | None
     finish: date | None
     resources: tuple[str, ...] | None = ()  # 파일의 담당자원. None = 열은 있는데 빈 칸, () = 자원 열 없음
+    read_by: Literal["file", "llm"] = "file"  # "llm" = 날짜를 anchor_date 에서 센 눈금으로 정했다(판독)
 
     @property
     def blank(self) -> bool:
@@ -754,6 +791,11 @@ class ImportedRows:
     wbs: tuple[dict, ...]  # [{code, name, parent}] 부모가 먼저
     snet: bool = False  # 파일 시작일을 SNET 으로(에이전트 판단)
     fnlt: bool = False  # 파일 종료일을 FNLT 로(시작일 SNET 이 없는 액티비티만 — 제약은 하나)
+    notes: tuple[str, ...] = ()  # 읽으며 알릴 것(비운 칸 — 몇 행 무슨 칸)
+    skipped: tuple[tuple[str, int], ...] = ()  # (까닭, 줄 수) — 작업으로 읽지 않은 줄
+    duration_unit: Literal["day", "week", "month"] = "day"  # od 의 단위(근무일로 바꾸기 전)
+    span_unit: Literal["day", "week", "month"] | None = None  # 눈금 칸 하나의 단위(눈금 길이 아니면 None)
+    method: str = ""  # 읽은 길(method_of)
 
     @property
     def blanks(self) -> int:
@@ -814,8 +856,10 @@ class ImportedRows:
         return out
 
 
-def _wbs_nodes(codes: list[str], title: str) -> tuple[dict, ...]:
-    """WBS 코드의 앞부분(「1.2.3」 → 1, 1.2, 1.2.3)으로 나무를 만든다. 이름은 코드, ROOT 는 파일 이름."""
+def _wbs_nodes(codes: list[str], title: str, names: dict[str, str] | None = None) -> tuple[dict, ...]:
+    """WBS 코드의 앞부분(「1.2.3」 → 1, 1.2, 1.2.3)으로 나무를 만든다. 이름은 names 에 있으면 그것(묶음 제목), 없으면
+    코드, ROOT 는 파일 이름."""
+    names = names or {}
     nodes: dict[str, dict] = {}
     for code in codes:
         if code == ROOT:
@@ -825,7 +869,7 @@ def _wbs_nodes(codes: list[str], title: str) -> tuple[dict, ...]:
         parts = code.split(".")
         for i in range(1, len(parts) + 1):
             c = ".".join(parts[:i])
-            nodes.setdefault(c, {"code": c, "name": c, "parent": parent})
+            nodes.setdefault(c, {"code": c, "name": names.get(c, c), "parent": parent})
             parent = c
     return tuple(nodes.values())
 
@@ -846,45 +890,97 @@ def _cycle(rows: list[ImportedRow]) -> list[str]:
     return [r.id for r in rows if waiting[r.id] > 0]
 
 
-def _parse(text: str, label: str, line: int, problems: list[str], read):
+def _parse(text: str, label: str, line: int, notes: list[str], read):
+    """칸 하나를 읽는다. 빈 칸·못 읽는 칸은 None — 못 읽으면 그 칸만 비우고 notes 에 몇 행 무슨 칸인지 남긴다."""
     if not text:
         return None
     try:
         return read(text)
     except ValueError as e:
-        problems.append(f"{line}행 {label}: {e}" if label == "선행" else f"{line}행 {label} '{text}'")
+        notes.append(f"{line}행 선행: {e} — 비웠습니다" if label == "선행" else f"{line}행 {label} '{text}' — 읽지 못해 비웠습니다")
         return None
 
 
+def method_of(table: Table) -> str:
+    """읽은 길(화면에 보일 글): 「표에서 읽음 · 머리줄 4행」·「… 머리줄 1~2행」, 눈금 길이면 「 · 막대 색칠 간트」."""
+    heads = table.layout.header_rows
+    rows = f"{heads[0]}행" if len(heads) == 1 else f"{heads[0]}~{heads[-1]}행"
+    return f"표에서 읽음 · 머리줄 {rows}" + (" · 막대 색칠 간트" if table.spans is not None else "")
+
+
+def _groups(table: Table, p: Plan, rows: list[tuple[int, dict[str, str]]], notes: list[str]):
+    """묶음 제목 줄을 가린다 → (작업 줄, 줄 번호 → WBS 코드 G{k}, 코드 → 제목). layout.group_rows 이고 WBS 열이 없고
+    기간·시작·종료 열 가운데 하나가 대응됐거나 눈금 길일 때만: 이름은 있고 기간·선행·시작·종료 칸이 비고 색칠도 없는 줄이
+    묶음 제목이다. 그러면 작업이 0개가 되는 표는 가리지 않고 notes 에 알린다."""
+    dated = any(table.index(getattr(p, c)) is not None for c in ("duration_col", "start_col", "finish_col"))
+    if not table.layout.group_rows or table.index(p.wbs_col) is not None or not (dated or table.spans is not None):
+        return rows, {}, {}
+    spans = table.spans or {}
+    tasks, codes, titles, code = [], {}, {}, ROOT
+    for n, got in rows:
+        if got["name_col"] and not any(got[c] for c in ("duration_col", "pred_col", "start_col", "finish_col")) \
+                and spans.get(n, (None, None)) == (None, None):
+            code = f"G{len(titles) + 1}"
+            titles[code] = got["name_col"][:GROUP_NAME]
+        else:
+            tasks.append((n, got))
+            codes[n] = code
+    if not tasks:
+        notes.append(NO_GROUPS)
+        return rows, {}, {}
+    return tasks, codes, titles
+
+
+def _dates(got: dict[str, str], span: tuple[date | None, date | None], n: int, notes: list[str], order) -> tuple:
+    """(시작, 종료, 눈금에서 얻었나). 대응한 열의 칸이 있으면 그 값(못 읽으면 비움), 빈 칸이면 눈금(span)의 값.
+    종료 < 시작이면 종료만 비운다."""
+    start, finish = (_parse(got[c], LABELS[c], n, notes, lambda t: day(t, order)) for c in ("start_col", "finish_col"))
+    from_span = (not got["start_col"] and span[0] is not None) or (not got["finish_col"] and span[1] is not None)
+    start, finish = (start if got["start_col"] else span[0]), (finish if got["finish_col"] else span[1])
+    if start and finish and finish < start:
+        notes.append(f"{n}행 종료일이 시작일보다 앞서 종료일을 비웠습니다")
+        finish = None
+    return start, finish, from_span
+
+
 def convert(table: Table, p: Plan) -> ImportedRows:
-    """행 → 액티비티(파일 값 그대로). 읽을 수 없는 칸·겹치는 ID·고리면 ImportProblem(행 번호와 함께)."""
+    """행 → 액티비티(파일 값 그대로, 값의 꼴은 table.layout). 못 읽는 칸은 그 칸만 비우고 notes 에 남긴다(기간 → 추정할
+    빈 칸, 선행 → 없음, 날짜 → 없음). 이름 열 없음·행 0·한도 초과·겹치는 ID·고리·빈 칸 너무 많음은 ImportProblem."""
     if table.index(p.name_col) is None:
         raise ImportProblem("작업 이름 열을 찾지 못해 가져올 수 없습니다.")
     rows = _cells(table, p)
+    notes, skipped = list(table.notes), list(table.skipped)
+    if dropped := len(table.rows) - len(rows):
+        skipped.append((NO_NAME_SKIP, dropped))
+    rows, groups, titles = _groups(table, p, rows, notes)
+    if titles:
+        skipped.append((GROUP_SKIP, len(titles)))
     if not rows or len(rows) > MAX_ACTIVITIES:
         raise ImportProblem(TOO_MANY_ROWS.format(len(rows)) if rows else "가져올 행이 없습니다.")
     has = {c: table.index(getattr(p, c)) is not None for c in COLUMNS}
     ids = [(got["id_col"] or f"R{n}") if has["id_col"] else str(k) for k, (n, got) in enumerate(rows, start=1)]
-    problems: list[str] = []
+    doubled: list[str] = []
     seen: set[str] = set()
     for (n, _), i in zip(rows, ids, strict=True):
         if i in seen:
-            problems.append(f"{n}행 ID 가 겹칩니다: {i}")
+            doubled.append(f"{n}행 ID 가 겹칩니다: {i}")
         seen.add(i)
-    out = []
+    if doubled:
+        more = f" 외 {len(doubled) - 8}개" if len(doubled) > 8 else ""
+        raise ImportProblem(f"ID 가 겹치는 행이 있습니다: {'; '.join(doubled[:8])}{more}. 표를 고쳐 다시 올려 주세요.")
+    layout, spans, out = table.layout, table.spans or {}, []
     for (n, got), i in zip(rows, ids, strict=True):
-        od = _parse(got["duration_col"], "기간", n, problems, duration)
-        preds = _parse(got["pred_col"], "선행", n, problems, lambda t: predecessors(t, seen))
-        start, finish = (_parse(got[c], LABELS[c], n, problems, day) for c in ("start_col", "finish_col"))
+        od = _parse(got["duration_col"], "기간", n, notes, lambda t: duration(t, layout.duration_unit))
+        preds = _parse(got["pred_col"], "선행", n, notes, lambda t: predecessors(t, seen, layout.pred_style))
+        start, finish, from_span = _dates(got, spans.get(n, (None, None)), n, notes, layout.date_order)
         named = (resources(got["resource_col"]) or None) if has["resource_col"] else ()
-        out.append(ImportedRow(n, i, got["name_col"] or i, got["wbs_col"] or ROOT, od,
-                               tuple(preds or ()) if has["pred_col"] else None, start, finish, named))
-    if problems:
-        more = f" 외 {len(problems) - 8}개" if len(problems) > 8 else ""
-        raise ImportProblem(f"읽을 수 없는 칸이 있습니다: {'; '.join(problems[:8])}{more}. 표를 고쳐 다시 올려 주세요.")
+        out.append(ImportedRow(n, i, got["name_col"] or i, groups.get(n, got["wbs_col"] or ROOT), od,
+                               tuple(preds or ()) if has["pred_col"] else None, start, finish, named,
+                               "llm" if from_span and table.span_read_by == "llm" else "file"))
     if (blank := sum(r.blank for r in out)) > BLANK_LIMIT:  # LLM 을 부르기 전에(코드가 센다)
         raise ImportProblem(TOO_MANY_BLANKS.format(blank))
     if looped := _cycle(out):
         raise ImportProblem(f"선행 관계가 고리를 이룹니다: {', '.join(looped[:10])}. 표를 고쳐 다시 올려 주세요.")
-    return ImportedRows(table.title, tuple(out), _wbs_nodes([r.wbs for r in out], table.title),
-                        p.start_constraint, p.finish_constraint)
+    return ImportedRows(table.title, tuple(out), _wbs_nodes([r.wbs for r in out], table.title, titles),
+                        p.start_constraint, p.finish_constraint, notes=tuple(notes), skipped=tuple(skipped),
+                        duration_unit=layout.duration_unit, span_unit=table.span_unit, method=method_of(table))

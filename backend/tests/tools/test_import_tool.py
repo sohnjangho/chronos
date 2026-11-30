@@ -354,12 +354,16 @@ async def test_importing_needs_domain_and_level(ctx, llm, session):
     assert llm.bodies == []
 
 
-async def test_unreadable_cells_stop_the_import_with_row_numbers(ctx, llm, session):
+async def test_unreadable_cell_is_blanked_and_estimated(ctx, llm, session):
+    """못 읽는 칸(5행 기간 「2주」)은 그 칸만 비워 추정으로 가져온다 — 가져오기 전체를 멈추지 않는다."""
     fid = put(session, PRED_CSV.replace("C,기초 거푸집,3", "C,기초 거푸집,2주").encode(), "기초_공정.csv", "table")
-    llm.push(csv_plan())
+    llm.push(csv_plan(), estimate(est("B", 4), est("C", 3), est("D", 2)))
     r = await call("schedule.import", importing(fid), ctx)
-    assert not r.ok and "5행 기간 '2주'" in r.error
-    assert session.scalars(select(ScheduleDraft)).all() == []
+    assert r.ok, r.error
+    draft = get_draft(session, r.output["draft"]["draft_id"])
+    assert {a["id"]: a["od"] for a in draft.schedule_json["activities"]}["C"] == 3
+    estimated = [(a["label"], a["value"]) for a in draft.assumptions_json if a["source"] == "추정"]
+    assert ("C 기초 거푸집", "기간 3일") in estimated
 
 
 # ---- Fix round 1 (리뷰) ----
