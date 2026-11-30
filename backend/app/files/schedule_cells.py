@@ -117,6 +117,11 @@ def cells_request(rows: ImportedRows, top: list[str]) -> str:
     return f"{CELLS_ASK}\n{data_block('\n'.join(out))}"
 
 
+def month_first(order: str) -> bool:
+    """숫자로만 된 날짜에서 월이 일보다 앞인가(ymd·mdy) — dmy 만 일이 앞. 원본 양식 내보내기(original_edits)도 같은 뜻으로 읽는다."""
+    return order != "dmy"
+
+
 def _grounded(got: date, text: str, order: str) -> bool:
     """답의 월·일(날짜 조각이 셋 이상이면 연도도)이 칸 글의 서로 다른 숫자 덩어리인가. 영어 월 이름·「N월」이 있으면 그
     달이 월의 출처(「N월」은 그 N 덩어리를 쓴다), 숫자로만 된 날짜는 order 의 차례(ymd·mdy: 월 < 일, dmy: 일 < 월)."""
@@ -138,7 +143,7 @@ def _grounded(got: date, text: str, order: str) -> bool:
     for mi in months:
         for di in days:
             if di == mi or (mi is not None and not named and not korean
-                            and (di < mi if order != "dmy" else mi < di)):
+                            and (di < mi if month_first(order) else mi < di)):
                 continue
             if any(yi is None or yi not in (mi, di) for yi in years):
                 return True

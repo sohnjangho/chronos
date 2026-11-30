@@ -4,7 +4,8 @@
 """
 
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
+from itertools import permutations
 
 import pytest
 
@@ -25,6 +26,7 @@ from app.files.original_edits import (
     edits_token,
     read_source,
 )
+from app.files.schedule_cells import _grounded
 from app.files.schedule_import import ImportProblem, convert, read_grid, table_from
 from app.programs.schedule.service import get_view
 from tests import schedules
@@ -297,6 +299,8 @@ def test_date_shapes_render_a_new_day_in_the_same_shape(text, order, new, shown)
     ("2027.13.01", "ymd", date(2027, 3, 2)), ("", "ymd", date(2027, 3, 2)),
     ("10/11/12", "ymd", date(2011, 6, 1)),  # 연-월-일 2010-11-12 · 월-일-연 2012-10-11 둘 다 1년 안 → 모름
     ("27.03.10", "ymd", date(2019, 3, 10)),  # 어느 차례도 새 날짜 해와 1년 안이 아님 → 모름
+    # 고침 3회차: ymd 표는 월이 일보다 앞인 뜻만 받는다(가져오기 검증과 같음) — 일-월-연은 걸러져 모름
+    ("25/03/27", "ymd", date(2027, 3, 25)),
 ])
 def test_unknown_date_shapes(text, order, near):
     assert date_shape(text, order, near) is None
@@ -305,9 +309,9 @@ def test_unknown_date_shapes(text, order, near):
 @pytest.mark.parametrize("text, order, near, roles", [
     ("03/10/27", "ymd", date(2027, 3, 10), ("M", "D", "Y2")),  # 연-월-일이면 2003년 — 멀다
     ("27.03.10", "ymd", date(2027, 3, 10), ("Y2", "M", "D")),
-    ("27-3-2", "mdy", date(2027, 3, 2), ("Y2", "M", "D")),  # 표 차례와 달라도 맞는 차례가 하나뿐
-    ("25/03/27", "ymd", date(2027, 3, 25), ("D", "M", "Y2")),  # 월이 25 일 수 없어 일-월-연 하나
-    ("10/03/27", "dmy", date(2027, 3, 10), ("D", "M", "Y2")),  # 월-일-연 2027-10-03 도 1년 안 → 표 차례(일이 앞)로 가른다
+    ("27-3-2", "mdy", date(2027, 3, 2), ("Y2", "M", "D")),  # 월이 앞인 차례 가운데 맞는 것이 하나뿐
+    ("10/03/27", "dmy", date(2027, 3, 10), ("D", "M", "Y2")),  # dmy 는 일이 앞인 차례만
+    ("27/02/01", "dmy", date(2027, 1, 2), ("Y2", "D", "M")),  # dmy 표의 연-일-월(가져오기도 이 뜻으로만 받는다)
 ])
 def test_two_digit_year_shapes_take_the_one_order_near_the_new_day(text, order, near, roles):
     assert date_shape(text, order, near).roles == roles
@@ -413,3 +417,54 @@ def test_read_source_records_that_the_merges_were_not_read(session, admin_user, 
     s = _src(path)
     assert (s.merges_read, s.merges) == (False, ())
     assert read_source(EXPORT / "form.csv", "table", None).merges_read
+
+
+def test_dmy_table_reads_a_year_first_cell_as_year_day_month(session, admin_user):
+    """N-1 — dmy 표의 27/02/03 은 가져오기와 같이 2027-03-02(연-일-월): 같은 날짜면 0, 3일 미루면 27/05/03."""
+    view, origin, path = linked(session)
+    s = replace(_src(path), cells={**_src(path).cells, (5, 4): RawCell("text", "27/02/03")})
+    origin = replace(origin, layout={**origin.layout, "date_order": "dmy"})
+    assert build_edits(view, origin, s, OriginalOptions()).edits == ()
+    e = build_edits(moved(view, **{"2": {"es": date(2027, 3, 5)}}), origin, s, OriginalOptions())
+    assert [(x.row, x.col, x.new) for x in e.edits] == [(5, 4, "27/05/03")] and e.notes == ()
+
+
+def test_a_cell_whose_only_order_breaks_the_table_order_is_written_as_iso(session, admin_user):
+    view, origin, path = linked(session)
+    s = replace(_src(path), cells={**_src(path).cells, (5, 4): RawCell("text", "25/03/27")})  # 일-월-연으로만 날짜가 된다
+    e = build_edits(view, origin, s, OriginalOptions())  # ymd 표 — 월이 앞인 차례는 2025년(멀다)이거나 없는 날짜
+    assert [(x.row, x.col, x.new) for x in e.edits] == [(5, 4, "2027-03-02")] and ISO_NOTE.format(5, "시작") in e.notes
+
+
+def _texts(d: date) -> list[str]:
+    """두 자리 연도·월·일을 자리 바꿔(여섯 차례) · 0 채움 둘로 만든 글."""
+    parts = [(f"{d.year % 100:02d}", f"{d.month:02d}", f"{d.day:02d}"), (f"{d.year % 100:02d}", str(d.month), str(d.day))]
+    return list(dict.fromkeys("/".join(p[i] for i in perm) for p in parts for perm in permutations(range(3))))
+
+
+def _meanings(text: str) -> set[date]:
+    """그 글의 수 셋을 연(두 자리)·월·일로 나눠 읽을 수 있는 모든 날짜."""
+    out = set()
+    for perm in permutations(text.split("/")):
+        try:
+            out.add(date(2000 + int(perm[0]), int(perm[1]), int(perm[2])))
+        except ValueError:
+            pass
+    return out
+
+
+@pytest.mark.parametrize("order", ["ymd", "mdy", "dmy"])
+def test_export_reads_a_two_digit_text_as_the_import_accepted_it(order):
+    """가져오기 검증(_grounded)이 받아들인 (글, 날짜) 짝마다 내보내기는 같은 날짜로 읽거나 꼴 모름 — 다른 날짜로 읽는 경우 0."""
+    checked, wrong = 0, []
+    day0 = date(2027, 1, 1)
+    for k in range(365):
+        for text in _texts(day0 + timedelta(days=k)):
+            for got in _meanings(text):
+                if not _grounded(got, text, order):
+                    continue
+                checked += 1
+                shape = date_shape(text, order, got)
+                if shape is not None and (shape.year, shape.month, shape.day) != (got.year, got.month, got.day):
+                    wrong.append((text, got, shape.roles))
+    assert checked > 3000 and wrong == []

@@ -13,6 +13,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 from datetime import date
+from itertools import permutations
 from pathlib import Path
 from typing import Literal
 
@@ -21,6 +22,7 @@ from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from pydantic import BaseModel, ConfigDict
 
 from app.files import extract
+from app.files.schedule_cells import month_first
 from app.files.schedule_import import (
     MONTH_DAYS,
     ImportProblem,
@@ -196,7 +198,7 @@ def _read(text: str, field: str, order: str, unit: str) -> date | int | None:
         return None
 
 
-_SHORT_ORDERS = (("Y2", "M", "D"), ("M", "D", "Y2"), ("D", "M", "Y2"))  # 두 자리 수 셋인 꼴의 가능한 차례
+_SHORT_ORDERS = tuple(permutations(("Y2", "M", "D")))  # 두 자리 수 셋인 꼴의 가능한 차례(가져오기 검증도 연의 자리를 묻지 않는다)
 _LOCALE_DOT = re.compile(r"\.\s")  # 「2027. 3. 2.」 꼴(점 뒤 빈칸)
 
 
@@ -256,10 +258,11 @@ class DateShape:
         return "".join(nums[r] + sep for r, sep in zip(self.roles, self.seps, strict=True))
 
 
-def _value(roles: tuple[str, ...], nums: list[str]) -> date | None:
-    """그 차례로 읽은 날짜(연도 없는 꼴은 윤년 2000 — 2월 29일까지 받는다). 자릿수가 맞지 않거나 없는 날짜면 None."""
-    if any(len(n) != {"Y4": 4, "Y2": 2}.get(r, len(n)) or (r in ("M", "D") and len(n) > 2)
-           for r, n in zip(roles, nums, strict=True)):
+def _value(roles: tuple[str, ...], nums: list[str], loose: bool = False) -> date | None:
+    """그 차례로 읽은 날짜(연도 없는 꼴은 윤년 2000 — 2월 29일까지 받는다). 자릿수가 맞지 않거나 없는 날짜면 None.
+    loose = 한 자리 수도 두 자리 연도로 본다(가져오기 검증은 「9」를 2009 로 받는다 — 차례가 갈리는지 셀 때만)."""
+    if any((len(n) not in (1, 2) if loose and r == "Y2" else len(n) != {"Y4": 4, "Y2": 2}.get(r, len(n)))
+           or (r in ("M", "D") and len(n) > 2) for r, n in zip(roles, nums, strict=True)):
         return None
     got = dict(zip(roles, (int(n) for n in nums), strict=True))
     try:
@@ -269,12 +272,12 @@ def _value(roles: tuple[str, ...], nums: list[str]) -> date | None:
 
 
 def _short_roles(nums: list[str], order: str, near: date) -> tuple[str, ...] | None:
-    """두 자리 수 셋(「03/10/27」·「27.03.10」): 날짜로 성립하고 해가 새 날짜(near) 해와 1년 안인 차례가 하나면 그것.
-    둘 이상이면 표의 월·일 앞뒤(dmy 만 일이 앞)로 가르고, 그래도 하나가 아니면 None(꼴 모름)."""
-    fit = [r for r in _SHORT_ORDERS if (d := _value(r, nums)) is not None and abs(d.year - near.year) <= 1]
-    if len(fit) > 1:
-        fit = [r for r in fit if (r.index("M") < r.index("D")) == (order != "dmy")]
-    return fit[0] if len(fit) == 1 else None
+    """두 자리 수 셋(「03/10/27」·「27.03.10」·「27/02/01」): 먼저 표의 월·일 앞뒤(month_first — 가져오기 검증과 같은 뜻)로
+    차례를 거르고, 남은 것 가운데 날짜로 성립하고 해가 새 날짜(near) 해와 1년 안인 것이 하나면 그것. 아니면 None(꼴 모름).
+    셀 때는 한 자리 연도도 넣는다(가져오기가 받을 수 있는 뜻) — 그 하나가 두 자리 연도 차례일 때만 읽는다."""
+    fit = [r for r in _SHORT_ORDERS if (r.index("M") < r.index("D")) == month_first(order)
+           and (d := _value(r, nums, loose=True)) is not None and abs(d.year - near.year) <= 1]
+    return fit[0] if len(fit) == 1 and _value(fit[0], nums) is not None else None
 
 
 def _roles(nums: list[str], seps: list[str], order: str, near: date) -> tuple[str, ...] | None:
@@ -290,7 +293,7 @@ def _roles(nums: list[str], seps: list[str], order: str, near: date) -> tuple[st
     if "일" in seps[-1]:
         return None
     if len(nums) == 2:
-        return ("D", "M") if order == "dmy" else ("M", "D")
+        return ("M", "D") if month_first(order) else ("D", "M")
     if len(nums[0]) == 4:
         return ("Y4", "M", "D")
     if len(nums[2]) == 4:
