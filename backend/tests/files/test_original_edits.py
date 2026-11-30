@@ -1,0 +1,254 @@
+"""원본 양식 내보내기의 계산 쪽(설계 6절): 원본 읽기(SourceSheet)와 「고칠 목록」(EditList).
+
+파일을 고쳐 쓰는 것은 다음 작업이다 — 여기서는 어느 칸을 무엇에서 무엇으로 바꿀지만 본다.
+"""
+
+from dataclasses import replace
+from datetime import date
+
+import pytest
+
+from app.files.original_edits import (
+    BARS_KEPT,
+    FORMULA,
+    FORMULA_HINT,
+    ISO_NOTE,
+    KEPT,
+    NOT_APPENDED,
+    OriginalOptions,
+    RawCell,
+    build_edits,
+    edits_token,
+    read_source,
+)
+from app.files.schedule_import import ImportProblem
+from tests.export_kit import EXPORT, linked, moved, with_added, without
+
+SHEET = "전체공정"
+
+
+def _src(path, name="form.xlsx"):
+    return read_source(path, "table", None) if name.endswith(".csv") else read_source(path, "sheet", SHEET)
+
+
+def _edits(session, view_change=lambda v: v, name="form.xlsx", opt=None, origin_change=lambda o: o):
+    view, origin, path = linked(session, name)
+    return build_edits(view_change(view), origin_change(origin), _src(path, name), opt or OriginalOptions())
+
+
+def _at(e, row, col):
+    return next(x for x in e.edits if (x.row, x.col) == (row, col))
+
+
+def test_read_source_keeps_cell_kinds_merges_and_rows(session, admin_user):
+    _, _, path = linked(session)
+    s = read_source(path, "sheet", SHEET)
+    assert s.cells[(4, 4)] == RawCell("date", "2027-03-02") and s.cells[(4, 6)] == RawCell("number", "5")
+    assert s.cells[(8, 5)].kind == "formula" and s.cells[(10, 4)] == RawCell("text", "2027.03.24")
+    assert s.cells[(3, 3)] == RawCell("text", "세부 작업") and (12, 1) not in s.cells
+    assert (1, 1, 1, 8) in s.merges and s.width == 8 and s.last_row == 11
+
+
+def test_read_source_reads_the_footer_merge_and_rejects_a_missing_sheet(session, admin_user):
+    _, _, path = linked(session, "form_footer.xlsx")
+    s = read_source(path, "sheet", SHEET)
+    assert (14, 6, 15, 8) in s.merges and s.cells[(12, 6)].kind == "formula" and s.last_row == 14
+    with pytest.raises(ImportProblem):
+        read_source(path, "sheet", "없는 시트")
+
+
+def test_nothing_changes_when_the_schedule_equals_the_file(session, admin_user):
+    view, origin, path = linked(session)
+    e = build_edits(view, origin, read_source(path, "sheet", "전체공정"), OriginalOptions())
+    assert e.edits == () and e.counts()["changed"] == 0
+    assert e.missing == () and e.appended == () and e.notes == ()
+
+
+def test_1904_workbook_reads_the_same_dates(session, admin_user):
+    """Review Focus 3 — 1904 날짜 체계: 같은 날짜로 읽혀 바뀌는 칸이 없다."""
+    view, origin, path = linked(session, "form_1904.xlsx")
+    s = read_source(path, "sheet", SHEET)
+    assert s.cells[(4, 4)] == RawCell("date", "2027-03-02")
+    assert build_edits(view, origin, s, OriginalOptions()).edits == ()
+
+
+def test_date_cell_gets_a_date_and_text_cell_keeps_its_shape(session, admin_user):
+    e = _edits(session, lambda v: moved(v, **{"2": {"es": date(2027, 3, 3)}, "7": {"es": date(2027, 4, 5)}}))
+    cell = _at(e, 5, 4)
+    assert (cell.kind, cell.field, cell.write, cell.value, cell.old) == ("change", "start", "date", date(2027, 3, 3),
+                                                                         "2027-03-02")
+    text = _at(e, 10, 4)
+    assert (text.write, text.new, text.value, text.old) == ("text", "2027.04.05", "2027.04.05", "2027.03.24")
+    assert [(x.row, x.col) for x in e.edits] == [(5, 4), (10, 4)] and e.notes == ()
+
+
+@pytest.mark.parametrize("old, new_day, shown", [("03/02/2027", date(2027, 3, 9), "03/09/2027"),
+                                                  ("2027년 3월 2일", date(2027, 11, 5), "2027년 11월 5일"),
+                                                  ("27-3-2", date(2027, 3, 9), "2027-03-09")])  # 마지막: 꼴을 못 읽음 → ISO + ISO_NOTE
+def test_text_date_shapes(old, new_day, shown, session, admin_user):
+    view, origin, path = linked(session)
+    s = _src(path)
+    s = replace(s, cells={**s.cells, (5, 4): RawCell("text", old)})
+    origin = replace(origin, layout={**origin.layout, "date_order": "mdy"})
+    e = build_edits(moved(view, **{"2": {"es": new_day}}), origin, s, OriginalOptions())
+    cell = _at(e, 5, 4)
+    assert (cell.kind, cell.write, cell.new, cell.value, cell.old) == ("change", "text", shown, shown, old)
+    assert (ISO_NOTE.format(5, "시작") in e.notes) == (old == "27-3-2")
+
+
+def test_an_empty_date_cell_is_written_as_iso_with_a_note(session, admin_user):
+    view, origin, path = linked(session)
+    s = _src(path)
+    s = replace(s, cells={k: v for k, v in s.cells.items() if k != (5, 4)})
+    e = build_edits(view, origin, s, OriginalOptions())
+    cell = _at(e, 5, 4)
+    assert (cell.write, cell.new, cell.old) == ("text", "2027-03-02", "") and e.notes == (ISO_NOTE.format(5, "시작"),)
+
+
+def test_formula_cells_are_reported_not_written(session, admin_user):
+    """Review Focus 3 — 수식 칸(8행 완료)은 적지 않고 알린다."""
+    e = _edits(session, lambda v: moved(v, **{"5": {"es": date(2027, 3, 3), "ef": date(2027, 3, 5)}}))
+    f = _at(e, 8, 5)
+    assert (f.kind, f.field, f.value, f.new, f.write, f.note) == ("formula", "finish", None, "", None, FORMULA)
+    assert FORMULA_HINT in e.notes and e.counts()["formula"] == 1 and e.counts()["changed"] == 1
+    assert not any(x.row == 9 for x in e.edits)  # 바뀌지 않은 줄의 수식 칸은 알리지 않는다
+
+
+def test_formula_cell_with_a_stored_value_different_from_the_schedule_is_reported(session, admin_user):
+    view, origin, path = linked(session)
+    s = _src(path)
+    s = replace(s, cells={**s.cells, (9, 5): RawCell("formula", "2027-03-22")})  # 엑셀이 계산해 둔 값 3/22 ≠ 일정 3/23
+    e = build_edits(view, origin, s, OriginalOptions())
+    assert [(x.row, x.col, x.kind) for x in e.edits] == [(9, 5, "formula")] and FORMULA_HINT in e.notes
+
+
+@pytest.mark.parametrize("od, kind, new", [(12, "change", "2"), (13, "kept", "")])
+def test_week_duration_is_converted_back_or_kept(od, kind, new, session, admin_user):
+    e = _edits(session, lambda v: moved(v, **{"1": {"od": od}}),
+               origin_change=lambda o: replace(o, duration_unit="week"))
+    cell = _at(e, 4, 6)
+    assert (cell.kind, cell.field, cell.new) == (kind, "duration", new)
+    if kind == "change":
+        assert (cell.write, cell.value) == ("number", 2)
+    else:
+        assert (cell.write, cell.value, cell.note) == (None, None, KEPT.format(13, "주"))
+
+
+def test_month_duration_uses_the_month_days_of_the_week(session, admin_user):
+    e = _edits(session, lambda v: moved(v, **{"1": {"od": 52}}),
+               origin_change=lambda o: replace(o, duration_unit="month"))
+    cell = _at(e, 4, 6)
+    assert (cell.kind, cell.value) == ("change", 2)  # 주 6일 → 한 달 26일
+
+
+def test_duration_text_keeps_its_suffix(session, admin_user):
+    e = _edits(session, lambda v: moved(v, **{"1": {"od": 7}}), name="form.csv")
+    cell = _at(e, 4, 6)
+    assert (cell.old, cell.new, cell.value, cell.write) == ("5일", "7일", "7일", "text")
+
+
+def test_calendar_day_durations_follow_the_new_dates(session, admin_user):
+    e = _edits(session, lambda v: moved(v, **{"1": {"es": date(2027, 3, 2), "ef": date(2027, 3, 9)}}),
+               origin_change=lambda o: replace(o, layout={**o.layout, "duration_basis": "calendar"}))
+    cell = _at(e, 4, 6)
+    assert (cell.kind, cell.old, cell.new, cell.value) == ("change", "5", "8", 8)
+
+
+def test_added_activities_are_appended_below_the_last_row(session, admin_user):
+    e = _edits(session, lambda v: with_added(with_added(v, "N1", "조경"), "N2", "준공 청소"))
+    assert e.appended == ((12, "N1"), (13, "N2")) and e.not_appended == ()
+    row = {x.field: x for x in e.edits if x.row == 12}
+    assert set(row) == {"id", "name", "start", "finish", "duration"}
+    assert all(x.kind == "append" and x.old == "" and x.activity_id == "N1" for x in row.values())
+    assert (row["id"].col, row["id"].value, row["name"].col, row["name"].value) == (1, "N1", 3, "조경")
+    assert (row["start"].write, row["start"].new) == ("text", "2027.03.26")  # 11행 착수가 글 꼴
+    assert (row["finish"].write, row["finish"].new) == ("text", "2027.03.30")
+    assert (row["duration"].write, row["duration"].value) == ("number", 4)
+    assert e.counts()["appended"] == 2 and e.counts()["changed"] == 0
+
+
+def test_nothing_is_appended_when_the_rows_below_are_taken(session, admin_user):
+    e = _edits(session, lambda v: with_added(with_added(v, "N1", "조경"), "N2", "준공 청소"), name="form_footer.xlsx")
+    assert e.appended == () and e.not_appended == ("N1", "N2") and NOT_APPENDED.format(2) in e.notes
+    assert not any(x.kind == "append" for x in e.edits) and e.counts()["not_appended"] == 2
+
+
+def test_a_merge_below_the_table_blocks_appending(session, admin_user):
+    view, origin, path = linked(session)
+    s = replace(_src(path), merges=((13, 7, 14, 8),))  # 칸 글은 없고 병합만 13행에 걸림
+    e = build_edits(with_added(with_added(view, "N1", "가"), "N2", "나"), origin, s, OriginalOptions())
+    assert e.appended == () and e.not_appended == ("N1", "N2")
+
+
+def test_append_can_be_turned_off(session, admin_user):
+    e = _edits(session, lambda v: with_added(v, "N1", "조경"), opt=OriginalOptions(append=False))
+    assert e.edits == () and e.appended == () and e.not_appended == () and e.notes == ()
+
+
+def test_rows_missing_from_the_schedule_are_listed(session, admin_user):
+    e = _edits(session, lambda v: without(v, "3"))
+    assert e.missing == (6,) and e.edits == () and e.counts()["missing"] == 1
+
+
+def test_plan_option(session, admin_user):
+    def plan(v):
+        v = moved(v, **{a.id: {"plan_start": None, "plan_finish": None} for a in v.activities})
+        return moved(v, **{"1": {"plan_start": date(2027, 3, 3), "plan_finish": date(2027, 3, 8)}})
+
+    view, origin, path = linked(session)
+    s = _src(path)
+    e = build_edits(plan(view), origin, s, OriginalOptions(use_plan=True))
+    assert [(x.row, x.col, x.value) for x in e.edits] == [(4, 4, date(2027, 3, 3)), (4, 5, date(2027, 3, 8))]
+    assert build_edits(plan(view), origin, s, OriginalOptions()).edits == ()  # 옵션이 꺼지면 지금 일정의 값(파일과 같다)
+    with pytest.raises(ValueError):
+        OriginalOptions(use_plan=True, other=1)
+
+
+def test_schedule_with_no_matching_row(session, admin_user):
+    """Review Focus 5 — 모든 id 가 바뀐 일정 · 작업 0개: 예외 없이 모두 「찾지 못함」."""
+    view, origin, path = linked(session)
+    s = _src(path)
+    renamed = view.model_copy(update={"activities": [a.model_copy(update={"id": f"X{a.id}"}) for a in view.activities]})
+    e = build_edits(renamed, origin, s, OriginalOptions())
+    assert e.missing == tuple(range(4, 12)) and {x.kind for x in e.edits} <= {"append"}
+    assert e.appended == tuple((12 + k, f"X{k + 1}") for k in range(8))
+    empty = build_edits(view.model_copy(update={"activities": []}), origin, s, OriginalOptions())
+    assert empty.edits == () and empty.missing == tuple(range(4, 12)) and empty.appended == ()
+
+
+def test_timeline_origin_keeps_the_bars(session, admin_user):
+    timeline = {"first_col": "I", "last_col": "Z", "date_row": 3, "unit": "week", "anchor_date": None}
+    e = _edits(session, origin_change=lambda o: replace(o, layout={**o.layout, "timeline": timeline}))
+    assert e.notes == (BARS_KEPT,)
+
+
+def test_summary_text(session, admin_user):
+    def change(v):
+        v = moved(v, **{"1": {"es": date(2027, 3, 3), "ef": date(2027, 3, 8)}, "2": {"od": 9}})
+        return with_added(with_added(without(v, "3"), "N1", "조경"), "N2", "준공 청소")
+
+    e = _edits(session, change)
+    assert e.summary() == "날짜·기간 칸 3개 바뀜 · 끝에 덧붙는 작업 2개 · 일정에서 찾지 못한 줄 1개"
+    assert e.counts() == {"changed": 3, "appended": 2, "missing": 1, "formula": 0, "kept": 0, "not_appended": 0}
+
+
+def test_csv_source(session, admin_user):
+    view, origin, path = linked(session, "form.csv")
+    s = read_source(path, "table", None)
+    assert {c.kind for c in s.cells.values()} == {"text"} and s.cells[(9, 3)].text == "기초 거푸집, 타설"
+    assert build_edits(view, origin, s, OriginalOptions()).edits == ()
+    e = build_edits(moved(view, **{"2": {"es": date(2027, 3, 3)}}), origin, s, OriginalOptions())
+    assert [(x.row, x.col, x.write, x.new) for x in e.edits] == [(5, 4, "text", "2027-03-03")] and e.notes == ()
+
+
+def test_token_changes_with_the_list_and_the_file_name(session, admin_user):
+    view, origin, path = linked(session)
+    s = _src(path)
+    a = build_edits(view, origin, s, OriginalOptions())
+    b = build_edits(moved(view, **{"2": {"es": date(2027, 3, 3)}}), origin, s, OriginalOptions())
+    assert edits_token(a, "f.xlsx") == edits_token(build_edits(view, origin, s, OriginalOptions()), "f.xlsx")
+    assert len({edits_token(a, "f.xlsx"), edits_token(b, "f.xlsx"), edits_token(a, "g.xlsx")}) == 3
+
+
+def test_fixtures_exist():
+    assert {p.name for p in EXPORT.iterdir()} >= {"form.xlsx", "form_footer.xlsx", "form_1904.xlsx", "form.csv"}
