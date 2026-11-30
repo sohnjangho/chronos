@@ -126,7 +126,8 @@ async def test_real_form_card_shows_groups_interpreted_cells_and_skipped_text(ct
     assert len(card["interpreted"]["lines"]) == 21 and card["interpreted"]["lines"][-1] == "외 5개"
     assert {"reason": "묶음 제목 줄", "count": 5, "examples": ["1. 가설 및 토공사", "2. 기초 및 골조공사", "3. 마감공사"]} in card["skipped"]
     assert not any("읽지 못해" in n or n.startswith("LLM 이 해석한 칸") for n in card["notes"])
-    assert any(n.startswith("기간 칸과 날짜가 맞지 않는 작업") for n in card["notes"])
+    # 까닭: 최종 검토 I1 — 실측 표의 기간은 달력일 수와 같아 「맞지 않는 작업」이 아니다
+    assert not any(n.startswith("기간 칸과 날짜가 맞지 않는 작업") for n in card["notes"])
     assert r.output["notes"][0].startswith("LLM 이 해석한 칸 25개(예: 8행 종료일 '3/6' → 2027-03-06)")
     assert "<file_content>" in user_text(llm, 2) and "27.03.10" in user_text(llm, 2)
     stored = session.get(ImportReading, r.output["reading_id"]).payload_json
@@ -264,4 +265,5 @@ async def test_real_photo_imports_with_the_original_dates(ctx, events, llm, sess
     rest = [t for t in answer["tasks"] if t["no"] not in same]
     assert len(same) == 9 and [t["no"] for t in rest] == [6]
     assert got["6"][1].isoformat() == rest[0]["end"] and got["6"][0].isoformat() != rest[0]["start"]  # 시작만 다음 근무일
-    assert any(n.startswith("기간 칸과 날짜가 맞지 않는 작업") for n in r.output["notes"])
+    # 까닭: 최종 검토 I1 — 판독한 기간은 달력일 수와 같아 「맞지 않는 작업」이 아니다
+    assert not any(n.startswith("기간 칸과 날짜가 맞지 않는 작업") for n in r.output["notes"])

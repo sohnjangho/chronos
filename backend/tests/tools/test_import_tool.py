@@ -704,7 +704,7 @@ async def test_settle_notes_reach_the_result_card(ctx, events, llm, session):
     assert "3행 시작~종료에 근무일이 없어 기간을 추정합니다" in result_card_of(events)["notes"]
 
 
-# 까닭: F2 — A(기간 5, 3/2 화~3/6 토)는 주 5일 달력에서 근무일 4라 「맞지 않는 작업」 알림이 끝에 붙는다
+# 까닭: 최종 검토 I1 — A(기간 5, 3/2 화~3/6 토)는 근무일 4 이지만 달력일 5 와 같아 「맞지 않는 작업」 알림이 붙지 않는다
 async def test_check_card_shows_settle_notes(ctx, events, llm, session):
     """확인 카드의 알림은 settle 뒤 알림(기본 분야 달력) — 한 행이면 묶지 않고 그대로."""
     text = "ID,작업,기간,선행,시작,종료\nA,울타리,5,,2027-03-02,2027-03-06\nB,터파기,,A,2027-03-06,2027-03-07\n"
@@ -713,7 +713,7 @@ async def test_check_card_shows_settle_notes(ctx, events, llm, session):
     r = await call("schedule.import", {"file_id": fid}, ctx)
     assert r.ok, r.error
     card = next(e.data for e in events if e.type == "card")
-    assert card["notes"] == ["3행 시작~종료에 근무일이 없어 기간을 추정합니다", schedule_import.DATES_WIN.format(1)] and card["blank_rows"] == 1
+    assert card["notes"] == ["3행 시작~종료에 근무일이 없어 기간을 추정합니다"] and card["blank_rows"] == 1
 
 
 async def test_unrunnable_draft_says_dates_were_not_compared(ctx, events, llm, session, monkeypatch):

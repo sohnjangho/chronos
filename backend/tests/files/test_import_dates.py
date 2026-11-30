@@ -76,10 +76,24 @@ def test_duration_is_counted_from_dates_on_a_six_day_week_with_a_holiday():
     assert (r.od, r.od_from) == (3, "dates")
 
 
-# 까닭: F2 — 날짜가 기간보다 앞선다(옛 test_file_duration_wins_over_dates 를 고친 것)
+# 까닭: F2 — 날짜가 기간보다 앞선다(옛 test_file_duration_wins_over_dates 를 고친 것). 최종 검토 I1 — 기간 5 는 달력일 수(2/27~3/3)와
+# 같아 「맞지 않는 작업」으로 세지 않는다
 def test_dates_win_over_the_file_duration():
     got = settle(rows_of(row(od=5, start=date(2027, 2, 27), finish=date(2027, 3, 3))), CAL)
+    assert (got.rows[0].od, got.rows[0].od_from) == (3, "dates") and DATES_WIN.format(1) not in got.notes
+
+
+def test_duration_that_fits_neither_workdays_nor_calendar_days_is_counted():
+    """기간 5 · 3/15(월)~3/17(수) 는 근무일 3·달력일 3 — 둘 다 아니면 「맞지 않는 작업」으로 센다(날짜를 따른다)."""
+    got = settle(rows_of(row(od=5, start=date(2027, 3, 15), finish=date(2027, 3, 17))), CAL)
     assert (got.rows[0].od, got.rows[0].od_from) == (3, "dates") and DATES_WIN.format(1) in got.notes
+
+
+@pytest.mark.parametrize(("od", "basis"), [(26, "work"), (23, "calendar")])
+def test_duration_equal_to_either_count_is_not_a_mismatch_whatever_the_basis(od, basis):
+    """최종 검토 I1: 3/15~4/9 는 근무일 23·달력일 26 — basis 와 관계없이 둘 가운데 하나와 같으면 세지 않는다(_misfit 과 같은 기준)."""
+    got = settle(rows_of(row(od=od, start=date(2027, 3, 15), finish=date(2027, 4, 9)), duration_basis=basis), CAL)
+    assert got.rows[0].od == 23 and not any("맞지 않는" in n for n in got.notes)
 
 
 def test_matching_duration_adds_no_note():
@@ -383,7 +397,8 @@ async def test_real_form_dates_equal_the_answer_when_the_cells_are_read(ctx, llm
     assert len(rows.rows) == 25 and date_diffs(rows, cpm, CAL) == []
     assert len(_same_as_truth(cpm, answer)) == 21
     assert [int(r.id) for r in off_day_rows(rows, CAL)] == [9, 14, 20, 24]
-    assert len([n for n in rows.notes if n.startswith(DATES_WIN.split("{")[0])]) == 1
+    # 까닭: 최종 검토 I1 — 정답의 기간은 모두 달력일 수와 같아 「맞지 않는 작업」 알림이 없다
+    assert not [n for n in rows.notes if n.startswith(DATES_WIN.split("{")[0])]
     assert len(llm.bodies) == 0
 
 

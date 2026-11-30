@@ -6,7 +6,7 @@
 - 기간은 근무일 정수(「5일」 — 기간 칸이 휴일을 포함한 달력일이면 Layout.duration_basis 가 calendar), 선행은 화면 shared/schedule/predecessors.ts 꼴(「A1, A4 SS+15」), 숫자는 ASCII 만.
 - 빈 칸: 기간 칸이 비었거나 기간 열이 없으면 기간을, 선행 열이 없으면 선행을 추정한다. 선행 열이 있으면 빈 칸은 「선행 없음」(파일 값).
 - 원본 날짜 지키기(settle, 분야 달력이 정해지는 가져오기 때): 날짜가 기간보다 앞선다 — 날짜 칸의 시작·종료가 모두 있으면
-  기간은 그 사이 근무일로 세고(파일 기간과 다르면 알림, 마일스톤 0 은 그대로, 막대 눈금의 날짜는 기간 칸을 덮지 않는다),
+  기간은 그 사이 근무일로 세고(파일 기간이 근무일 수와도 달력일 수와도 다르면 알림, 마일스톤 0 은 그대로, 막대 눈금의 날짜는 기간 칸을 덮지 않는다),
   달력일 기간은 근무일로 바꾸며(검토 칩에는 읽은 기간을 남긴다), 날짜가 있는 작업은
   선행을 추정하지 않고(선행 없음), 선행 없는 날짜 작업은 파일 시작일에 고정(SNET)한다. 계산 날짜는 원본과 대조한다.
 - 시작 고정은 표 파일을 코드가 읽은 행에도, 사진·PDF 를 LLM 이 판독한 행에도 같은 규칙으로 한다(원본 날짜 지키기).
@@ -1277,7 +1277,8 @@ def _misfit(r: ImportedRow, start: date | None, finish: date | None, od: int | N
 
 def _settled(r: ImportedRow, rows: ImportedRows, cal: WorkCalendar, days_per_week: int, notes: list[str],
              counts: Counter, dropped: list[tuple[int, str]]) -> ImportedRow:
-    """한 행을 달력에 맞춘다. 셀 것(counts): 기간 칸과 날짜가 맞지 않은 작업(win — day 단위만) · 날짜 없는 달력일
+    """한 행을 달력에 맞춘다. 셀 것(counts): 기간 칸과 날짜가 맞지 않은 작업(win — day 단위만, 근무일 수와도 달력일 수와도
+    다를 때 — _misfit 과 같은 기준) · 날짜 없는 달력일
     기간(undated). 코드가 읽은 기간과 맞지 않는 해석 날짜는 버리고(MISFIT 알림) dropped 에 (줄, 칸)을 남긴다."""
     start, finish, od = r.start, r.finish, r.od
     if rows.span_unit in ("week", "month"):  # 눈금 칸의 첫날·끝 날을 근무일로 맞춘다
@@ -1307,8 +1308,7 @@ def _settled(r: ImportedRow, rows: ImportedRows, cal: WorkCalendar, days_per_wee
     elif start and finish and (od is None or not r.span_dates):  # 날짜 칸의 날짜가 기간보다 앞선다(눈금 날짜는 아니다)
         n = cal.workdays_between(start - timedelta(days=1), finish)
         if 1 <= n <= MAX_OD:
-            expected = (finish - start).days + 1 if basis == "calendar" else n
-            if od is not None and od != expected and rows.duration_unit == "day":
+            if od is not None and od not in (n, (finish - start).days + 1) and rows.duration_unit == "day":
                 counts["win"] += 1
             if od != n:  # 같으면 출처는 파일 그대로
                 od, od_from = n, "dates"
