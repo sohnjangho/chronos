@@ -12,8 +12,9 @@ import csv
 import io
 import logging
 import re
+import zipfile
 from collections import Counter
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
 from typing import Literal
@@ -45,6 +46,10 @@ BLANK_LIMIT = 150  # 빈 칸 행이 이보다 많으면 추정하지 않는다(�
 TOO_MANY_ROWS = "액티비티가 {}개입니다. 한 번에 " + f"{MAX_ACTIVITIES}개까지 가져올 수 있습니다 — 표를 나눠 주세요."
 TOO_MANY_BLANKS = "빈 칸이 있는 행이 {}개로 많습니다 — 기간·선행 열을 채우거나 시트·범위를 좁혀 주세요"
 REPAIR_NOTE = "가져온 공정표의 고침이다: '고친 초안 전체'·'전체 초안' 대신 '?' 칸이 있던 행만 activities 에 낸다(id 그대로)."
+FULL_LOAD_LIMIT = extract.MAX_XML_BYTES  # 시트 XML 합이 이보다 크면 병합·색을 읽지 않는다(값만 흘려 읽는다)
+BIG_NO_STYLE = "파일이 커서 병합 칸·칸 색은 읽지 못했습니다."
+CF_NOTE = "조건부 서식으로 칠한 색은 읽지 못합니다."
+_COL = re.compile(r"[A-Za-z]{1,3}", re.ASCII)
 
 _DURATION = re.compile(r"(\d+)(?:\.0+)?\s*(?:일|근무일|d|days?)?", re.IGNORECASE | re.ASCII)
 _PART = re.compile(r"(\S+)(?:\s+(FS|SS|FF|SF)([+-]\d+)?)?", re.IGNORECASE | re.ASCII)
@@ -78,6 +83,20 @@ class Table:
         return self.header.index(column) if column in self.header else None
 
 
+@dataclass(frozen=True)
+class Grid:
+    """표 파일의 격자(머리줄을 정하기 전). 칸 글은 read_table 이 읽던 것과 같다."""
+
+    file_id: int
+    name: str  # 파일 이름
+    sheet: str | None  # 읽은 시트(csv 는 None)
+    sheets: list[str]  # 엑셀의 모든 시트(csv 는 [])
+    lines: list[tuple[int, list[str]]]  # (파일 행 번호, 칸 글) — 빈 줄은 뺐다(첫 줄 포함)
+    merges: tuple[tuple[int, int, int, int], ...] = ()  # (첫 행, 첫 열, 끝 행, 끝 열) 1부터
+    fills: dict[int, tuple[int, ...]] = field(default_factory=dict)  # 행 번호 → 색칠된 열 번호(1부터, 오름차순)
+    notes: tuple[str, ...] = ()  # 읽지 못한 것 알림(큰 파일·조건부 서식)
+
+
 def _text(value: object) -> str:
     return extract._cell(int(value) if isinstance(value, float) and value.is_integer() else value)
 
@@ -100,17 +119,64 @@ def _csv(path: Path) -> list[tuple[int, list[str]]]:
     return _collect(enumerate(csv.reader(io.StringIO(text), delimiter=delimiter), start=1))
 
 
-def _xlsx(path: Path, sheet: str | None) -> tuple[str, list[str], list[tuple[int, list[str]]]]:
+def col_letter(n: int) -> str:
+    """열 번호 → 글자(1 → A, 27 → AA)."""
+    out = ""
+    while n > 0:
+        n, r = divmod(n - 1, 26)
+        out = chr(ord("A") + r) + out
+    return out
+
+
+def col_number(letter: str) -> int | None:
+    """열 글자 → 번호(AB → 28). 글자가 아니면 None."""
+    if not _COL.fullmatch(letter):
+        return None
+    n = 0
+    for ch in letter.upper():
+        n = n * 26 + ord(ch) - ord("A") + 1
+    return n
+
+
+def _coloured(cell) -> bool:
+    """칸 색칠: solid 채움이고 앞색이 흰색·무색이 아니다. 테마·색인 색은 색칠로 본다."""
+    if cell.fill.fill_type != "solid":
+        return False
+    color = cell.fill.fgColor
+    return color.type != "rgb" or (color.rgb[-6:].upper() != "FFFFFF" and color.rgb != "00000000")
+
+
+def _styles(ws) -> dict:
+    """병합 칸(첫 행·첫 열·끝 행·끝 열 — 1부터)·행마다 색칠된 열·조건부 서식 알림."""
+    merges = tuple(sorted((r.min_row, r.min_col, r.max_row, r.max_col) for r in ws.merged_cells.ranges))
+    fills: dict[int, list[int]] = {}
+    for row in ws.iter_rows():
+        for cell in row:
+            if _coloured(cell):
+                fills.setdefault(cell.row, []).append(cell.column)
+    notes = (CF_NOTE,) if ws.conditional_formatting else ()
+    return {"merges": merges, "fills": {n: tuple(sorted(cols)) for n, cols in fills.items()}, "notes": notes}
+
+
+def _sheet_bytes(path: Path) -> int:
+    with zipfile.ZipFile(path) as z:
+        return sum(i.file_size for i in z.infolist() if extract._SHEET_MEMBER.fullmatch(i.filename))
+
+
+def _xlsx(path: Path, sheet: str | None) -> tuple[str, list[str], list[tuple[int, list[str]]], dict]:
+    """(시트 이름, 모든 시트, 줄, 병합·색·알림). 시트 XML 이 FULL_LOAD_LIMIT 를 넘으면 값만 흘려 읽는다."""
     extract._check_office_zip(path)
     extract._check_sheet_size(path)
+    full = _sheet_bytes(path) <= FULL_LOAD_LIMIT
     with path.open("rb") as f:  # 파일 객체로 연다: 경로를 주면 openpyxl 이 확장자를 본다
-        wb = load_workbook(f, read_only=True, data_only=True)
+        wb = load_workbook(f, read_only=not full, data_only=True)
         try:
             names = list(wb.sheetnames)
             if sheet is not None and sheet not in names:
                 raise ImportProblem(f"없는 시트입니다: {sheet} (시트: {', '.join(names)})")
             ws = wb[sheet or names[0]]
-            return ws.title, names, _collect(enumerate(ws.iter_rows(values_only=True), start=1))
+            lines = _collect(enumerate(ws.iter_rows(values_only=True), start=1))
+            return ws.title, names, lines, _styles(ws) if full else {"notes": (BIG_NO_STYLE,)}
         finally:
             wb.close()
 
@@ -123,8 +189,8 @@ def _header(cells: list[str], width: int) -> list[str]:
     return out
 
 
-def read_table(session: Session, file_id: int, sheet: str | None) -> Table:
-    """표 파일을 처음부터 끝까지 읽는다. 못 읽으면 ImportProblem(까닭)."""
+def read_grid(session: Session, file_id: int, sheet: str | None) -> Grid:
+    """표 파일을 처음부터 끝까지 격자로 읽는다(값·병합 칸·칸 색). 못 읽으면 ImportProblem(까닭)."""
     try:
         row = files.get(session, file_id)
     except NotFound:
@@ -135,7 +201,7 @@ def read_table(session: Session, file_id: int, sheet: str | None) -> Table:
         raise ImportProblem(NOT_TABLE if row.kind not in ("table", "sheet") else f"읽지 못한 파일입니다: {row.reason}")
     path = files.raw_path(row.sha256)
     try:
-        name, names, lines = _xlsx(path, sheet) if row.kind == "sheet" else (None, [], _csv(path))
+        name, names, lines, styles = _xlsx(path, sheet) if row.kind == "sheet" else (None, [], _csv(path), {})
     except extract.ExtractError as e:
         raise ImportProblem(e.reason) from None
     except ImportProblem:
@@ -145,8 +211,14 @@ def read_table(session: Session, file_id: int, sheet: str | None) -> Table:
         raise ImportProblem(extract.BROKEN) from exc
     if not lines:
         raise ImportProblem("표가 비어 있습니다.")
-    width = max(len(cells) for _, cells in lines)
-    return Table(file_id, row.name, name, names, _header(lines[0][1], width), lines[1:])
+    return Grid(file_id, row.name, name, names, lines, **styles)
+
+
+def read_table(session: Session, file_id: int, sheet: str | None) -> Table:
+    """표 파일을 처음부터 끝까지 읽는다(첫 줄이 머리). 못 읽으면 ImportProblem(까닭)."""
+    g = read_grid(session, file_id, sheet)
+    width = max(len(cells) for _, cells in g.lines)
+    return Table(g.file_id, g.name, g.sheet, g.sheets, _header(g.lines[0][1], width), g.lines[1:])
 
 
 class Plan(BaseModel):
