@@ -17,11 +17,13 @@ from app.files.schedule_import import (
     CALENDAR_UNDATED,
     DATES_WIN,
     MAX_OD,
+    Grid,
     ImportedRow,
     ImportedRows,
     ImportProblem,
     Layout,
     Plan,
+    Timeline,
     calendar_of,
     check_blanks,
     convert,
@@ -110,6 +112,55 @@ def test_milestone_with_equal_dates_stays_a_milestone():  # Review Focus 1
 
 def test_calendar_day_duration_without_dates_is_kept_and_counted():
     assert CALENDAR_UNDATED.format(1) in settle(rows_of(row(od=7), duration_basis="calendar"), CAL).notes
+
+
+def test_week_unit_duration_is_not_counted_as_a_mismatch():
+    """주·월 기간은 근사라 「맞지 않는 작업」으로 세지 않는다(날짜는 따른다)."""
+    got = settle(rows_of(row(od=1, start=date(2027, 3, 15), finish=date(2027, 3, 19)), duration_unit="week"), CAL)
+    assert (got.rows[0].od, got.rows[0].od_from) == (5, "dates") and not any("맞지 않는" in n for n in got.notes)
+
+
+def test_matching_duration_keeps_the_file_as_its_source():
+    """날짜에서 센 근무일이 파일 기간과 같으면 출처는 파일 그대로(가정 줄 「날짜에서 셌습니다」에 들지 않는다)."""
+    r = settled(od=3, start=date(2027, 2, 27), finish=date(2027, 3, 3))
+    assert (r.od, r.od_from) == (3, "file")
+
+
+def test_dates_without_a_workday_keep_the_file_duration_without_counting():
+    got = settle(rows_of(row(od=1, start=date(2027, 3, 7), finish=date(2027, 3, 7))), CAL)  # 일요일 하루
+    assert (got.rows[0].od, got.rows[0].od_from) == (1, "file") and not any("맞지 않는" in n for n in got.notes)
+
+
+def test_calendar_duration_between_dates_without_a_workday_is_kept_with_a_note():
+    got = settle(rows_of(row(od=1, start=date(2027, 3, 7), finish=date(2027, 3, 7)), duration_basis="calendar"), CAL)
+    assert got.rows[0].od == 1 and "2행 기간이 달력일인데 시작~종료에 근무일이 없어 그대로 썼습니다" in got.notes
+
+
+def test_calendar_duration_from_one_date_without_a_workday_is_estimated():
+    got = settle(rows_of(row(od=1, start=date(2027, 3, 7)), duration_basis="calendar"), CAL)  # 일요일 시작 · 달력일 1
+    assert (got.rows[0].od, got.rows[0].od_from) == (None, None)
+    assert "2행 시작~종료에 근무일이 없어 기간을 추정합니다" in got.notes
+
+
+def _bar_gantt(ticks: list[str], **timeline) -> ImportedRows:
+    """기간 열이 있는 막대 간트(주 눈금 두 칸): 3일 작업의 막대가 첫 주 칸 하나에 걸쳤다."""
+    grid = Grid(1, "간트.xlsx", None, [], [(1, ["번호", "작업명", "기간", *ticks]), (2, ["1", "철근 반입", "3"])],
+                fills={2: (4,)})
+    layout = Layout(header_rows=[1], data_start=2,
+                    timeline=Timeline(first_col="D", last_col="E", date_row=1, unit="week", **timeline))
+    return convert(table_from(grid, layout), Plan(id_col="번호", name_col="작업명", duration_col="기간"))
+
+
+@pytest.mark.parametrize(("ticks", "timeline", "read_by"), [
+    (["2027-03-01", "2027-03-08"], {}, "file"),
+    (["1주", "2주"], {"anchor_date": date(2027, 3, 1)}, "llm"),
+])
+def test_bar_dates_do_not_override_the_duration_column(ticks, timeline, read_by):
+    """막대 눈금에서 온 날짜는 기간 칸을 덮지 않는다 — 기간 3 이 남고 「맞지 않는 작업」으로 세지 않는다."""
+    raw = _bar_gantt(ticks, **timeline)
+    assert (raw.rows[0].start, raw.rows[0].finish, raw.rows[0].read_by) == (date(2027, 3, 1), date(2027, 3, 7), read_by)
+    got = settle(raw, CAL)
+    assert (got.rows[0].od, got.rows[0].od_from) == (3, "file") and not any("맞지 않는" in n for n in got.notes)
 
 
 def test_calendar_basis_is_ignored_for_week_units():
@@ -290,6 +341,17 @@ async def test_fixture_dates_equal_the_file(name, ctx, llm, session):
     assert r.schedule is not None, r.reason
     assert date_diffs(rows, run(r.schedule, [c.to_dict() for c in r.conditions]), CAL) == []
     assert len(llm.bodies) == (1 if name == "gantt_bars" else 0)
+
+
+def test_matching_table_keeps_its_notes_and_assumptions(session):
+    """날짜와 기간이 맞는 보통 표(titled — 기간 칸이 다 차 있다): settle 이 알림·「날짜에서 셌습니다」 가정 줄을 더하지 않고
+    기간의 출처도 파일 그대로다(바뀌기 전과 같다)."""
+    raw = convert(table_from(read_grid(session, put_fixture(session, "titled.xlsx"), None), LAYOUTS["titled"]),
+                  PLANS["titled"])
+    got = settle(raw, CAL)
+    assert all(r.od is not None for r in raw.rows) and raw.notes == ()
+    assert got.notes == () and got.source_notes() == [] and {r.od_from for r in got.rows} == {"file"}
+    assert [r.od for r in got.rows] == [r.od for r in raw.rows]
 
 
 async def _generated(ctx, session, llm, rows: ImportedRows):

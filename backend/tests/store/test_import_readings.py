@@ -150,6 +150,18 @@ def test_meta_says_who_read_and_what_is_held():
     assert plain.meta() == {"read_by": "file", "method": "", "held": [], "promised": False, "cells": {}}
 
 
+def test_read_duration_stays_on_the_review_chip_when_the_dates_win():
+    """판독 행의 기간이 날짜와 달라 날짜를 따라도(계산 기간이 바뀌어도) 검토 칩에는 사진에서 읽은 기간이 남는다 — 달력일
+    기간을 근무일로 바꾼 행도 칩은 읽은 값."""
+    other = {**PHOTO_ROWS[0], "duration_days": 7}  # 3/2 화 ~ 3/6 토 = 근무일 5(주 6일)
+    lone = {**PHOTO_ROWS[1], "id": "9", "duration_days": 7, "finish": None}  # 시작 3/2 만 · 달력일 7 → 근무일 6
+    raw = rows_from_reading("공정.png", "사진에서 읽음", {"rows": [other, lone], "duration_basis": "calendar"})
+    read = settle(raw, calendar_of("construction"))
+    assert [(r.od, r.od_from) for r in read.rows] == [(5, "dates"), (6, "file")]
+    assert {k: v["od"] for k, v in read.meta()["cells"].items()} == {"1": 7, "9": 7}
+    assert ImportedRows.from_json(read.to_json()) == read
+
+
 def test_rows_read_from_a_picture_are_held_like_table_rows():
     """판독(사진·PDF) 행도 표 파일과 같은 규칙: 선행 없는 날짜 작업은 시작을 고정한다(가져온 직후의 날짜 = 판독한 날짜)."""
     raw = rows_from_reading("공정.png", "사진에서 읽음", {"rows": PHOTO_ROWS, "notes": []})

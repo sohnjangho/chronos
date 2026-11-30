@@ -41,7 +41,8 @@ def truth(name: str) -> dict:
 
 
 def real_photo_rows() -> list[dict]:
-    """정답_사진을 판독 답 rows 로: id=str(no), duration_days=정답의 달력일, start·finish ISO, wbs·preds None."""
+    """정답_사진을 판독 답 rows 로: id=str(no), duration_days=정답의 달력일, start·finish ISO, wbs·preds None,
+    unreadable False."""
     return [{"id": str(t["no"]), "name": t["name"], "wbs": None, "duration_days": t["duration_days"],
              "start": t["start"], "finish": t["end"], "preds": None, "unreadable": False}
             for t in truth("real_photo")["tasks"]]

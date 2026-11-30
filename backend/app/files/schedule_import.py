@@ -5,8 +5,9 @@
 - 표 읽기: 글 뽑기(app.files.extract — 칸·인코딩·압축 폭탄 검사를 같이 씀)는 앞 200행뿐이라 원본을 다시 다 읽는다.
 - 기간은 근무일 정수(「5일」 — 기간 칸이 휴일을 포함한 달력일이면 Layout.duration_basis 가 calendar), 선행은 화면 shared/schedule/predecessors.ts 꼴(「A1, A4 SS+15」), 숫자는 ASCII 만.
 - 빈 칸: 기간 칸이 비었거나 기간 열이 없으면 기간을, 선행 열이 없으면 선행을 추정한다. 선행 열이 있으면 빈 칸은 「선행 없음」(파일 값).
-- 원본 날짜 지키기(settle, 분야 달력이 정해지는 가져오기 때): 날짜가 기간보다 앞선다 — 시작·종료가 모두 있으면 기간은 그
-  사이 근무일로 세고(파일 기간과 다르면 알림, 마일스톤 0 은 그대로), 달력일 기간은 근무일로 바꾸며, 날짜가 있는 작업은
+- 원본 날짜 지키기(settle, 분야 달력이 정해지는 가져오기 때): 날짜가 기간보다 앞선다 — 날짜 칸의 시작·종료가 모두 있으면
+  기간은 그 사이 근무일로 세고(파일 기간과 다르면 알림, 마일스톤 0 은 그대로, 막대 눈금의 날짜는 기간 칸을 덮지 않는다),
+  달력일 기간은 근무일로 바꾸며(검토 칩에는 읽은 기간을 남긴다), 날짜가 있는 작업은
   선행을 추정하지 않고(선행 없음), 선행 없는 날짜 작업은 파일 시작일에 고정(SNET)한다. 계산 날짜는 원본과 대조한다.
 - 시작 고정은 표 파일을 코드가 읽은 행에도, 사진·PDF 를 LLM 이 판독한 행에도 같은 규칙으로 한다(원본 날짜 지키기).
 - 확인한 읽기를 두었다 그대로 쓰려고 가져온 행은 JSON 으로 오간다(to_json·from_json), 초안에는 출처(meta)를 남긴다.
@@ -827,6 +828,8 @@ class ImportedRow:
     read_by: Literal["file", "llm"] = "file"  # "llm" = 날짜를 anchor_date 에서 센 눈금으로 정했다(판독)
     od_from: Literal["file", "dates"] | None = None  # 기간의 출처(settle 뒤): 파일 기간 칸 · 시작~종료 날짜에서 셈
     hold: bool = False  # 파일 시작일을 「이 날 시작」(SNET)으로 건다(settle 뒤: 시작일이 있고 선행 없음)
+    span_dates: bool = False  # 시작·종료(하나라도)가 날짜 칸이 아니라 막대 눈금에서 왔다 — 기간 칸을 덮지 않는다
+    cell_od: int | None = None  # settle 이 날짜·달력일로 바꾸기 전 기간(바꿨을 때만) — 검토 칩은 읽은 값을 보인다
 
     @property
     def blank(self) -> bool:
@@ -875,7 +878,7 @@ class ImportedRows:
                     "preds": None if r.preds is None else [dict(p) for p in r.preds],
                     "start": r.start.isoformat() if r.start else None, "finish": r.finish.isoformat() if r.finish else None,
                     "resources": None if r.resources is None else list(r.resources), "read_by": r.read_by,
-                    "od_from": r.od_from, "hold": r.hold}
+                    "od_from": r.od_from, "hold": r.hold, "span_dates": r.span_dates, "cell_od": r.cell_od}
         return {"title": self.title, "rows": [row(r) for r in self.rows], "wbs": [dict(n) for n in self.wbs],
                 "snet": self.snet, "fnlt": self.fnlt, "notes": list(self.notes),
                 "skipped": [[reason, count] for reason, count in self.skipped], "duration_unit": self.duration_unit,
@@ -890,7 +893,8 @@ class ImportedRows:
                 None if r["preds"] is None else tuple(dict(p) for p in r["preds"]),
                 date.fromisoformat(r["start"]) if r["start"] else None,
                 date.fromisoformat(r["finish"]) if r["finish"] else None,
-                None if r["resources"] is None else tuple(r["resources"]), r["read_by"], r["od_from"], r["hold"])
+                None if r["resources"] is None else tuple(r["resources"]), r["read_by"], r["od_from"], r["hold"],
+                span_dates=r.get("span_dates", False), cell_od=r.get("cell_od"))
         return cls(data["title"], tuple(row(r) for r in data["rows"]), tuple(dict(n) for n in data["wbs"]),
                    data["snet"], data["fnlt"], tuple(data["notes"]), tuple((reason, count) for reason, count in data["skipped"]),
                    data["duration_unit"], data["span_unit"], data["method"],
@@ -899,11 +903,11 @@ class ImportedRows:
     def meta(self) -> dict:
         """초안에 남길 출처(검토 칸의 import): 누가 읽었나(판독 행이 하나라도 있으면 llm)·읽은 길·시작을 고정한 작업(held —
         선후 관계 제안의 후보)·에이전트가 시작일을 약속으로 판단했나(promised — 그 SNET 은 제안이 풀지 않는다)·판독 행의 읽은
-        값(cells — 날짜에서 센 기간은 읽은 값이 아니라 None)."""
+        값(cells — 날짜·달력일로 바꾼 기간은 바꾸기 전 읽은 값, 기간 칸이 비어 날짜에서 센 기간은 None)."""
         read = [r for r in self.rows if r.read_by == "llm"]
         return {"read_by": "llm" if read else "file", "method": self.method, "held": [r.id for r in self.rows if r.hold],
                 "promised": self.snet,
-                "cells": {r.id: {"od": None if r.od_from == "dates" else r.od,
+                "cells": {r.id: {"od": r.cell_od if r.cell_od is not None else None if r.od_from == "dates" else r.od,
                                  "start": r.start.isoformat() if r.start else None,
                                  "finish": r.finish.isoformat() if r.finish else None} for r in read}}
 
@@ -1117,7 +1121,7 @@ def convert(table: Table, p: Plan) -> ImportedRows:
             notes.append(f"{n}행 작업 이름이 {NAME_LIMIT}자를 넘어 줄였습니다")
         out.append(ImportedRow(n, i, name, groups.get(n, got["wbs_col"] or ROOT), od,
                                tuple(preds or ()) if has["pred_col"] else None, start, finish, named,
-                               "llm" if from_span and table.span_read_by == "llm" else "file"))
+                               "llm" if from_span and table.span_read_by == "llm" else "file", span_dates=from_span))
     if looped := _cycle(out):
         raise ImportProblem(f"선행 관계가 고리를 이룹니다: {', '.join(looped[:10])}. 표를 고쳐 다시 올려 주세요.")
     return ImportedRows(table.title, tuple(out), _wbs_nodes([r.wbs for r in out], table.title, titles),
@@ -1134,7 +1138,8 @@ def calendar_of(domain: str) -> CalendarSpec:
 
 def _settled(r: ImportedRow, rows: ImportedRows, cal: WorkCalendar, days_per_week: int, notes: list[str],
              counts: Counter) -> ImportedRow:
-    """한 행을 달력에 맞춘다. 셀 것(counts): 기간 칸과 날짜가 맞지 않은 작업(win) · 날짜 없는 달력일 기간(undated)."""
+    """한 행을 달력에 맞춘다. 셀 것(counts): 기간 칸과 날짜가 맞지 않은 작업(win — day 단위만) · 날짜 없는 달력일
+    기간(undated)."""
     start, finish, od = r.start, r.finish, r.od
     if rows.span_unit in ("week", "month"):  # 눈금 칸의 첫날·끝 날을 근무일로 맞춘다
         start, finish = (start and cal.next_workday(start)), (finish and cal.prev_workday(finish))
@@ -1150,18 +1155,24 @@ def _settled(r: ImportedRow, rows: ImportedRows, cal: WorkCalendar, days_per_wee
     od_from: Literal["file", "dates"] | None = (r.od_from or "file") if od is not None else None
     basis = rows.duration_basis if rows.duration_unit == "day" else "work"
     no_workday = f"{r.line}행 시작~종료에 근무일이 없어 기간을 추정합니다"
+    before = od
     if od == 0:  # 마일스톤은 날짜가 있어도 0 그대로
         pass
-    elif start and finish:  # 날짜가 기간보다 앞선다
+    elif start and finish and (od is None or not r.span_dates):  # 날짜 칸의 날짜가 기간보다 앞선다(눈금 날짜는 아니다)
         n = cal.workdays_between(start - timedelta(days=1), finish)
         if 1 <= n <= MAX_OD:
-            if od is not None and od != ((finish - start).days + 1 if basis == "calendar" else n):
+            expected = (finish - start).days + 1 if basis == "calendar" else n
+            if od is not None and od != expected and rows.duration_unit == "day":
                 counts["win"] += 1
-            od, od_from = n, "dates"
+            if od != n:  # 같으면 출처는 파일 그대로
+                od, od_from = n, "dates"
         elif od is None and n > MAX_OD:
             notes.append(f"{r.line}행 시작~종료가 근무일 {n}일로 한도({MAX_OD}일)를 넘어 기간을 추정합니다")
         elif od is None:
             notes.append(no_workday)
+        elif basis == "calendar":
+            notes.append(f"{r.line}행 기간이 달력일인데 시작~종료에 근무일이 없어 그대로 썼습니다" if n < 1 else
+                         f"{r.line}행 기간이 달력일인데 시작~종료가 근무일 {n}일로 한도({MAX_OD}일)를 넘어 그대로 썼습니다")
     elif basis == "calendar" and od is not None and (start or finish):  # 달력일 기간을 날짜 하나로 근무일로 센다
         first, last = (start, start + timedelta(days=od - 1)) if start else (finish - timedelta(days=od - 1), finish)
         n = cal.workdays_between(first - timedelta(days=1), last)
@@ -1174,13 +1185,14 @@ def _settled(r: ImportedRow, rows: ImportedRows, cal: WorkCalendar, days_per_wee
         counts["undated"] += 1
     preds = () if start and r.preds is None else r.preds  # 날짜가 있는 작업은 선행을 추정하지 않는다
     hold = bool(start) and preds == ()
-    return replace(r, start=start, finish=finish, od=od, od_from=od_from, preds=preds, hold=hold)
+    cell_od = before if r.cell_od is None and before is not None and od != before else r.cell_od
+    return replace(r, start=start, finish=finish, od=od, od_from=od_from, preds=preds, hold=hold, cell_od=cell_od)
 
 
 def settle(rows: ImportedRows, calendar: CalendarSpec) -> ImportedRows:
     """파일 날짜를 분야 달력에 맞춘다(행마다): 주·월 눈금은 근무일로 맞추고, 주·월 기간은 근무일로 바꾸고(한도를 넘으면
-    비움), 시작·종료가 모두 있으면 기간은 그 사이 근무일로 세고(날짜가 기간보다 앞선다 — 마일스톤 0 은 그대로), 달력일
-    기간은 날짜 하나로 근무일로 바꾸고, 날짜가 있는 작업은 선행을 추정하지 않고, 선행 없는 날짜 작업은 시작을 고정(hold)
+    비움), 날짜 칸의 시작·종료가 모두 있으면 기간은 그 사이 근무일로 세고(날짜가 기간보다 앞선다 — 마일스톤 0 은 그대로,
+    막대 눈금의 날짜는 기간 칸을 덮지 않는다), 달력일 기간은 날짜 하나로 근무일로 바꾸고, 날짜가 있는 작업은 선행을 추정하지 않고, 선행 없는 날짜 작업은 시작을 고정(hold)
     한다(표 파일의 행도 판독한 행도). 못 맞춘 칸은 비우고 notes 에 몇 행인지 남긴다 — 끝에 DATES_WIN·CALENDAR_UNDATED.
     결과의 기간은 근무일(단위 day, 눈금 없음)."""
     cal, notes, counts = WorkCalendar(calendar), list(rows.notes), Counter()
