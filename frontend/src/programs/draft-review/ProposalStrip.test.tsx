@@ -34,7 +34,8 @@ afterEach(() => {
 describe('지시서 시험', () => {
   it('접힌 띠에 수가 보인다', async () => {
     await renderReview();
-    expect(strip()).toHaveTextContent('선후 관계 제안 3개(켜짐 2) · 빠진 작업 제안 2개(켜짐 1)');
+    // 켜짐은 저장에 실제로 들어갈 것만 센다: r3 은 켜져 있어도 뺀 작업에 닿아 쓸 수 없다(승인 줄의 수와 같게)
+    expect(strip()).toHaveTextContent('선후 관계 제안 3개(켜짐 1) · 빠진 작업 제안 2개(켜짐 1)');
     expect(strip()).not.toHaveTextContent('버린 제안');
     expect(within(strip()).getByRole('button', { name: '펼치기' })).toHaveAttribute('aria-expanded', 'false');
     expect(within(strip()).queryAllByRole('checkbox')).toHaveLength(0); // 접혀 있으면 줄이 없다
@@ -42,7 +43,7 @@ describe('지시서 시험', () => {
 
   it('버린 제안이 있으면 그 수도 보인다', async () => {
     await renderReview(withProposals({ discarded: 4 }));
-    expect(strip()).toHaveTextContent('선후 관계 제안 3개(켜짐 2) · 빠진 작업 제안 2개(켜짐 1) · 버린 제안 4개');
+    expect(strip()).toHaveTextContent('선후 관계 제안 3개(켜짐 1) · 빠진 작업 제안 2개(켜짐 1) · 맞지 않아 버린 제안 4개');
   });
 
   it('생성 초안에는 띠가 없다', async () => {
@@ -86,39 +87,53 @@ describe('지시서 시험', () => {
     await waitFor(() => expect(puts()).toEqual([{ ...importedReview.edits, activities_on: [] }]));
   });
 
-  it('[모두 끄기]는 쓸 수 있는 관계를 모두 끈다', async () => {
+  it('[모두 끄기]는 관계를 모두 끈다 — 지금 쓸 수 없는 것도(뺀 작업을 되살렸을 때 켜진 채 돌아오지 않게)', async () => {
     await renderReview();
     await expand();
     await userEvent.click(within(strip()).getByRole('button', { name: '모두 끄기' }));
-    // r2 는 이미 꺼짐 · r1 을 끈다 · r3 은 쓸 수 없어 그대로
-    await waitFor(() => expect(puts()).toEqual([{ ...importedReview.edits, relations_off: ['r2', 'r1'] }]));
+    // r2 는 이미 꺼짐 · r1 과 쓸 수 없는 r3 도 끈다
+    await waitFor(() => expect(puts()).toEqual([{ ...importedReview.edits, relations_off: ['r2', 'r1', 'r3'] }]));
   });
 
-  it('[모두 켜기]는 쓸 수 있는 관계를 모두 켠다(쓸 수 없는 것의 꺼짐은 그대로)', async () => {
+  it('[모두 켜기]는 관계를 모두 켠다 — 지금 쓸 수 없는 것도', async () => {
     const r3off = { ...P.relations[2], on: false };
     await renderReview({ ...withProposals({ relations: [P.relations[0], P.relations[1], r3off] }), edits: { ...importedReview.edits, relations_off: ['r2', 'r3'] } });
     await expand();
     await userEvent.click(within(strip()).getByRole('button', { name: '모두 켜기' }));
-    await waitFor(() => expect(puts()).toEqual([{ ...importedReview.edits, relations_off: ['r3'] }]));
+    await waitFor(() => expect(puts()).toEqual([{ ...importedReview.edits, relations_off: [] }]));
   });
 
-  it('쓸 수 없는 관계는 체크가 꺼져 있다', async () => {
+  it('[모두 끄기]의 PUT 이 끝나면 그 단추로 초점이 돌아온다', async () => {
+    let release: (r: Response) => void = () => {};
+    await renderReview();
+    replyToPut(() => new Promise<Response>((ok) => (release = ok)) as unknown as Response);
+    await expand();
+    const off = within(strip()).getByRole('button', { name: '모두 끄기' });
+    await userEvent.click(off);
+    expect(off).toBeDisabled();
+    act(() => off.blur()); // 브라우저는 꺼진 단추의 초점을 뺀다
+    release(json(200, { ...importedReview, edits: { ...importedReview.edits, relations_off: ['r2', 'r1', 'r3'] } }));
+    await waitFor(() => expect(within(strip()).getByRole('button', { name: '모두 끄기' })).toHaveFocus());
+  });
+
+  it('쓸 수 없는 관계는 체크가 꺼져 있고 켜진 것으로 보이지 않는다', async () => {
     await renderReview();
     await expand();
     const box = inStrip('창호 설치 → 내부 마감 FS +0');
     expect(box).toBeDisabled();
+    expect(box).not.toBeChecked(); // on 이어도 저장에 들어가지 않는다
     expect(box.closest('label')).toHaveAttribute('title', '뺀 작업에 이어진 제안입니다');
     expect(inStrip('기초 타설 → 지상 1층 골조 FS +0')).toBeEnabled();
   });
 
-  it('꺼진 작업 줄에 「켜면 준공 +5일」', async () => {
+  it('꺼진 작업 줄에 「켜면 완료 +5일」', async () => {
     const view = await renderReview(P2({ effect: 5 }));
     await expand();
-    expect(strip()).toHaveTextContent('켜면 준공 +5일');
+    expect(strip()).toHaveTextContent('켜면 완료 +5일');
     view.unmount();
     await renderReview(P2({ effect: 0 }));
     await expand();
-    expect(strip()).toHaveTextContent('켜면 준공 그대로');
+    expect(strip()).toHaveTextContent('켜면 완료 그대로');
   });
 
   it('켤 수 없는 작업 제안(effect null)은 체크가 꺼지고 고리 title', async () => {
@@ -127,7 +142,7 @@ describe('지시서 시험', () => {
     const box = inStrip('소방 완비 검사 (3일, 지상 1층 골조 뒤)');
     expect(box).toBeDisabled();
     expect(box.closest('label')).toHaveAttribute('title', '이 작업을 넣으면 선후 관계가 고리를 이룹니다');
-    expect(strip()).not.toHaveTextContent('켜면 준공');
+    expect(strip()).not.toHaveTextContent('켜면 완료');
     expect(inStrip('사용승인 검사 (5일, 창호 설치 뒤)')).toBeEnabled(); // 켜진 것은 effect 가 null 이어도 끌 수 있다
   });
 
@@ -245,6 +260,6 @@ describe('고침 1회차', () => {
   it('작업 제안의 영향 칸에도 title', async () => {
     await renderReview(P2({ effect: 5 }));
     await expand();
-    expect(within(strip()).getByText('켜면 준공 +5일')).toHaveAttribute('title', '켜면 준공 +5일');
+    expect(within(strip()).getByText('켜면 완료 +5일')).toHaveAttribute('title', '켜면 완료 +5일');
   });
 });

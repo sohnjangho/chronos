@@ -838,18 +838,18 @@ describe('가져온 초안: 판독·제안 칩 · 맞춤 끔', () => {
     expect(within(rowOf('P1')).getByText('제안')).toBeVisible();
     expect(box('사용승인 검사')).toBeDisabled();
     expect(box('사용승인 검사')).toBeChecked();
-    expect(box('사용승인 검사').closest('label')).toHaveAttribute('title', '제안 띠에서 끕니다');
+    expect(box('사용승인 검사').closest('label')).toHaveAttribute('title', '위 제안 목록에서 끕니다');
     expect(screen.getByRole('button', { name: '사용승인 검사 시작' })).toBeDisabled(); // 서버가 켠 제안 작업의 못 박기를 받지 않는다
     expect(within(rowOf('A3')).queryByText('제안')).toBeNull();
   });
 
-  test('제안으로 넣은 줄의 시작·종료 칸은 꺼져 있고 「제안 띠에서 끕니다」 title', async () => {
+  test('제안으로 넣은 줄의 시작·종료 칸은 꺼져 있고 「위 제안 목록에서 끕니다」 title', async () => {
     setup(importedReview);
     await renderReview();
     for (const side of ['시작', '종료']) {
       const cell = screen.getByRole('button', { name: `사용승인 검사 ${side}` });
       expect(cell).toBeDisabled();
-      expect(cell).toHaveAttribute('title', '제안으로 넣은 작업은 제안 띠에서 끕니다');
+      expect(cell).toHaveAttribute('title', '제안으로 넣은 작업은 위 제안 목록에서 끕니다');
     }
   });
 

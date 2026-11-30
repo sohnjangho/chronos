@@ -10,7 +10,8 @@ import { dotDate } from '../labels';
 import { asList, asNum, asObj, asText, Card, NoteLines, type CardCtx, type CardProps } from './Card';
 import './cards2.css';
 
-const NOTES_SHOWN = 4; // 결과 카드 알림(가져오기의 원본 대조·읽으며 비운 칸·제안 수) 줄 수 — 넘으면 접는다
+// 결과 카드 알림(가져오기의 원본 대조·읽으며 비운 칸) 줄 수 — 서버가 묶어 보내는 줄 수(5줄 + 「외 n개」) 이상이라 다시 접지 않는다
+const NOTES_SHOWN = 6;
 
 /** 가정을 받친 근거 번호(evidence_id) — 대화 글의 "[근거 n]" 과 근거 카드의 번호와 같다. */
 function Cites({ ids }: { ids: unknown }) {
@@ -63,6 +64,31 @@ function useDraftStatus(draftId: number | null, streaming: boolean) {
 }
 
 const ANSWERING = '에이전트가 답하는 중입니다. 끝난 뒤 눌러 주세요.';
+
+/** 답하는 중이라 초안 상태를 아직 읽지 못했다(가져온 뒤 제안을 만드는 동안): 다음 할 일을 꺼진 채 미리 보인다. */
+function PendingActions() {
+  return (
+    <div className="ch-actions">
+      <Button disabled title={ANSWERING}>
+        초안 검토
+      </Button>
+      <Button variant="primary" disabled title={ANSWERING}>
+        이대로 저장 요청
+      </Button>
+    </div>
+  );
+}
+
+/**
+ * 가져온 초안에 붙은 제안의 한 줄: 저장하면 함께 들어가는 것(켜져 있고 쓸 수 있는 선후 관계 제안)과 빠진 작업 제안 수.
+ * 제안이 없으면(만든 초안 · 두 목록이 빔) null.
+ */
+function proposalLine(review: Review | null): string | null {
+  const p = review?.imported ? review.proposals : null;
+  if (!p || p.relations.length + p.activities.length === 0) return null;
+  const on = p.relations.filter((r) => r.on && r.usable).length;
+  return `선후 관계 제안 ${on}개 켜짐 · 빠진 작업 제안 ${p.activities.length}개 — 저장하면 켜진 제안이 함께 들어갑니다`;
+}
 const STATUS_UNREAD = '초안의 지금 상태를 읽지 못했습니다';
 
 /**
@@ -96,6 +122,7 @@ function DraftActions({ review, ctx, name, answering }: { review: Review; ctx: C
 /**
  * 생성 결과 카드(generate.run 의 generation_result): 준공·액티비티·크리티컬·가정(받친 근거 번호)·남은 위반·점검하지 않은 조건.
  * 자동 점검 안 된 조건은 따로 세고 통과라고 쓰지 않는다. 가져오기의 알림(notes)은 요약 아래 흐린 줄로(NOTES_SHOWN 줄까지).
+ * 가져온 초안에 제안이 있으면 크리티컬 수는 검토 계산(켜진 제안을 넣은 값 — 검토 창·승인과 같다)의 것을 보이고 제안 줄을 붙인다.
  */
 export default function ResultCard({ data, ctx }: CardProps) {
   const ok = data.ok === true;
@@ -109,7 +136,10 @@ export default function ResultCard({ data, ctx }: CardProps) {
   const titleName = asText(data.title) || (sid !== null ? `일정 ${sid}` : '새 일정');
   const sessionId = ctx.sessionId;
   const answering = useChat((s) => sessionId !== null && s.threads[sessionId]?.streaming === true);
-  const { review, failed, retry } = useDraftStatus(data.reviewable === true ? asNum(data.draft_id) : null, answering);
+  const draftId = data.reviewable === true ? asNum(data.draft_id) : null;
+  const { review, failed, retry } = useDraftStatus(draftId, answering);
+  const proposed = proposalLine(review);
+  const critical = proposed !== null && review ? review.summary.critical : (asNum(data.critical_count) ?? 0);
   return (
     <Card title="결과" tone={ok ? undefined : 'warn'} extra={ok ? undefined : <Badge tone="warning">초안에 문제가 남음</Badge>}>
       {asText(data.reason) && <p className="ch-wrap">{asText(data.reason)}</p>}
@@ -120,8 +150,9 @@ export default function ResultCard({ data, ctx }: CardProps) {
           </li>
         )}
         <li>
-          액티비티 <b>{asNum(data.activity_count) ?? 0}</b>개 · 크리티컬 <b>{asNum(data.critical_count) ?? 0}</b>개
+          액티비티 <b>{asNum(data.activity_count) ?? 0}</b>개 · 크리티컬 <b>{critical}</b>개
         </li>
+        {proposed && <li className="ch-wrap">{proposed}</li>}
         {assumptions.map((a, i) => (
           <li key={i} className="ch-wrap">
             가정: {asText(a.label)} <b>{asText(a.value)}</b>
@@ -143,6 +174,8 @@ export default function ResultCard({ data, ctx }: CardProps) {
       )}
       {review ? (
         <DraftActions review={review} ctx={ctx} name={titleName} answering={answering} />
+      ) : draftId !== null && answering && !failed ? (
+        <PendingActions />
       ) : (
         (sid !== null || failed) && (
           <div className="ch-actions">

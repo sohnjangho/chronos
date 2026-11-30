@@ -9,16 +9,17 @@ import { dotDate } from '../labels';
 import { asList, asNum, asObj, asText, Card, NoteLines, type CardProps } from './Card';
 import './cards2.css';
 
-const NOTES_SHOWN = 3;
+const NOTES_SHOWN = 6; // 서버가 묶어 보내는 줄 수(5줄 + 「외 n개」) 이상 — 다시 접지 않는다
+const GROUP_ROWS = '묶음 제목 줄'; // 서버(files/schedule_import.GROUP_SKIP)의 까닭 — 건너뛴 것이 아니라 WBS 이름으로 쓴 줄
 const PREVIEW_ROWS = 10;
 const READ_HINT = '판독한 값입니다 — 가져온 뒤 초안 검토에서 확인하세요';
 const DASH = '–';
 
-/** 건너뛴 줄 한 줄: 「건너뛴 줄 {합}개 — {까닭} {n} · …」. 없으면 null. */
+/** 작업으로 읽지 않은 줄 한 줄: 「B열이 빈 줄 2개 건너뜀 · 묶음 제목 줄 3개는 WBS 이름으로 씀」. 없으면 null. */
 function skippedLine(skipped: unknown): string | null {
-  const items = asList(skipped).map(asObj).map((s) => ({ reason: asText(s.reason), count: asNum(s.count) ?? 0 }));
-  const total = items.reduce((n, s) => n + s.count, 0);
-  return total > 0 ? `건너뛴 줄 ${total}개 — ${items.map((s) => `${s.reason} ${s.count}`).join(' · ')}` : null;
+  const items = asList(skipped).map(asObj).map((s) => ({ reason: asText(s.reason), count: asNum(s.count) ?? 0 })).filter((s) => s.count > 0);
+  const parts = items.map((s) => (s.reason.startsWith(GROUP_ROWS) ? `${GROUP_ROWS} ${s.count}개는 WBS 이름으로 씀` : `${s.reason} ${s.count}개 건너뜀`));
+  return parts.length > 0 ? parts.join(' · ') : null;
 }
 
 /** 판독 미리 보기(앞 10줄): 이름·기간·시작·종료. 칸 글은 한 줄 말줄임(title 에 다), 빈 칸은 「–」. */
@@ -53,7 +54,7 @@ function Preview({ rows }: { rows: unknown }) {
   );
 }
 
-/** 읽은 방법이 있는 카드: 방법·작업 수(판독이면 배지) · 시트 · 찾은 칸·빠진 칸 · 건너뛴 줄 · 알림 · 판독 미리 보기(+ 「외 n줄」). */
+/** 읽은 방법이 있는 카드: 방법·작업 수(판독이면 배지 — 방법 글은 「사진에서 읽음」) · 시트 · 찾은 칸·빠진 칸 · 건너뛴 줄 · 알림 · 판독 미리 보기(+ 「외 n줄」). */
 function ReadBody({ data, found, missing }: { data: CardProps['data']; found: string[]; missing: string[] }) {
   const sheet = asText(data.sheet);
   const skipped = skippedLine(data.skipped);

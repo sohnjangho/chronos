@@ -8,7 +8,6 @@ export {
   type Edits,
   type Link,
   type Proposals,
-  type ReadValues,
   type RelationProposal,
   type Review,
   type Row,

@@ -13,15 +13,19 @@ const LOOP = '이 작업을 넣으면 선후 관계가 고리를 이룹니다';
 const pair = (r: RelationProposal) => `${r.pred_name} → ${r.succ_name}`;
 const relationLabel = (r: RelationProposal) => `${pair(r)} ${r.type} +${r.lag}`;
 const activityLabel = (a: ActivityProposal) => `${a.name} (${a.od}일, ${a.where})`;
-/** 꺼진 작업 제안을 켰을 때 준공(완료)이 밀리는 근무일. 켜졌거나 켤 수 없으면(null) 글이 없다. */
+/** 꺼진 작업 제안을 켰을 때 완료가 밀리는 근무일(요약 띠의 「완료 예정」과 같은 말). 켜졌거나 켤 수 없으면(null) 글이 없다. */
 const effectText = (a: ActivityProposal) =>
-  a.on || a.effect === null ? null : a.effect === 0 ? '켜면 준공 그대로' : `켜면 준공 ${a.effect > 0 ? '+' : '−'}${Math.abs(a.effect)}일`;
+  a.on || a.effect === null ? null : a.effect === 0 ? '켜면 완료 그대로' : `켜면 완료 ${a.effect > 0 ? '+' : '−'}${Math.abs(a.effect)}일`;
 
-/** 접힌 글: 「선후 관계 제안 n개(켜짐 k) · 빠진 작업 제안 m개(켜짐 j)」 + 버린 제안이 있으면 「 · 버린 제안 d개」. */
+/**
+ * 접힌 글: 「선후 관계 제안 n개(켜짐 k) · 빠진 작업 제안 m개(켜짐 j)」 + 버린 제안이 있으면 「 · 맞지 않아 버린 제안 d개」.
+ * 관계의 켜짐은 저장에 실제로 들어갈 것만 센다(켜져 있고 쓸 수 있음) — 승인 요약의 「제안한 선후 관계 n개 포함」과 같은 수.
+ */
 function stripText(p: Proposals) {
-  const on = (l: { on: boolean }[]) => l.filter((x) => x.on).length;
-  const base = `선후 관계 제안 ${p.relations.length}개(켜짐 ${on(p.relations)}) · 빠진 작업 제안 ${p.activities.length}개(켜짐 ${on(p.activities)})`;
-  return p.discarded > 0 ? `${base} · 버린 제안 ${p.discarded}개` : base;
+  const relationsOn = p.relations.filter((r) => r.on && r.usable).length;
+  const activitiesOn = p.activities.filter((a) => a.on).length;
+  const base = `선후 관계 제안 ${p.relations.length}개(켜짐 ${relationsOn}) · 빠진 작업 제안 ${p.activities.length}개(켜짐 ${activitiesOn})`;
+  return p.discarded > 0 ? `${base} · 맞지 않아 버린 제안 ${p.discarded}개` : base;
 }
 
 /** 한 줄: 체크(켜기·끄기) | 줄 단추(누르면 목록의 그 작업으로 — 체크와 따로라 서로의 누름을 먹지 않는다). */
@@ -66,23 +70,26 @@ interface Props {
 }
 
 /** 관계 묶음. 찾기로 걸렀으면(filtered) 두 단추는 「보이는 것 모두 …」 이고 보이는 줄에만 적용한다. */
-function RelationGroup({ items, filtered, readOnly, onRelation, onAllRelations, onGo }: Omit<Props, 'proposals' | 'onActivity'> & { items: RelationProposal[]; filtered: boolean }) {
-  const all = (on: boolean) => onAllRelations(on, filtered ? items.map((r) => r.id) : undefined);
+function RelationGroup({ items, filtered, readOnly, onRelation, onAllRelations, onGo, onMark }: Omit<Props, 'proposals' | 'onActivity'> & { items: RelationProposal[]; filtered: boolean; onMark(key: string): void }) {
+  const all = (on: boolean) => {
+    onMark(on ? 'all:on' : 'all:off');
+    onAllRelations(on, filtered ? items.map((r) => r.id) : undefined);
+  };
   const prefix = filtered ? '보이는 것 ' : '';
   return (
     <div className="dr-prop-group" role="group" aria-label="선후 관계 제안">
       <div className="dr-prop-h">
         <h3>선후 관계 제안</h3>
-        <Button disabled={readOnly} onClick={() => all(true)}>
+        <Button data-key="all:on" disabled={readOnly} onClick={() => all(true)}>
           {`${prefix}모두 켜기`}
         </Button>
-        <Button disabled={readOnly} onClick={() => all(false)}>
+        <Button data-key="all:off" disabled={readOnly} onClick={() => all(false)}>
           {`${prefix}모두 끄기`}
         </Button>
       </div>
       <ul className="dr-prop-list is-relation">
         {items.map((r) => (
-          <Line key={r.id} label={relationLabel(r)} keyName={`r:${r.id}`} checked={r.on} disabled={readOnly || !r.usable} why={r.usable ? undefined : UNUSABLE} onCheck={(on) => onRelation(r.id, on)} onGo={() => onGo(r.succ)}>
+          <Line key={r.id} label={relationLabel(r)} keyName={`r:${r.id}`} checked={r.on && r.usable} disabled={readOnly || !r.usable} why={r.usable ? undefined : UNUSABLE} onCheck={(on) => onRelation(r.id, on)} onGo={() => onGo(r.succ)}>
             <Text text={pair(r)} />
             <span className="dr-prop-type">{`${r.type} +${r.lag}`}</span>
             <Text text={`까닭: ${r.reason}`} className="dr-prop-text is-muted" />
@@ -132,8 +139,8 @@ function ActivityGroup({ items, readOnly, onActivity, onGo }: Pick<Props, 'readO
 }
 
 /**
- * 띠의 체크를 누르면 PUT 동안 꺼져(readOnly) 브라우저가 초점을 뺀다 — 다시 켜질 때 방금 누른 체크로 초점을 돌려준다.
- * 그 사이 다른 곳에 초점이 갔으면(찾기 칸 등) 건드리지 않는다.
+ * 띠의 체크나 「모두 …」 단추를 누르면 PUT 동안 꺼져(readOnly) 브라우저가 초점을 뺀다 — 다시 켜질 때 방금 누른 것
+ * (data-key)으로 초점을 돌려준다. 그 사이 다른 곳에 초점이 갔으면(찾기 칸 등) 건드리지 않는다.
  */
 function useFocusBack(readOnly: boolean) {
   const box = useRef<HTMLElement>(null);
@@ -143,7 +150,7 @@ function useFocusBack(readOnly: boolean) {
     if (readOnly || key === null) return;
     last.current = null;
     if (document.activeElement && document.activeElement !== document.body) return;
-    [...(box.current?.querySelectorAll<HTMLInputElement>('input[data-key]') ?? [])].find((el) => el.dataset.key === key)?.focus();
+    [...(box.current?.querySelectorAll<HTMLElement>('[data-key]') ?? [])].find((el) => el.dataset.key === key)?.focus();
   }, [readOnly]);
   return { box, mark: (key: string) => void (last.current = key) };
 }
@@ -189,6 +196,7 @@ export default function ProposalStrip({ proposals, readOnly, onRelation, onAllRe
                 onRelation(id, on);
               }}
               onAllRelations={onAllRelations}
+              onMark={mark}
               onGo={onGo}
             />
           )}

@@ -269,6 +269,66 @@ describe('scenario, rule and additions', () => {
       await waitFor(() => expect(screen.getByRole('button', { name: '이대로 저장 요청' })).toBeEnabled());
     });
 
+    test('답하는 중이라 초안 상태를 아직 못 읽었으면 두 단추를 꺼진 채 보인다(끝나면 켜진다)', async () => {
+      routes['/api/drafts/7/review'] = review();
+      act(() => useChat.setState({ threads: { 1: { ...emptyThread(), streaming: true } } })); // 제안을 만드는 동안 — 카드는 이미 떴다
+      renderCard('card', RESULT);
+      const open = screen.getByRole('button', { name: '초안 검토' });
+      const save = screen.getByRole('button', { name: '이대로 저장 요청' });
+      for (const b of [open, save]) {
+        expect(b).toBeDisabled();
+        expect(b).toHaveAttribute('title', '에이전트가 답하는 중입니다. 끝난 뒤 눌러 주세요.');
+      }
+      expect(draftReads()).toBe(0);
+      act(() => useChat.setState({ threads: { 1: { ...emptyThread(), streaming: false } } }));
+      await waitFor(() => expect(screen.getByRole('button', { name: '이대로 저장 요청' })).toBeEnabled());
+      expect(screen.getByRole('button', { name: '초안 검토' })).toBeEnabled();
+    });
+
+    test('답하는 중이어도 초안이 아닌 카드에는 꺼진 단추가 없다', () => {
+      act(() => useChat.setState({ threads: { 1: { ...emptyThread(), streaming: true } } }));
+      renderCard('card', { ...RESULT, reviewable: undefined });
+      expect(screen.queryByRole('button', { name: '초안 검토' })).toBeNull();
+      act(() => useChat.setState({ threads: { 1: { ...emptyThread(), streaming: false } } }));
+    });
+
+    describe('가져온 초안의 제안', () => {
+      const rel = (id: string, on: boolean, usable: boolean) => ({ id, pred: 'A', succ: 'B', pred_name: '가', succ_name: '나', type: 'FS', lag: 0, reason: '', on, usable });
+      const act1 = (id: string, on: boolean) => ({ id, name: '검사', wbs: '1', od: 2, anchor: 'after', anchor_id: 'A', where: '가 뒤', reason: '', on, effect: on ? null : 1 });
+      const imported = (over: object = {}) =>
+        review({
+          imported: true,
+          summary: { base_finish: '2029-01-11', finish: '2029-01-11', finish_shift: 0, base_count: 6, count: 6, pinned: 0, unmet: 0, critical: 5 },
+          proposals: { relations: [rel('r1', true, true), rel('r2', true, true), rel('r3', true, false), rel('r4', false, true)], activities: [act1('P1', false), act1('P2', false)], discarded: 0 },
+          ...over,
+        });
+      const result = () => screen.getByRole('region', { name: '결과' });
+
+      test('크리티컬 수는 검토 계산의 값이고, 켜진 제안이 저장에 함께 들어간다는 줄이 붙는다', async () => {
+        routes['/api/drafts/7/review'] = imported();
+        renderCard('card', RESULT); // 카드의 critical_count 는 제안을 넣기 전 값(3)
+        await screen.findByRole('button', { name: '초안 검토' });
+        expect(result()).toHaveTextContent('크리티컬 5개');
+        expect(result()).not.toHaveTextContent('크리티컬 3개');
+        // 켜짐은 쓸 수 있는 것만(r3 은 뺀 작업에 닿아 저장에 들어가지 않는다)
+        expect(within(result()).getByText('선후 관계 제안 2개 켜짐 · 빠진 작업 제안 2개 — 저장하면 켜진 제안이 함께 들어갑니다')).toBeVisible();
+      });
+
+      test('제안이 없는 가져온 초안과 만든 초안은 카드의 수 그대로이고 제안 줄이 없다', async () => {
+        routes['/api/drafts/7/review'] = imported({ proposals: { relations: [], activities: [], discarded: 2 } });
+        const view = renderCard('card', RESULT);
+        await screen.findByRole('button', { name: '초안 검토' });
+        expect(result()).toHaveTextContent('크리티컬 3개');
+        expect(within(result()).queryByText(/저장하면 켜진 제안/)).toBeNull();
+        view.unmount();
+        routes['/api/drafts/7/review'] = review({ imported: false, proposals: null, summary: { critical: 9 } });
+        renderCard('card', RESULT);
+        await screen.findByRole('button', { name: '초안 검토' });
+        expect(result()).toHaveTextContent('크리티컬 3개');
+        expect(within(result()).queryByText(/저장하면 켜진 제안/)).toBeNull();
+      });
+    });
+
     test('읽기에 실패하면 [다시 확인]만 보이고, 눌러 다시 읽히면 상태에 맞는 단추가 뜬다', async () => {
       routes['/api/drafts/7/review'] = () => json(500, { code: 'internal_error', message: '처리 중 문제가 생겼습니다.', detail: null });
       renderCard('card', RESULT);
@@ -382,15 +442,15 @@ describe('schedule file card (표·판독)', () => {
   const TABLE = {
     kind: 'schedule_file', file_id: 7, sheet: '공정표', rows: 8, columns_found: ['작업명', '기간', '선행'], missing: ['시작일'],
     columns: {}, over_limit: false, blank_rows: 0, blank_limit: 150, domain: 'construction', level: 'L1', read_by: 'file',
-    method: '표에서 읽음 · 머리줄 4행', notes: [], skipped: [{ reason: '건너뛸 줄(B열이 빔)', count: 1 }], reading_id: 3,
+    method: '표에서 읽음 · 머리줄 4행', notes: [], skipped: [{ reason: 'B열이 빈 줄', count: 1 }], reading_id: 3,
   };
   const LONG = '지상 3층 골조 타설 및 양생(5층 사무동 신축 · 가상건설 — 협력사 합동 검측 포함, 이름이 아주 긴 작업)';
   const preview = (n: number) =>
     Array.from({ length: n }, (_, i) => ({ name: i === 0 ? LONG : `작업 ${i + 1}`, od: i === 0 ? null : 5, start: '2027-03-02', finish: i === 1 ? null : '2027-03-08' }));
   const READ = {
     kind: 'schedule_file', file_id: 7, sheet: null, rows: 12, columns_found: ['이름', '기간', '시작일', '종료일'], missing: ['선행'],
-    domain: 'construction', level: 'L1', read_by: 'llm', method: '사진에서 판독', skipped: [],
-    notes: ['사진에서 읽은 날짜는 원본과 견주기만 하고 작업을 그 날짜에 고정하지 않습니다.'], preview: preview(12), reading_id: 4,
+    domain: 'construction', level: 'L1', read_by: 'llm', method: '사진에서 읽음', skipped: [],
+    notes: ['사진에서 읽은 날짜입니다 — 틀린 값이 있으면 가져온 뒤 초안 검토에서 고치세요'], preview: preview(12), reading_id: 4,
     over_limit: false, blank_rows: 0, blank_limit: 150,
   };
   const card = () => screen.getByRole('region', { name: '공정표 파일' });
@@ -401,16 +461,22 @@ describe('schedule file card (표·판독)', () => {
     expect(within(card()).getByText('표에서 읽음 · 머리줄 4행 · 작업 8개')).toBeVisible();
     expect(within(card()).getByText('찾은 칸: 작업명, 기간, 선행')).toBeVisible();
     expect(within(card()).getByText('빠진 칸: 시작일')).toBeVisible();
-    expect(within(card()).getByText('건너뛴 줄 1개 — 건너뛸 줄(B열이 빔) 1')).toBeVisible();
+    expect(within(card()).getByText('B열이 빈 줄 1개 건너뜀')).toBeVisible();
     expect(within(card()).getByText('가져올 때: 분야 건설 · 정밀도 L1')).toBeVisible();
     expect(within(card()).queryByText('판독')).toBeNull();
     expect(within(card()).queryByRole('table')).toBeNull();
     expect(within(card()).queryByText(/찾은 열|비어 있는 열/)).toBeNull();
   });
 
-  test('건너뛴 줄의 까닭이 여럿이면 합과 까닭별 수를 한 줄로 묶는다', () => {
-    renderCard('card', { ...TABLE, skipped: [{ reason: '건너뛸 줄(B열이 빔)', count: 2 }, { reason: '이름 없는 줄', count: 3 }] });
-    expect(within(card()).getByText('건너뛴 줄 5개 — 건너뛸 줄(B열이 빔) 2 · 이름 없는 줄 3')).toBeVisible();
+  test('건너뛴 줄의 까닭이 여럿이면 까닭마다 수를 적어 한 줄로 묶는다', () => {
+    renderCard('card', { ...TABLE, skipped: [{ reason: 'B열이 빈 줄', count: 2 }, { reason: '이름 없는 줄', count: 3 }] });
+    expect(within(card()).getByText('B열이 빈 줄 2개 건너뜀 · 이름 없는 줄 3개 건너뜀')).toBeVisible();
+  });
+
+  test('묶음 제목 줄은 건너뛴 줄이 아니다 — WBS 이름으로 썼다고 따로 적는다', () => {
+    renderCard('card', { ...TABLE, skipped: [{ reason: 'B열이 빈 줄', count: 2 }, { reason: '묶음 제목 줄', count: 3 }] });
+    expect(within(card()).getByText('B열이 빈 줄 2개 건너뜀 · 묶음 제목 줄 3개는 WBS 이름으로 씀')).toBeVisible();
+    expect(within(card()).queryByText(/건너뛴 줄 5개/)).toBeNull();
   });
 
   test('긴 시트 이름은 한 줄 말줄임이고 title 에 다 있다', () => {
@@ -424,7 +490,8 @@ describe('schedule file card (표·판독)', () => {
   test('판독 카드에 배지·미리 보기 10줄·안내 글이 보인다', () => {
     renderCard('card', READ);
     expect(within(card()).getByText('판독')).toHaveClass('ui-badge');
-    expect(within(card()).getByText('사진에서 판독 · 작업 12개')).toBeVisible();
+    expect(within(card()).getByText('사진에서 읽음 · 작업 12개')).toBeVisible(); // 「판독」은 배지 하나뿐
+    expect(within(card()).getAllByText(/판독/).filter((el) => !el.closest('table') && !el.classList.contains('ch-muted'))).toHaveLength(1);
     const table = within(card()).getByRole('table', { name: '판독 미리 보기' });
     expect(within(table).getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['이름', '기간', '시작', '종료']);
     const body = within(table).getAllByRole('rowgroup')[1];
@@ -446,21 +513,22 @@ describe('schedule file card (표·판독)', () => {
     expect(within(card()).queryByText(/^외 \d+줄$/)).toBeNull();
   });
 
-  test('알림이 3줄을 넘으면 접힌다', async () => {
-    const five = ['3행 기간 \'삼일\' — 읽지 못해 비웠습니다', '원본 날짜와 같습니다(대조 8개)', '알림 셋', '알림 넷', '외 2개'];
-    renderCard('card', { ...TABLE, notes: five });
-    expect(within(notes()).getAllByRole('listitem').map((li) => li.textContent)).toEqual(five.slice(0, 3));
-    expect(within(notes()).getAllByRole('listitem')[0]).toHaveAttribute('title', five[0]);
-    await userEvent.click(within(card()).getByRole('button', { name: '알림 모두 보기 (5)' }));
-    expect(within(notes()).getAllByRole('listitem').map((li) => li.textContent)).toEqual(five);
-    await userEvent.click(within(card()).getByRole('button', { name: '접기' }));
-    expect(within(notes()).getAllByRole('listitem')).toHaveLength(3);
+  test('서버가 묶어 보낸 알림(5줄 + 「외 n개」)은 다시 접지 않고 다 보인다', () => {
+    const six = ['3행 기간 \'삼일\' — 읽지 못해 비웠습니다', '원본 날짜와 같습니다(날짜 8개 대조)', '알림 셋', '알림 넷', '알림 다섯', '외 2개'];
+    renderCard('card', { ...TABLE, notes: six });
+    expect(within(notes()).getAllByRole('listitem').map((li) => li.textContent)).toEqual(six);
+    expect(within(notes()).getAllByRole('listitem')[0]).toHaveAttribute('title', six[0]);
+    expect(within(card()).queryByRole('button', { name: /알림 모두 보기/ })).toBeNull(); // 펼쳐도 더 볼 것이 없는 단추를 두지 않는다
   });
 
-  test('알림이 3줄까지면 접기 단추가 없다', () => {
-    renderCard('card', { ...TABLE, notes: ['알림 하나', '알림 둘', '알림 셋'] });
-    expect(within(notes()).getAllByRole('listitem')).toHaveLength(3);
-    expect(within(card()).queryByRole('button', { name: /알림 모두 보기/ })).toBeNull();
+  test('알림이 6줄을 넘으면(옛 카드) 접힌다', async () => {
+    const eight = Array.from({ length: 8 }, (_, i) => `알림 ${i + 1}`);
+    renderCard('card', { ...TABLE, notes: eight });
+    expect(within(notes()).getAllByRole('listitem')).toHaveLength(6);
+    await userEvent.click(within(card()).getByRole('button', { name: '알림 모두 보기 (8)' }));
+    expect(within(notes()).getAllByRole('listitem').map((li) => li.textContent)).toEqual(eight);
+    await userEvent.click(within(card()).getByRole('button', { name: '접기' }));
+    expect(within(notes()).getAllByRole('listitem')).toHaveLength(6);
   });
 
   test('파일·LLM 에서 온 글은 글로만 보인다(HTML·링크가 아니다)', () => {
@@ -492,7 +560,7 @@ describe('schedule file card (표·판독)', () => {
   });
 
   test('결과 카드에 notes 가 보인다', () => {
-    const lines = ['원본 날짜와 같습니다(대조 8개)', '선후 관계 제안 2개 · 빠진 작업 제안 1개 — 초안 검토에서 고릅니다'];
+    const lines = ['원본 날짜와 같습니다(날짜 8개 대조)', '선후 관계 제안 2개 · 빠진 작업 제안 1개 — 초안 검토에서 고릅니다'];
     renderCard('card', { kind: 'generation_result', ok: true, finish: '2027-04-09', activity_count: 8, critical_count: 3, notes: lines });
     const result = screen.getByRole('region', { name: '결과' });
     const list = within(result).getByRole('list', { name: '알림' });
@@ -500,13 +568,12 @@ describe('schedule file card (표·판독)', () => {
     expect(within(list).getAllByRole('listitem')[0]).toHaveClass('ch-muted');
   });
 
-  test('결과 카드의 notes 는 4줄까지, 넘으면 접힌다', async () => {
+  test('결과 카드의 notes 도 서버가 보낸 6줄(5줄 + 「외 n개」)까지는 접지 않는다', () => {
     const six = ['알림 1', '알림 2', '알림 3', '알림 4', '알림 5', '외 3개'];
     renderCard('card', { kind: 'generation_result', ok: true, finish: '2027-04-09', activity_count: 8, critical_count: 3, notes: six });
     const result = screen.getByRole('region', { name: '결과' });
-    expect(within(within(result).getByRole('list', { name: '알림' })).getAllByRole('listitem')).toHaveLength(4);
-    await userEvent.click(within(result).getByRole('button', { name: '알림 모두 보기 (6)' }));
     expect(within(within(result).getByRole('list', { name: '알림' })).getAllByRole('listitem')).toHaveLength(6);
+    expect(within(result).queryByRole('button', { name: /알림 모두 보기/ })).toBeNull();
   });
 
   test('notes 가 없는 결과 카드에는 알림 줄이 없다', () => {

@@ -8,7 +8,7 @@ import Chat from './Chat';
 import { CardView } from './cards';
 import { useChat } from './chatStore';
 import { base64BytesOf, MAX_BASE64_BYTES, resizeImage } from '../../shared/files/resizeImage';
-import { applyEvent, emptyThread } from './thread';
+import { applyEvent, dropTransient, emptyThread } from './thread';
 
 function sseResponse(events: { type: string; data: unknown }[]): Response {
   const body = events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e.data)}\n\n`).join('');
@@ -72,6 +72,7 @@ test('attaching files via picker, rejecting 11 files, polling status, and sendin
     'POST /api/chat/sessions/5/messages': () =>
       sseResponse([
         { type: 'notice', data: { text: '그림은 그림 읽기 모델(liner-mark)로 봤습니다.' } },
+        { type: 'notice', data: { text: '선후 관계와 빠진 작업을 살펴보는 중', transient: true } },
         { type: 'text', data: { text: '확인했습니다.' } },
       ]),
     'GET /api/chat/sessions/5': () =>
@@ -107,6 +108,9 @@ test('attaching files via picker, rejecting 11 files, polling status, and sendin
   });
   expect(await screen.findByText('그림은 그림 읽기 모델(liner-mark)로 봤습니다.')).toBeVisible();
   expect(await screen.findByText('확인했습니다.')).toBeVisible();
+  // 「하는 중」 안내(transient)는 턴이 끝나면 지워진다 — 다른 안내는 그대로 남는다
+  await waitFor(() => expect(screen.queryByText('선후 관계와 빠진 작업을 살펴보는 중')).toBeNull());
+  expect(screen.getByText('그림은 그림 읽기 모델(liner-mark)로 봤습니다.')).toBeVisible();
   expect(polls).toBeGreaterThanOrEqual(0);
 });
 
@@ -213,6 +217,12 @@ test('notice event appends a notice part and small images skip resize', async ()
   if (agent.kind === 'agent') {
     expect(agent.parts[0]).toEqual({ type: 'notice', text: '안내 줄' });
   }
+  // transient 안내: 도는 동안에는 보이고(parts 에 있다), 턴이 끝나면(dropTransient) 그것만 빠진다
+  const during = applyEvent(applyEvent(next, 'notice', { text: '살펴보는 중', transient: true }), 'text', { text: '끝' });
+  const parts = (t: typeof during) => (t.items[0].kind === 'agent' ? t.items[0].parts : []);
+  expect(parts(during)).toEqual([{ type: 'notice', text: '안내 줄' }, { type: 'notice', text: '살펴보는 중', transient: true }, { type: 'text', text: '끝' }]);
+  expect(parts(dropTransient(during))).toEqual([{ type: 'notice', text: '안내 줄' }, { type: 'text', text: '끝' }]);
+  expect(dropTransient(next)).toBe(next); // 지울 것이 없으면 그대로
 
   const small = new File([new Uint8Array(100)], 'a.jpg', { type: 'image/jpeg' });
   expect(base64BytesOf(small.size)).toBeLessThan(MAX_BASE64_BYTES);

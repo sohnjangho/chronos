@@ -63,7 +63,7 @@ export const REVIEW: Review = {
   ],
   summary: { base_finish: '2029-01-18', finish: '2029-01-11', finish_shift: -5, base_count: 6, count: 5, pinned: 2, unmet: 1, critical: 3 },
   violations: ['완성검사·사용전 검사: 2028-01-14 까지 끝내도록 못 박았지만 2028-01-18 에 끝납니다.'],
-  notes: ['「실증 설비 설계 확정 및 협력사 사양 검토 회의(1차·2차 합동)」을 빼고 앞·뒤 작업을 바로 이었습니다.'],
+  notes: ['「실증 설비 설계 확정 및 협력사 사양 검토 회의(1차·2차 합동)」 작업을 빼고 앞·뒤 작업을 바로 이었습니다.'],
   edits: { removed: ['A2'], start_pins: { A3: '2027-03-15' }, finish_pins: {}, relations_off: [], activities_on: [] },
   newer_draft_id: null,
   chat_running: false,
@@ -100,7 +100,7 @@ export const importedReview: Review = {
   ],
   summary: { base_finish: '2027-04-02', finish: '2027-04-09', finish_shift: 5, base_count: 4, count: 4, pinned: 0, unmet: 0, critical: 1 },
   violations: [],
-  notes: ['「내부 마감」을 빼고 앞·뒤 작업을 바로 이었습니다.', '제안한 작업 「사용승인 검사」을 넣었습니다.'],
+  notes: ['「내부 마감」 작업을 빼고 앞·뒤 작업을 바로 이었습니다.', '제안한 「사용승인 검사」 작업을 넣었습니다.'],
   edits: { removed: ['A4'], start_pins: {}, finish_pins: {}, relations_off: ['r2'], activities_on: ['P1'] },
   imported: true,
   proposals: {

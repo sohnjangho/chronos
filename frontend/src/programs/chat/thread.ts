@@ -23,7 +23,8 @@ export interface ErrorAction {
 
 export type Part =
   | { type: 'text'; text: string }
-  | { type: 'notice'; text: string }
+  /** transient: 「하는 중」 안내 — 턴이 끝나면 지운다(dropTransient). 서버가 그 칸을 주지 않은 안내는 남는다. */
+  | { type: 'notice'; text: string; transient?: true }
   | { type: 'card'; event: 'card' | 'questionnaire' | 'approval'; data: Json }
   | { type: 'error'; code: string; message: string; action: ErrorAction | null };
 
@@ -177,7 +178,9 @@ export function applyEvent(t: Thread, type: string, data: unknown): Thread {
       return withAgent(t, (a) => addCard(a, type, data));
     case 'notice': {
       const text = str(data.text);
-      return text ? withAgent(t, (a) => ({ ...a, parts: [...a.parts, { type: 'notice', text }], textOpen: false })) : t;
+      if (!text) return t;
+      const part: Part = { type: 'notice', text, ...(data.transient === true && { transient: true as const }) };
+      return withAgent(t, (a) => ({ ...a, parts: [...a.parts, part], textOpen: false }));
     }
     case 'error':
       return withAgent(t, (a) => ({ ...a, parts: [...a.parts, errorPart(data)], textOpen: false }));
@@ -188,6 +191,13 @@ export function applyEvent(t: Thread, type: string, data: unknown): Thread {
     default:
       return t;
   }
+}
+
+/** 턴이 끝났다: 「하는 중」 안내(transient notice)를 지운다. 지울 것이 없으면 받은 그대로 돌려준다. */
+export function dropTransient(t: Thread): Thread {
+  const gone = (p: Part) => p.type === 'notice' && p.transient === true;
+  if (!t.items.some((i) => i.kind === 'agent' && i.parts.some(gone))) return t;
+  return { ...t, items: t.items.map((i) => (i.kind === 'agent' && i.parts.some(gone) ? { ...i, parts: i.parts.filter((p) => !gone(p)) } : i)) };
 }
 
 /** 끝나지 않은 단계를 멈춘 것으로(턴이 끝났는데 결과가 없는 도구). */

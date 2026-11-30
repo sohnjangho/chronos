@@ -10,7 +10,7 @@ import { ApiError } from '../../shared/api';
 import * as chatApi from './chatApi';
 import type { ChatModel, SessionItem, TurnInput } from './chatApi';
 import { currentUi } from './seeing';
-import { applyEvent, emptyThread, fromDetail, isObj, nextKey, stopRunning, submissionFromView, type Item, type Json, type Retry, type ResumeInput, type Thread } from './thread';
+import { applyEvent, dropTransient, emptyThread, fromDetail, isObj, nextKey, stopRunning, submissionFromView, type Item, type Json, type Retry, type ResumeInput, type Thread } from './thread';
 
 export type { ResumeInput };
 
@@ -138,7 +138,7 @@ function runTurn(id: number, body: TurnInput, item: Item): Promise<boolean> {
       .finally(() => {
         if (controllers.get(id) === controller) controllers.delete(id);
         if (gen !== generation) return;
-        patch(id, (t) => ({ ...stopRunning(t), streaming: false, stopping: false }));
+        patch(id, (t) => ({ ...dropTransient(stopRunning(t)), streaming: false, stopping: false }));
         void useChat.getState().loadSessions();
       });
   });

@@ -13,8 +13,8 @@ const POP_W = 280;
 const POP_H = 165; // 날짜 고르개 높이(FHD 에서 잰 163px, 안내 글 두 줄)
 const MILESTONE_NOTE = '시작·종료 마일스톤은 뺄 수 없습니다';
 const LAST_TASK_NOTE = '작업을 모두 뺄 수는 없습니다';
-const PROPOSED_NOTE = '제안 띠에서 끕니다';
-const PROPOSED_PIN_NOTE = '제안으로 넣은 작업은 제안 띠에서 끕니다'; // 서버(agent/review.py)도 켠 제안 작업의 못 박기를 받지 않는다
+const PROPOSED_NOTE = '위 제안 목록에서 끕니다';
+const PROPOSED_PIN_NOTE = '제안으로 넣은 작업은 위 제안 목록에서 끕니다'; // 서버(agent/review.py)도 켠 제안 작업의 못 박기를 받지 않는다
 const FOCUS_MS = 2000; // 「제안」 띠에서 줄을 눌러 간 작업 줄을 칠해 두는 동안
 
 type Chip = { label: string; tone: Tone; title?: string };
