@@ -763,6 +763,14 @@ def test_a_repeated_import_is_marked_refused_with_the_loops_reason(client, admin
     assert (tool["signals"], tool["ok"], tool["error"]) == (["import_refused"], False, why)
 
 
+def test_a_second_picture_in_one_turn_is_marked_refused(client, admin, session):
+    """사진은 한 턴에 한 장 — 루프가 실행하지 않은 둘째 사진(loop.ONE_PICTURE)도 실패가 아니라 거절로 보인다."""
+    why = loop.ONE_PICTURE.format("12")
+    turn = signal_turn(session, [{"tool": "schedule.import", "status": "failed", "output_json": out(error=why)}])
+    tool = next(t for t in get_turn(client, admin, turn)["timeline"] if t["kind"] == "tool")
+    assert (tool["signals"], tool["error"]) == (["import_refused"], why)
+
+
 def test_a_draft_submit_outside_the_save_button_turn_is_marked_refused(client, admin, session):
     """루프가 저장 단추 턴이 아니라서 실행하지 않은 초안 저장 요청은 save_refused — 가져오기 되풀이 거절과 섞이지 않는다.
     도구가 스스로 거절한 것(이미 쓰인 초안 등)은 켜지 않는다."""

@@ -116,7 +116,8 @@ _ERROR_LIMIT = 200
 SEOUL = ZoneInfo("Asia/Seoul")
 # 루프가 같은 가져오기·확인 되풀이를 실행하지 않고 돌려준 글(loop.IMPORT_AGAIN 등)의 앞부분 — 「거절」로 보인다.
 IMPORT_REFUSALS = tuple(
-    t.split("{}")[0] for t in (loop.IMPORT_AGAIN, loop.ASKED_AGAIN, loop.NO_DRAFT_AGAIN, loop.CHECK_AGAIN)
+    t.split("{}")[0] for t in (loop.IMPORT_AGAIN, loop.ASKED_AGAIN, loop.NO_DRAFT_AGAIN, loop.CHECK_AGAIN,
+                               loop.ONE_PICTURE)
 )
 # 루프가 두 질문(꼭 넣을 작업·꼭 지킬 날짜) 문에서 generate.run 을 실행하지 않고 돌려준 글 — 「거절」로 보인다.
 GENERATE_REFUSALS = (must_ask.GENERATE_NEEDS_ASK, must_ask.GENERATE_SAME_TURN)

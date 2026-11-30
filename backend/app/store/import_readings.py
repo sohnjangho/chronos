@@ -10,6 +10,7 @@ payload — table: {layout: Layout.model_dump(), columns: {열 대응 8칸 + sta
 
 from datetime import UTC, datetime, timedelta
 
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.store.tables import ImportReading
@@ -48,7 +49,28 @@ def set_payload(session: Session, row: ImportReading, payload: dict) -> None:
     session.commit()
 
 
-def mark_used(session: Session, row: ImportReading) -> None:
-    """이 읽기로 초안을 만들었다 — 다시 쓰지 않는다. commit 한다."""
-    row.used_at = datetime.now(UTC)
+def latest_reading(session: Session, *, user_id: int | None, chat_session_id: int | None, schedule_id: int | None,
+                   file_id: int, sha256: str, kind: str, now: datetime | None = None) -> ImportReading | None:
+    """이 사용자·대화·일정·파일(지금 내용)의 아직 쓰지 않은 가장 새 읽기(reading_id 를 빼고 온 가져오기). 없으면 None."""
+    rows = session.scalars(select(ImportReading).where(
+        ImportReading.file_id == file_id, ImportReading.sha256 == sha256, ImportReading.kind == kind,
+        ImportReading.used_at.is_(None)).order_by(ImportReading.id.desc()))
+    mine = (user_id, chat_session_id, schedule_id)
+    row = next((r for r in rows if (r.user_id, r.chat_session_id, r.schedule_id) == mine), None)  # None 끼리도 같다
+    if row is None or (now or datetime.now(UTC)) - as_utc(row.created_at) > READING_TTL:
+        return None
+    return row
+
+
+def claim(session: Session, row: ImportReading) -> bool:
+    """이 읽기를 쓴다고 잡는다(한 번만): 아직 안 쓴 줄일 때만 used_at 을 찍는 한 문장. 이미 쓰였으면 False. commit 한다."""
+    done = session.execute(update(ImportReading).where(ImportReading.id == row.id, ImportReading.used_at.is_(None))
+                           .values(used_at=datetime.now(UTC)))
+    session.commit()
+    return done.rowcount == 1
+
+
+def release(session: Session, row: ImportReading) -> None:
+    """잡았던 읽기를 풀어 준다(초안을 만들지 못했다). commit 한다."""
+    session.execute(update(ImportReading).where(ImportReading.id == row.id).values(used_at=None))
     session.commit()

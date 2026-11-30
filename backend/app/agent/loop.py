@@ -638,6 +638,9 @@ class _Turn:
             return NO_DRAFT_AGAIN.format(fid)
         if call.arguments.get("confirmed") is not True and ("checked", fid, call.arguments.get("sheet")) in self.import_seen:
             return CHECK_AGAIN.format(fid)
+        # 단추 턴: 가져오라고 불렀는데 도구가 (읽기를 쓸 수 없어) 다시 확인해 새 카드를 띄웠다 — 이 턴에는 그 카드로 가져오지 않는다
+        if self._button_import(call.name, call.arguments) and any(seen[:2] == ("checked", fid) for seen in self.import_seen):
+            return CHECK_AGAIN.format(fid)
         return None
 
     def _gate(self, call: _Call) -> tuple[str, str] | None:

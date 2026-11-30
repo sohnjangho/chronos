@@ -9,8 +9,10 @@ from app.harness.checks import CheckReport
 from app.store import drafts
 from app.store.import_readings import (
     READING_TTL,
+    claim,
     find_reading,
-    mark_used,
+    latest_reading,
+    release,
     save_reading,
     set_payload,
 )
@@ -47,9 +49,30 @@ def test_reading_of_a_replaced_file_is_stale(session):
 
 def test_reading_is_used_once(session):
     rid = _saved(session)
-    mark_used(session, find_reading(session, rid, **MINE))
+    row = find_reading(session, rid, **MINE)
+    assert claim(session, row) is True
     assert find_reading(session, rid, **MINE) is None
     assert session.get(ImportReading, rid).used_at is not None  # 줄은 남는다
+
+
+def test_only_the_first_claim_wins(session):
+    """「한 번」은 한 문장(UPDATE … WHERE used_at IS NULL)으로 잡는다 — 이미 잡힌 읽기는 False, 풀어 주면 다시 잡힌다."""
+    rid = _saved(session)
+    row = session.get(ImportReading, rid)
+    assert (claim(session, row), claim(session, row)) == (True, False)
+    release(session, row)
+    assert find_reading(session, rid, **MINE) is not None and claim(session, row) is True
+
+
+def test_latest_unused_reading_of_this_owner_and_file(session):
+    old, new = _saved(session), _saved(session)
+    _saved(session, chat_session_id=11)  # 다른 대화의 더 새 읽기
+    assert latest_reading(session, **MINE, kind="table").id == new
+    claim(session, session.get(ImportReading, new))
+    assert latest_reading(session, **MINE, kind="table").id == old
+    assert latest_reading(session, **MINE, kind="picture") is None
+    assert latest_reading(session, **{**MINE, "sha256": "b" * 64}, kind="table") is None
+    assert latest_reading(session, **MINE, kind="table", now=datetime.now(UTC) + READING_TTL + timedelta(minutes=1)) is None
 
 
 def test_reading_expires(session):

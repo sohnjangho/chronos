@@ -1106,6 +1106,34 @@ async def test_button_turn_fills_the_reading_id_from_the_card(run, session, monk
     assert session.get(ImportReading, rid).used_at is not None
 
 
+async def test_button_of_an_already_used_reading_shows_a_new_check_card(run, session, monkeypatch):
+    """이미 가져온(쓰인) 읽기의 카드 단추를 또 누르면 막다른 길이 아니다: 도구가 가져오지 않고 다시 읽어 새 확인 카드를 띄운다.
+    같은 턴에 모델이 또 불러도 그 새 카드로 가져오지 않는다(사용자가 확인한 뒤에) — 초안은 처음 것 하나, 실패한 호출의
+    모델용 글(「confirmed=false 로…」)은 어디에도 없다."""
+    judged = (chat_body(json.dumps({"is_schedule": True, "reason": "공정표"})),
+              chat_body(json.dumps({**IMPORT_COLUMNS, "blanks": "estimate", "questions": [], "reason": "빈 칸 없음"})))
+    gen = FakeLiner()
+    gen.push(*judged, *judged)
+    _gen_client(monkeypatch, gen)
+    fid = _put_csv(session, IMPORT_CSV)
+    await run(ScriptedLlm([calls("schedule.import", {"file_id": fid}), reply("공정표입니다.")]), "첨부한 공정표를 확인해 줘.")
+    await run(ScriptedLlm([calls("schedule.import", {"file_id": fid}), reply("초안을 만들었습니다.")]), _button_text(fid))
+    used = session.scalars(select(ImportReading)).one().id
+    llm = ScriptedLlm([calls("schedule.import", {"file_id": fid}),
+                       calls("schedule.import", {"file_id": fid}, call_id="call_2"),
+                       reply("앞서 확인한 내용을 쓸 수 없어 다시 읽었습니다. 카드를 확인해 주세요.")])
+    ev = await run(llm, _button_text(fid))
+    assert _tool_ends(ev) == [("schedule.import", True), ("schedule.import", False)]
+    [card] = [e.data for e in ev if e.type == "card" and e.data["kind"] == "schedule_file"]
+    assert card["reading_id"] != used and card["notes"][0].startswith("앞서 확인한 읽기를 쓸 수 없어 다시 읽었습니다")
+    assert [e.data["kind"] for e in ev if e.type == "card"].count("generation_result") == 0
+    assert len(session.scalars(select(ScheduleDraft)).all()) == 1 and len(gen.requests) == 4
+    refused = next(e.data["error"] for e in ev if e.type == "tool_end" and not e.data["ok"])
+    assert refused == loop.CHECK_AGAIN.format(fid)
+    assert [e.data for e in ev if e.type == "workflow"][-1]["status"] == "done"
+    assert not any("confirmed=false" in json.dumps(e.data, ensure_ascii=False) for e in ev)
+
+
 async def test_second_picture_in_one_turn_is_refused(run, session, monkeypatch):
     """사진은 한 번에 한 장: 한 턴에 그림 한 장의 확인이 끝났으면 다른 그림의 schedule.import 는 실행하지 않는다."""
     gen = FakeLiner()
