@@ -481,12 +481,22 @@ async def test_answers_mean_the_import_was_confirmed(ctx, events, llm, session):
 
 
 async def test_more_than_400_rows_is_refused_before_any_judgment(ctx, events, llm, session):
-    """M5: 행이 400개를 넘으면 확인 단계에서 LLM 판단 전에 멈춘다."""
-    lines = ["ID,작업,기간,선행", *(f"A{i},공종 {i},3," for i in range(1, 402))]
+    """M5: 줄이 작업 한도 + 40(제목·머리 줄 몫)을 넘으면 확인 단계에서 LLM 판단 전에 멈춘다. 글은 줄 수(작업 수가 아니다)."""
+    lines = ["ID,작업,기간,선행", *(f"A{i},공종 {i},3," for i in range(1, 441))]
     fid = put(session, "\n".join(lines).encode(), "아주_큰_공정표.csv", "table")
     r = await call("schedule.import", {"file_id": fid}, ctx)
-    assert not r.ok and "401개" in r.error and "400개까지" in r.error
+    assert not r.ok and "441줄" in r.error and "400개까지" in r.error
     assert llm.bodies == [] and events == []
+
+
+async def test_401_rows_are_refused_by_the_exact_count_after_judgment(ctx, events, llm, session):
+    """M5: 정확한 400 검사는 convert 가 한다(판단 두 번 뒤, 카드 없음)."""
+    lines = ["ID,작업,기간,선행", *(f"A{i},공종 {i},3," for i in range(1, 402))]
+    fid = put(session, "\n".join(lines).encode(), "큰_공정표.csv", "table")
+    llm.push(reply({"is_schedule": True, "reason": "공정표"}), csv_plan(start_col=None, finish_col=None))
+    r = await call("schedule.import", {"file_id": fid}, ctx)
+    assert not r.ok and "401개" in r.error and "400개까지" in r.error
+    assert [e for e in events if e.type == "card"] == []
 
 
 async def test_import_reuses_the_columns_shown_on_the_card(ctx, llm, session):
