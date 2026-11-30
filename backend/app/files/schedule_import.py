@@ -98,6 +98,7 @@ GROUP_SKIP = "묶음 제목 줄 — WBS 이름으로 씀"  # skipped 의 까닭
 NO_NAME_SKIP = "이름·ID 가 없는 줄"
 NO_GROUPS = "묶음 제목 줄을 가려낼 수 없어 모든 줄을 작업으로 읽었습니다."
 GROUP_NAME = 60  # 묶음 제목 → WBS 이름의 글자 수
+GROUP_LINES = 20  # 알림에 보일 묶음 제목 줄 번호 수
 
 
 class ImportProblem(Exception):
@@ -168,6 +169,7 @@ class Table:
     spans: dict[int, tuple[date | None, date | None]] | None = None
     span_unit: Literal["day", "week", "month"] | None = None
     span_read_by: Literal["file", "llm"] = "file"  # "llm" = 눈금 날짜를 anchor_date 에서 세었다(판독)
+    coloured: frozenset[int] = frozenset()  # 눈금 범위에 색칠된 자료 줄 번호(날짜를 읽었든 못 읽었든)
     needs_anchor: bool = False  # 색은 있는데 눈금이 날짜가 아니고 anchor_date 도 없다(도구가 묻는다)
     skipped: tuple[tuple[str, int], ...] = ()  # (까닭, 줄 수)
     notes: tuple[str, ...] = ()
@@ -503,16 +505,17 @@ def _tick_periods(cells: list[str], t: Timeline, first: int, last: int,
 
 def _spans(grid: Grid, cells: list[str], t: Timeline, lines: list[int], notes: list[str],
            order: Literal["ymd", "mdy", "dmy"]):
-    """(spans, span_read_by, needs_anchor). 줄마다 눈금 범위 안 색칠된 첫 열의 첫날 ~ 끝 열의 끝 날."""
+    """(spans, span_read_by, needs_anchor, 색칠된 줄). 줄마다 눈금 범위 안 색칠된 첫 열의 첫날 ~ 끝 열의 끝 날."""
+    first, last = col_number(t.first_col) or 0, col_number(t.last_col) or 0
+    coloured = frozenset(n for n in lines if any(first <= c <= last for c in grid.fills.get(n, ())))
     if not grid.fills:
         notes.append(NO_COLOURS)
-        return None, "file", False
-    first, last = col_number(t.first_col) or 0, col_number(t.last_col) or 0
+        return None, "file", False, coloured
     periods, by = _tick_periods(cells, t, first, last, order), "file"
     if not any(periods):  # 눈금이 날짜 칸이 아니다: LLM 이 판단한 첫날에서 코드가 센다(판독)
         if t.anchor_date is None:
             notes.append(TICKS_UNREAD)
-            return None, "file", True
+            return None, "file", True, coloured
         periods, by = [(d, _period_end(d, t.unit)) for d in (_counted(t.anchor_date, t.unit, k)
                                                              for k in range(last - first + 1))], "llm"
         notes.append(ANCHOR_NOTE.format(t.anchor_date))
@@ -526,7 +529,7 @@ def _spans(grid: Grid, cells: list[str], t: Timeline, lines: list[int], notes: l
         spans[n] = (a[0], b[1]) if a and b else (None, None)
     if unread:
         notes.append(f"눈금 날짜를 읽지 못한 작업 {unread}개는 날짜 없이 가져옵니다.")
-    return spans, by, False
+    return spans, by, False, coloured
 
 
 def table_from(grid: Grid, layout: Layout) -> Table:
@@ -554,10 +557,11 @@ def table_from(grid: Grid, layout: Layout) -> Table:
     header = keep(_joined([rows.get(n, []) for n in heads]))
     width = max([len(header), *(len(cells) for _, cells in data)])
     notes = list(grid.notes)
-    spans, by, ask = (_spans(grid, rows.get(t.date_row, []), t, [n for n, _ in data], notes, layout.date_order)
-                      if t else (None, "file", False))
+    spans, by, ask, coloured = (_spans(grid, rows.get(t.date_row, []), t, [n for n, _ in data], notes, layout.date_order)
+                                if t else (None, "file", False, frozenset()))
     return Table(grid.file_id, grid.name, grid.sheet, grid.sheets, _header(header, width), data, layout=layout,
                  spans=spans, span_unit=t.unit if t and spans is not None else None, span_read_by=by, needs_anchor=ask,
+                 coloured=coloured,
                  skipped=((f"건너뛸 줄({layout.skip_if_blank_col}열이 빔)", skipped),) if skipped else (),
                  notes=tuple(notes))
 
@@ -911,23 +915,27 @@ def method_of(table: Table) -> str:
 def _groups(table: Table, p: Plan, rows: list[tuple[int, dict[str, str]]], notes: list[str]):
     """묶음 제목 줄을 가린다 → (작업 줄, 줄 번호 → WBS 코드 G{k}, 코드 → 제목). layout.group_rows 이고 WBS 열이 없고
     기간·시작·종료 열 가운데 하나가 대응됐거나 눈금 길일 때만: 이름은 있고 기간·선행·시작·종료 칸이 비고 색칠도 없는 줄이
-    묶음 제목이다. 그러면 작업이 0개가 되는 표는 가리지 않고 notes 에 알린다."""
+    묶음 제목이다(색칠된 줄은 눈금 날짜를 못 읽었어도 작업). 제목으로 본 줄 번호는 notes 에 남긴다(앞 GROUP_LINES 개).
+    그러면 작업이 0개가 되는 표는 가리지 않고 notes 에 알린다."""
     dated = any(table.index(getattr(p, c)) is not None for c in ("duration_col", "start_col", "finish_col"))
     if not table.layout.group_rows or table.index(p.wbs_col) is not None or not (dated or table.spans is not None):
         return rows, {}, {}
-    spans = table.spans or {}
-    tasks, codes, titles, code = [], {}, {}, ROOT
+    tasks, codes, titles, lines, code = [], {}, {}, [], ROOT
     for n, got in rows:
         if got["name_col"] and not any(got[c] for c in ("duration_col", "pred_col", "start_col", "finish_col")) \
-                and spans.get(n, (None, None)) == (None, None):
+                and n not in table.coloured:
             code = f"G{len(titles) + 1}"
             titles[code] = got["name_col"][:GROUP_NAME]
+            lines.append(str(n))
         else:
             tasks.append((n, got))
             codes[n] = code
     if not tasks:
         notes.append(NO_GROUPS)
         return rows, {}, {}
+    if lines:
+        more = f" … 외 {len(lines) - GROUP_LINES}줄" if len(lines) > GROUP_LINES else ""
+        notes.append(f"묶음 제목으로 본 줄: {', '.join(lines[:GROUP_LINES])}{more}")
     return tasks, codes, titles
 
 

@@ -10,6 +10,7 @@ from datetime import UTC, date, datetime
 
 import pytest
 from openpyxl import Workbook
+from openpyxl.styles import PatternFill
 
 from app.core.model import Activity, CalendarSpec, Relation, Schedule
 from app.files.schedule_import import (
@@ -17,6 +18,7 @@ from app.files.schedule_import import (
     ImportProblem,
     Layout,
     Plan,
+    Timeline,
     card,
     convert,
     day,
@@ -246,7 +248,7 @@ def test_group_rows_become_wbs(session, admin_user):
     assert [r.id for r in rows.rows] == ["1-1", "1-2", "1-3", "2-1", "2-2", "2-3"]
     assert [r.wbs for r in rows.rows] == ["G1"] * 3 + ["G2"] * 3
     assert rows.wbs == ({"code": "G1", "name": "1. 토목", "parent": None}, {"code": "G2", "name": "2. 골조", "parent": None})
-    assert ("묶음 제목 줄 — WBS 이름으로 씀", 2) in rows.skipped
+    assert ("묶음 제목 줄 — WBS 이름으로 씀", 2) in rows.skipped and "묶음 제목으로 본 줄: 3, 7" in rows.notes
     made = made_dates("TWO_ROW")
     assert {r.id: (r.start, r.finish) for r in rows.rows} == made  # 날짜는 월/일/연 글로 읽었다
     assert {r.read_by for r in rows.rows} == {"file"} and rows.method == "표에서 읽음 · 머리줄 1~2행"
@@ -260,6 +262,57 @@ def test_group_rows_are_ignored_when_every_row_would_be_a_group(session, admin_u
     every = convert(read("작업,기간\n터파기,\n기초,\n"), Plan(name_col="작업", duration_col="기간"))
     assert [r.name for r in every.rows] == ["터파기", "기초"] and {r.wbs for r in every.rows} == {"0"}
     assert every.notes == ("묶음 제목 줄을 가려낼 수 없어 모든 줄을 작업으로 읽었습니다.",) and every.skipped == ()
+
+
+def coloured_gantt() -> bytes:
+    """날짜 눈금 간트(C~E열, E 는 날짜가 아님) + 묶음 제목 줄. 4행은 날짜를 못 읽는 E 칸만 칠했다."""
+    bar = PatternFill("solid", fgColor="4472C4")
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "공정표"
+    for values in (["번호", "작업명", datetime(2027, 3, 1), datetime(2027, 3, 8), "?"], [None, "1. 토목"],
+                   [1, "터파기"], [2, "되메우기"], [None, "2. 골조"], [3, "기초 타설"]):
+        ws.append(values)
+    for r, cols in {3: [3, 4], 4: [5], 6: [4]}.items():
+        for c in cols:
+            ws.cell(r, c).fill = bar
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def test_coloured_row_with_unread_ticks_stays_a_task(session, admin_user):
+    layout = Layout(group_rows=True, timeline=Timeline(first_col="C", last_col="E", date_row=1, unit="week"))
+    table = table_from(read_grid(session, put_data(session, coloured_gantt(), "간트.xlsx"), None), layout)
+    rows = convert(table, Plan(id_col="번호", name_col="작업명"))
+    assert [(r.line, r.name, r.wbs) for r in rows.rows] == [(3, "터파기", "G1"), (4, "되메우기", "G1"), (6, "기초 타설", "G2")]
+    assert (rows.rows[1].start, rows.rows[1].finish) == (None, None)  # 색은 있는데 눈금 날짜를 못 읽었다 — 날짜 없는 작업
+    assert (rows.rows[0].start, rows.rows[0].finish) == (date(2027, 3, 1), date(2027, 3, 14))
+    assert "눈금 날짜를 읽지 못한 작업 1개는 날짜 없이 가져옵니다." in rows.notes
+    assert [n["name"] for n in rows.wbs] == ["1. 토목", "2. 골조"]  # 색 없는 제목 줄은 지금처럼 WBS
+    assert ("묶음 제목 줄 — WBS 이름으로 씀", 2) in rows.skipped and "묶음 제목으로 본 줄: 2, 5" in rows.notes
+
+
+def test_group_title_lines_are_listed_up_to_twenty(session, admin_user):
+    lines = ["작업,기간"] + [f"묶음 {k},\n작업 {k},3" for k in range(1, 23)]
+    table = table_from(read_grid(session, put_data(session, "\n".join(lines).encode(), "묶음.csv"), None),
+                       Layout(group_rows=True))
+    rows = convert(table, Plan(name_col="작업", duration_col="기간"))
+    shown = ", ".join(str(n) for n in range(2, 42, 2))
+    assert len(rows.rows) == 22 and f"묶음 제목으로 본 줄: {shown} … 외 2줄" in rows.notes
+
+
+def test_impossible_date_is_blanked(session, admin_user):
+    text = "ID,작업,기간,시작\nA,울타리,5,13/25/2027\nB,터파기,3,03/02/2027\n"
+    table = table_from(read_grid(session, put_data(session, text.encode(), "날짜.csv"), None), Layout(date_order="mdy"))
+    rows = convert(table, Plan(id_col="ID", name_col="작업", duration_col="기간", start_col="시작"))
+    assert [r.start for r in rows.rows] == [None, date(2027, 3, 2)]
+    assert rows.notes == ("2행 시작일 '13/25/2027' — 읽지 못해 비웠습니다",)
+
+
+def test_self_predecessor_is_refused_as_a_cycle(session, admin_user):
+    with pytest.raises(ImportProblem, match="고리를 이룹니다: A"):
+        convert(table_of(session, admin_user, "ID,작업,기간,선행\nA,울타리,1,A\nB,터파기,2,\n"), PLAN)
 
 
 def test_rows_without_name_and_id_are_counted(session, admin_user):
