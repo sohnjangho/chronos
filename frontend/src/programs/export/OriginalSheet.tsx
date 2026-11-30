@@ -1,6 +1,7 @@
 // ③ 원본 양식의 표: 서버가 준 원본 시트 격자(상한 안)를 열 글자 · 줄 번호와 함께 그린다. 보이는 줄만 그린다(줄 높이 고정 —
 // 2,000줄 원본도 스크롤이 끊기지 않게). 병합은 합쳐 보이고 격자 밖으로 뻗은 끝은 격자에 맞춰 자른다. 바뀌는 칸은 「이전 → 새 값」,
-// 수식 칸은 원래 값 + 「수식 — 엑셀이 다시 계산」, 덧붙는 줄은 초록, 못 찾은 줄은 빨강 + 안내 글. 칸의 글은 글로만 넣는다.
+// 수식 칸은 원래 값 + 「수식 — 엑셀이 다시 계산」, 덧붙는 줄은 초록, 못 찾은 줄은 빨강 + 안내 글(격자 오른쪽 따로 둔 칸 — 원본 칸을 가리지 않게).
+// 칸의 글은 글로만 넣는다.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { colLetter } from './changes';
 import type { OriginalEdit, OriginalPreview } from './exportApi';
@@ -54,6 +55,9 @@ function widthsOf(p: OriginalPreview, ix: Index): number[] {
   return w.map((x) => Math.min(260, x));
 }
 
+/** 줄 안내 글 칸의 너비(없으면 0 — 칸을 두지 않는다). */
+const noteW = (ix: Index) => Math.max(0, ...[ix.missing.size ? MISSING : '', ix.appended.size ? APPENDED : ''].filter(Boolean).map((t) => textW(t) + 16));
+
 function EditCell({ e, text }: { e: OriginalEdit | undefined; text: string }): ReactNode {
   if (e?.kind === 'change')
     return (
@@ -73,16 +77,13 @@ function EditCell({ e, text }: { e: OriginalEdit | undefined; text: string }): R
   return text;
 }
 
-interface Cell { col: number; span: number; rows: number; text: string; e?: OriginalEdit; note?: string }
+interface Cell { col: number; span: number; rows: number; text: string; e?: OriginalEdit }
 
-/** 한 줄의 칸: 병합(가로는 합침 · 세로는 그려진 줄 안에서 합침 — 위쪽이 그려지지 않았으면 첫 그려진 줄이 맡는다) · 넘쳐 보이는 글 · 줄 안내 글. */
+/** 한 줄의 칸: 병합(가로는 합침 · 세로는 그려진 줄 안에서 합침 — 위쪽이 그려지지 않았으면 첫 그려진 줄이 맡는다) · 넘쳐 보이는 글. */
 function cellsOf(r: Row, i: number, from: number, to: number, ix: Index, width: number): Cell[] {
   const ms = ix.merges.get(r.n) ?? [];
-  const note = ix.missing.has(r.n) ? MISSING : ix.appended.has(r.n) ? APPENDED : undefined;
-  const used = Math.max(0, ...r.cells.map((t, k) => (t ? k + 1 : 0)), ...[...Array(width).keys()].map((k) => (ix.edits.has(`${r.n}:${k + 1}`) ? k + 1 : 0)));
-  const end = note && !ms.length && used < width ? used : width; // 안내 글 자리(뒤 빈칸)
   const out: Cell[] = [];
-  for (let c = 1; c <= end; c++) {
+  for (let c = 1; c <= width; c++) {
     const m = ms.find((x) => x[1] <= c && c <= x[3]);
     if (m) {
       const above = i > from && ix.shown[i - 1].n >= m[0];
@@ -97,11 +98,10 @@ function cellsOf(r: Row, i: number, from: number, to: number, ix: Index, width: 
     const e = ix.edits.get(`${r.n}:${c}`);
     let span = 1;
     const text = r.cells[c - 1] ?? '';
-    while (text && !e && c + span <= end && !r.cells[c + span - 1] && !ix.edits.has(`${r.n}:${c + span}`) && !ms.some((x) => x[1] <= c + span && c + span <= x[3])) span++;
+    while (text && !e && c + span <= width && !r.cells[c + span - 1] && !ix.edits.has(`${r.n}:${c + span}`) && !ms.some((x) => x[1] <= c + span && c + span <= x[3])) span++;
     out.push({ col: c, span, rows: 1, text, e });
     c += span - 1;
   }
-  if (end < width) out.push({ col: end + 1, span: width - end, rows: 1, text: '', note });
   return out;
 }
 
@@ -109,19 +109,21 @@ const KIND_CLASS: Record<OriginalEdit['kind'], string> = { change: 'is-change', 
 
 function SheetRow({ r, i, from, to, ix, width, focus }: { r: Row; i: number; from: number; to: number; ix: Index; width: number; focus: Focus | null }) {
   const current = focus?.row === r.n;
+  const note = ix.missing.has(r.n) ? MISSING : ix.appended.has(r.n) ? APPENDED : null;
   const cls = [ix.appended.has(r.n) ? 'is-append' : '', ix.missing.has(r.n) ? 'is-missing' : '', current ? 'is-current' : ''].filter(Boolean).join(' ');
   return (
     <tr className={cls || undefined}>
       <th scope="row">{r.n}</th>
       {cellsOf(r, i, from, to, ix, width).map((c) => {
-        const k = [c.e ? KIND_CLASS[c.e.kind] : '', current && focus?.col === c.col ? 'is-focus' : '', c.note ? 'xp-og-rownote' : ''].filter(Boolean).join(' ');
-        const title = c.note ?? (c.e?.kind === 'change' ? `${c.e.old} → ${c.e.new}${c.e.note ? ` (${c.e.note})` : ''}` : c.e?.note || c.text || undefined);
+        const k = [c.e ? KIND_CLASS[c.e.kind] : '', current && focus?.col === c.col ? 'is-focus' : ''].filter(Boolean).join(' ');
+        const title = c.e?.kind === 'change' ? `${c.e.old} → ${c.e.new}${c.e.note ? ` (${c.e.note})` : ''}` : c.e?.note || c.text || undefined;
         return (
           <td key={c.col} data-col={c.col} colSpan={c.span > 1 ? c.span : undefined} rowSpan={c.rows > 1 ? c.rows : undefined} className={k || undefined} title={title}>
-            {c.note ?? <EditCell e={c.e} text={c.text} />}
+            <EditCell e={c.e} text={c.text} />
           </td>
         );
       })}
+      {note && <td className="xp-og-rownote">{note}</td>}
     </tr>
   );
 }
@@ -148,6 +150,7 @@ function useBox() {
 export default function OriginalSheet({ p, changedOnly, focus }: { p: OriginalPreview; changedOnly: boolean; focus: Focus | null }) {
   const ix = useMemo(() => indexOf(p, changedOnly), [p, changedOnly]);
   const px = useMemo(() => widthsOf(p, ix), [p, ix]);
+  const nw = noteW(ix);
   const { box, top, setTop, h } = useBox();
   const at = focus ? ix.shown.findIndex((r) => r.n === focus.row) : -1;
   useEffect(() => {
@@ -160,7 +163,8 @@ export default function OriginalSheet({ p, changedOnly, focus }: { p: OriginalPr
   }, [focus?.seq, at, p]); // 짚을 때 · 표가 바뀌어(탭을 돌아옴) 그 줄이 생길 때
   const from = Math.max(0, Math.floor(top / ROW_H) - OVER);
   const to = Math.min(ix.shown.length, Math.ceil((top + h) / ROW_H) + OVER);
-  const total = px.reduce((a, b) => a + b, NUM_W);
+  const total = px.reduce((a, b) => a + b, NUM_W + nw);
+  const cols = p.width + 1 + (nw ? 1 : 0);
   return (
     <div className="xp-og-box" ref={box} onScroll={(e) => setTop(e.currentTarget.scrollTop)}>
       <table className="xp-og-table" aria-label={`원본 시트 ${p.sheet ?? ''}`} style={{ width: total }}>
@@ -169,6 +173,7 @@ export default function OriginalSheet({ p, changedOnly, focus }: { p: OriginalPr
           {px.map((w, i) => (
             <col key={i} style={{ width: w }} />
           ))}
+          {nw > 0 && <col style={{ width: nw }} />}
         </colgroup>
         <thead>
           <tr>
@@ -178,12 +183,13 @@ export default function OriginalSheet({ p, changedOnly, focus }: { p: OriginalPr
                 {colLetter(i + 1)}
               </th>
             ))}
+            {nw > 0 && <th className="xp-og-notehead" aria-hidden="true" />}
           </tr>
         </thead>
         <tbody>
           {from > 0 && (
             <tr aria-hidden="true" className="xp-og-gap">
-              <td colSpan={p.width + 1} style={{ height: from * ROW_H }} />
+              <td colSpan={cols} style={{ height: from * ROW_H }} />
             </tr>
           )}
           {ix.shown.slice(from, to).map((r, k) => (
@@ -191,7 +197,7 @@ export default function OriginalSheet({ p, changedOnly, focus }: { p: OriginalPr
           ))}
           {to < ix.shown.length && (
             <tr aria-hidden="true" className="xp-og-gap">
-              <td colSpan={p.width + 1} style={{ height: (ix.shown.length - to) * ROW_H }} />
+              <td colSpan={cols} style={{ height: (ix.shown.length - to) * ROW_H }} />
             </tr>
           )}
         </tbody>
