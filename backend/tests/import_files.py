@@ -11,7 +11,7 @@ from app.store.files import raw_path
 from app.store.tables import FileRow, User
 
 FIXTURES = Path(__file__).parent / "fixtures" / "import"
-KINDS = {"xlsx": "sheet", "png": "image", "csv": "table"}
+KINDS = {"xlsx": "sheet", "png": "image", "csv": "table", "pdf": "pdf"}
 LAYOUTS = {  # 시험 파일 넷의 정답 양식(표 읽는 법) — 파일 이름에서 .xlsx 를 뗀 이름
     "titled": Layout(header_rows=[4], data_start=5, skip_if_blank_col="B"),
     "two_row_header": Layout(header_rows=[1, 2], data_start=3, group_rows=True, date_order="mdy"),
@@ -30,8 +30,25 @@ PLANS = {  # 시험 파일 넷의 정답 열 대응(LAYOUTS 로 읽은 머리의
 }
 
 
+def _photo_row(i: str, name: str, od: int, start: str, finish: str, preds: str | None) -> dict:
+    return {"id": i, "name": name, "wbs": None, "duration_days": od, "start": start, "finish": finish, "preds": preds,
+            "unreadable": False}
+
+
+PHOTO_ROWS = [  # ⑤ 사진(①을 그린 그림)을 판독한 답의 rows — ①의 작업 8개(빈 선행 칸은 null)
+    _photo_row("1", "가설 울타리 설치", 5, "2027-03-02", "2027-03-06", None),
+    _photo_row("2", "터파기", 8, "2027-03-02", "2027-03-10", None),
+    _photo_row("3", "버림 콘크리트", 2, "2027-03-11", "2027-03-12", "2"),
+    _photo_row("4", "기초 철근 배근", 6, "2027-03-12", "2027-03-18", "2, 3 SS+1"),
+    _photo_row("5", "방수 자재 반입", 3, "2027-03-02", "2027-03-04", None),
+    _photo_row("6", "기초 거푸집·타설", 4, "2027-03-19", "2027-03-23", "1, 4"),
+    _photo_row("7", "지하 외벽 방수", 5, "2027-03-24", "2027-03-29", "6"),
+    _photo_row("8", "되메우기", 4, "2027-03-26", "2027-03-30", "5, 7 SS+2"),
+]
+
+
 def put_data(session, data: bytes, name: str) -> int:
-    """data 를 name 으로 올린 것처럼 넣고 파일 id 를 돌려준다(종류는 확장자로: xlsx sheet · png image · csv table)."""
+    """data 를 name 으로 올린 것처럼 넣고 파일 id 를 돌려준다(종류는 확장자로: xlsx sheet · png image · csv table · pdf pdf)."""
     sha = hashlib.sha256(data).hexdigest()
     path = raw_path(sha)
     path.parent.mkdir(parents=True, exist_ok=True)
