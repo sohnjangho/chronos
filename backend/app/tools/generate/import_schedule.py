@@ -12,6 +12,8 @@
   쓸 읽기가 없으면(넘긴 id 가 낡았거나, 빼고 왔는데 그런 읽기가 없음) 오류로 끝내지 않고 확인 단계로 넘어가 새 카드를 띄운다 —
   카드에 보인 적 없는 행으로는 가져오지 않는다. 가져올 때 양식·열 대응을 정하는 LLM 호출은 없다.
   하나 남긴 예전 길: 읽기가 없는 표에 호출이 columns 를 넘겼으면 첫 줄 머리 + 그 열 대응으로 가져온다(빈 칸은 묻지 않고 추정).
+  대화에서는 확인한 읽기가 없던 예전 카드의 단추 턴에만 columns 가 온다 — 그 밖의 모델 호출에서는 루프가 뺀다(agent.loop).
+  카드를 낸 적 없는 읽기(시작 연·월만 물었다 — shown 이 아니다)는 reading_id 로 와도 쓰지 않고 확인 단계로 간다.
   물을 것이 있으면 기존 질문지 도구(ask.questionnaire)로 묻고 멈춘다. 아니면(또는 답을 받았으면) 생성 루프가 빈 칸만 추정해
   (같은 점검·고침, 가정 출처 「추정」) 초안을 만들고 결과 카드에서 멈춘다 — 승인함에 내지 않는다(저장 요청은 사용자가
   결과 카드·초안 검토에서 한다, agent.gates). 초안·읽기를 저장하므로 mutates.
@@ -20,6 +22,9 @@
   않고 대조만 한다. 알림(notes)은 확인·가져오기 두 단계의 결과와 카드에 모두 싣고 읽기에도 남긴다 — 가져올 때는 실제로 쓴
   분야 달력으로 다시 계산한 것이다.
 - 파일에서 온 글(이름·WBS·자원 값)은 LLM 에 줄 때 자료 블록(data_block)으로 감싼다. LLM 이 쓴 글(reason)은 한 줄로 줄인다.
+- 제안: 초안이 생기면(멈춤 요청이 없을 때) 선후 관계·빠진 작업 제안을 만들어(agent.import_proposals — LLM 은 묶음마다 한 번,
+  간격은 코드가 센다) 초안의 검토 칸에 붙이고 결과(proposals: 수)·카드 알림에 한 줄로 알린다. 제안은 일정에 넣지 않는다 —
+  사용자가 초안 검토에서 고른다. 제안을 만들지 못해도 가져오기는 그대로다.
 """
 
 import asyncio
@@ -30,12 +35,14 @@ from datetime import date
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 
 import app.tools.generate as package
 from app.agent.events import AgentEvent
 from app.agent.generation import GenResult, generate
 from app.agent.generation_steps import PROMPTS, strict_object
+from app.agent.import_proposals import propose
 from app.core.cpm import ScheduleError
 from app.core.model import CalendarSpec, Schedule
 from app.domains.loader import UnknownDomain
@@ -58,8 +65,9 @@ from app.files.schedule_import import (
 from app.files.schedule_import import data_block as _data
 from app.llm.client import LlmClient, LlmFailed, LlmNotReady
 from app.store import import_readings
+from app.store.drafts import get_draft, review_of, set_proposals
 from app.store.schedules import run as run_schedule
-from app.store.tables import FileRow, ImportReading
+from app.store.tables import FileRow, ImportReading, ScheduleDraft
 from app.tools.context import ToolContext, ToolError
 from app.tools.generate.run import RunOut, result_card
 from app.tools.generate.run import _out as run_out
@@ -111,6 +119,11 @@ OFF_DAY_NOTE = ("원본 날짜가 쉬는 날인 작업이 {}개 있습니다(예
                 "원본이 다른 달력(예: 주 6일)을 쓴다면 달력 설정을 확인해 주세요.")
 NOT_COMPARED = "원본 날짜와 견주지 못했습니다"
 SIDE_WORD = {"start": "시작", "finish": "종료"}
+PROPOSED = "선후 관계 제안 {}개 · 빠진 작업 제안 {}개 — 초안 검토에서 고릅니다"
+PROPOSALS_DROPPED = " · 맞지 않아 버린 제안 {}개"
+NO_PROPOSALS = "제안을 만들지 못했습니다 — 가져온 일정은 그대로입니다."
+# 시작을 고정하지 않은 초안(사진·PDF 판독): 제안한 관계의 간격은 원본 날짜로 센 것이다
+FOLLOWS_ORIGINAL = "제안한 선후 관계를 초안 검토에서 받아들이면 날짜가 원본을 따릅니다."
 EXAMPLE_NAME = 30  # 쉬는 날 알림의 예시 작업 이름 글자 수(파일·판독에서 온 글 — 넘으면 「…」)
 JUDGE_MAX_TOKENS = 12000  # 판단 답의 한도. normal 기본(4000)이면 열 대응 답이 잘려 「표를 판단하지 못했습니다」가 잦다
 ESTIMATE_RULES = (
@@ -196,7 +209,7 @@ class ImportIn(BaseModel):
     answers: list[AnswerIn] = Field(default_factory=list, description="질문지에 답한 것 [{question, answer}]")
     assumed: list[AssumedIn] = Field(default_factory=list, description="답하지 않아 가정한 것 [{question, assumption}]")
     columns: ColumnsIn | None = Field(
-        default=None, description="reading_id 가 없을 때만 본다(표 파일): 열 대응. 주면 열 대응을 다시 판단하지 않는다"
+        default=None, description="넣지 않는다 — 열 대응은 확인한 읽기(reading_id)에 있다. 예전 확인 카드의 단추가 쓰는 칸이다"
     )
     reading_id: int | None = Field(
         default=None, description="확인 결과의 reading_id 그대로. 가져올 때 주면 확인 카드가 보인 읽기 그대로 가져온다"
@@ -228,7 +241,10 @@ class ImportOut(BaseModel):
     # drafted: 원본 대조 {compared: 대조한 파일 날짜 수, differ: 날짜가 다른 작업 수, items: 다른 날짜 앞 10개}.
     # 초안이 없거나 파일에 날짜가 하나도 없으면 None
     dates: dict | None = None
-    # 알릴 것(비운 칸·건너뛴 것·원본 대조) — 카드와 같은 글, 앞 NOTES_OUT 줄. 맨 뒤에 둔다: 도구 결과가 길어 잘려도 draft·dates 가 남게
+    # drafted: 초안에 붙인 제안의 수 {relations, activities, discarded(맞지 않아 버린 수)} — 내용은 초안 검토에서 본다.
+    # 제안을 만들지 않았으면(초안 없음·멈춤) None
+    proposals: dict | None = None
+    # 알릴 것(비운 칸·건너뛴 것·원본 대조·제안) — 카드와 같은 글, 앞 NOTES_OUT 줄. 맨 뒤에 둔다: 도구 결과가 길어 잘려도 draft·dates 가 남게
     notes: list[str] = Field(default_factory=list)
 
 
@@ -659,12 +675,22 @@ def _release(ctx: ToolContext, stored: ImportReading | None) -> None:
         logger.warning("읽기를 풀지 못했습니다: reading=%s (%s)", stored.id, type(exc).__name__)
 
 
+def _last_draft(ctx: ToolContext) -> int | None:
+    """지금 가장 새 초안의 id(없으면 0). 읽지 못하면 None."""
+    try:
+        return ctx.session.scalar(select(func.max(ScheduleDraft.id))) or 0
+    except SQLAlchemyError:
+        return None
+
+
 async def _generated(ctx: ToolContext, llm: LlmClient, args: ImportIn, rows: ImportedRows, said: list[dict],
                      stored: ImportReading | None) -> GenResult:
     """settle 한 행으로 초안을 만든다. 읽기(stored)는 만들기 전에 한 번만 잡고(그 사이 쓰였으면 _Unusable), 초안이 하나도
-    안 나왔거나 만드는 중에 예외가 나면 풀어 준다 — 초안이 나온 뒤에는 무슨 일이 있어도 쓰인 것이다."""
+    안 나왔거나 초안 줄이 생기기 전에 예외가 나면 풀어 준다 — 초안이 나온 뒤에는 무슨 일이 있어도 쓰인 것이다. 초안 줄이 생긴
+    뒤에 난 예외로는 풀지 않는다(같은 읽기로 초안이 하나 더 생기지 않게) — 생겼는지 알 수 없을 때도 풀지 않는다."""
     if stored is not None and not import_readings.claim(ctx.session, stored):
         raise _Unusable
+    before = _last_draft(ctx)
     facts = _facts(rows, args)
     assumed = [{"label": a.question, "value": a.assumption, "source": "가정"} for a in args.assumed]
     try:
@@ -672,7 +698,9 @@ async def _generated(ctx: ToolContext, llm: LlmClient, args: ImportIn, rows: Imp
                                 assumptions=[*assumed, *rows.source_notes(), *said], fixed=rows,
                                 max_rounds=2)  # 파일 값이 많아 고칠 것이 적다
     except BaseException as exc:
-        _release(ctx, stored)
+        after = _last_draft(ctx)
+        if before is not None and after == before:  # 초안 줄이 생기지 않았다
+            _release(ctx, stored)
         if isinstance(exc, UnknownDomain):
             raise ToolError(f"올바르지 않은 분야입니다: {args.domain}") from None
         raise
@@ -681,11 +709,27 @@ async def _generated(ctx: ToolContext, llm: LlmClient, args: ImportIn, rows: Imp
     return result
 
 
+async def _proposed(ctx: ToolContext, llm: LlmClient, draft_id: int) -> tuple[dict, list[str]]:
+    """가져온 초안의 제안을 만들어 초안에 붙인다 → (ImportOut.proposals, 결과 카드 알림). 제안은 일정에 넣지 않는다.
+    LLM 이 실패해 제안이 하나도 없으면 그렇게 알린다(가져오기는 그대로)."""
+    draft = get_draft(ctx.session, draft_id)
+    got = await propose(ctx, llm, draft)
+    set_proposals(ctx.session, draft, got.model_dump(exclude={"failed"}))
+    a, b, d = len(got.relations), len(got.activities), got.discarded
+    counts = {"relations": a, "activities": b, "discarded": d}
+    if got.failed and not (a or b):
+        return counts, [NO_PROPOSALS]
+    lines = [PROPOSED.format(a, b) + (PROPOSALS_DROPPED.format(d) if d else "")]
+    if a and (review_of(draft)["import"] or {}).get("unpinned"):
+        lines.append(FOLLOWS_ORIGINAL)
+    return counts, lines
+
+
 async def _import(ctx: ToolContext, llm: LlmClient, row: FileRow, args: ImportIn,
                   stored: ImportReading | None) -> ImportOut:
     """가져오기(양식·열 대응을 정하는 LLM 호출 없음). stored(확인한 읽기)가 없으면 호출이 columns 를 넘긴 예전 표 길이다.
     읽기가 깨졌거나 그 사이 쓰였으면 _Unusable. 결과 카드는 초안이 있으면 검토 단추를 띄운다(reviewable — generate.run 과
-    같다). 알림은 원본 대조 줄 뒤에 읽기·settle 알림을 잇는다."""
+    같다). 알림은 원본 대조 줄 · 제안 줄 뒤에 읽기·settle 알림을 잇는다."""
     calendar = _calendar(args.domain)
     got = await _table_source(ctx, args, stored) if PATHS[row.kind] == "table" else _read_source(row, stored)
     rows = imports.settle(got.read, calendar)  # 실제로 쓰는 분야 달력으로 원본 날짜를 맞춘 뒤의 빈 칸으로 묻고 추정한다
@@ -700,13 +744,15 @@ async def _import(ctx: ToolContext, llm: LlmClient, row: FileRow, args: ImportIn
     draft = run_out(result)
     made = result.draft_id is not None and result.schedule is not None
     dates, lines = _compared(rows, result.schedule, result.conditions) if made else (None, [])
-    told = lines + notes
+    proposals, proposed = await _proposed(ctx, llm, result.draft_id) if made and not ctx.stop_requested() else (None, [])
+    told = lines + proposed + notes
     ctx.emit(result_card(draft, reviewable=draft.draft_id is not None, notes=_shown(told)))
     if draft.draft_id is None and not ctx.stop_requested():  # 초안이 하나도 없다 — generate.run 처럼 실패한 단계로(A2)
         raise ToolError(draft.reason or "일정 초안을 만들지 못했습니다.")
     if stored is not None and made:  # 실제로 쓴 달력의 알림을 읽기에 남긴다
         import_readings.set_payload(ctx.session, stored, {**stored.payload_json, "notes": told, "domain": args.domain})
-    return _out("drafted", got.src, True, plan.reason, card, notes=told, reading_id=rid, draft=draft, dates=dates)
+    return _out("drafted", got.src, True, plan.reason, card, notes=told, reading_id=rid, draft=draft, dates=dates,
+                proposals=proposals)
 
 
 async def _check(ctx: ToolContext, llm: LlmClient, row: FileRow, args: ImportIn, first: tuple[str, ...] = ()) -> ImportOut:
@@ -726,6 +772,8 @@ async def _run(ctx: ToolContext, llm: LlmClient, row: FileRow, args: ImportIn, c
             return await _check_answered(ctx, row, args)
         return await _check(ctx, llm, row, args)
     stored = _found(ctx, row, args)
+    if stored is not None and (stored.payload_json or {}).get("shown") is not True:  # 카드를 낸 적 없는 읽기(질문만 띄웠다)
+        raise _Unusable
     legacy = args.reading_id is None and args.columns is not None and PATHS[row.kind] == "table"
     if stored is None and not legacy:
         raise _Unusable
@@ -742,7 +790,8 @@ async def _run(ctx: ToolContext, llm: LlmClient, row: FileRow, args: ImportIn, c
     "물을 빈 칸이 있으면 질문지를 열고 멈춘다(step asked) — 제출되면 reading_id·answers·assumed 를 넣어 다시 부른다. 아니면 "
     "빈 칸만 추정해 초안을 만들고 멈춘다(step drafted, draft) — 사용자가 [초안 검토]나 [이대로 저장 요청]으로 저장을 요청한다"
     "(이 도구는 승인함에 내지 않고, 저장했다고 말하지 않는다). 파일 값은 그대로 두고, 추정한 칸은 가정(source 추정)에, "
-    "판독한 값은 가정(source 판독)에 남는다. 날짜는 코드가 계산하고 원본 날짜와의 대조는 dates·notes 에 있다.",
+    "판독한 값은 가정(source 판독)에 남는다. 날짜는 코드가 계산하고 원본 날짜와의 대조는 dates·notes 에 있다. 가져온 뒤 선후 "
+    "관계·빠진 작업 제안을 초안에 붙인다(proposals 는 그 수) — 제안은 아직 일정에 들어가지 않았고 사용자가 초안 검토에서 고른다.",
     mutates=True,
 )
 async def import_schedule(args: ImportIn, ctx: ToolContext) -> ImportOut:

@@ -7,6 +7,7 @@
 import dataclasses
 import hashlib
 import re
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -25,11 +26,20 @@ from app.store.schedules import from_json
 from app.store.tables import Approval, FileRow, ImportReading, ScheduleDraft, User
 from app.tools.generate import import_schedule as import_tool
 from app.tools.registry import call, list_tools
-from tests.gen_doubles import reply, user_text
+from tests.gen_doubles import reply, system_text, user_text
 from tests.helpers import auth
-from tests.import_files import LAYOUTS, PHOTO_ROWS, PLANS, put_data, put_fixture
+from tests.import_files import (
+    LAYOUTS,
+    PHOTO_ROWS,
+    PLANS,
+    _photo_row,
+    no_proposals,
+    proposals,
+    put_data,
+    put_fixture,
+)
 from tests.llm_doubles import add_connection
-from tests.loop_doubles import ScriptedLlm
+from tests.loop_doubles import FAIL, ScriptedLlm
 
 FILES = Path(__file__).parents[1] / "fixtures" / "files"
 RECHECKED = "앞서 확인한 읽기를 쓸 수 없어 다시 읽었습니다. 아래 내용을 확인해 주세요."
@@ -169,14 +179,17 @@ async def test_import_uses_the_stored_reading_without_judging_again(ctx, events,
     fid, out = await checked(ctx, llm, session, "titled")
     assert len(llm.bodies) == 2 and out["reading_id"] is not None
     assert cards(events, "schedule_file")[0]["reading_id"] == out["reading_id"]
+    llm.push(no_proposals())
     r = await call("schedule.import", importing(fid, reading_id=out["reading_id"]), ctx)
     assert r.ok, r.error
-    assert len(llm.bodies) == 2  # 가져올 때 양식·열 대응을 다시 판단하지 않는다
+    assert len(llm.bodies) == 3  # 가져올 때 양식·열 대응을 다시 판단하지 않는다 — 더한 호출은 제안 한 번뿐
+    assert "import_propose" not in "".join(system_text(llm, n) for n in (0, 1)) and "선후 관계" in system_text(llm, 2)
     draft = get_draft(session, r.output["draft"]["draft_id"])
     assert [a["id"] for a in draft.schedule_json["activities"]] == [str(i) for i in range(1, 9)]
     assert (r.output["reading_id"], r.output["read_by"]) == (out["reading_id"], "file")
     assert review_of(draft)["import"] == {"read_by": "file", "method": "표에서 읽음 · 머리줄 4행",
-                                          "held": ["1", "2", "5"], "promised": False, "cells": {}}
+                                          "held": ["1", "2", "5"], "promised": False, "cells": {},
+                                          "unpinned": {}}
 
 
 async def test_import_ignores_the_columns_argument_when_it_has_a_reading(ctx, llm, session):
@@ -193,9 +206,10 @@ async def test_table_fixtures_import_with_the_original_dates(name, ctx, llm, ses
     fid, out = await checked(ctx, llm, session, name)
     if name == "gantt_bars":
         llm.push(estimate(est("5", 3)))  # 막대가 없는 작업 하나만 추정한다
+    llm.push(no_proposals())
     r = await call("schedule.import", importing(fid, reading_id=out["reading_id"]), ctx)
     assert r.ok, r.error
-    assert len(llm.bodies) == (3 if name == "gantt_bars" else 2)
+    assert len(llm.bodies) == (4 if name == "gantt_bars" else 3)  # 확인 2 (+ 추정 1) + 제안 1
     assert r.output["dates"]["differ"] == 0 and r.output["dates"]["compared"] > 0
 
 
@@ -224,11 +238,11 @@ async def test_stored_questions_are_asked_without_another_judgment(ctx, events, 
     assert (r.output["step"], r.output["reading_id"], len(llm.bodies)) == ("asked", rid, 2)
     assert "reading_id" in r.output["next"] and "answers" in r.output["next"]
     assert [q["id"] for q in cards(events, "mini_questions")[-1]["questions"]] == ["dur"]
-    llm.push(estimate(est("B", 4), est("D", 2)))
+    llm.push(estimate(est("B", 4), est("D", 2)), no_proposals())
     r = await call("schedule.import", importing(fid, reading_id=rid, answers=[{"question": "터파기 기간은?", "answer": "4일"}]),
                    ctx)
     assert r.ok, r.error
-    assert (r.output["step"], len(llm.bodies)) == ("drafted", 3)  # 더한 호출은 추정 한 번
+    assert (r.output["step"], len(llm.bodies)) == ("drafted", 4)  # 더한 호출은 추정 한 번 + 제안 한 번
 
 
 # ---- 읽기는 만든 사용자·대화·파일의 것 · 한 번 — 쓸 수 없으면 오류 대신 다시 확인 ----
@@ -326,9 +340,10 @@ async def test_reading_is_released_when_no_draft_was_made(ctx, llm, session, mon
     assert not failed.ok and seen == [True]
     session.expire_all()
     assert session.get(ImportReading, rid).used_at is None
-    llm.push(estimate(est("B", 4), est("D", 2)))
+    llm.push(estimate(est("B", 4), est("D", 2)), no_proposals())
     again = await call("schedule.import", importing(fid, reading_id=rid), ctx)
-    assert again.ok and again.output["step"] == "drafted" and len(llm.bodies) == 5  # 다시 판단하지 않는다
+    assert again.ok and again.output["step"] == "drafted"
+    assert len(llm.bodies) == 6  # 다시 판단하지 않는다(확인 2 + 추정 2 + 추정 1 + 제안 1 — 초안이 없던 첫 번에는 제안도 없다)
 
 
 async def test_reading_is_released_when_generation_blows_up(ctx, llm, session, monkeypatch):
@@ -392,9 +407,10 @@ async def test_broken_stored_reading_is_rechecked(ctx, llm, session):
 async def test_import_without_the_id_uses_the_latest_reading_of_this_chat(ctx, llm, session):
     """카드를 본 뒤 모델이 reading_id 를 빼고 confirmed=true 로 불러도 카드의 행 그대로 가져온다 — LLM 호출이 늘지 않는다."""
     fid, out = await checked(ctx, llm, session, "titled")
+    llm.push(no_proposals())
     r = await call("schedule.import", importing(fid), ctx)
     assert r.ok, r.error
-    assert (r.output["step"], r.output["reading_id"], len(llm.bodies)) == ("drafted", out["reading_id"], 2)
+    assert (r.output["step"], r.output["reading_id"], len(llm.bodies)) == ("drafted", out["reading_id"], 3)  # + 제안 1
     draft = get_draft(session, r.output["draft"]["draft_id"])
     assert [a["name"] for a in draft.schedule_json["activities"]][:2] == ["가설 울타리 설치", "터파기"]  # 제목 줄 있는 표
     assert r.output["dates"]["differ"] == 0
@@ -404,11 +420,11 @@ async def test_answers_without_the_id_use_the_latest_reading(ctx, llm, session):
     fid = put_data(session, PRED_CSV.encode(), "기초_공정.csv")
     llm.push(detect(), mapped(blanks="ask", questions=[QUESTION]))
     rid = (await call("schedule.import", {"file_id": fid}, ctx)).output["reading_id"]
-    llm.push(estimate(est("B", 4), est("D", 2)))
+    llm.push(estimate(est("B", 4), est("D", 2)), no_proposals())
     r = await call("schedule.import", {"file_id": fid, "domain": "construction", "level": "L2",
                                        "answers": [{"question": "터파기 기간은?", "answer": "4일"}]}, ctx)
     assert r.ok, r.error
-    assert (r.output["step"], r.output["reading_id"], len(llm.bodies)) == ("drafted", rid, 3)
+    assert (r.output["step"], r.output["reading_id"], len(llm.bodies)) == ("drafted", rid, 4)  # 추정 1 + 제안 1
 
 
 @pytest.mark.parametrize("name", ["titled.xlsx", "기초_공정.csv"])
@@ -453,13 +469,14 @@ async def test_no_llm_call_maps_columns_at_import(ctx, llm, session, monkeypatch
     monkeypatch.setattr(import_tool, "_judge", spy)
     fid, rid = await checked_csv(ctx, llm, session)
     assert judged == ["import_detect", "import_map"]
-    llm.push(estimate(est("B", 4), est("D", 2)))
+    llm.push(estimate(est("B", 4), est("D", 2)), no_proposals())
     assert (await call("schedule.import", importing(fid, reading_id=rid), ctx)).ok
     other = put_data(session, PRED_CSV.replace("착공", "착공식").encode(), "기초_공정_2.csv")
     columns = {**dict.fromkeys(COLS), **CSV_COLS, "start_constraint": False, "finish_constraint": False}
-    llm.push(estimate(est("B", 4), est("D", 2)))
+    llm.push(estimate(est("B", 4), est("D", 2)), no_proposals())
     r = await call("schedule.import", importing(other, columns=columns), ctx)  # 빈 칸이 있어도 물을지 판단을 받지 않는다
-    assert r.ok and r.output["step"] == "drafted" and judged == ["import_detect", "import_map"] and len(llm.bodies) == 4
+    assert r.ok and r.output["step"] == "drafted" and judged == ["import_detect", "import_map"]
+    assert len(llm.bodies) == 6  # 확인 2 + (추정 1 + 제안 1) × 2
 
 
 async def test_picture_import_without_a_reading_goes_to_the_check(ctx, events, llm, session):
@@ -475,7 +492,8 @@ async def test_import_with_columns_keeps_the_old_first_row_path(ctx, llm, sessio
                    "기초_공정_완성.csv")
     columns = {**dict.fromkeys(COLS), **CSV_COLS, "start_constraint": False, "finish_constraint": False}
     r = await call("schedule.import", importing(fid, columns=columns), ctx)
-    assert r.ok and r.output["step"] == "drafted" and r.output["reading_id"] is None and llm.bodies == []
+    assert r.ok and r.output["step"] == "drafted" and r.output["reading_id"] is None
+    assert len(llm.bodies) == 1 and "선후 관계" in system_text(llm, 0)  # 가져온 뒤 제안 한 번뿐 — 판단·추정 LLM 은 없다
 
 
 # ---- 알림에 넣는 칸 글 ----
@@ -515,8 +533,10 @@ async def test_picture_card_previews_and_import_reuses_the_reading(ctx, events, 
     assert (checked_out["step"], checked_out["read_by"], checked_out["rows"]) == ("checked", "llm", 8)
     asked = len(llm.bodies)
     assert asked == 1 and any(p.get("type") == "image_url" for p in llm.bodies[0]["messages"][-1]["content"])
+    llm.push(no_proposals())
     out = (await call("schedule.import", importing(fid, reading_id=card["reading_id"]), ctx)).output
-    assert len(llm.bodies) == asked  # LLM 호출이 늘지 않는다(그림을 다시 읽지 않는다)
+    assert len(llm.bodies) == asked + 1  # 그림을 다시 읽지 않는다 — 더한 호출은 제안 한 번(글만 보낸다)
+    assert isinstance(llm.bodies[-1]["messages"][-1]["content"], str)
     draft = get_draft(session, out["draft"]["draft_id"])
     review = review_of(draft)
     assert review["import"]["read_by"] == "llm" and review["import"]["cells"]["1"]["start"] == "2027-03-02"
@@ -559,9 +579,10 @@ async def test_pdf_text_is_read_and_imported(ctx, events, llm, session):
     assert r.ok, r.error
     card = cards(events, "schedule_file")[0]
     assert (card["method"], card["read_by"], card["rows"]) == ("PDF 글에서 판독", "llm", 8)
+    llm.push(no_proposals())
     out = (await call("schedule.import", importing(fid, reading_id=card["reading_id"]), ctx)).output
     note = next(a["value"] for a in out["draft"]["assumptions"] if a["source"] == "판독")
-    assert "PDF에서 읽은 값" in note and len(llm.bodies) == 1
+    assert "PDF에서 읽은 값" in note and len(llm.bodies) == 2  # 판독 1 + 제안 1
 
 
 async def test_long_pdf_card_says_how_many_pages_were_read(ctx, events, llm, session, monkeypatch):
@@ -640,10 +661,10 @@ async def test_the_answer_dates_the_rows_without_another_llm_call(ctx, events, l
     card = events[-1].data
     assert card["kind"] == "schedule_file" and ANCHOR_NOTE.format("2027-03-01") in card["notes"]
     assert (card["reading_id"], card["read_by"], card["rows"]) == (rid, "llm", 6)
-    llm.push(estimate(est("5", 3)))
+    llm.push(estimate(est("5", 3)), no_proposals())
     done = await call("schedule.import", importing(fid, reading_id=rid), ctx)
     assert done.ok, done.error
-    assert done.output["dates"]["differ"] == 0 and len(llm.bodies) == 3
+    assert done.output["dates"]["differ"] == 0 and len(llm.bodies) == 4  # 확인 2 + 추정 1 + 제안 1
     assert review_of(get_draft(session, done.output["draft"]["draft_id"]))["import"]["read_by"] == "llm"
 
 
@@ -709,9 +730,10 @@ async def test_notes_follow_the_calendar_the_import_really_used(ctx, events, llm
     llm.push(detect(), mapped())
     out = (await call("schedule.import", {"file_id": fid}, ctx)).output
     assert out["domain"] == "general" and WEEKEND_NOTE in out["notes"]
+    llm.push(no_proposals())
     done = await call("schedule.import", importing(fid, reading_id=out["reading_id"], domain="construction"), ctx)
     assert done.ok, done.error
-    assert len(llm.bodies) == 2  # 토요일이 근무일 — 기간을 날짜에서 세어 추정이 없다
+    assert len(llm.bodies) == 3  # 토요일이 근무일 — 기간을 날짜에서 세어 추정이 없다(더한 호출은 제안 한 번)
     assert WEEKEND_NOTE not in done.output["notes"] and WEEKEND_NOTE not in cards(events, "generation_result")[0]["notes"]
     session.expire_all()
     kept = session.get(ImportReading, out["reading_id"]).payload_json
@@ -816,3 +838,185 @@ async def test_review_of_an_imported_draft_keeps_the_file_constraints(client, ad
     body = client.get(f"/api/drafts/{r.output['draft']['draft_id']}/review", headers=auth(admin_token)).json()
     row = {x["id"]: x for x in body["rows"]}["2-1"]  # 선행이 없어 파일 시작일에 고정한 작업
     assert (row["start"], row["base_start"], row["finish"]) == ("2027-03-17", "2027-03-17", "2027-03-22")
+
+
+# ---- 제안(Task 8): 가져온 뒤 LLM 이 선후 관계·빠진 작업을 제안하고, 코드가 간격을 세어 초안에 붙인다 ----
+
+PROPOSAL_NOTE = "선후 관계 제안 {}개 · 빠진 작업 제안 {}개 — 초안 검토에서 고릅니다"
+DATED_CSV = (
+    "ID,작업,기간,선행,시작,종료\n"
+    "A,가설 울타리,5,,2027-03-02,\n"
+    "B,터파기,4,,2027-03-09,\n"
+)
+MISSING = {"name": "기초 양생", "wbs": "", "od": 3, "after": "6", "before": "7", "reason": "타설 뒤 양생이 보통 있습니다"}
+
+
+def link(pred: str, succ: str, type: str = "FS") -> dict:
+    return {"pred": pred, "succ": succ, "type": type, "reason": "앞 공정 뒤에 이어집니다"}
+
+
+def computed(schedule, conditions) -> dict:
+    from app.store.schedules import run
+    return {i: (r.es, r.ef) for i, r in run(schedule, conditions).rows.items()}
+
+
+async def test_import_stores_proposals_on_the_draft(ctx, events, llm, session):
+    fid, out = await checked(ctx, llm, session, "titled")
+    llm.push(proposals([link("1", "5", "SS")], [MISSING]))
+    r = await call("schedule.import", importing(fid, reading_id=out["reading_id"]), ctx)
+    assert r.ok, r.error
+    assert len(llm.bodies) == 3  # 확인 2번 + 가져온 뒤 제안 1번
+    did, out = r.output["draft"]["draft_id"], r.output
+    stored = review_of(get_draft(session, did))["proposals"]
+    assert stored["relations"] == [{"id": "r1", "pred": "1", "succ": "5", "type": "SS", "lag": 0,
+                                    "reason": "앞 공정 뒤에 이어집니다", "release": True}]
+    assert [(a["id"], a["name"], a["od"], a["after"], a["before"]) for a in stored["activities"]] == [
+        ("P1", "기초 양생", 3, "6", "7")]
+    assert set(stored) == {"relations", "activities", "discarded"}
+    assert out["proposals"] == {"relations": 1, "activities": 1, "discarded": 0}
+    assert PROPOSAL_NOTE.format(1, 1) in events[-1].data["notes"] and PROPOSAL_NOTE.format(1, 1) in out["notes"]
+    assert list(out)[-1] == "notes"  # 길어 잘려도 draft·dates·proposals 가 남게 notes 가 맨 뒤다
+    # 제안은 붙어 있을 뿐이다 — 초안의 일정에는 들어가지 않았다
+    assert not any(x["succ"] == "5" for x in get_draft(session, did).schedule_json["relations"])
+
+
+async def test_discarded_proposals_are_counted_in_the_note(ctx, events, llm, session):
+    fid, out = await checked(ctx, llm, session, "titled")
+    llm.push(proposals([link("1", "5", "SS"), link("없는 작업", "2"), link("1", "3")]))
+    r = await call("schedule.import", importing(fid, reading_id=out["reading_id"]), ctx)
+    assert r.ok, r.error
+    assert r.output["proposals"] == {"relations": 1, "activities": 0, "discarded": 2}
+    assert PROPOSAL_NOTE.format(1, 0) + " · 맞지 않아 버린 제안 2개" in events[-1].data["notes"]
+
+
+async def test_import_succeeds_when_the_proposal_call_fails(ctx, events, llm, session):
+    fid, out = await checked(ctx, llm, session, "titled")
+    llm.push(FAIL("timeout"))
+    r = await call("schedule.import", importing(fid, reading_id=out["reading_id"]), ctx)
+    assert r.ok, r.error
+    assert r.output["step"] == "drafted" and r.output["proposals"] == {"relations": 0, "activities": 0, "discarded": 0}
+    assert "제안을 만들지 못했습니다 — 가져온 일정은 그대로입니다." in events[-1].data["notes"]
+    draft = get_draft(session, r.output["draft"]["draft_id"])
+    assert review_of(draft)["proposals"] == {"relations": [], "activities": [], "discarded": 0}
+    assert len(llm.bodies) == 3  # 다시 부르지 않는다
+
+
+async def test_promised_starts_still_get_proposals_but_keep_their_snet(ctx, llm, session):
+    from app.agent.review import RelationProposal, accept_relations
+    from app.core.model import Constraint
+
+    fid = put_data(session, DATED_CSV.encode(), "약속_공정.csv")
+    llm.push(detect(), mapped(start_constraint=True))
+    check = await call("schedule.import", {"file_id": fid}, ctx)
+    llm.push(proposals([link("A", "B")]))
+    r = await call("schedule.import", importing(fid, reading_id=check.output["reading_id"]), ctx)
+    assert r.ok, r.error
+    draft = get_draft(session, r.output["draft"]["draft_id"])
+    review = review_of(draft)
+    assert review["import"]["promised"] is True and review["import"]["held"] == ["A", "B"]
+    relations = [RelationProposal(**x) for x in review["proposals"]["relations"]]
+    assert [(x.pred, x.succ, x.release) for x in relations] == [("A", "B", False)]
+    s = from_json(draft.schedule_json)
+    accepted = accept_relations(s, relations)
+    assert {a.id: a.constraint for a in accepted.activities}["B"] == Constraint("SNET", date(2027, 3, 9))
+    assert computed(accepted, draft.conditions_json) == computed(s, draft.conditions_json)
+
+
+async def test_read_draft_gets_proposals_from_the_original_dates(ctx, events, llm, session):
+    """사진을 판독한 초안은 시작을 고정하지 않는다 — 그래도 원본 시작일이 있고 선행이 없는 작업은 제안 후보이고, 간격은
+    원본 날짜로 세어 받아들이면 그 날짜로 간다."""
+    from app.agent.review import RelationProposal, accept_relations
+    from app.store.schedules import run
+
+    rows = [_photo_row("1", "가설 울타리 설치", 5, "2027-03-02", "2027-03-06", None),
+            _photo_row("2", "터파기", 4, "2027-03-09", "2027-03-12", None)]
+    fid, out = await photo_checked(ctx, llm, session, rows=rows)
+    llm.push(proposals([link("1", "2")]))
+    r = await call("schedule.import", importing(fid, reading_id=out["reading_id"]), ctx)
+    assert r.ok, r.error
+    draft = get_draft(session, r.output["draft"]["draft_id"])
+    review = review_of(draft)
+    assert review["import"]["held"] == [] and review["import"]["unpinned"] == {"1": "2027-03-02", "2": "2027-03-09"}
+    s = from_json(draft.schedule_json)
+    assert run(s, draft.conditions_json).rows["2"].es == date(2027, 3, 2)  # 고정하지 않아 착공일에 있다
+    relations = [RelationProposal(**x) for x in review["proposals"]["relations"]]
+    assert [(x.pred, x.succ, x.type) for x in relations] == [("1", "2", "FS")]
+    assert run(accept_relations(s, relations), draft.conditions_json).rows["2"].es == date(2027, 3, 9)
+    notes = events[-1].data["notes"]
+    assert PROPOSAL_NOTE.format(1, 0) in notes
+    assert "제안한 선후 관계를 초안 검토에서 받아들이면 날짜가 원본을 따릅니다." in notes
+
+
+async def test_table_draft_note_does_not_promise_to_follow_the_original(ctx, events, llm, session):
+    fid, out = await checked(ctx, llm, session, "titled")
+    llm.push(proposals([link("1", "5", "SS")]))
+    r = await call("schedule.import", importing(fid, reading_id=out["reading_id"]), ctx)
+    assert r.ok, r.error
+    assert not any("원본을 따릅니다" in n for n in events[-1].data["notes"])
+    assert review_of(get_draft(session, r.output["draft"]["draft_id"]))["import"]["unpinned"] == {}
+
+
+async def test_no_proposal_call_after_a_stop_request(ctx, events, llm, session):
+    fid, out = await checked(ctx, llm, session, "titled")
+    stopping = dataclasses.replace(ctx, stop_requested=lambda: session.scalars(select(ScheduleDraft)).first() is not None)
+    r = await call("schedule.import", importing(fid, reading_id=out["reading_id"]), stopping)
+    assert r.ok, r.error
+    assert len(llm.bodies) == 2 and r.output["proposals"] is None  # 초안이 생긴 뒤 멈춤 — 제안을 부르지 않는다
+    assert not any("제안" in n for n in events[-1].data.get("notes", []))
+
+
+async def test_proposal_request_wraps_file_text_as_data(ctx, llm, session):
+    fid, out = await checked(ctx, llm, session, "titled")
+    llm.push(no_proposals())
+    r = await call("schedule.import", importing(fid, reading_id=out["reading_id"]), ctx)
+    assert r.ok, r.error
+    text = user_text(llm, 2)
+    assert "가설 울타리 설치" in text.split("<file_content>")[-1].split("</file_content>")[0]
+    assert "선행이 없어 제안할 작업: 1, 2, 5" in text
+    assert PROPOSAL_NOTE.format(0, 0) in r.output["notes"]
+
+
+# ---- Task 7 검토에서 넘어온 것 ----
+
+async def test_a_reading_that_never_showed_a_card_is_not_imported_by_id(ctx, events, llm, session):
+    """카드를 낸 적 없는 읽기(시작 연·월만 물었다 — shown 이 아니다)는 reading_id 로 넘겨도 가져오지 않고 확인 단계로 간다."""
+    fid, out = await checked(ctx, llm, session, "titled")
+    stored = session.get(ImportReading, out["reading_id"])
+    stored.payload_json = {k: v for k, v in stored.payload_json.items() if k != "shown"}
+    session.commit()
+    llm.push(detect("titled"), mapped("titled"))
+    r = await call("schedule.import", importing(fid, reading_id=out["reading_id"]), ctx)
+    assert r.ok, r.error
+    assert r.output["step"] == "checked" and r.output["notes"][0] == RECHECKED and len(llm.bodies) == 4
+    assert session.scalars(select(ScheduleDraft)).all() == []
+    session.expire_all()
+    assert session.get(ImportReading, out["reading_id"]).used_at is None
+
+
+async def test_reading_stays_used_when_generation_fails_after_the_draft_row(ctx, llm, session, monkeypatch):
+    """초안 줄이 생긴 뒤에 만들기가 예외로 끝나도 읽기는 풀지 않는다 — 같은 읽기로 초안이 하나 더 생기지 않는다."""
+    from app.agent import generation
+
+    def created_then_broken(*args, **kw):
+        generation_create(*args, **kw)
+        raise RuntimeError("초안 줄을 넣은 뒤의 문제")
+    generation_create = generation.create_draft
+    monkeypatch.setattr(generation, "create_draft", created_then_broken)
+    fid, out = await checked(ctx, llm, session, "titled")
+    r = await call("schedule.import", importing(fid, reading_id=out["reading_id"]), ctx)
+    assert not r.ok and len(session.scalars(select(ScheduleDraft)).all()) == 1
+    session.expire_all()
+    assert session.get(ImportReading, out["reading_id"]).used_at is not None
+
+
+async def test_reading_is_released_when_generation_fails_before_any_draft_row(ctx, llm, session, monkeypatch):
+    from app.agent import generation
+
+    def broken(*args, **kw):
+        raise RuntimeError("초안 줄을 넣기 전의 문제")
+    monkeypatch.setattr(generation, "create_draft", broken)
+    fid, out = await checked(ctx, llm, session, "titled")
+    r = await call("schedule.import", importing(fid, reading_id=out["reading_id"]), ctx)
+    assert not r.ok and session.scalars(select(ScheduleDraft)).all() == []
+    session.expire_all()
+    assert session.get(ImportReading, out["reading_id"]).used_at is None

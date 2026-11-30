@@ -36,12 +36,14 @@ from app.store.tables import (
 from app.tools.generate import import_schedule as import_tool
 from app.tools.registry import call, list_tools
 from tests.gen_doubles import reply, user_text
+from tests.import_files import no_proposals
 from tests.llm_doubles import add_connection
 from tests.loop_doubles import ScriptedLlm
 
 HEADER = ["작업 ID", "작업명", "WBS", "선행 작업", "시작일", "종료일", "비고"]
 FIRST = date(2027, 3, 2)
 JUDGE_MAX_TOKENS = 12000  # I4: 표 판단은 normal 기본 한도(4000)보다 길게 받는다
+NONE_PROPOSED = "선후 관계 제안 0개 · 빠진 작업 제안 0개 — 초안 검토에서 고릅니다"  # 제안 답이 빈 가져오기의 알림 줄
 BIG_IDS = [f"A{1000 + 10 * i}" for i in range(120)]
 BIG_NO_WORKDAY_NOTE = ("시작~종료에 근무일이 없어 기간을 추정합니다 — 18개 행: 6, 13, 20, 27, 34, 41, 48, 55, 62, 63 외 8행")
 BIG_NO_WORKDAY = 18  # big_xlsx 120행 가운데 주 5일 달력으로 시작~종료(이틀)에 근무일이 없는 행(토~일 17 · 일~5/3 대체 공휴일 1)
@@ -198,7 +200,9 @@ async def test_column_judgment_longer_than_the_normal_limit_is_read(ctx, llm, se
     r = await confirmed_import(ctx, llm, importing(fid))
     assert r.ok, r.error
     assert r.output["step"] == "drafted"
-    assert llm.bodies[0]["max_tokens"] == JUDGE_MAX_TOKENS > MAX_TOKENS["normal"]
+    mapping = llm.bodies[1]  # 0 은 공정표 판단, 1 이 열 대응 호출이다
+    assert set(mapping["response_format"]["json_schema"]["schema"]["properties"]) >= {"name_col", "blanks"}
+    assert mapping["max_tokens"] == JUDGE_MAX_TOKENS > MAX_TOKENS["normal"]
 
 
 async def test_check_result_says_what_to_do_next_and_the_import_result_does_not(ctx, llm, session):
@@ -353,10 +357,10 @@ async def test_file_dates_become_constraints_when_agent_says_so(ctx, llm, sessio
 
 async def test_complete_file_needs_no_estimate_call(ctx, llm, session):
     fid = put(session, COMPLETE_CSV.encode(), "기초_공정_완성.csv", "table")
-    llm.push(csv_plan())
+    llm.push(csv_plan(), no_proposals())
     r = await confirmed_import(ctx, llm, importing(fid))
     assert r.ok, r.error
-    assert len(llm.bodies) == 2  # 확인의 판단 두 번뿐 — 빈 칸이 없으니 생성 루프가 LLM 을 부르지 않는다
+    assert len(llm.bodies) == 3  # 확인의 판단 두 번 + 제안 한 번 — 빈 칸이 없으니 생성 루프가 LLM 을 부르지 않는다
     out = r.output
     assert out["draft"]["ok"] and out["draft"]["activity_count"] == 6 and out["draft"]["draft_id"] is not None
     assert [a for a in out["draft"]["assumptions"] if a["source"] == "추정"] == []
@@ -402,11 +406,12 @@ PARALLEL_CSV = (
 
 
 async def test_import_never_attaches_resources(ctx, llm, session):
-    """I1: L3 에서도 주요 자원을 붙이지 않는다 — 파일 날짜·준공 그대로, LLM 0번(열 대응을 넘겼고 빈 칸 없음)."""
+    """I1: L3 에서도 주요 자원을 붙이지 않는다 — 파일 날짜·준공 그대로, 판단·추정 LLM 0번(열 대응을 넘겼고 빈 칸 없음)."""
     fid = put(session, PARALLEL_CSV.encode(), "골조_병행.csv", "table")
+    llm.push(no_proposals())
     r = await call("schedule.import", importing(fid, level="L3", columns=CSV_COLUMNS), ctx)
     assert r.ok, r.error
-    assert llm.bodies == []
+    assert len(llm.bodies) == 1  # 가져온 뒤 제안 한 번뿐
     draft = get_draft(session, r.output["draft"]["draft_id"])
     assert draft.schedule_json["resources"] == [] and all(a["resources"] == [] for a in draft.schedule_json["activities"])
     cpm = run(from_json(draft.schedule_json), draft.conditions_json)
@@ -427,11 +432,12 @@ RES_COLUMNS = {**CSV_COLUMNS, "resource_col": "담당자원"}
 
 async def test_import_keeps_file_resources_without_moving_file_dates(ctx, llm, session):
     """A6-1: 담당자원 열의 자원만 붙는다(분야 자원은 여전히 붙이지 않는다). 같은 팀이 겹쳐도 파일 날짜 그대로,
-    빈 칸(C)은 「미지정」 가정(출처 추정). 추정할 빈 칸 행이 없으니 LLM 0번."""
+    빈 칸(C)은 「미지정」 가정(출처 추정). 추정할 빈 칸 행이 없으니 판단·추정 LLM 0번."""
     fid = put(session, PARALLEL_RES_CSV.encode(), "골조_병행_담당.csv", "table")
+    llm.push(no_proposals())
     r = await call("schedule.import", importing(fid, level="L3", columns=RES_COLUMNS), ctx)
     assert r.ok, r.error
-    assert llm.bodies == []
+    assert len(llm.bodies) == 1  # 가져온 뒤 제안 한 번뿐
     draft = get_draft(session, r.output["draft"]["draft_id"])
     s = from_json(draft.schedule_json)
     [team] = s.resources
@@ -526,14 +532,14 @@ async def test_401_rows_are_refused_by_the_exact_count_after_judgment(ctx, event
 async def test_import_reuses_the_columns_shown_on_the_card(ctx, llm, session):
     """M7: columns 를 받으면 가져올 때 LLM 판단이 없다(열 대응도, 빈 칸을 물을지도) — 빈 칸은 추정으로 간다."""
     fid = put(session, PRED_CSV.encode(), "기초_공정.csv", "table")
-    llm.push(estimate(est("B", 4), est("D", 2)))
+    llm.push(estimate(est("B", 4), est("D", 2)), no_proposals())
     r = await call("schedule.import", importing(fid, columns=CSV_COLUMNS), ctx)
     assert r.ok, r.error
     draft = get_draft(session, r.output["draft"]["draft_id"])
     assert {a["id"]: a["od"] for a in draft.schedule_json["activities"]} == {"S": 0, "A": 5, "B": 4, "C": 3, "D": 2, "F": 0}
     held = {a["id"]: a["constraint"] for a in draft.schedule_json["activities"] if a["constraint"]}
     assert held == {"S": {"type": "SNET", "date": "2027-03-02"}}  # 넘긴 대로 날짜 제약 없음 — 선행 없는 S 만 시작 고정
-    assert r.output["columns"] == CSV_COLUMNS and len(llm.bodies) == 1  # 추정 한 번뿐
+    assert r.output["columns"] == CSV_COLUMNS and len(llm.bodies) == 2  # 추정 한 번 + 제안 한 번뿐
 
 
 def test_guide_says_to_call_import_again_after_the_questionnaire():
@@ -572,45 +578,45 @@ def result_card_of(events: list) -> dict:
 
 async def test_import_reports_that_dates_equal_the_file(ctx, events, llm, session):
     fid = put(session, DATED_CSV.encode(), "기초_공정_날짜.csv", "table")
-    llm.push(csv_plan())
+    llm.push(csv_plan(), no_proposals())
     r = await confirmed_import(ctx, llm, importing(fid))
     assert r.ok, r.error
     dates = r.output["dates"]
     assert (dates["compared"], dates["differ"], dates["items"]) == (4, 0, [])  # S 시작 · A 시작·종료 · B 종료
-    assert result_card_of(events)["notes"] == ["원본 날짜와 같습니다(대조 4개)"]
+    assert result_card_of(events)["notes"] == ["원본 날짜와 같습니다(대조 4개)", NONE_PROPOSED]
 
 
 async def test_import_reports_which_dates_differ(ctx, events, llm, session):
     """선행(A SS+2)이 있는 C 의 파일 시작(3/9)이 계산(3/4)과 다르다 — 숨기지 않고 대조로 알린다."""
     text = DATED_CSV.replace("C,기초 거푸집,3,A SS+2,,", "C,기초 거푸집,3,A SS+2,2027-03-09,")
     fid = put(session, text.encode(), "기초_공정_다름.csv", "table")
-    llm.push(csv_plan())
+    llm.push(csv_plan(), no_proposals())
     r = await confirmed_import(ctx, llm, importing(fid))
     assert r.ok, r.error
     dates = r.output["dates"]
     assert (dates["compared"], dates["differ"]) == (5, 1)
     assert dates["items"] == [{"id": "C", "name": "기초 거푸집", "side": "start", "file": "2027-03-09",
                                "computed": "2027-03-04", "days": -4}]
-    assert result_card_of(events)["notes"] == ["원본과 날짜가 다른 작업 1개 — C 시작 -4일"]
+    assert result_card_of(events)["notes"] == ["원본과 날짜가 다른 작업 1개 — C 시작 -4일", NONE_PROPOSED]
 
 
 async def test_import_of_an_undated_file_has_no_date_line(ctx, events, llm, session):
     text = "ID,작업,기간,선행\nA,울타리,5,\nB,터파기,3,A\n"
     fid = put(session, text.encode(), "날짜_없는_공정.csv", "table")
-    llm.push(csv_plan(start_col=None, finish_col=None))
+    llm.push(csv_plan(start_col=None, finish_col=None), no_proposals())
     r = await confirmed_import(ctx, llm, importing(fid))
     assert r.ok, r.error
-    assert r.output["dates"] is None and "notes" not in result_card_of(events)
+    assert r.output["dates"] is None and result_card_of(events)["notes"] == [NONE_PROPOSED]  # 원본 대조 줄이 없다
 
 
 async def test_durations_from_dates_are_noted_as_assumptions(ctx, llm, session):
     """기간 열이 없는 표: 날짜에서 센 기간은 가정 한 줄(출처 「파일 날짜」)로 남고, 추정(LLM)할 칸이 아니다."""
     text = "ID,작업,선행,시작,종료\nA,울타리,,2027-03-02,2027-03-06\nB,터파기,A,2027-03-08,2027-03-10\n"
     fid = put(session, text.encode(), "기간_없는_공정.csv", "table")
-    llm.push(csv_plan(duration_col=None))
+    llm.push(csv_plan(duration_col=None), no_proposals())
     r = await confirmed_import(ctx, llm, importing(fid))
     assert r.ok, r.error
-    assert len(llm.bodies) == 2  # 확인의 판단 두 번뿐 — 날짜에서 기간을 셌으니 추정하지 않는다
+    assert len(llm.bodies) == 3  # 확인의 판단 두 번 + 제안 한 번 — 날짜에서 기간을 셌으니 추정하지 않는다
     draft = get_draft(session, r.output["draft"]["draft_id"])
     assert {a["id"]: a["od"] for a in draft.schedule_json["activities"]} == {"A": 5, "B": 3}
     assert {"label": "기간", "value": "작업 2개의 기간은 파일의 시작~종료 날짜에서 근무일로 셌습니다",
@@ -645,13 +651,13 @@ async def test_off_day_file_dates_are_compared_on_workdays(ctx, events, llm, ses
             "A,가설 울타리,,,2027-03-06,2027-03-14\n"
             "B,터파기,3,A,2027-03-15,2027-03-18\n")
     fid = put(session, text.encode(), "주5일_공정.csv", "table")
-    llm.push(csv_plan())
+    llm.push(csv_plan(), no_proposals())
     r = await confirmed_import(ctx, llm, importing(fid, domain="general"))
     assert r.ok, r.error
     dates = r.output["dates"]
     assert (dates["compared"], dates["differ"]) == (4, 1)
     assert [(x["id"], x["side"], x["days"]) for x in dates["items"]] == [("B", "finish", -1)]
-    assert result_card_of(events)["notes"] == ["원본과 날짜가 다른 작업 1개 — B 종료 -1일", OFF_DAY_NOTE]
+    assert result_card_of(events)["notes"] == ["원본과 날짜가 다른 작업 1개 — B 종료 -1일", OFF_DAY_NOTE, NONE_PROPOSED]
 
 
 async def test_settle_notes_reach_the_result_card(ctx, events, llm, session):
@@ -682,10 +688,11 @@ async def test_unrunnable_draft_says_dates_were_not_compared(ctx, events, llm, s
 
     monkeypatch.setattr(import_tool, "run_schedule", broken)
     fid = put(session, DATED_CSV.encode(), "기초_공정_날짜.csv", "table")
-    llm.push(csv_plan())
+    llm.push(csv_plan(), no_proposals())
     r = await confirmed_import(ctx, llm, importing(fid))
     assert r.ok, r.error
-    assert r.output["dates"] is None and result_card_of(events)["notes"] == ["원본 날짜와 견주지 못했습니다"]
+    assert r.output["dates"] is None
+    assert result_card_of(events)["notes"] == ["원본 날짜와 견주지 못했습니다", NONE_PROPOSED]
 
 
 def test_off_day_note_example_name_is_one_short_line():

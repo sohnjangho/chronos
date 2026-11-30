@@ -24,6 +24,7 @@ from contextlib import aclosing
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -68,10 +69,13 @@ PING = AgentEvent("ping", {})
 CUT_NOTE = " (답이 길어 잘렸습니다)"  # max_tokens 에 걸려 잘린 글 답 끝에 붙인다
 _MAX_SQL_INT = 2**63 - 1
 # 공정표 카드의 [일정 초안으로 가져오기]가 보내는 글(frontend ScheduleFileCard.tsx). 이 턴의 그 파일 schedule.import 는
-# 모델이 confirmed 를 빼도 가져오기로 부르고, 모델이 뺀 시트·열 대응·분야·정밀도는 이 대화의 확인 카드 값으로 채운다(I1).
+# 모델이 confirmed 를 빼도 가져오기로 부르고, 모델이 뺀 시트·분야·정밀도·확인한 읽기는 이 대화의 확인 카드 값으로 채운다(I1).
 # 한 턴에 같은 파일은 한 번만 가져오고, 같은 확인은 한 번만 한다(I1·I2).
+# 열 대응(columns)은 모델이 넘긴 값을 쓰지 않는다: 확인한 읽기(reading_id)가 없던 예전 카드의 단추 턴에만 그 카드의 columns 로
+# 부르고, 그 밖의 호출에서는 뺀다 — 읽기 없이 가져오는 길이 모델 손에 남지 않게(도구는 확인 단계로 간다).
 IMPORT_BUTTON = re.compile(r"네, 확인했으니 이 파일\(#(\d+)\)을 일정 초안으로 가져와 줘\.?")
-IMPORT_FILLED = ("sheet", "columns", "domain", "level", "reading_id")  # 단추 턴에 확인 카드에서 채우는 칸
+IMPORT_FILLED = ("sheet", "domain", "level", "reading_id")  # 단추 턴에 확인 카드에서 채우는 칸
+_TRUTHY = TypeAdapter(bool)  # 도구 입력(pydantic)이 confirmed 를 읽는 것과 같게 읽는다
 # 한 턴에 같은 도구를 같은 인자로 불러 같은 까닭으로 FAILS_BEFORE_STOP 번 실패했으면 그 호출은 더 실행하지 않는다(I1 재확인).
 FAILS_BEFORE_STOP = 2
 # 현장 관리자에게 막힌 도구(ctx.require_editor, F4)가 실패했을 때 모델에게 주는 글 — 「인자를 고치라」 대신
@@ -455,6 +459,8 @@ class _Turn:
             filled = arguments
             if self._button_import(json_safe(c.name), arguments):  # 단추로 온 가져오기(I1): 기록에도 실제로 부를 인자
                 filled = self._button_arguments(arguments)
+            elif json_safe(c.name) == "schedule.import" and isinstance(arguments, dict) and "columns" in arguments:
+                filled = {k: v for k, v in arguments.items() if k != "columns"}  # 모델이 넘긴 열 대응은 쓰지 않는다
             elif self._button_fit(json_safe(c.name), arguments):  # 단추로 온 맞춤: 그 글의 초안이 바탕이다(기록에도)
                 filled = {**arguments, "base_draft_id": int(self.fit_draft)}
             if filled != arguments:
@@ -552,9 +558,10 @@ class _Turn:
         return self.fit_draft is not None and name == "generate.run" and isinstance(arguments, dict)
 
     def _button_arguments(self, arguments: dict) -> dict:
-        """단추로 온 가져오기의 인자: confirmed 는 true, 모델이 뺀 시트·열 대응·분야·정밀도·확인한 읽기(reading_id)는 이 대화의
+        """단추로 온 가져오기의 인자: confirmed 는 true, 모델이 뺀 시트·분야·정밀도·확인한 읽기(reading_id)는 이 대화의
         확인 카드 값(I1) — 그 읽기가 이 사용자·대화·파일의 것인지는 도구가 다시 본다.
-        모델이 넣은 값은 그대로 둔다. 분야·정밀도가 없는 예전 카드는 확인 단계와 같은 셈의 기본값으로 채운다."""
+        모델이 넣은 값은 그대로 둔다. 분야·정밀도가 없는 예전 카드는 확인 단계와 같은 셈의 기본값으로 채운다.
+        열 대응(columns)은 모델이 넣은 값을 버리고, 카드에 columns 가 있고 reading_id 가 없을 때(예전 카드)만 카드의 것을 넣는다."""
         card = _checked_card(self.session, self.chat_id, self.import_file, arguments.get("sheet"))
         known: dict = {}
         if card is not None:
@@ -563,6 +570,9 @@ class _Turn:
             known = {**schedule_import.defaults(self.session, self.schedule_id, rows),
                      **{k: v for k, v in known.items() if v is not None}}
         missing = {k: v for k, v in known.items() if v is not None and arguments.get(k) is None}
+        arguments = {k: v for k, v in arguments.items() if k != "columns"}
+        if card is not None and card.get("columns") is not None and card.get("reading_id") is None:
+            missing["columns"] = card["columns"]
         return {**arguments, **missing, "confirmed": True}
 
     @staticmethod
@@ -637,11 +647,13 @@ class _Turn:
             return ASKED_AGAIN.format(fid)
         if ("no_draft", fid) in self.import_seen:
             return NO_DRAFT_AGAIN.format(fid)
-        if call.arguments.get("confirmed") is not True and ("checked", fid, call.arguments.get("sheet")) in self.import_seen:
+        importing = _is_import(call.arguments)
+        if not importing and ("checked", fid, call.arguments.get("sheet")) in self.import_seen:
             return CHECK_AGAIN.format(fid)
         # 이 턴에 그 파일을 확인했으면(처음 확인이든, 가져오라고 왔는데 읽기를 쓸 수 없어 도구가 다시 확인했든) 이 턴에는
-        # 가져오지 않는다 — 사용자가 본 적 없는 카드로는 가져오지 않는다. 낡은 읽기의 다시 확인도 그래서 턴에 파일마다 한 번이다
-        if call.arguments.get("confirmed") is True and any(seen[:2] == ("checked", fid) for seen in self.import_seen):
+        # 가져오지 않는다 — 사용자가 본 적 없는 카드로는 가져오지 않는다. 낡은 읽기의 다시 확인도 그래서 턴에 파일마다 한 번이다.
+        # 가져오기인지는 도구와 같게 본다(_is_import) — confirmed 를 빼고 answers 를 지어내거나 시트를 바꿔도 같다
+        if importing and any(seen[:2] == ("checked", fid) for seen in self.import_seen):
             return CHECK_AGAIN.format(fid)
         return None
 
@@ -736,6 +748,17 @@ def _close_generate_questions(session: Session, chat_id: int) -> None:
         card = content.get("type") == "card" and data.get("kind") == "mini_questions" and data.get("title") in titles
         if card or (content.get("type") == "questionnaire" and data.get("id") in ids):
             message.content_json = {**content, "data": {**data, "closed": FIELD_READ_ONLY_MESSAGE}}
+
+
+def _is_import(arguments: dict) -> bool:
+    """schedule.import 호출이 「가져오기」인가 — 도구(import_schedule)가 보는 것과 같게: confirmed 가 pydantic 이 참으로 읽는
+    값(true·"true"·1·"yes" …)이거나 answers·assumed 가 있다. 읽지 못하는 confirmed 는 가져오기가 아니다(도구가 인자 오류로
+    거절한다)."""
+    try:
+        confirmed = _TRUTHY.validate_python(arguments.get("confirmed") or False)
+    except ValidationError:
+        confirmed = False
+    return confirmed or bool(arguments.get("answers") or arguments.get("assumed"))
 
 
 def _checked_card(session: Session, chat_id: int, file_id: str, sheet: object) -> dict | None:

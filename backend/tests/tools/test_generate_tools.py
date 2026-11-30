@@ -589,7 +589,8 @@ async def test_run_from_a_base_draft_repairs_it_and_ignores_the_models_other_inp
     assert out["rounds"] == [{"n": 1, "activity_count": 4, "violations": 0}] and out["finish"] == "2027-04-02"
     new = get_draft(session, out["draft_id"])
     assert (new.domain, new.level, new.chat_session_id) == ("construction", "L3", cx.chat_session_id)
-    assert review_of(new) == {"required": [], "edits": {}, "import": None}
+    assert review_of(new) == {"required": [], "edits": {}, "import": None,
+                              "proposals": {"relations": [], "activities": [], "discarded": 0}}
     card = events[-1].data
     assert (card["kind"], card["draft_id"], card["reviewable"]) == ("generation_result", out["draft_id"], True)
     assert review_of(get_draft(session, did))["edits"] == FRAME_PIN  # 바탕 초안은 그대로(아직 open)

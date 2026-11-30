@@ -984,22 +984,24 @@ def _tool_ends(ev: list[AgentEvent]) -> list[tuple[str, bool]]:
     return [(e.data["tool"], e.data["ok"]) for e in ev if e.type == "tool_end"]
 
 
-async def test_import_button_imports_even_when_the_model_drops_confirmed(run, session, monkeypatch):
-    """I1: 단추가 보낸 글이면 모델이 confirmed 를 빼도 루프가 가져오기로 부른다. 분야·정밀도가 없으면 도구가
-    되묻고(실패), 고쳐 부르면 가져온다 — 초안은 하나이고 승인 건은 없다(결과 카드에서 멈춘다)."""
+async def test_import_button_imports_even_when_the_model_drops_confirmed(run, session, chat_id, monkeypatch):
+    """I1: 단추가 보낸 글이면 모델이 confirmed 를 빼도 루프가 가져오기로 부른다 — 초안은 하나이고 승인 건은 없다(결과 카드에서
+    멈춘다). 확인 카드가 없는 대화면 채울 분야·정밀도가 없어 도구가 되묻는다(실패) — 그래도 확인으로 바뀌지 않는다.
+    (읽기 없이 열 대응으로 가져오는 것은 예전 카드의 단추 턴뿐이라, 가져오는 쪽은 예전 카드가 있는 대화로 본다.)"""
     gen = FakeLiner()
+    gen.push(import_files.no_proposals())
     _gen_client(monkeypatch, gen)
     fid = _put_csv(session, IMPORT_CSV)
-    importing = {"file_id": fid, "sheet": None, "domain": "construction", "level": "L2", "columns": IMPORT_COLUMNS}
-    llm = ScriptedLlm([
-        calls("schedule.import", {"file_id": fid, "sheet": None}),  # confirmed 를 뺐다(run 24 의 인자)
-        calls("schedule.import", importing, call_id="call_2"),  # 분야·정밀도를 넣었지만 confirmed 는 여전히 없다
-        reply("초안을 만들었습니다."),
-    ])
-    ev = await run(llm, _button_text(fid))
-    assert _tool_ends(ev) == [("schedule.import", False), ("schedule.import", True)]
+    llm = ScriptedLlm([calls("schedule.import", {"file_id": fid, "sheet": None}), reply("분야를 알려 주세요.")])
+    ev = await run(llm, _button_text(fid))  # 카드가 없는 대화: confirmed 만 채워진다
+    assert _tool_ends(ev) == [("schedule.import", False)]
     assert "분야(domain)" in next(e.data["error"] for e in ev if e.type == "tool_end")
-    assert len(session.scalars(select(ScheduleDraft)).all()) == 1 and gen.requests == []
+    _old_card(session, chat_id, fid)
+    llm = ScriptedLlm([calls("schedule.import", {"file_id": fid, "sheet": None}),  # confirmed 를 뺐다(run 24 의 인자)
+                       reply("초안을 만들었습니다.")])
+    ev = await run(llm, _button_text(fid))
+    assert _tool_ends(ev) == [("schedule.import", True)]
+    assert len(session.scalars(select(ScheduleDraft)).all()) == 1 and len(gen.requests) == 1  # 가져온 뒤 제안 한 번뿐
     cards = [e.data["kind"] for e in ev if e.type == "card"]
     assert "schedule_file" not in cards and cards.count("generation_result") == 1
     assert [e.type for e in ev].count("approval") == 0 and _approvals(session) == []
@@ -1007,10 +1009,11 @@ async def test_import_button_imports_even_when_the_model_drops_confirmed(run, se
     assert all(json.loads(s.input_json)["confirmed"] is True for s in steps)  # 기록에도 실제로 부른 인자
 
 
-async def test_import_button_runs_the_import_only_once_per_turn(run, session, monkeypatch):
+async def test_import_button_runs_the_import_only_once_per_turn(run, session, chat_id, monkeypatch):
     """I1: 한 턴에 같은 파일을 다시 가져오려 하면 실행하지 않고 실패 결과(초안이 하나 더 생기지 않는다)."""
     _gen_client(monkeypatch, FakeLiner())
     fid = _put_csv(session, IMPORT_CSV)
+    _old_card(session, chat_id, fid)
     importing = {"file_id": fid, "domain": "construction", "level": "L2", "columns": IMPORT_COLUMNS}
     llm = ScriptedLlm([
         calls("schedule.import", importing),
@@ -1079,11 +1082,14 @@ async def test_import_button_fills_what_the_check_step_found(run, session, monke
     ])
     ev = await run(llm, _button_text(fid))
     assert _tool_ends(ev) == [("schedule.import", True)]
-    assert len(session.scalars(select(ScheduleDraft)).all()) == 1 and len(gen.requests) == 2  # 판단은 확인 때 두 번뿐
+    assert len(session.scalars(select(ScheduleDraft)).all()) == 1
+    assert len(gen.requests) == 3  # 판단은 확인 때 두 번뿐 — 더한 호출은 가져온 뒤 제안 한 번
     assert [e.type for e in ev].count("approval") == 0
     step = session.scalars(select(WorkflowStep).order_by(WorkflowStep.id.desc())).first()
     args = json.loads(step.input_json)  # 기록에도 실제로 부른 인자
-    assert (args["confirmed"], args["domain"], args["level"], args["columns"]) == (True, "general", "L1", IMPORT_COLUMNS)
+    rid = session.scalars(select(ImportReading)).one().id
+    assert (args["confirmed"], args["domain"], args["level"], args["reading_id"]) == (True, "general", "L1", rid)
+    assert "columns" not in args  # 열 대응은 확인한 읽기에 있다 — 카드의 columns 를 인자로 넘기지 않는다
 
 
 async def test_button_turn_fills_the_reading_id_from_the_card(run, session, monkeypatch):
@@ -1100,7 +1106,7 @@ async def test_button_turn_fills_the_reading_id_from_the_card(run, session, monk
     assert card["reading_id"] == rid
     llm = ScriptedLlm([calls("schedule.import", {"file_id": fid, "confirmed": True}), reply("초안을 만들었습니다.")])
     ev = await run(llm, _button_text(fid))
-    assert _tool_ends(ev) == [("schedule.import", True)] and len(gen.requests) == 2
+    assert _tool_ends(ev) == [("schedule.import", True)] and len(gen.requests) == 3  # 확인 2 + 제안 1
     step = session.scalars(select(WorkflowStep).order_by(WorkflowStep.id.desc())).first()
     assert json.loads(step.input_json)["reading_id"] == rid
     session.expire_all()
@@ -1114,7 +1120,7 @@ async def test_button_of_an_already_used_reading_shows_a_new_check_card(run, ses
     judged = (chat_body(json.dumps({"is_schedule": True, "reason": "공정표"})),
               chat_body(json.dumps({**IMPORT_COLUMNS, "blanks": "estimate", "questions": [], "reason": "빈 칸 없음"})))
     gen = FakeLiner()
-    gen.push(*judged, *judged)
+    gen.push(*judged, import_files.no_proposals(), *judged)
     _gen_client(monkeypatch, gen)
     fid = _put_csv(session, IMPORT_CSV)
     await run(ScriptedLlm([calls("schedule.import", {"file_id": fid}), reply("공정표입니다.")]), "첨부한 공정표를 확인해 줘.")
@@ -1128,7 +1134,7 @@ async def test_button_of_an_already_used_reading_shows_a_new_check_card(run, ses
     [card] = [e.data for e in ev if e.type == "card" and e.data["kind"] == "schedule_file"]
     assert card["reading_id"] != used and card["notes"][0].startswith("앞서 확인한 읽기를 쓸 수 없어 다시 읽었습니다")
     assert [e.data["kind"] for e in ev if e.type == "card"].count("generation_result") == 0
-    assert len(session.scalars(select(ScheduleDraft)).all()) == 1 and len(gen.requests) == 4
+    assert len(session.scalars(select(ScheduleDraft)).all()) == 1 and len(gen.requests) == 5  # 확인 2 + 제안 1 + 다시 확인 2
     refused = next(e.data["error"] for e in ev if e.type == "tool_end" and not e.data["ok"])
     assert refused == loop.CHECK_AGAIN.format(fid)
     assert [e.data for e in ev if e.type == "workflow"][-1]["status"] == "done"
@@ -1205,11 +1211,12 @@ async def test_second_picture_in_one_turn_is_refused(run, session, monkeypatch):
     assert len(gen.requests) == 2 and len(session.scalars(select(ImportReading)).all()) == 1
 
 
-async def test_save_button_turn_submits_an_imported_draft(run, session, monkeypatch):
+async def test_save_button_turn_submits_an_imported_draft(run, session, chat_id, monkeypatch):
     """재확인 2(#49)를 새 흐름으로: 가져오기는 초안을 만들고 결과 카드에서 멈춘다 — 승인 건이 없고 실행은 「완료」다(생성 흐름과
     같다). 저장 단추 글로 온 다음 턴의 out.submit_change 가 승인 건을 만들고 그 실행은 승인 대기(waiting)다."""
     _gen_client(monkeypatch, FakeLiner())
     fid = _put_csv(session, IMPORT_CSV)
+    _old_card(session, chat_id, fid)
     importing = {"file_id": fid, "confirmed": True, "domain": "construction", "level": "L2", "columns": IMPORT_COLUMNS}
     ev = await run(ScriptedLlm([calls("schedule.import", importing), reply("초안을 만들었습니다.")]), _button_text(fid))
     assert [e.type for e in ev].count("approval") == 0 and _approvals(session) == []
@@ -1243,7 +1250,7 @@ async def test_an_import_that_opens_a_questionnaire_leaves_the_run_waiting_for_a
     assert (last["status"], last["wait_reason"]) == ("waiting", "answer")
 
 
-async def test_an_import_makes_no_schedule_even_when_approvals_are_automatic(run, session, monkeypatch):
+async def test_an_import_makes_no_schedule_even_when_approvals_are_automatic(run, session, chat_id, monkeypatch):
     """리뷰를 새 흐름으로: 승인이 자동(바로 반영)이어도 가져오기는 일정을 만들지 않는다 — 이 턴의 뒤 도구는 일정을 보지 못하고,
     저장 단추 턴의 out.submit_change 가 일정을 만들면 그 턴의 뒤 도구가 그 일정을 본다."""
     from app.store.settings import set_approval_mode
@@ -1251,6 +1258,7 @@ async def test_an_import_makes_no_schedule_even_when_approvals_are_automatic(run
     set_approval_mode(session, "auto")
     _gen_client(monkeypatch, FakeLiner())
     fid = _put_csv(session, IMPORT_CSV)
+    _old_card(session, chat_id, fid)
     seen: list[int | None] = []
 
     def spy(args: Empty, ctx) -> Empty:
@@ -1286,7 +1294,93 @@ async def test_import_button_keeps_what_the_model_did_give(run, session, monkeyp
     assert _tool_ends(ev) == [("schedule.import", True)]
     step = session.scalars(select(WorkflowStep).order_by(WorkflowStep.id.desc())).first()
     args = json.loads(step.input_json)
-    assert (args["domain"], args["level"], args["columns"]) == ("construction", "L1", IMPORT_COLUMNS)
+    assert (args["domain"], args["level"]) == ("construction", "L1") and "columns" not in args
+
+
+# ── Task 8(7 검토에서 넘어온 것): 열 대응(columns)은 예전 카드의 단추 턴에만 · 「가져오기 호출인가」는 도구와 같게 ──
+
+
+def _old_card(session, chat_id: int, fid: int) -> None:
+    """확인한 읽기(reading_id)가 없던 때의 확인 카드 — 열 대응(columns)만 실려 있다."""
+    data = {"kind": "schedule_file", "file_id": fid, "sheet": None, "rows": 4, "columns": IMPORT_COLUMNS,
+            "domain": "construction", "level": "L2"}
+    chats.add_message(session, chat_id, "event", {"type": "card", "data": data})
+    session.commit()
+
+
+async def test_columns_from_the_model_are_dropped_outside_an_old_card_button_turn(run, session, monkeypatch):
+    """단추 턴이 아니면 모델이 넘긴 columns 는 쓰지 않는다 — 읽기 없이 가져오지 않고 확인 단계로 가 카드를 띄운다."""
+    gen = FakeLiner()
+    gen.push(*(chat_body(x) for x in JUDGED))
+    _gen_client(monkeypatch, gen)
+    fid = _put_csv(session, IMPORT_CSV)
+    importing = {"file_id": fid, "confirmed": True, "domain": "construction", "level": "L2", "columns": IMPORT_COLUMNS}
+    ev = await run(ScriptedLlm([calls("schedule.import", importing), reply("카드를 확인해 주세요.")]), "이 공정표를 가져와 줘")
+    assert _tool_ends(ev) == [("schedule.import", True)]
+    assert [e.data["kind"] for e in ev if e.type == "card"] == ["schedule_file"]
+    assert session.scalars(select(ScheduleDraft)).all() == [] and len(gen.requests) == 2
+    step = session.scalars(select(WorkflowStep).order_by(WorkflowStep.id.desc())).first()
+    assert "columns" not in json.loads(step.input_json)  # 기록에도 실제로 부른 인자
+
+
+async def test_columns_from_the_model_are_dropped_on_a_button_turn_of_a_card_with_a_reading(run, session, monkeypatch):
+    gen = FakeLiner()
+    gen.push(*(chat_body(x) for x in JUDGED), import_files.no_proposals())
+    _gen_client(monkeypatch, gen)
+    fid = _put_csv(session, IMPORT_CSV)
+    await run(ScriptedLlm([calls("schedule.import", {"file_id": fid}), reply("공정표입니다.")]), "첨부한 공정표를 확인해 줘.")
+    wrong = {**IMPORT_COLUMNS, "name_col": "종료"}
+    llm = ScriptedLlm([calls("schedule.import", {"file_id": fid, "columns": wrong}), reply("초안을 만들었습니다.")])
+    ev = await run(llm, _button_text(fid))
+    assert _tool_ends(ev) == [("schedule.import", True)]
+    step = session.scalars(select(WorkflowStep).order_by(WorkflowStep.id.desc())).first()
+    args = json.loads(step.input_json)
+    assert "columns" not in args and args["reading_id"] == session.scalars(select(ImportReading)).one().id
+    draft = session.scalars(select(ScheduleDraft)).one()
+    assert [a["name"] for a in draft.schedule_json["activities"]][:2] == ["착공", "가설 울타리"]
+
+
+async def test_old_card_button_turn_imports_with_the_cards_columns(run, session, chat_id, monkeypatch):
+    """예전 카드(columns 는 있고 reading_id 는 없다)의 단추 턴만 열 대응으로 가져온다 — 모델이 다른 columns 를 넣어도 카드의 것."""
+    gen = FakeLiner()
+    gen.push(import_files.no_proposals())
+    _gen_client(monkeypatch, gen)
+    fid = _put_csv(session, IMPORT_CSV)
+    _old_card(session, chat_id, fid)
+    wrong = {**IMPORT_COLUMNS, "name_col": "종료"}
+    llm = ScriptedLlm([calls("schedule.import", {"file_id": fid, "columns": wrong}), reply("초안을 만들었습니다.")])
+    ev = await run(llm, _button_text(fid))
+    assert _tool_ends(ev) == [("schedule.import", True)] and len(gen.requests) == 1  # 제안 한 번뿐 — 판단 LLM 없음
+    step = session.scalars(select(WorkflowStep).order_by(WorkflowStep.id.desc())).first()
+    assert json.loads(step.input_json)["columns"] == IMPORT_COLUMNS
+    assert len(session.scalars(select(ScheduleDraft)).all()) == 1
+
+
+def test_import_tool_does_not_invite_the_model_to_fill_columns():
+    text = import_tool.ImportIn.model_json_schema()["properties"]["columns"]["description"]
+    assert "넣지 않는다" in text and "다시 판단하지 않는다" not in text
+
+
+@pytest.mark.parametrize(("more", "refused"), [
+    ({"confirmed": True}, True),
+    ({"confirmed": "true"}, True),  # pydantic 이 참으로 읽는 꼴
+    ({"confirmed": 1}, True),
+    ({"confirmed": "yes", "sheet": "다른 시트"}, True),  # 시트를 바꿔도
+    ({"answers": [{"question": "기간은?", "answer": "4일"}], "sheet": "다른 시트"}, True),  # confirmed 를 빼고 답을 지어내도
+    ({"confirmed": False, "assumed": [{"question": "기간은?", "assumption": "4일"}], "sheet": "다른 시트"}, True),
+    ({"confirmed": "아마도", "sheet": "다른 시트"}, False),  # 참으로 읽히지 않는 값 — 가져오기가 아니다(도구가 인자 오류로 거절)
+    ({"sheet": "다른 시트"}, False),  # 다른 시트의 확인은 막지 않는다
+])
+def test_import_in_the_turn_of_its_check_is_judged_like_the_tool_does(session, admin_user, chat_id, more, refused):
+    """이 턴에 확인한 파일의 「가져오기」 호출은 실행하지 않는다 — 가져오기인지는 도구와 같게 본다(confirmed 가 pydantic 이
+    참으로 읽는 값이거나 answers·assumed 가 있음)."""
+    turn = loop._Turn(session, admin_user, chat_id, NO_UI, None)
+    check = {"file_id": 5}
+    turn.note_import(loop._Call("c1", "schedule.import", check, json.dumps(check)),
+                     registry.ToolResult(ok=True, output={"step": "checked"}, error=None, ms=1))
+    args = {"file_id": 5, "domain": "construction", "level": "L2", **more}
+    why = turn._import_again(loop._Call("c2", "schedule.import", args, json.dumps(args)))
+    assert (why == loop.CHECK_AGAIN.format(5)) is refused and (why is None) is not refused
 
 
 # ── 같은 호출이 같은 까닭으로 되풀이해 실패하면 세 번째는 실행하지 않는다(I1 재확인) ──
@@ -1596,17 +1690,19 @@ async def test_generation_card_and_import_card_are_both_reviewable(run, session,
     card = _result_card(ev)
     assert card["reviewable"] is True and isinstance(card["draft_id"], int)
     fid = _put_csv(session, IMPORT_CSV)
+    _old_card(session, chat_id, fid)
     importing = {"file_id": fid, "confirmed": True, "domain": "construction", "level": "L2", "columns": IMPORT_COLUMNS}
     ev = await run(ScriptedLlm([calls("schedule.import", importing), reply("초안을 만들었습니다.")]), _button_text(fid))
     card = _result_card(ev)
     assert card["reviewable"] is True and isinstance(card["draft_id"], int)
 
 
-async def test_an_imported_draft_is_not_submitted_without_the_save_button(run, session, monkeypatch):
+async def test_an_imported_draft_is_not_submitted_without_the_save_button(run, session, chat_id, monkeypatch):
     """schedule.import 는 초안을 승인함에 내지 않는다. 모델이 가져온 턴에 이어서 out.submit_change 를 불러도 문이 거절한다 —
     가져온 초안도 생성한 초안과 같은 문을 지난다(저장 단추 글로 온 턴에서만)."""
     _gen_client(monkeypatch, FakeLiner())
     fid = _put_csv(session, IMPORT_CSV)
+    _old_card(session, chat_id, fid)
     importing = {"file_id": fid, "confirmed": True, "domain": "construction", "level": "L2", "columns": IMPORT_COLUMNS}
     llm = ScriptedLlm([calls("schedule.import", importing),
                        calls("out.submit_change", {"draft_id": 1, "title": "가상 공정표"}, call_id="call_2"),

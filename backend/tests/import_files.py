@@ -47,6 +47,17 @@ PHOTO_ROWS = [  # ⑤ 사진(①을 그린 그림)을 판독한 답의 rows — 
 ]
 
 
+def proposals(relations: list[dict] = (), activities: list[dict] = ()) -> dict:
+    """가져온 뒤 「제안」 호출의 답(가짜 LLM 응답 본문)."""
+    from tests.gen_doubles import reply
+    return reply({"relations": list(relations), "activities": list(activities)})
+
+
+def no_proposals() -> dict:
+    """제안 없음 — 가져오기까지 가는 시험의 대본 끝에 넣는다(가져온 뒤 LLM 을 한 번 더 부른다)."""
+    return proposals()
+
+
 def put_data(session, data: bytes, name: str) -> int:
     """data 를 name 으로 올린 것처럼 넣고 파일 id 를 돌려준다(종류는 확장자로: xlsx sheet · png image · csv table · pdf pdf)."""
     sha = hashlib.sha256(data).hexdigest()

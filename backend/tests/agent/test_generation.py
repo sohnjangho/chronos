@@ -879,7 +879,9 @@ async def test_fitted_draft_is_a_new_row_with_the_edits_baked_in(ctx, llm, liner
     script(liner, sched(18))
     new = get_draft(session, (await fit(ctx, llm, row)).draft_id)
     assert (new.domain, new.level, new.chat_session_id) == (row.domain, row.level, row.chat_session_id)
-    assert review_of(new) == {"required": [], "edits": {}, "import": None} and new.report_json["violations"] == []
+    assert review_of(new) == {"required": [], "edits": {}, "import": None,
+                              "proposals": {"relations": [], "activities": [], "discarded": 0}}
+    assert new.report_json["violations"] == []
     pin = next(c for c in new.conditions_json if c["id"] == "in.milestone_by.A1020")
     assert pin["params"] == {"activity_id": "A1020", "date": "2027-04-02"} and pin["source"] == "초안 검토"
     assert [c["id"] for c in new.conditions_json][:-1] == [c["id"] for c in row.conditions_json]

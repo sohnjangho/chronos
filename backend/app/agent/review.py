@@ -5,11 +5,14 @@
 - 못 박기: 시작 = start_on, 종료 = milestone_by(입력 겹). edits 의 못 박기 두 칸은 고친 뒤의 전체 상태다
   (날짜 = 못 박음, None = 풂, 없음 = 초안 그대로). 초안과 달라진 작업만 조건을 바꾼다.
 - 작업의 제약 칸(constraint)은 건드리지 않는다. SNET 은 조립(harness.assemble)이 넣는다.
+- 제안(Proposals): 가져온 초안에 붙는 선후 관계·빠진 작업 제안의 모양(agent.import_proposals 가 만든다). 간격(lag)은 코드가
+  센 값이다. accept_relations 는 관계 제안을 일정에 넣은 결과를 준다(받아들인 것만 넘긴다).
 """
 
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import date
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
@@ -26,6 +29,38 @@ class Edits(BaseModel):
     removed: list[str] = []
     start_pins: dict[str, date | None] = {}
     finish_pins: dict[str, date | None] = {}
+
+
+class RelationProposal(BaseModel):
+    """선후 관계 제안: pred 뒤에 succ. lag(근무일)는 코드가 날짜에서 센 값이다."""
+
+    id: str
+    pred: str
+    succ: str
+    type: Literal["FS", "SS", "FF"]
+    lag: int
+    reason: str
+    # 받아들이면 후행의 「이 날 시작」 고정(SNET)을 푼다. 에이전트가 약속으로 건 SNET 이면 False(풀지 않는다)
+    release: bool = True
+
+
+class ActivityProposal(BaseModel):
+    """빠진 작업 제안: id 는 새 작업의 id 로 그대로 쓴다. after·before 는 초안의 작업 id(적어도 하나)."""
+
+    id: str
+    name: str
+    wbs: str
+    od: int
+    after: str | None
+    before: str | None
+    reason: str
+
+
+class Proposals(BaseModel):
+    relations: list[RelationProposal] = []
+    activities: list[ActivityProposal] = []
+    discarded: int = 0  # 맞지 않아 버린 제안 수
+    failed: bool = False  # LLM 답을 받지 못한 묶음이 있다(초안에는 저장하지 않는다 — 결과 알림에만 쓴다)
 
 
 class ReviewError(Exception):
@@ -136,3 +171,13 @@ def apply_review(schedule: Schedule, conditions: Sequence[Condition], edits: Edi
     for kind, aid, day in changed:
         out = _pin(out, kind, aid, names[aid], day)
     return Applied(schedule, out, notes)
+
+
+def accept_relations(schedule: Schedule, relations: Sequence[RelationProposal]) -> Schedule:
+    """관계 제안을 일정에 넣는다. release 인 제안의 후행 작업 제약이 SNET 이면 푼다(관계가 날짜를 정한다) — release 가
+    False 면 제약은 그대로 둔다."""
+    freed = {x.succ for x in relations if x.release}
+    activities = tuple(replace(a, constraint=None) if a.id in freed and a.constraint and a.constraint.type == "SNET" else a
+                       for a in schedule.activities)
+    added = tuple(Relation(x.pred, x.succ, x.type, x.lag) for x in relations)
+    return replace(schedule, activities=activities, relations=(*schedule.relations, *added))
