@@ -5,6 +5,9 @@ import Button from '../../../shared/ui/Button';
 import { dotDate, reasonLabel } from '../labels';
 import type { Json } from '../thread';
 
+/** 에이전트가 답하는 동안 켜지면 안 되는 단추의 까닭(title). */
+export const ANSWERING = '에이전트가 답하는 중입니다. 끝난 뒤 눌러 주세요.';
+
 /** 카드가 대화에서 쓸 수 있는 것. */
 export interface CardCtx {
   sessionId: number | null;
@@ -40,14 +43,14 @@ export function Card({ title, extra, tone, children }: { title: string; extra?: 
 
 /**
  * 알림 줄(서버가 묶어 보낸 기계 출력). limit 줄까지는 한 줄 말줄임(title 에 다), 넘으면 [알림 모두 보기 (n)]로 펴서
- * 줄을 바꿔 다 보인다. 알림이 없으면 아무것도 그리지 않는다.
+ * 줄을 바꿔 다 보인다(label 이 알림이 아니면 그 이름으로). 알림이 없으면 아무것도 그리지 않는다.
  */
-export function NoteLines({ notes, limit }: { notes: string[]; limit: number }) {
+export function NoteLines({ notes, limit, label = '알림' }: { notes: string[]; limit: number; label?: string }) {
   const [open, setOpen] = useState(false);
   if (notes.length === 0) return null;
   return (
     <>
-      <ul className="ch-plain" aria-label="알림">
+      <ul className="ch-plain" aria-label={label}>
         {(open ? notes : notes.slice(0, limit)).map((t, i) => (
           <li key={i} className={`ch-muted ${open ? 'ch-wrap' : 'ch-ellipsis'}`} title={t}>
             {t}
@@ -56,7 +59,7 @@ export function NoteLines({ notes, limit }: { notes: string[]; limit: number }) 
       </ul>
       {notes.length > limit && (
         <div className="ch-actions">
-          <Button onClick={() => setOpen((v) => !v)}>{open ? '접기' : `알림 모두 보기 (${notes.length})`}</Button>
+          <Button onClick={() => setOpen((v) => !v)}>{open ? '접기' : `${label} 모두 보기 (${notes.length})`}</Button>
         </div>
       )}
     </>

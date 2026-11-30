@@ -7,7 +7,7 @@ import Badge from '../../../shared/ui/Badge';
 import Button from '../../../shared/ui/Button';
 import { useChat } from '../chatStore';
 import { dotDate } from '../labels';
-import { asList, asNum, asObj, asText, Card, NoteLines, type CardCtx, type CardProps } from './Card';
+import { ANSWERING, asList, asNum, asObj, asText, Card, NoteLines, type CardCtx, type CardProps } from './Card';
 import './cards2.css';
 
 // 결과 카드 알림(가져오기의 원본 대조·읽으며 비운 칸) 줄 수 — 서버가 묶어 보내는 줄 수(5줄 + 「외 n개」) 이상이라 다시 접지 않는다
@@ -63,7 +63,6 @@ function useDraftStatus(draftId: number | null, streaming: boolean) {
   return { review, failed, retry: () => setAgain((n) => n + 1) };
 }
 
-const ANSWERING = '에이전트가 답하는 중입니다. 끝난 뒤 눌러 주세요.';
 
 /** 답하는 중이라 초안 상태를 아직 읽지 못했다(가져온 뒤 제안을 만드는 동안): 다음 할 일을 꺼진 채 미리 보인다. */
 function PendingActions() {

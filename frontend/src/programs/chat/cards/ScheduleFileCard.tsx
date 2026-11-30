@@ -6,7 +6,7 @@ import Badge from '../../../shared/ui/Badge';
 import Button from '../../../shared/ui/Button';
 import { useChat } from '../chatStore';
 import { dotDate } from '../labels';
-import { asList, asNum, asObj, asText, Card, NoteLines, type CardProps } from './Card';
+import { ANSWERING, asList, asNum, asObj, asText, Card, NoteLines, type CardProps } from './Card';
 import './cards2.css';
 
 const NOTES_SHOWN = 6; // 서버가 묶어 보내는 줄 수(5줄 + 「외 n개」) 이상 — 다시 접지 않는다
@@ -14,12 +14,25 @@ const GROUP_ROWS = '묶음 제목 줄'; // 서버(files/schedule_import.GROUP_SK
 const PREVIEW_ROWS = 10;
 const READ_HINT = '판독한 값입니다 — 가져오기 전에 아래 값을 확인하세요';
 const DASH = '–';
+const INTERPRETED_SHOWN = 3;
 
 /** 작업으로 읽지 않은 줄 한 줄: 「B열이 빈 줄 2개 건너뜀 · 묶음 제목 줄 3개는 WBS 이름으로 씀」. 없으면 null. */
 function skippedLine(skipped: unknown): string | null {
-  const items = asList(skipped).map(asObj).map((s) => ({ reason: asText(s.reason), count: asNum(s.count) ?? 0 })).filter((s) => s.count > 0);
-  const parts = items.map((s) => (s.reason.startsWith(GROUP_ROWS) ? `${GROUP_ROWS} ${s.count}개는 WBS 이름으로 씀` : `${s.reason} ${s.count}개 건너뜀`));
+  const items = asList(skipped)
+    .map(asObj)
+    .map((s) => ({ reason: asText(s.reason), count: asNum(s.count) ?? 0, examples: asList(s.examples).map(asText).filter(Boolean) }))
+    .filter((s) => s.count > 0);
+  const parts = items.map((s) => {
+    const base = s.reason.startsWith(GROUP_ROWS) ? `${GROUP_ROWS} ${s.count}개는 WBS 이름으로 씀` : `${s.reason} ${s.count}개 건너뜀`;
+    return s.examples.length > 0 ? `${base}: '${s.examples[0]}'${s.count > 1 ? ' 외' : ''}` : base;
+  });
   return parts.length > 0 ? parts.join(' · ') : null;
+}
+
+/** 건너뛴 줄 줄의 title: 예시 전부(쉼표로). 예시가 없으면 undefined. */
+function skippedTitle(skipped: unknown): string | undefined {
+  const all = asList(skipped).flatMap((s) => asList(asObj(s).examples).map(asText).filter(Boolean));
+  return all.length > 0 ? all.join(', ') : undefined;
 }
 
 /** 판독 미리 보기(앞 10줄): 이름·기간·시작·종료. 칸 글은 한 줄 말줄임(title 에 다), 빈 칸은 「–」. */
@@ -54,6 +67,19 @@ function Preview({ rows }: { rows: unknown }) {
   );
 }
 
+/** LLM 이 해석한 칸(서버가 20줄 + 「외 n개」로 묶어 보낸다): 수 안내 + 앞 3줄(펴면 다). 없거나 0이면 그리지 않는다. */
+function Interpreted({ value }: { value: unknown }) {
+  const o = asObj(value);
+  const count = asNum(o.count) ?? 0;
+  if (count <= 0) return null;
+  return (
+    <>
+      <p className="ch-muted ch-wrap">{`LLM 이 해석한 칸 ${count}개 — 가져오기 전에 값을 확인하세요`}</p>
+      <NoteLines notes={asList(o.lines).map(asText).filter(Boolean)} limit={INTERPRETED_SHOWN} label="해석한 칸" />
+    </>
+  );
+}
+
 /** 읽은 방법이 있는 카드: 방법·작업 수(판독이면 배지 — 방법 글은 「사진에서 읽음」) · 시트 · 찾은 칸·빠진 칸 · 건너뛴 줄 · 알림 · 판독 미리 보기(+ 「외 n줄」). */
 function ReadBody({ data, found, missing }: { data: CardProps['data']; found: string[]; missing: string[] }) {
   const sheet = asText(data.sheet);
@@ -73,8 +99,13 @@ function ReadBody({ data, found, missing }: { data: CardProps['data']; found: st
       )}
       {found.length > 0 && <p className="ch-muted ch-wrap">{`찾은 칸: ${found.join(', ')}`}</p>}
       {missing.length > 0 && <p className="ch-muted ch-wrap">{`빠진 칸: ${missing.join(', ')}`}</p>}
-      {skipped && <p className="ch-muted ch-wrap">{skipped}</p>}
+      {skipped && (
+        <p className="ch-muted ch-wrap" title={skippedTitle(data.skipped)}>
+          {skipped}
+        </p>
+      )}
       <NoteLines notes={asList(data.notes).map(asText).filter(Boolean)} limit={NOTES_SHOWN} />
+      <Interpreted value={data.interpreted} />
       {preview.length > 0 && (
         <>
           <Preview rows={preview} />
@@ -86,7 +117,7 @@ function ReadBody({ data, found, missing }: { data: CardProps['data']; found: st
   );
 }
 
-export default function ScheduleFileCard({ data }: CardProps) {
+export default function ScheduleFileCard({ data, ctx }: CardProps) {
   const fileId = asNum(data.file_id);
   const sheet = asText(data.sheet);
   const rows = asNum(data.rows);
@@ -95,6 +126,8 @@ export default function ScheduleFileCard({ data }: CardProps) {
   // 단추로 가져올 때 쓸 기본 분야·정밀도(서버 files/schedule_import.defaults — 모델이 빼면 이 값으로 채운다)
   const domain = asText(data.domain);
   const level = asText(data.level);
+  const sessionId = ctx.sessionId;
+  const answering = useChat((s) => sessionId !== null && s.threads[sessionId]?.streaming === true); // ResultCard 와 같은 판단
 
   function importDraft() {
     if (fileId === null) return;
@@ -119,7 +152,7 @@ export default function ScheduleFileCard({ data }: CardProps) {
       {domain && level && <p className="ch-muted ch-wrap">{`가져올 때: 분야 ${domainLabel(domain)} · 정밀도 ${level}`}</p>}
       {fileId !== null && (
         <div className="ch-actions">
-          <Button variant="primary" onClick={importDraft}>
+          <Button variant="primary" disabled={answering} title={answering ? ANSWERING : undefined} onClick={importDraft}>
             일정 초안으로 가져오기
           </Button>
         </div>

@@ -585,6 +585,61 @@ describe('schedule file card (표·판독)', () => {
     expect(send).toHaveBeenCalledWith('네, 확인했으니 이 파일(#7)을 일정 초안으로 가져와 줘.');
   });
 
+  const INTERPRETED = {
+    count: 25,
+    lines: [...Array.from({ length: 20 }, (_, i) => `${8 + i}행 종료일 '3/${6 + i}' → 2027-03-${String(6 + i).padStart(2, '0')}`), '외 5개'],
+  };
+  const importButton = () => within(card()).getByRole('button', { name: '일정 초안으로 가져오기' });
+
+  test('답하는 중이면 [일정 초안으로 가져오기]는 꺼지고 까닭이 보인다', () => {
+    act(() => useChat.setState({ threads: { 1: { ...emptyThread(), streaming: true } } }));
+    renderCard('card', TABLE);
+    expect(importButton()).toBeDisabled();
+    expect(importButton()).toHaveAttribute('title', '에이전트가 답하는 중입니다. 끝난 뒤 눌러 주세요.');
+    act(() => useChat.setState({ threads: { 1: { ...emptyThread(), streaming: false } } }));
+  });
+
+  test('답이 끝나면 단추가 켜지고 누르면 가져오기 글을 보낸다', async () => {
+    const send = vi.spyOn(useChat.getState(), 'send').mockResolvedValue(true);
+    act(() => useChat.setState({ threads: { 1: { ...emptyThread(), streaming: true } } }));
+    renderCard('card', TABLE);
+    expect(importButton()).toBeDisabled();
+    act(() => useChat.setState({ threads: { 1: { ...emptyThread(), streaming: false } } }));
+    expect(importButton()).toBeEnabled();
+    expect(importButton()).not.toHaveAttribute('title');
+    await userEvent.click(importButton());
+    expect(send).toHaveBeenCalledWith('네, 확인했으니 이 파일(#7)을 일정 초안으로 가져와 줘.');
+  });
+
+  test('LLM 이 해석한 칸은 수와 앞 3줄만 보이고 펴면 다 보인다', async () => {
+    renderCard('card', { ...TABLE, interpreted: INTERPRETED });
+    expect(within(card()).getByText('LLM 이 해석한 칸 25개 — 가져오기 전에 값을 확인하세요')).toBeVisible();
+    const list = () => within(card()).getByRole('list', { name: '해석한 칸' });
+    expect(list().children).toHaveLength(3);
+    await userEvent.click(within(card()).getByRole('button', { name: '해석한 칸 모두 보기 (21)' }));
+    expect(list().children).toHaveLength(21);
+    expect(within(list()).getByText('외 5개')).toBeVisible();
+  });
+
+  test('해석한 칸이 없으면 그 묶음이 없다', () => {
+    renderCard('card', TABLE);
+    expect(within(card()).queryByText(/LLM 이 해석한 칸/)).toBeNull();
+    expect(within(card()).queryByRole('list', { name: '해석한 칸' })).toBeNull();
+  });
+
+  test('건너뛴 줄에 글 예시가 붙는다', () => {
+    renderCard('card', {
+      ...TABLE,
+      skipped: [
+        { reason: 'B열이 빈 줄', count: 1, examples: ['※ 우천 시 순연'] },
+        { reason: '묶음 제목 줄', count: 5, examples: ['1. 가설 및 토공사', '2. 기초 및 골조공사', '3. 마감공사'] },
+      ],
+    });
+    const line = within(card()).getByText("B열이 빈 줄 1개 건너뜀: '※ 우천 시 순연' · 묶음 제목 줄 5개는 WBS 이름으로 씀: '1. 가설 및 토공사' 외");
+    expect(line).toBeVisible();
+    expect(line).toHaveAttribute('title', '※ 우천 시 순연, 1. 가설 및 토공사, 2. 기초 및 골조공사, 3. 마감공사');
+  });
+
   test('결과 카드에 notes 가 보인다', () => {
     const lines = ['원본 날짜와 같습니다(날짜 8개 대조)', '선후 관계 제안 2개 · 빠진 작업 제안 1개 — 초안 검토에서 고릅니다'];
     renderCard('card', { kind: 'generation_result', ok: true, finish: '2027-04-09', activity_count: 8, critical_count: 3, notes: lines });
