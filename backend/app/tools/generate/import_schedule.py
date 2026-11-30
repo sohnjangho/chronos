@@ -22,9 +22,11 @@
   않고 대조만 한다. 알림(notes)은 확인·가져오기 두 단계의 결과와 카드에 모두 싣고 읽기에도 남긴다 — 가져올 때는 실제로 쓴
   분야 달력으로 다시 계산한 것이다.
 - 파일에서 온 글(이름·WBS·자원 값)은 LLM 에 줄 때 자료 블록(data_block)으로 감싼다. LLM 이 쓴 글(reason)은 한 줄로 줄인다.
-- 제안: 초안이 생기면(멈춤 요청이 없을 때) 선후 관계·빠진 작업 제안을 만들어(agent.import_proposals — LLM 은 묶음마다 한 번,
-  간격은 코드가 센다) 초안의 검토 칸에 붙이고 결과(proposals: 수)·카드 알림에 한 줄로 알린다. 제안은 일정에 넣지 않는다 —
-  사용자가 초안 검토에서 고른다. 제안을 만들지 못해도 가져오기는 그대로다.
+- 제안: 초안이 생기면 결과 카드를 먼저 내고, 그 뒤에(멈춤 요청이 없을 때) 선후 관계·빠진 작업 제안을 만들어
+  (agent.import_proposals — LLM 은 묶음마다 한 번, 간격은 코드가 센다) 초안의 검토 칸에 붙이고 결과(proposals: 수 · notes 의
+  한 줄)로 알린다. 시작할 때 한 줄 안내(notice)를 낸다. 결과 카드에는 제안 줄이 없다(카드는 이미 나갔고, 낸 카드를 고쳐
+  다시 내는 길이 없다 — 제안은 초안 검토 창에서 본다). 제안은 일정에 넣지 않는다 — 사용자가 초안 검토에서 고른다.
+  제안 단계에서 무슨 일이 나도(LLM 실패·저장 실패) 가져오기는 그대로다.
 """
 
 import asyncio
@@ -43,6 +45,7 @@ from app.agent.events import AgentEvent
 from app.agent.generation import GenResult, generate
 from app.agent.generation_steps import PROMPTS, strict_object
 from app.agent.import_proposals import propose
+from app.agent.review import Proposals
 from app.core.cpm import ScheduleError
 from app.core.model import CalendarSpec, Schedule
 from app.domains.loader import UnknownDomain
@@ -120,7 +123,11 @@ OFF_DAY_NOTE = ("원본 날짜가 쉬는 날인 작업이 {}개 있습니다(예
 NOT_COMPARED = "원본 날짜와 견주지 못했습니다"
 SIDE_WORD = {"start": "시작", "finish": "종료"}
 PROPOSED = "선후 관계 제안 {}개 · 빠진 작업 제안 {}개 — 초안 검토에서 고릅니다"
+NONE_PROPOSED = "선후 관계·빠진 작업 제안이 없습니다"
 PROPOSALS_DROPPED = " · 맞지 않아 버린 제안 {}개"
+PROPOSALS_PARTIAL = " (일부 구간은 살펴보지 못했습니다)"
+PROPOSING = "선후 관계와 빠진 작업을 살펴보는 중"  # 제안을 만들기 시작할 때의 한 줄 안내(notice)
+NO_COUNTS = {"relations": 0, "activities": 0, "discarded": 0}
 NO_PROPOSALS = "제안을 만들지 못했습니다 — 가져온 일정은 그대로입니다."
 # 시작을 고정하지 않은 초안(사진·PDF 판독): 제안한 관계의 간격은 원본 날짜로 센 것이다
 FOLLOWS_ORIGINAL = "제안한 선후 관계를 초안 검토에서 받아들이면 날짜가 원본을 따릅니다."
@@ -676,9 +683,10 @@ def _release(ctx: ToolContext, stored: ImportReading | None) -> None:
 
 
 def _last_draft(ctx: ToolContext) -> int | None:
-    """지금 가장 새 초안의 id(없으면 0). 읽지 못하면 None."""
+    """이 대화의 지금 가장 새 초안의 id(없으면 0). 읽지 못하면 None."""
     try:
-        return ctx.session.scalar(select(func.max(ScheduleDraft.id))) or 0
+        mine = ScheduleDraft.chat_session_id == ctx.chat_session_id  # 대화 밖(None)이면 IS NULL
+        return ctx.session.scalar(select(func.max(ScheduleDraft.id)).where(mine)) or 0
     except SQLAlchemyError:
         return None
 
@@ -709,27 +717,42 @@ async def _generated(ctx: ToolContext, llm: LlmClient, args: ImportIn, rows: Imp
     return result
 
 
-async def _proposed(ctx: ToolContext, llm: LlmClient, draft_id: int) -> tuple[dict, list[str]]:
-    """가져온 초안의 제안을 만들어 초안에 붙인다 → (ImportOut.proposals, 결과 카드 알림). 제안은 일정에 넣지 않는다.
-    LLM 이 실패해 제안이 하나도 없으면 그렇게 알린다(가져오기는 그대로)."""
-    draft = get_draft(ctx.session, draft_id)
-    got = await propose(ctx, llm, draft)
-    set_proposals(ctx.session, draft, got.model_dump(exclude={"failed"}))
+def _proposal_lines(got: Proposals, unpinned: bool) -> list[str]:
+    """제안 결과의 알림 줄. LLM 답을 하나도 받지 못했으면 NO_PROPOSALS, 제안이 0개인 정상 답은 NONE_PROPOSED.
+    unpinned(시작을 고정하지 않은 초안)이고 관계 제안이 있으면 받아들일 때 날짜가 원본을 따른다는 줄을 잇는다."""
     a, b, d = len(got.relations), len(got.activities), got.discarded
-    counts = {"relations": a, "activities": b, "discarded": d}
-    if got.failed and not (a or b):
-        return counts, [NO_PROPOSALS]
-    lines = [PROPOSED.format(a, b) + (PROPOSALS_DROPPED.format(d) if d else "")]
-    if a and (review_of(draft)["import"] or {}).get("unpinned"):
-        lines.append(FOLLOWS_ORIGINAL)
-    return counts, lines
+    if got.failed:
+        return [NO_PROPOSALS]
+    line = (PROPOSED.format(a, b) if a or b else NONE_PROPOSED) + (PROPOSALS_DROPPED.format(d) if d else "")
+    return [line + (PROPOSALS_PARTIAL if got.partial else ""), *([FOLLOWS_ORIGINAL] if a and unpinned else [])]
+
+
+async def _proposed(ctx: ToolContext, llm: LlmClient, draft_id: int) -> tuple[dict, list[str]]:
+    """가져온 초안의 제안을 만들어 초안에 붙인다 → (ImportOut.proposals, 알림 줄). 제안은 일정에 넣지 않는다.
+    이 단계는 가져오기를 실패시키지 않는다 — 무슨 예외든(LLM 밖의 것도) 기록하고 NO_PROPOSALS 로 알린다."""
+    ctx.emit(AgentEvent("notice", {"text": PROPOSING}))
+    try:
+        draft = get_draft(ctx.session, draft_id)
+        got = await propose(ctx, llm, draft)
+        set_proposals(ctx.session, draft, got.model_dump(exclude={"failed", "partial"}))
+        unpinned = bool((review_of(draft)["import"] or {}).get("unpinned"))
+    except Exception as exc:  # noqa: BLE001 — 초안은 이미 있다: 제안 때문에 가져오기가 실패로 끝나지 않게
+        logger.warning("제안을 만들지 못했습니다: draft=%s (%s)", draft_id, type(exc).__name__)
+        try:
+            ctx.session.rollback()
+        except SQLAlchemyError:
+            pass
+        return dict(NO_COUNTS), [NO_PROPOSALS]
+    counts = {"relations": len(got.relations), "activities": len(got.activities), "discarded": got.discarded}
+    return counts, _proposal_lines(got, unpinned)
 
 
 async def _import(ctx: ToolContext, llm: LlmClient, row: FileRow, args: ImportIn,
                   stored: ImportReading | None) -> ImportOut:
     """가져오기(양식·열 대응을 정하는 LLM 호출 없음). stored(확인한 읽기)가 없으면 호출이 columns 를 넘긴 예전 표 길이다.
     읽기가 깨졌거나 그 사이 쓰였으면 _Unusable. 결과 카드는 초안이 있으면 검토 단추를 띄운다(reviewable — generate.run 과
-    같다). 알림은 원본 대조 줄 · 제안 줄 뒤에 읽기·settle 알림을 잇는다."""
+    같다)와 원본 대조 줄 + 읽기·settle 알림을 싣고, 제안보다 먼저 나간다(제안을 기다리다 턴이 끊겨도 카드는 대화에 있다).
+    도구 결과의 알림은 원본 대조 줄 · 제안 줄 뒤에 읽기·settle 알림을 잇는다."""
     calendar = _calendar(args.domain)
     got = await _table_source(ctx, args, stored) if PATHS[row.kind] == "table" else _read_source(row, stored)
     rows = imports.settle(got.read, calendar)  # 실제로 쓰는 분야 달력으로 원본 날짜를 맞춘 뒤의 빈 칸으로 묻고 추정한다
@@ -744,11 +767,11 @@ async def _import(ctx: ToolContext, llm: LlmClient, row: FileRow, args: ImportIn
     draft = run_out(result)
     made = result.draft_id is not None and result.schedule is not None
     dates, lines = _compared(rows, result.schedule, result.conditions) if made else (None, [])
-    proposals, proposed = await _proposed(ctx, llm, result.draft_id) if made and not ctx.stop_requested() else (None, [])
-    told = lines + proposed + notes
-    ctx.emit(result_card(draft, reviewable=draft.draft_id is not None, notes=_shown(told)))
+    ctx.emit(result_card(draft, reviewable=draft.draft_id is not None, notes=_shown(lines + notes)))
     if draft.draft_id is None and not ctx.stop_requested():  # 초안이 하나도 없다 — generate.run 처럼 실패한 단계로(A2)
         raise ToolError(draft.reason or "일정 초안을 만들지 못했습니다.")
+    proposals, proposed = await _proposed(ctx, llm, result.draft_id) if made and not ctx.stop_requested() else (None, [])
+    told = lines + proposed + notes
     if stored is not None and made:  # 실제로 쓴 달력의 알림을 읽기에 남긴다
         import_readings.set_payload(ctx.session, stored, {**stored.payload_json, "notes": told, "domain": args.domain})
     return _out("drafted", got.src, True, plan.reason, card, notes=told, reading_id=rid, draft=draft, dates=dates,

@@ -153,8 +153,9 @@ async def test_import_stops_at_the_result_card(ctx, events, llm, session):
     r = await confirmed_import(ctx, llm, importing(fid))
     assert r.ok, r.error
     assert session.scalars(select(Approval)).all() == [] and "approval" not in r.output
-    assert events[-1].data["kind"] == "generation_result" and events[-1].data["reviewable"] is True
-    assert events[-1].data["draft_id"] == r.output["draft"]["draft_id"] and r.output["step"] == "drafted"
+    card = [e for e in events if e.type == "card"][-1].data  # 마지막 카드(그 뒤는 제안을 살펴본다는 한 줄 안내뿐)
+    assert card["kind"] == "generation_result" and card["reviewable"] is True
+    assert card["draft_id"] == r.output["draft"]["draft_id"] and r.output["step"] == "drafted"
     assert "approval" not in [e.type for e in events]
 
 
@@ -509,7 +510,7 @@ async def test_long_cell_text_in_a_note_is_cut_and_the_draft_survives_the_output
     r = await call("schedule.import", importing(fid, reading_id=out["reading_id"]), ctx)
     assert r.ok, r.error
     notes = r.output["notes"]
-    assert "3행 기간 '가나다라마 " + "x" * 24 + "…' — 읽지 못해 비웠습니다" in notes
+    assert "3행 기간 '가나다라마 " + "x" * 23 + "…' — 읽지 못해 비웠습니다" in notes  # 「…」까지 30자
     assert any(n.startswith("3행 선행: ") and n.endswith("… — 비웠습니다") and len(n) < 80 for n in notes)
     assert all(len(n) < 120 and "\n" not in n for n in notes)
     keys = list(r.output)
@@ -544,7 +545,8 @@ async def test_picture_card_previews_and_import_reuses_the_reading(ctx, events, 
     assert any(a["source"] == "판독" for a in out["draft"]["assumptions"]) and out["dates"]["differ"] == 0
     note = next(a["value"] for a in out["draft"]["assumptions"] if a["source"] == "판독")
     assert note == "작업 8개의 이름·기간·날짜는 사진에서 읽은 값입니다 — 초안 검토에서 확인하세요"
-    assert events[-1].data["kind"] == "generation_result" and events[-1].data["reviewable"] is True
+    card = [e for e in events if e.type == "card"][-1].data
+    assert card["kind"] == "generation_result" and card["reviewable"] is True
     assert session.scalars(select(Approval)).all() == []
 
 
@@ -558,7 +560,7 @@ async def test_rows_read_from_a_picture_are_not_pinned(ctx, events, llm, session
     assert [a.constraint for a in s.activities] == [None, None]
     dates = r.output["dates"]
     assert (dates["compared"], dates["differ"]) == (4, 1) and dates["items"][0]["id"] == "5"
-    notes = events[-1].data["notes"]
+    notes = cards(events, "generation_result")[-1]["notes"]
     assert notes[0].startswith("원본과 날짜가 다른 작업 1개") and any("고정하지 않습니다" in n for n in notes)
 
 
@@ -874,7 +876,7 @@ async def test_import_stores_proposals_on_the_draft(ctx, events, llm, session):
         ("P1", "기초 양생", 3, "6", "7")]
     assert set(stored) == {"relations", "activities", "discarded"}
     assert out["proposals"] == {"relations": 1, "activities": 1, "discarded": 0}
-    assert PROPOSAL_NOTE.format(1, 1) in events[-1].data["notes"] and PROPOSAL_NOTE.format(1, 1) in out["notes"]
+    assert PROPOSAL_NOTE.format(1, 1) in out["notes"]
     assert list(out)[-1] == "notes"  # 길어 잘려도 draft·dates·proposals 가 남게 notes 가 맨 뒤다
     # 제안은 붙어 있을 뿐이다 — 초안의 일정에는 들어가지 않았다
     assert not any(x["succ"] == "5" for x in get_draft(session, did).schedule_json["relations"])
@@ -886,7 +888,7 @@ async def test_discarded_proposals_are_counted_in_the_note(ctx, events, llm, ses
     r = await call("schedule.import", importing(fid, reading_id=out["reading_id"]), ctx)
     assert r.ok, r.error
     assert r.output["proposals"] == {"relations": 1, "activities": 0, "discarded": 2}
-    assert PROPOSAL_NOTE.format(1, 0) + " · 맞지 않아 버린 제안 2개" in events[-1].data["notes"]
+    assert PROPOSAL_NOTE.format(1, 0) + " · 맞지 않아 버린 제안 2개" in r.output["notes"]
 
 
 async def test_import_succeeds_when_the_proposal_call_fails(ctx, events, llm, session):
@@ -895,7 +897,7 @@ async def test_import_succeeds_when_the_proposal_call_fails(ctx, events, llm, se
     r = await call("schedule.import", importing(fid, reading_id=out["reading_id"]), ctx)
     assert r.ok, r.error
     assert r.output["step"] == "drafted" and r.output["proposals"] == {"relations": 0, "activities": 0, "discarded": 0}
-    assert "제안을 만들지 못했습니다 — 가져온 일정은 그대로입니다." in events[-1].data["notes"]
+    assert "제안을 만들지 못했습니다 — 가져온 일정은 그대로입니다." in r.output["notes"]
     draft = get_draft(session, r.output["draft"]["draft_id"])
     assert review_of(draft)["proposals"] == {"relations": [], "activities": [], "discarded": 0}
     assert len(llm.bodies) == 3  # 다시 부르지 않는다
@@ -942,7 +944,7 @@ async def test_read_draft_gets_proposals_from_the_original_dates(ctx, events, ll
     relations = [RelationProposal(**x) for x in review["proposals"]["relations"]]
     assert [(x.pred, x.succ, x.type) for x in relations] == [("1", "2", "FS")]
     assert run(accept_relations(s, relations), draft.conditions_json).rows["2"].es == date(2027, 3, 9)
-    notes = events[-1].data["notes"]
+    notes = r.output["notes"]
     assert PROPOSAL_NOTE.format(1, 0) in notes
     assert "제안한 선후 관계를 초안 검토에서 받아들이면 날짜가 원본을 따릅니다." in notes
 
@@ -952,7 +954,7 @@ async def test_table_draft_note_does_not_promise_to_follow_the_original(ctx, eve
     llm.push(proposals([link("1", "5", "SS")]))
     r = await call("schedule.import", importing(fid, reading_id=out["reading_id"]), ctx)
     assert r.ok, r.error
-    assert not any("원본을 따릅니다" in n for n in events[-1].data["notes"])
+    assert not any("원본을 따릅니다" in n for n in r.output["notes"])
     assert review_of(get_draft(session, r.output["draft"]["draft_id"]))["import"]["unpinned"] == {}
 
 
@@ -962,7 +964,7 @@ async def test_no_proposal_call_after_a_stop_request(ctx, events, llm, session):
     r = await call("schedule.import", importing(fid, reading_id=out["reading_id"]), stopping)
     assert r.ok, r.error
     assert len(llm.bodies) == 2 and r.output["proposals"] is None  # 초안이 생긴 뒤 멈춤 — 제안을 부르지 않는다
-    assert not any("제안" in n for n in events[-1].data.get("notes", []))
+    assert not any("제안" in n for n in r.output["notes"]) and [e for e in events if e.type == "notice"] == []
 
 
 async def test_proposal_request_wraps_file_text_as_data(ctx, llm, session):
@@ -973,7 +975,7 @@ async def test_proposal_request_wraps_file_text_as_data(ctx, llm, session):
     text = user_text(llm, 2)
     assert "가설 울타리 설치" in text.split("<file_content>")[-1].split("</file_content>")[0]
     assert "선행이 없어 제안할 작업: 1, 2, 5" in text
-    assert PROPOSAL_NOTE.format(0, 0) in r.output["notes"]
+    assert "선후 관계·빠진 작업 제안이 없습니다" in r.output["notes"]
 
 
 # ---- Task 7 검토에서 넘어온 것 ----
@@ -1020,3 +1022,82 @@ async def test_reading_is_released_when_generation_fails_before_any_draft_row(ct
     assert not r.ok and session.scalars(select(ScheduleDraft)).all() == []
     session.expire_all()
     assert session.get(ImportReading, out["reading_id"]).used_at is None
+
+
+# ---- 고침 1회차: 결과 카드가 먼저 · 제안 단계는 가져오기를 실패시키지 않는다 ----
+
+NOT_PROPOSED = "제안을 만들지 못했습니다 — 가져온 일정은 그대로입니다."
+
+
+async def test_result_card_goes_out_before_the_proposal_call(ctx, events, llm, session):
+    """초안이 생기면 결과 카드를 먼저 낸다 — 제안 LLM 을 기다리는 동안 턴이 끊겨도 카드는 대화에 있다. 제안 줄은 카드가
+    아니라 도구 결과의 notes 에 간다. 제안을 만들기 시작할 때 한 줄 안내(notice)를 낸다."""
+    fid, out = await checked(ctx, llm, session, "titled")
+    seen: list[list[str]] = []
+    llm.on_request = lambda body: seen.append([e.data.get("kind") or e.type for e in events])
+    llm.push(proposals([link("1", "5", "SS")]))
+    r = await call("schedule.import", importing(fid, reading_id=out["reading_id"]), ctx)
+    assert r.ok, r.error
+    assert len(seen) == 1 and "generation_result" in seen[0]  # 제안 호출 때 결과 카드는 이미 나갔다
+    assert [e.data for e in events if e.type == "notice"] == [{"text": "선후 관계와 빠진 작업을 살펴보는 중"}]
+    assert seen[0][-1] == "notice"
+    [card] = cards(events, "generation_result")
+    assert not any("제안" in n for n in card["notes"]) and card["notes"][0].startswith("원본 날짜와 같습니다")
+    assert r.output["notes"][1] == PROPOSAL_NOTE.format(1, 0)
+
+
+async def test_import_is_ok_when_storing_the_proposals_fails(ctx, events, llm, session, monkeypatch):
+    """제안 단계의 LLM 밖 예외(저장 실패 등)도 가져오기를 실패시키지 않는다 — 초안·카드는 그대로, 알림 한 줄."""
+    def broken(*args, **kw):
+        raise RuntimeError("제안을 저장하지 못함")
+    monkeypatch.setattr(import_tool, "set_proposals", broken)
+    fid, out = await checked(ctx, llm, session, "titled")
+    llm.push(proposals([link("1", "5", "SS")]))
+    r = await call("schedule.import", importing(fid, reading_id=out["reading_id"]), ctx)
+    assert r.ok, r.error
+    assert r.output["step"] == "drafted" and NOT_PROPOSED in r.output["notes"]
+    assert r.output["proposals"] == {"relations": 0, "activities": 0, "discarded": 0}
+    assert len(session.scalars(select(ScheduleDraft)).all()) == 1 and len(cards(events, "generation_result")) == 1
+    session.expire_all()
+    assert session.get(ImportReading, out["reading_id"]).used_at is not None
+
+
+@pytest.mark.parametrize(("got", "unpinned", "lines"), [
+    ({"relations": 2, "activities": 1}, False, [PROPOSAL_NOTE.format(2, 1)]),
+    ({"relations": 1, "discarded": 2}, False, [PROPOSAL_NOTE.format(1, 0) + " · 맞지 않아 버린 제안 2개"]),
+    ({}, False, ["선후 관계·빠진 작업 제안이 없습니다"]),  # 0개인 정상 답 — 「초안 검토에서 고릅니다」를 붙이지 않는다
+    ({"discarded": 3}, False, ["선후 관계·빠진 작업 제안이 없습니다 · 맞지 않아 버린 제안 3개"]),
+    ({"failed": True}, False, [NOT_PROPOSED]),
+    ({"relations": 1, "partial": True}, False, [PROPOSAL_NOTE.format(1, 0) + " (일부 구간은 살펴보지 못했습니다)"]),
+    ({"partial": True}, False, ["선후 관계·빠진 작업 제안이 없습니다 (일부 구간은 살펴보지 못했습니다)"]),
+    ({"relations": 1}, True, [PROPOSAL_NOTE.format(1, 0), "제안한 선후 관계를 초안 검토에서 받아들이면 날짜가 원본을 따릅니다."]),
+    ({"activities": 1}, True, [PROPOSAL_NOTE.format(0, 1)]),
+])
+def test_proposal_lines(got, unpinned, lines):
+    from app.agent.review import ActivityProposal, Proposals, RelationProposal
+
+    one = RelationProposal(id="r1", pred="A", succ="B", type="FS", lag=0, reason="")
+    new = ActivityProposal(id="P1", name="양생", wbs="1", od=3, after="A", before=None, reason="")
+    made = Proposals(relations=[one] * got.get("relations", 0), activities=[new] * got.get("activities", 0),
+                     discarded=got.get("discarded", 0), failed=got.get("failed", False), partial=got.get("partial", False))
+    assert import_tool._proposal_lines(made, unpinned) == lines
+
+
+def test_the_last_draft_is_looked_up_in_this_chat_only(ctx, session):
+    """「초안 줄이 생겼나」는 이 대화의 초안으로만 본다 — 다른 대화가 그 사이 초안을 만들어도 상관없다."""
+    from app.harness.checks import CheckReport
+    from app.store.drafts import create_draft
+    from tests.schedules import sample
+
+    def draft(chat_id):
+        return create_draft(session, chat_session_id=chat_id, domain="construction", level="L2", schedule=sample(),
+                            conditions=[], report=CheckReport([], [], []), assumptions=[])
+    here = chats.create_chat(session, user_id=ctx.user.id).id
+    other = chats.create_chat(session, user_id=ctx.user.id).id
+    mine = dataclasses.replace(ctx, chat_session_id=here)
+    assert import_tool._last_draft(mine) == 0
+    draft(other)
+    draft(None)
+    assert import_tool._last_draft(mine) == 0 and import_tool._last_draft(ctx) == 2  # ctx: 대화 밖(None)
+    draft(here)
+    assert import_tool._last_draft(mine) == 3

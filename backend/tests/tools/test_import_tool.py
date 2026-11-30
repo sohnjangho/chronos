@@ -43,7 +43,7 @@ from tests.loop_doubles import ScriptedLlm
 HEADER = ["작업 ID", "작업명", "WBS", "선행 작업", "시작일", "종료일", "비고"]
 FIRST = date(2027, 3, 2)
 JUDGE_MAX_TOKENS = 12000  # I4: 표 판단은 normal 기본 한도(4000)보다 길게 받는다
-NONE_PROPOSED = "선후 관계 제안 0개 · 빠진 작업 제안 0개 — 초안 검토에서 고릅니다"  # 제안 답이 빈 가져오기의 알림 줄
+NONE_PROPOSED = "선후 관계·빠진 작업 제안이 없습니다"  # 제안 답이 빈 가져오기의 알림 줄(도구 결과의 notes — 카드에는 없다)
 BIG_IDS = [f"A{1000 + 10 * i}" for i in range(120)]
 BIG_NO_WORKDAY_NOTE = ("시작~종료에 근무일이 없어 기간을 추정합니다 — 18개 행: 6, 13, 20, 27, 34, 41, 48, 55, 62, 63 외 8행")
 BIG_NO_WORKDAY = 18  # big_xlsx 120행 가운데 주 5일 달력으로 시작~종료(이틀)에 근무일이 없는 행(토~일 17 · 일~5/3 대체 공휴일 1)
@@ -314,7 +314,8 @@ async def test_import_stops_at_the_result_card_and_the_save_request_goes_to_appr
     r = await confirmed_import(ctx, llm, importing(fid))
     assert r.ok, r.error
     assert "approval" not in r.output and session.scalars(select(Approval)).all() == []
-    assert events[-1].type == "card" and {"kind": "generation_result", "reviewable": True}.items() <= events[-1].data.items()
+    last_card = [e for e in events if e.type == "card"][-1]  # 그 뒤는 제안을 살펴본다는 한 줄 안내(notice)뿐
+    assert {"kind": "generation_result", "reviewable": True}.items() <= last_card.data.items()
     sent = await call("out.submit_change", {"draft_id": r.output["draft"]["draft_id"], "title": "기초_공정.csv 가져오기"}, ctx)
     assert sent.ok, sent.error
     assert sent.output["applied"] is False  # 첫 저장은 승인이 필요하다(기본 수준 important)
@@ -583,7 +584,8 @@ async def test_import_reports_that_dates_equal_the_file(ctx, events, llm, sessio
     assert r.ok, r.error
     dates = r.output["dates"]
     assert (dates["compared"], dates["differ"], dates["items"]) == (4, 0, [])  # S 시작 · A 시작·종료 · B 종료
-    assert result_card_of(events)["notes"] == ["원본 날짜와 같습니다(대조 4개)", NONE_PROPOSED]
+    assert result_card_of(events)["notes"] == ["원본 날짜와 같습니다(대조 4개)"]
+    assert r.output["notes"] == ["원본 날짜와 같습니다(대조 4개)", NONE_PROPOSED]
 
 
 async def test_import_reports_which_dates_differ(ctx, events, llm, session):
@@ -597,7 +599,8 @@ async def test_import_reports_which_dates_differ(ctx, events, llm, session):
     assert (dates["compared"], dates["differ"]) == (5, 1)
     assert dates["items"] == [{"id": "C", "name": "기초 거푸집", "side": "start", "file": "2027-03-09",
                                "computed": "2027-03-04", "days": -4}]
-    assert result_card_of(events)["notes"] == ["원본과 날짜가 다른 작업 1개 — C 시작 -4일", NONE_PROPOSED]
+    assert result_card_of(events)["notes"] == ["원본과 날짜가 다른 작업 1개 — C 시작 -4일"]
+    assert r.output["notes"] == ["원본과 날짜가 다른 작업 1개 — C 시작 -4일", NONE_PROPOSED]
 
 
 async def test_import_of_an_undated_file_has_no_date_line(ctx, events, llm, session):
@@ -606,7 +609,8 @@ async def test_import_of_an_undated_file_has_no_date_line(ctx, events, llm, sess
     llm.push(csv_plan(start_col=None, finish_col=None), no_proposals())
     r = await confirmed_import(ctx, llm, importing(fid))
     assert r.ok, r.error
-    assert r.output["dates"] is None and result_card_of(events)["notes"] == [NONE_PROPOSED]  # 원본 대조 줄이 없다
+    assert r.output["dates"] is None and "notes" not in result_card_of(events)  # 원본 대조 줄이 없다
+    assert r.output["notes"] == [NONE_PROPOSED]
 
 
 async def test_durations_from_dates_are_noted_as_assumptions(ctx, llm, session):
@@ -657,7 +661,8 @@ async def test_off_day_file_dates_are_compared_on_workdays(ctx, events, llm, ses
     dates = r.output["dates"]
     assert (dates["compared"], dates["differ"]) == (4, 1)
     assert [(x["id"], x["side"], x["days"]) for x in dates["items"]] == [("B", "finish", -1)]
-    assert result_card_of(events)["notes"] == ["원본과 날짜가 다른 작업 1개 — B 종료 -1일", OFF_DAY_NOTE, NONE_PROPOSED]
+    assert result_card_of(events)["notes"] == ["원본과 날짜가 다른 작업 1개 — B 종료 -1일", OFF_DAY_NOTE]
+    assert r.output["notes"] == ["원본과 날짜가 다른 작업 1개 — B 종료 -1일", OFF_DAY_NOTE, NONE_PROPOSED]
 
 
 async def test_settle_notes_reach_the_result_card(ctx, events, llm, session):
@@ -692,7 +697,8 @@ async def test_unrunnable_draft_says_dates_were_not_compared(ctx, events, llm, s
     r = await confirmed_import(ctx, llm, importing(fid))
     assert r.ok, r.error
     assert r.output["dates"] is None
-    assert result_card_of(events)["notes"] == ["원본 날짜와 견주지 못했습니다", NONE_PROPOSED]
+    assert result_card_of(events)["notes"] == ["원본 날짜와 견주지 못했습니다"]
+    assert r.output["notes"] == ["원본 날짜와 견주지 못했습니다", NONE_PROPOSED]
 
 
 def test_off_day_note_example_name_is_one_short_line():

@@ -10,7 +10,9 @@
   초안은 후행이 원본 시작일(근무일로 맞춘)에 놓이지 않으면 그 제안을 버린다.
 - 파일에서 온 글(작업·WBS 이름)은 자료 블록(data_block)으로 감싸 보내고, LLM 이 쓴 글(까닭·새 작업 이름)은 한 줄 TEXT_CHARS
   자로 줄인다. 제안은 초안에 붙는 제안일 뿐이다 — 여기서 일정에 넣거나 저장하지 않는다.
-- LLM 은 묶음(chunks)마다 한 번, 다시 부르지 않는다. 실패·읽지 못한 답이면 그 묶음은 빈 답이다(failed) — 가져오기는 그대로다.
+- LLM 은 묶음(chunks)마다 한 번(PROPOSE_TIMEOUT_S 까지만 기다린다), 다시 부르지 않는다. 실패·읽지 못한 답이면 그 묶음은
+  빈 답이다(모두 그러면 failed, 일부면 partial) — 가져오기는 그대로다. 묶음 사이에서 멈춤 요청을 보고, 멈춤이면 남은 묶음은
+  부르지 않는다(이미 받은 답은 쓴다).
 """
 
 from collections.abc import Collection, Mapping, Sequence
@@ -18,7 +20,7 @@ from dataclasses import replace
 from datetime import date
 
 from app.agent.generation_build import MAX_LAG, MAX_OD
-from app.agent.generation_steps import HARD_TIMEOUT_S, PROMPTS, strict_object
+from app.agent.generation_steps import PROMPTS, strict_object
 from app.agent.review import (
     ActivityProposal,
     Proposals,
@@ -39,6 +41,7 @@ from app.tools.context import ToolContext
 
 CHUNK, MAX_ACTIVITY_PROPOSALS = 300, 10  # LLM 한 번에 보일 작업 수 · 빠진 작업 제안 수
 TEXT_CHARS = 60  # LLM 이 쓴 글(까닭·새 작업 이름)의 글자 수(한 줄로 접은 뒤)
+PROPOSE_TIMEOUT_S = 90  # 묶음 하나의 답을 기다리는 시간 — 넘으면 그 묶음은 빈 답(제안은 덤이다, 가져오기를 붙잡지 않는다)
 TYPES = ("FS", "SS", "FF")
 _STR = {"type": "string"}
 _NULLABLE = {"type": ["string", "null"]}
@@ -235,7 +238,7 @@ async def _asked(ctx: ToolContext, llm: LlmClient, user: str) -> dict | None:
     messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
     try:
         reply = await llm.chat("hard", messages, json_schema=PROPOSE_SCHEMA, chat_session_id=ctx.chat_session_id,
-                               timeout_s=HARD_TIMEOUT_S)  # 긴 JSON 답(작업 300개 묶음까지)
+                               timeout_s=PROPOSE_TIMEOUT_S)
     except (LlmNotReady, LlmFailed):
         return None
     parsed = reply.parsed
@@ -255,7 +258,8 @@ def _domain_name(domain: str) -> str:
 
 async def propose(ctx: ToolContext, llm: LlmClient, draft: ScheduleDraft) -> Proposals:
     """가져온 초안의 제안을 만든다: 묶음마다 LLM 한 번, 답을 이어 settle_proposals 로 검사한다. 초안은 바꾸지 않는다(저장은
-    부르는 쪽 — store.drafts.set_proposals). LLM 답을 받지 못한 묶음이 있으면 failed — 예외를 내지 않는다."""
+    부르는 쪽 — store.drafts.set_proposals). LLM 답을 받지 못한 묶음이 있으면 failed(모두)·partial(일부) — LLM 실패로
+    예외를 내지 않는다. 둘째 묶음부터는 부르기 전에 멈춤 요청을 본다."""
     schedule, conditions = from_json(draft.schedule_json), list(draft.conditions_json or [])
     source = review_of(draft)["import"] or {}
     held, unpinned = source.get("held") or [], source.get("unpinned") or {}
@@ -264,11 +268,13 @@ async def propose(ctx: ToolContext, llm: LlmClient, draft: ScheduleDraft) -> Pro
     except ScheduleError:
         return Proposals(failed=True)
     candidates = {*held, *unpinned}
-    domain, raw, failed = _domain_name(draft.domain), {"relations": [], "activities": []}, False
+    domain, raw, asked, lost = _domain_name(draft.domain), {"relations": [], "activities": []}, 0, 0
     for chunk in chunks(schedule):
+        if asked and ctx.stop_requested():
+            break
         got = await _asked(ctx, llm, _user(domain, schedule, chunk, base, candidates))
-        failed = failed or got is None
+        asked, lost = asked + 1, lost + (got is None)
         for key in raw:
             raw[key] += (got or {}).get(key, [])
     out = settle_proposals(schedule, conditions, held, bool(source.get("promised")), raw, unpinned=unpinned)
-    return out.model_copy(update={"failed": failed})
+    return out.model_copy(update={"failed": lost == asked, "partial": 0 < lost < asked})

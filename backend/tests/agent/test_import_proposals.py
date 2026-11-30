@@ -308,9 +308,53 @@ def test_set_proposals_stores_three_fields_and_keeps_the_rest(session):
     draft = draft_of(session, four(), {"held": ["A"]})
     assert review_of(draft)["proposals"] == {"relations": [], "activities": [], "discarded": 0}
     out = Proposals(relations=[RelationProposal(id="r1", pred="A", succ="B", type="FS", lag=0, reason="까닭")], discarded=2)
-    set_proposals(session, draft, out.model_dump(exclude={"failed"}))
+    set_proposals(session, draft, out.model_dump(exclude={"failed", "partial"}))
     session.expire_all()
     review = review_of(get_draft(session, draft.id))
     assert review["proposals"] == {"relations": [{"id": "r1", "pred": "A", "succ": "B", "type": "FS", "lag": 0,
                                                   "reason": "까닭", "release": True}], "activities": [], "discarded": 2}
     assert review["import"]["held"] == ["A"] and review["edits"] == {}
+
+
+# ---- 고침 1회차 ----
+
+async def test_stop_between_chunks_skips_the_rest(ctx, llm, liner, session):
+    """묶음 사이에서 멈춤을 본다 — 멈춤이면 남은 묶음은 부르지 않고, 이미 받은 묶음의 답은 쓴다."""
+    draft = draft_of(session, many(200, 150), {"read_by": "llm", "unpinned": {"1-1": "2027-03-03", "2-1": "2027-03-03"}})
+    liner.push(reply({"relations": [rel("1-0", "1-1", "SS")], "activities": []}),
+               reply({"relations": [rel("2-0", "2-1", "SS")], "activities": []}))
+    stopping = replace(ctx, stop_requested=lambda: len(liner.bodies) >= 1)
+    out = await propose(stopping, llm, draft)
+    assert len(liner.bodies) == 1 and got(out) == [("1-0", "1-1", "SS", 1)]
+    assert (out.failed, out.partial) == (False, False)
+
+
+async def test_some_failed_chunks_are_partial_and_all_failed_is_failed(ctx, llm, liner, session):
+    draft = draft_of(session, many(200, 150), {"read_by": "llm", "unpinned": {"1-1": "2027-03-03", "2-1": "2027-03-03"}})
+    liner.push(reply({"relations": [rel("1-0", "1-1", "SS")], "activities": []}), FAIL("timeout"))
+    out = await propose(ctx, llm, draft)
+    assert got(out) == [("1-0", "1-1", "SS", 1)] and (out.failed, out.partial) == (False, True)
+    liner.push(FAIL("timeout"), reply("읽을 수 없는 답"))
+    out = await propose(ctx, llm, draft)
+    assert (out.relations, out.failed, out.partial) == ([], True, False)
+
+
+async def test_proposal_call_waits_ninety_seconds_at_most(ctx, llm, liner, session, monkeypatch):
+    waits = []
+    real = type(llm).chat
+
+    async def spy(self, purpose, messages, **kw):
+        waits.append((purpose, kw.get("timeout_s")))
+        return await real(self, purpose, messages, **kw)
+    monkeypatch.setattr(type(llm), "chat", spy)
+    liner.push(reply({"relations": [], "activities": []}))
+    await propose(ctx, llm, draft_of(session, four(), {"held": ["A"]}))
+    assert waits == [("hard", 90)] and import_proposals.PROPOSE_TIMEOUT_S == 90
+
+
+def test_llm_text_is_sixty_characters_at_most():
+    from app.files.schedule_import import note_value
+
+    out = settle_proposals(four(), [], ["B"], False, {"relations": [rel("A", "B", reason="가" * 200)], "activities": []})
+    assert len(out.relations[0].reason) == 60 and out.relations[0].reason.endswith("…")
+    assert note_value("가" * 30) == "가" * 30 and note_value("가" * 31) == "가" * 29 + "…"  # 「…」까지 한도 안

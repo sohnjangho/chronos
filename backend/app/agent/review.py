@@ -60,7 +60,9 @@ class Proposals(BaseModel):
     relations: list[RelationProposal] = []
     activities: list[ActivityProposal] = []
     discarded: int = 0  # 맞지 않아 버린 제안 수
-    failed: bool = False  # LLM 답을 받지 못한 묶음이 있다(초안에는 저장하지 않는다 — 결과 알림에만 쓴다)
+    # 아래 둘은 초안에 저장하지 않는다 — 결과 알림에만 쓴다
+    failed: bool = False  # LLM 답을 하나도 받지 못했다(물어본 묶음이 모두 실패)
+    partial: bool = False  # 답을 받지 못한 묶음이 일부 있다
 
 
 class ReviewError(Exception):
