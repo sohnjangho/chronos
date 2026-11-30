@@ -1,44 +1,18 @@
 // 공정표 파일 확인 카드(card:schedule_file). [일정 초안으로 가져오기]로 에이전트에게 요청한다.
 // 서버(backend/app/tools/generate/import_schedule.py)가 읽은 방법(method)을 보내면 두 꼴(표 · 판독 — 미리 보기 표)이고, 없으면 옛 카드 모양.
 // 파일·LLM 에서 온 글(칸 이름·알림·작업 이름)은 글로만 그린다.
-import { useState } from 'react';
 import { domainLabel } from '../../../shared/domainLabels';
 import Badge from '../../../shared/ui/Badge';
 import Button from '../../../shared/ui/Button';
 import { useChat } from '../chatStore';
 import { dotDate } from '../labels';
-import { asList, asNum, asObj, asText, Card, type CardProps } from './Card';
+import { asList, asNum, asObj, asText, Card, NoteLines, type CardProps } from './Card';
 import './cards2.css';
 
 const NOTES_SHOWN = 3;
 const PREVIEW_ROWS = 10;
 const READ_HINT = '판독한 값입니다 — 가져온 뒤 초안 검토에서 확인하세요';
 const DASH = '–';
-
-/**
- * 알림 줄(서버가 묶어 보낸 기계 출력). limit 줄까지는 한 줄 말줄임(title 에 다), 넘으면 [알림 모두 보기 (n)]로 펴서
- * 줄을 바꿔 다 보인다. 알림이 없으면 아무것도 그리지 않는다.
- */
-export function NoteLines({ notes, limit }: { notes: string[]; limit: number }) {
-  const [open, setOpen] = useState(false);
-  if (notes.length === 0) return null;
-  return (
-    <>
-      <ul className="ch-plain" aria-label="알림">
-        {(open ? notes : notes.slice(0, limit)).map((t, i) => (
-          <li key={i} className={`ch-muted ${open ? 'ch-wrap' : 'ch-ellipsis'}`} title={t}>
-            {t}
-          </li>
-        ))}
-      </ul>
-      {notes.length > limit && (
-        <div className="ch-actions">
-          <Button onClick={() => setOpen((v) => !v)}>{open ? '접기' : `알림 모두 보기 (${notes.length})`}</Button>
-        </div>
-      )}
-    </>
-  );
-}
 
 /** 건너뛴 줄 한 줄: 「건너뛴 줄 {합}개 — {까닭} {n} · …」. 없으면 null. */
 function skippedLine(skipped: unknown): string | null {

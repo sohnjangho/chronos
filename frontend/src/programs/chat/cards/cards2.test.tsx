@@ -7,7 +7,7 @@ import { json } from '../../../test-helpers';
 import { useChat } from '../chatStore';
 import { emptyThread } from '../thread';
 import { callsTo, fetchMock, openSpy, routes, setup } from '../testKit';
-import { won } from './Card';
+import { NoteLines, won } from './Card';
 import { CARDS, CardView, type CardCtx } from './index';
 
 let sendText = vi.fn<CardCtx['sendText']>();
@@ -537,4 +537,12 @@ test('a closed mini question card shows why and takes no answer', () => {
   renderCard('card', { kind: 'mini_questions', title: '새 프로젝트 — 분야와 범위', questions: [{ id: 'kind', question: '어떤 일정인가요?', options: [], assumption: '건설' }], closed });
   expect(screen.getByText(`닫힌 질문입니다 — ${closed}`)).toBeVisible();
   expect(screen.queryByRole('button', { name: '답 보내기' })).toBeNull();
+});
+
+test('알림 줄(NoteLines)은 공용 카드 부품 — limit 줄까지 보이고 넘으면 [알림 모두 보기 (n)]', async () => {
+  const notes = ['첫째 알림', '둘째 알림', '셋째 알림'];
+  render(<NoteLines notes={notes} limit={2} />);
+  expect(within(screen.getByRole('list', { name: '알림' })).getAllByRole('listitem')).toHaveLength(2);
+  await userEvent.click(screen.getByRole('button', { name: '알림 모두 보기 (3)' }));
+  expect(within(screen.getByRole('list', { name: '알림' })).getAllByRole('listitem')).toHaveLength(3);
 });

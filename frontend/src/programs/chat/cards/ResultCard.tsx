@@ -7,8 +7,7 @@ import Badge from '../../../shared/ui/Badge';
 import Button from '../../../shared/ui/Button';
 import { useChat } from '../chatStore';
 import { dotDate } from '../labels';
-import { asList, asNum, asObj, asText, Card, type CardCtx, type CardProps } from './Card';
-import { NoteLines } from './ScheduleFileCard';
+import { asList, asNum, asObj, asText, Card, NoteLines, type CardCtx, type CardProps } from './Card';
 import './cards2.css';
 
 const NOTES_SHOWN = 4; // 결과 카드 알림(가져오기의 원본 대조·읽으며 비운 칸·제안 수) 줄 수 — 넘으면 접는다

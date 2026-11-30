@@ -1,5 +1,5 @@
 // 카드 틀과 여러 카드가 함께 쓰는 조각. 카드 data 는 서버가 보낸 그대로라 칸이 빠져 있어도 그릴 수 있어야 한다.
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useWindows } from '../../../os/windowStore';
 import Button from '../../../shared/ui/Button';
 import { dotDate, reasonLabel } from '../labels';
@@ -35,6 +35,31 @@ export function Card({ title, extra, tone, children }: { title: string; extra?: 
       </h4>
       <div className="ch-card-b">{children}</div>
     </section>
+  );
+}
+
+/**
+ * 알림 줄(서버가 묶어 보낸 기계 출력). limit 줄까지는 한 줄 말줄임(title 에 다), 넘으면 [알림 모두 보기 (n)]로 펴서
+ * 줄을 바꿔 다 보인다. 알림이 없으면 아무것도 그리지 않는다.
+ */
+export function NoteLines({ notes, limit }: { notes: string[]; limit: number }) {
+  const [open, setOpen] = useState(false);
+  if (notes.length === 0) return null;
+  return (
+    <>
+      <ul className="ch-plain" aria-label="알림">
+        {(open ? notes : notes.slice(0, limit)).map((t, i) => (
+          <li key={i} className={`ch-muted ${open ? 'ch-wrap' : 'ch-ellipsis'}`} title={t}>
+            {t}
+          </li>
+        ))}
+      </ul>
+      {notes.length > limit && (
+        <div className="ch-actions">
+          <Button onClick={() => setOpen((v) => !v)}>{open ? '접기' : `알림 모두 보기 (${notes.length})`}</Button>
+        </div>
+      )}
+    </>
   );
 }
 
