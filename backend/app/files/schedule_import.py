@@ -12,6 +12,9 @@ import csv
 import io
 import logging
 import re
+import subprocess
+import sys
+import time
 import zipfile
 from collections import Counter
 from dataclasses import dataclass, field, replace
@@ -20,13 +23,14 @@ from pathlib import Path
 from typing import Literal
 
 from openpyxl import load_workbook
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from sqlalchemy.orm import Session
 
 from app.agent.generation_build import MAX_ACTIVITIES, MAX_LAG, MAX_OD, DraftProblem
 from app.core.model import Constraint, Resource, Schedule
 from app.domains.loader import levels
 from app.files import extract
+from app.files.sheet_styles import STYLE_ITEMS_LIMIT
 from app.llm.client import LlmReply, Usage
 from app.store import files
 from app.store.schedules import NotFound, get_record
@@ -50,8 +54,13 @@ FULL_LOAD_LIMIT = extract.MAX_XML_BYTES  # 시트 XML 합이 이보다 크면 �
 BIG_NO_STYLE = "파일이 커서 병합 칸·칸 색은 읽지 못했습니다."
 CF_NOTE = "조건부 서식으로 칠한 색은 읽지 못합니다."
 MERGE_CELLS_LIMIT = 200_000  # 시트의 병합 면적 합(칸)이 이보다 크면 병합·색을 읽지 않는다(병합 폭탄)
+STYLE_READ_SECONDS = 10  # 병합·색 읽기(자식 프로세스)의 시간 한도 — 넘으면 죽이고 값만 읽는다
+GUARD_SECONDS = 3  # 앞 가드(시트 XML 훑기)의 시간 한도 — 넘으면 값만 읽는다
+TAG_BYTES = 1 << 20  # 앞 가드가 다음 조각으로 넘기는 덜 읽힌 태그의 상한(넘으면 값만 읽는다)
+STYLE_REPLY_BYTES = 16 << 20  # 자식이 돌려주는 JSON 의 상한
+_BACKEND = Path(__file__).resolve().parents[2]  # 자식 프로세스가 app 패키지를 찾는 곳
 _COL = re.compile(r"[A-Za-z]{1,3}", re.ASCII)
-_SHEET_REF = re.compile(rb'<(?:\w+:)?(mergeCell|dimension|c|row)\b[^>]*?\b(?:ref|r)="([^"]*)"')
+_SHEET_REF = re.compile(rb'<(?:\w+:)?(mergeCell|dimension|c|row)\b[^<>]*?\b(?:ref|r)="([^"<>]*)"')
 _RANGE = re.compile(rb"([A-Za-z]{1,3})(\d{1,7})(?::([A-Za-z]{1,3})(\d{1,7}))?")
 
 _DURATION = re.compile(r"(\d+)(?:\.0+)?\s*(?:일|근무일|d|days?)?", re.IGNORECASE | re.ASCII)
@@ -141,26 +150,6 @@ def col_number(letter: str) -> int | None:
     return n
 
 
-def _coloured(cell) -> bool:
-    """칸 색칠: solid 채움이고 앞색이 흰색·무색이 아니다. 테마·색인 색은 색칠로 본다."""
-    if cell.fill.fill_type != "solid":
-        return False
-    color = cell.fill.fgColor
-    return color.type != "rgb" or (color.rgb[-6:].upper() != "FFFFFF" and color.rgb != "00000000")
-
-
-def _styles(ws) -> dict:
-    """병합 칸(첫 행·첫 열·끝 행·끝 열 — 1부터)·행마다 색칠된 열·조건부 서식 알림."""
-    merges = tuple(sorted((r.min_row, r.min_col, r.max_row, r.max_col) for r in ws.merged_cells.ranges))
-    fills: dict[int, list[int]] = {}
-    for row in ws.iter_rows():
-        for cell in row:
-            if _coloured(cell):
-                fills.setdefault(cell.row, []).append(cell.column)
-    notes = (CF_NOTE,) if ws.conditional_formatting else ()
-    return {"merges": merges, "fills": {n: tuple(sorted(cols)) for n, cols in fills.items()}, "notes": notes}
-
-
 def _sheet_bytes(path: Path) -> int:
     with zipfile.ZipFile(path) as z:
         return sum(i.file_size for i in z.infolist() if extract._SHEET_MEMBER.fullmatch(i.filename))
@@ -176,9 +165,9 @@ def _corners(ref: bytes) -> tuple[int, int, int, int] | None:
     return rows[0], min(first, last), rows[1], max(first, last)
 
 
-def _refs(f):
+def _refs(f, deadline: float):
     """시트 XML 을 흐름으로 읽어 (태그, ref) 를 낸다 — 태그는 mergeCell·dimension·c(칸)·row. 정규식만 쓴다
-    (XML 파서·개체 풀기 없음)."""
+    (XML 파서·개체 풀기 없음). 덜 읽힌 태그가 TAG_BYTES 를 넘거나 deadline 이 지나면 (b"?", b"") 를 내고 멈춘다."""
     tail = b""
     while chunk := f.read(1 << 20):
         buf, end = tail + chunk, 0
@@ -187,14 +176,17 @@ def _refs(f):
             end = m.end()
         start = buf.rfind(b"<")
         tail = buf[max(end, start):] if start >= end else b""  # 덜 읽힌 태그는 다음 조각과 이어 본다
+        if len(tail) > TAG_BYTES or time.monotonic() > deadline:
+            yield b"?", b""
+            return
 
 
-def _sheet_ok(f) -> bool:
+def _sheet_ok(f, deadline: float) -> bool:
     """시트 하나: 병합 면적 합 ≤ MERGE_CELLS_LIMIT, 적힌 dimension 과 실제 칸·행 번호의 범위(최대 행 × 최대 열)가
     각각 그 열 배 이하. ref 를 읽을 수 없으면 False. dimension 은 파일이 스스로 적는 값이라 칸 좌표도 함께 본다."""
     span = 10 * MERGE_CELLS_LIMIT
     merged = last_row = last_col = 0
-    for tag, ref in _refs(f):
+    for tag, ref in _refs(f, deadline):
         if tag == b"row":
             if not ref.isdigit():
                 return False
@@ -214,36 +206,80 @@ def _sheet_ok(f) -> bool:
 
 
 def _full_load(path: Path) -> bool:
-    """병합·색까지 통째로 열어도 되는가: 시트 XML 합이 FULL_LOAD_LIMIT 이하이고 모든 시트가 _sheet_ok.
-    통째로 열면 openpyxl 이 병합 범위의 칸마다 MergedCell 을 만들고 iter_rows 가 사용 범위 전체를 돈다 —
-    작은 파일의 병합 한 줄이나 먼 칸 하나가 읽기를 멈추게 한다."""
+    """병합·색을 읽어 볼 만한가(빠른 거르개): 시트 XML 합이 FULL_LOAD_LIMIT 이하이고 모든 시트가 _sheet_ok
+    (GUARD_SECONDS 안에). 여기서 놓친 꼴(하이퍼링크 범위 등)은 자식 프로세스의 시간 한도가 막는다."""
     if _sheet_bytes(path) > FULL_LOAD_LIMIT:
         return False
+    deadline = time.monotonic() + GUARD_SECONDS
     with zipfile.ZipFile(path) as z:
         for info in z.infolist():
             if extract._SHEET_MEMBER.fullmatch(info.filename):
                 with z.open(info) as f:
-                    if not _sheet_ok(f):
+                    if not _sheet_ok(f, deadline):
                         return False
     return True
 
 
+class _StyleReply(BaseModel):
+    """자식 프로세스(app.files.sheet_styles)의 답."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    merges: list[tuple[int, int, int, int]] = Field(max_length=STYLE_ITEMS_LIMIT)
+    fills: dict[int, list[int]]
+    cf: bool
+
+    @model_validator(mode="after")
+    def _few(self) -> "_StyleReply":
+        if sum(len(cols) for cols in self.fills.values()) > STYLE_ITEMS_LIMIT:
+            raise ValueError("색칠 칸이 너무 많다")
+        return self
+
+
+def _child_args(path: Path, sheet: str) -> list[str]:
+    return [sys.executable, "-E", "-s", "-m", "app.files.sheet_styles", str(path.resolve()), sheet]
+
+
+def _read_styles(path: Path, sheet: str) -> dict | None:
+    """병합·색을 자식 프로세스에서 STYLE_READ_SECONDS 안에 읽는다. 시간을 넘기면 죽인다. 넘김·실패·깨진 답은 None."""
+    with subprocess.Popen(_child_args(path, sheet), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, cwd=_BACKEND) as child:
+        try:
+            out, _ = child.communicate(timeout=STYLE_READ_SECONDS)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            child.communicate()
+            logger.warning("병합·색 읽기가 %s초를 넘어 멈췄습니다", STYLE_READ_SECONDS)
+            return None
+    if child.returncode != 0 or len(out) > STYLE_REPLY_BYTES:
+        logger.warning("병합·색 읽기 실패: 종료 코드 %s", child.returncode)
+        return None
+    try:
+        got = _StyleReply.model_validate_json(out)
+    except ValidationError:
+        logger.warning("병합·색 읽기의 답이 깨졌습니다")
+        return None
+    return {"merges": tuple(sorted(got.merges)), "notes": (CF_NOTE,) if got.cf else (),
+            "fills": {n: tuple(sorted(set(cols))) for n, cols in sorted(got.fills.items()) if cols}}
+
+
 def _xlsx(path: Path, sheet: str | None) -> tuple[str, list[str], list[tuple[int, list[str]]], dict]:
-    """(시트 이름, 모든 시트, 줄, 병합·색·알림). 시트 XML 이 FULL_LOAD_LIMIT 를 넘으면 값만 흘려 읽는다."""
+    """(시트 이름, 모든 시트, 줄, 병합·색·알림). 값은 여기서 read_only 로 흘려 읽고, 병합·색은 거르개를 지나면
+    자식 프로세스에서 시간 한도를 두고 읽는다(못 읽으면 BIG_NO_STYLE 알림만)."""
     extract._check_office_zip(path)
     extract._check_sheet_size(path)
-    full = _full_load(path)
     with path.open("rb") as f:  # 파일 객체로 연다: 경로를 주면 openpyxl 이 확장자를 본다
-        wb = load_workbook(f, read_only=not full, data_only=True)
+        wb = load_workbook(f, read_only=True, data_only=True)
         try:
             names = list(wb.sheetnames)
             if sheet is not None and sheet not in names:
                 raise ImportProblem(f"없는 시트입니다: {sheet} (시트: {', '.join(names)})")
             ws = wb[sheet or names[0]]
-            lines = _collect(enumerate(ws.iter_rows(values_only=True), start=1))
-            return ws.title, names, lines, _styles(ws) if full else {"notes": (BIG_NO_STYLE,)}
+            title, lines = ws.title, _collect(enumerate(ws.iter_rows(values_only=True), start=1))
         finally:
             wb.close()
+    styles = _read_styles(path, title) if _full_load(path) else None
+    return title, names, lines, styles or {"notes": (BIG_NO_STYLE,)}
 
 
 def _header(cells: list[str], width: int) -> list[str]:

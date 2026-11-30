@@ -1,9 +1,13 @@
 """격자 읽기(app.files.schedule_import.read_grid): 파일 행 번호·병합 칸·칸 색. LLM 은 부르지 않는다. 자료는 모두 가상."""
 
 import io
+import os
+import subprocess
+import sys
 import time
 import zipfile
 
+import pytest
 from openpyxl import Workbook
 from openpyxl.formatting.rule import CellIsRule
 from openpyxl.styles import PatternFill
@@ -136,6 +140,67 @@ def test_far_row_without_cell_refs_reads_values_only(tmp_path):
                   b'</row><row r="1048576"><c t="inlineStr"><is><t>x</t></is></c><c/><c/><c/></row></sheetData>')
     (path := tmp_path / "far_row.xlsx").write_bytes(data)
     assert schedule_import._full_load(path) is False
+
+
+def test_guard_does_not_stall_on_unclosed_tags(tmp_path):
+    """닫는 > 없는 「<c 」 30만 번(zip 은 몇 KB) — 가드 정규식이 태그 밖으로 넘어가면 제곱 시간이 된다."""
+    data = edited("two_row_header.xlsx", b"</sheetData>", b"<c " * 300_000 + b"</sheetData>")
+    (path := tmp_path / "unclosed.xlsx").write_bytes(data)
+    begin = time.monotonic()
+    schedule_import._full_load(path)
+    assert time.monotonic() - begin < 1
+
+
+@pytest.fixture
+def children(monkeypatch) -> list[subprocess.Popen]:
+    """read_grid 가 띄운 자식 프로세스들."""
+    made: list[subprocess.Popen] = []
+
+    class Spy(subprocess.Popen):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            made.append(self)
+
+    monkeypatch.setattr(schedule_import.subprocess, "Popen", Spy)
+    return made
+
+
+def gone(p: subprocess.Popen) -> bool:
+    """자식이 끝났고 거둬졌다(남은 프로세스 없음)."""
+    try:
+        os.kill(p.pid, 0)
+    except ProcessLookupError:
+        return p.returncode is not None
+    return False
+
+
+def test_hyperlink_bomb_times_out_to_values_only(session, admin_user, monkeypatch, children):
+    """가드가 보지 않는 꼴(hyperlink 가 시트 전체) — 통째 열기는 자식 프로세스에서 시간 한도 안에 끊는다."""
+    monkeypatch.setattr(schedule_import, "STYLE_READ_SECONDS", 1.5)
+    data = edited("two_row_header.xlsx", b"</mergeCells>",
+                  b'</mergeCells><hyperlinks><hyperlink ref="A1:XFD1048576" display="x" /></hyperlinks>')
+    begin = time.monotonic()
+    g = read_grid(session, put_data(session, data, "link.xlsx"), None)
+    assert time.monotonic() - begin < 4
+    assert g.merges == () and g.fills == {} and BIG_NO_STYLE in g.notes and len(g.lines) == 10
+    assert len(children) == 1 and gone(children[0])
+
+
+def test_normal_files_read_styles_in_a_child(session, admin_user, children):
+    g = read_grid(session, put_fixture(session, "gantt_bars.xlsx"), None)
+    assert g.fills[4] == (3, 4, 5) and (2, 3, 2, 6) in g.merges and g.notes == ()
+    assert len(children) == 1 and gone(children[0]) and children[0].returncode == 0
+
+
+@pytest.mark.parametrize("script", [
+    "print('{bad')",
+    "print('{\"merges\": [[1, 2]], \"fills\": {}, \"cf\": false}')",
+    "import sys; print('{\"merges\": [], \"fills\": {}, \"cf\": false}'); sys.exit(3)",
+])
+def test_broken_child_reply_reads_values_only(session, admin_user, monkeypatch, script):
+    monkeypatch.setattr(schedule_import, "_child_args", lambda path, sheet: [sys.executable, "-c", script])
+    g = read_grid(session, put_fixture(session, "two_row_header.xlsx"), None)
+    assert g.merges == () and g.fills == {} and BIG_NO_STYLE in g.notes and len(g.lines) == 10
 
 
 def test_col_letters():
