@@ -16,7 +16,7 @@ import re
 import shutil
 import zipfile
 import zlib
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import Literal
@@ -223,6 +223,19 @@ def _open(data: bytes, sheet: str | None) -> tuple[zipfile.ZipFile, str, bool, _
 def check_xlsx(data: bytes, sheet: str) -> None:
     """고칠 수 없는 꾸러미면 PatchProblem(Task 7 의 켜짐/꺼짐이 쓴다). patch_xlsx 도 같은 검사를 먼저 지난다."""
     _open(data, sheet)[0].close()
+
+
+def blocked_cells(data: bytes, sheet: str, cells: Iterable[tuple[int, int]]) -> tuple[set[tuple[int, int]], bool]:
+    """(cells 가운데 patch_xlsx 가 FORMULA_CELL 로 거부할 칸 — 수식 칸과 배열 수식·데이터 표 범위 안의 칸, 시트에 엑셀 표(table)가
+    있는가). 미리보기 때 그런 칸을 「그대로 둠」으로 옮겨 파일이 거부되지 않게 한다. 꾸러미를 고칠 수 없으면 check_xlsx 와 같은 PatchProblem."""
+    z, _, _, sh = _open(data, sheet)
+    z.close()
+    ranges = _formula_ranges(sh)
+    formula = re.compile(rf"<{re.escape(sh.p)}f\b")
+    formulas = {(r.num, c.col) for r in sh.rows for c in r.cells if formula.search(c.inner)}
+    blocked = {(r, c) for r, c in cells
+               if (r, c) in formulas or any(r1 <= r <= r2 and c1 <= c <= c2 for r1, c1, r2, c2 in ranges)}
+    return blocked, re.search(rf"<{re.escape(sh.p)}tablePart\b", sh.text) is not None
 
 
 # ── 칸 쓰기 ───────────────────────────────────────────────────────────────────

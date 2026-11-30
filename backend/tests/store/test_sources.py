@@ -70,3 +70,21 @@ def test_deleting_the_schedule_deletes_the_link(client, session, admin):
     assert client.delete(f"/api/schedules/{sid}", headers=admin).status_code == 200
     session.expire_all()
     assert session.get(ScheduleSource, sid) is None and get_source(session, sid) is None
+
+
+def test_a_link_without_all_five_columns_is_no_link(session):
+    """columns 에 id·name·duration·start·finish 가운데 빠진 열쇠가 있으면 연결이 없는 것으로 다룬다(예외가 아니라)."""
+    sid = store(session, sample())
+    partial = {**ORIGIN.to_json(), "columns": {"id": 1, "name": 2, "start": 4}}
+    assert save_source(session, sid, partial) is False
+    assert save_source(session, sid, ORIGIN.to_json()) is True
+    session.get(ScheduleSource, sid).origin_json = partial
+    session.flush()
+    assert get_source(session, sid) is None
+
+
+def test_first_save_warns_when_the_link_cannot_be_saved(session, caplog):
+    with caplog.at_level("WARNING", logger="app.store.approvals"):
+        sid = _saved(session, TABLE_META | {"source": {"file_id": 3}})
+    assert get_source(session, sid) is None
+    assert [r.levelname for r in caplog.records if r.name == "app.store.approvals"] == ["WARNING"]

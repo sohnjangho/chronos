@@ -6,6 +6,7 @@
 status: pending → approved | rejected(retry 면 에이전트가 다시 짠다) | conflict, 또는 처음부터 auto(자동 적용).
 """
 
+import logging
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
@@ -28,6 +29,8 @@ from app.store.sources import save_source
 from app.store.tables import Approval, ChangeLog, ChatMessage, ChatSession, Scenario
 from app.store.versions import mark_plan, save_new_version
 from app.store.view import plan_changed
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "AGENT_NAME", "REQUEST_LIMIT", "STATUS_GROUPS", "DraftUsed", "NotFound", "apply", "create", "get",
@@ -171,8 +174,8 @@ def apply(session: Session, row: Approval, *, by_name: str) -> None:
         session, name=row.title, domain=draft.domain, level=draft.level, schedule=schedule, conditions=conditions,
         by_kind=by_kind, by_name=by_name, note=row.title, commit=False,
     )
-    if source := (review_of(draft)["import"] or {}).get("source"):
-        save_source(session, sid, source)
+    if (source := (review_of(draft)["import"] or {}).get("source")) and not save_source(session, sid, source):
+        logger.warning("초안의 원본 연결을 읽지 못해 일정에 남기지 않았습니다: draft=%s schedule=%s", draft.id, sid)
     mark_plan(session, sid, 1, commit=False)
     session.add(ChangeLog(schedule_id=sid, version_n=1, by_kind=by_kind, by_name=by_name, summary=row.title))
     draft.used_at, draft.schedule_id = datetime.now(UTC), sid

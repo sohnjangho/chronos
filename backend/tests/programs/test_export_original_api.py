@@ -1,0 +1,438 @@
+"""원본 양식 미리보기·파일 API · 대상×형식의 켜짐/꺼짐과 까닭(설계 2·6·10절)."""
+
+import hashlib
+import io
+from dataclasses import replace
+from datetime import UTC, date, datetime
+
+import pytest
+from openpyxl import load_workbook
+from openpyxl.worksheet.formula import ArrayFormula
+from openpyxl.worksheet.table import Table
+from sqlalchemy import select
+
+from app.core.model import Activity, Relation
+from app.programs.drafts.service import SAVED_MESSAGE
+from app.programs.export import original, service
+from app.programs.export.original import (
+    BARS_ONLY,
+    CPM_PDF_ONLY,
+    DRAFT_ELSEWHERE,
+    DRAFT_ONLY,
+    FILE_CHANGED,
+    FILE_GONE,
+    NO_LINK,
+    NO_TABLE,
+    NO_XLSX,
+    NOT_FOR_TARGET,
+    NOT_IMPORTED,
+    WORD_REPORT_ONLY,
+)
+from app.store import drafts
+from app.store import files as files_store
+from app.store.activity import ActivityLog
+from app.store.files import raw_path
+from app.store.sources import save_source
+from app.store.tables import FileRow, User
+from tests import schedules
+from tests.export_kit import EXPORT, linked
+from tests.fixtures.export.make import FORM, SHEET, form, schedule
+from tests.import_files import put_data
+from tests.programs.test_draft_review_api import make_draft
+
+TARGETS = ["gantt", "table", "cpm", "progress", "report", "compare", "draft"]
+FORMATS = ["xlsx", "pdf", "original", "docx"]
+TABLE_META = {"read_by": "file", "method": "표에서 읽음 · 머리줄 3행", "held": [], "promised": False, "cells": {}}
+
+
+def url(sid: int, end: str) -> str:
+    return f"/api/schedules/{sid}/export/{end}"
+
+
+def durl(d: int, end: str) -> str:
+    return f"/api/drafts/{d}/export/{end}"
+
+
+def shown(c) -> str:
+    """다시 읽은 칸 → 고칠 목록의 new 꼴(날짜는 ISO, 수는 글)."""
+    if isinstance(c.value, datetime):
+        return c.value.date().isoformat()
+    return "" if c.value is None else str(c.value)
+
+
+def _admin(session) -> User:
+    return session.scalars(select(User).where(User.login_id == "admin")).one()
+
+
+def _changed(od: dict[str, int] | None = None, added: tuple[Activity, ...] = ()):
+    """FORM 일정에서 기간을 바꾸고(od) 작업을 더한(added — 8 뒤에 잇는다) 일정."""
+    base = schedule()
+    acts = tuple(replace(a, od=(od or {}).get(a.id, a.od)) for a in base.activities) + added
+    return replace(base, activities=acts, relations=base.relations + tuple(Relation("8", a.id) for a in added))
+
+
+def _linked_sid(session, name: str = "form.xlsx", sched=None, origin_change=lambda o: o):
+    """name 원본에 이어진 일정(sched, 기본은 파일과 같은 FORM 일정) → (일정 id, 연결)."""
+    _, origin, _ = linked(session, name)
+    origin = origin_change(origin)
+    sid = schedules.store(session, sched or schedule())
+    assert save_source(session, sid, origin.to_json())
+    session.commit()
+    return sid, origin
+
+
+def _saved_draft(session, sid: int, imported: dict | None) -> int:
+    """일정 sid 로 저장된 초안(검토 칸 import = imported)."""
+    d = make_draft(session)
+    row = drafts.get_draft(session, d)
+    row.review_json = {**drafts.review_of(row), "import": imported}
+    row.schedule_id, row.used_at = sid, datetime.now(UTC)
+    session.commit()
+    return d
+
+
+def _options(client, admin, sid: int) -> dict:
+    r = client.get(url(sid, "options"), headers=admin)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _formats(body: dict, target: str) -> dict:
+    [t] = [t for t in body["targets"] if t["target"] == target]
+    return t["formats"]
+
+
+def _preview(client, admin, sid: int, **body) -> dict:
+    r = client.post(url(sid, "original/preview"), json=body, headers=admin)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _unavailable(r, reason: str) -> bool:
+    return r.status_code == 409 and r.json()["code"] == "export_unavailable" and r.json()["message"] == reason
+
+
+# ── 켜짐/꺼짐과 까닭 ─────────────────────────────────────────────────────────────
+
+
+def _case(session, case: str) -> int:
+    if case == "generated":
+        return schedules.store(session, schedule())
+    if case == "picture":
+        sid = schedules.store(session, schedule())
+        _saved_draft(session, sid, {**TABLE_META, "read_by": "llm", "method": "사진 판독", "source": None})
+        return sid
+    if case == "old_table_import":  # 이 기능 전: source 열쇠가 없다
+        sid = schedules.store(session, schedule())
+        _saved_draft(session, sid, TABLE_META)
+        return sid
+    sid, origin = _linked_sid(session, origin_change=(
+        lambda o: replace(o, columns={**o.columns, "start": None, "finish": None, "duration": None}))
+        if case == "bars_only" else lambda o: o)
+    if case == "purged":
+        files_store.purge(session, session.scalars(select(FileRow.id).where(FileRow.sha256 == origin.sha256)).one())
+    return sid
+
+
+@pytest.mark.parametrize("case, reason", [("generated", NOT_IMPORTED), ("picture", NO_TABLE), ("old_table_import", NO_LINK),
+                                          ("purged", FILE_GONE), ("bars_only", BARS_ONLY)])
+def test_original_is_off_with_its_reason(client, session, admin, case, reason):  # spec 10절 · Review Focus 5
+    sid = _case(session, case)
+    body = _options(client, admin, sid)
+    for target in ("gantt", "table"):
+        assert _formats(body, target)["original"] == {"on": False, "reason": reason}
+        assert _formats(body, target)["xlsx"] == {"on": True, "reason": None}
+    assert body["source"] is None
+    r = client.post(url(sid, "original/preview"), json={}, headers=admin)
+    assert _unavailable(r, reason)
+    assert _unavailable(client.post(url(sid, "original/file"), json={}, headers=admin), reason)
+
+
+def test_old_table_import_without_method_is_no_table(client, session, admin):
+    """이 기능 전의 초안인데 읽은 길이 표가 아니면 덮어 적을 원본 표가 없다."""
+    sid = schedules.store(session, schedule())
+    _saved_draft(session, sid, {**TABLE_META, "method": "PDF 판독"})
+    assert _formats(_options(client, admin, sid), "gantt")["original"]["reason"] == NO_TABLE
+
+
+def test_static_matrix(client, session, admin, sid):
+    body = _options(client, admin, sid)
+    assert [t["target"] for t in body["targets"]] == TARGETS
+    assert [t["group"] for t in body["targets"]] == ["일정"] * 3 + ["진행·보고"] * 2 + ["검토"] * 2
+    assert [t["label"] for t in body["targets"]] == ["간트", "스케줄표", "CPM 네트워크", "공정률", "보고서", "비교", "초안"]
+    assert all(list(t["formats"]) == FORMATS for t in body["targets"])
+    on = {t["target"]: [f for f, s in t["formats"].items() if s["on"]] for t in body["targets"]}
+    assert on == {"gantt": ["xlsx", "pdf"], "table": ["xlsx", "pdf"], "cpm": ["pdf"], "progress": ["xlsx", "pdf"],
+                  "report": ["pdf", "docx"], "compare": ["xlsx", "pdf"], "draft": []}
+    reasons = {t["target"]: {f: s["reason"] for f, s in t["formats"].items() if not s["on"]} for t in body["targets"]}
+    assert reasons["cpm"] == {"xlsx": CPM_PDF_ONLY, "original": CPM_PDF_ONLY, "docx": CPM_PDF_ONLY}
+    assert reasons["report"] == {"xlsx": NO_XLSX.format("보고서"), "original": NOT_FOR_TARGET}
+    assert reasons["progress"] == reasons["compare"] == {"original": NOT_FOR_TARGET, "docx": WORD_REPORT_ONLY}
+    assert reasons["gantt"] == {"original": NOT_IMPORTED, "docx": WORD_REPORT_ONLY}
+    assert reasons["draft"] == dict.fromkeys(FORMATS, DRAFT_ELSEWHERE)
+    assert (body["schedule_id"], body["draft_id"], body["name"], body["version"], body["activities"]) == (sid, None, "시험 일정", 1, 2)
+
+
+def test_linked_schedule_is_on_with_its_source(client, session, admin):
+    sid, _ = _linked_sid(session)
+    body = _options(client, admin, sid)
+    for target in ("gantt", "table"):
+        assert _formats(body, target)["original"] == {"on": True, "reason": None}
+    assert _formats(body, "draft")["original"]["reason"] == DRAFT_ELSEWHERE
+    assert body["source"] == {"file_name": "form.xlsx", "sheet": SHEET}
+    assert body["activities"] == len(FORM)
+
+
+def test_hidden_file_still_works(client, session, admin):
+    sid, origin = _linked_sid(session)
+    fid = session.scalars(select(FileRow.id).where(FileRow.sha256 == origin.sha256)).one()
+    files_store.soft_delete(session, fid, _admin(session))
+    assert _formats(_options(client, admin, sid), "gantt")["original"]["on"]
+    assert _preview(client, admin, sid)["counts"]["changed"] == 0
+
+
+def test_purged_then_uploaded_again_works(client, session, admin):
+    sid, origin = _linked_sid(session)
+    fid = session.scalars(select(FileRow.id).where(FileRow.sha256 == origin.sha256)).one()
+    files_store.purge(session, fid)
+    assert _formats(_options(client, admin, sid), "gantt")["original"]["reason"] == FILE_GONE
+    put_data(session, (EXPORT / "form.csv").read_bytes(), "form.csv")  # 그 사이 다른 파일 — 다시 올린 줄의 id 가 달라진다
+    raw = (EXPORT / "form.xlsx").read_bytes()
+    again = put_data(session, raw, "form.xlsx")
+    assert again != fid and hashlib.sha256(raw).hexdigest() == origin.sha256
+    assert _formats(_options(client, admin, sid), "gantt")["original"] == {"on": True, "reason": None}
+    assert _preview(client, admin, sid)["file_name"].startswith("form_ChronOS_")
+
+
+def test_changed_raw_file_is_409(client, session, admin):
+    sid, origin = _linked_sid(session)
+    raw_path(origin.sha256).write_bytes((EXPORT / "form_footer.xlsx").read_bytes())
+    assert _formats(_options(client, admin, sid), "gantt")["original"] == {"on": False, "reason": FILE_CHANGED}
+    assert _unavailable(client.post(url(sid, "original/preview"), json={}, headers=admin), FILE_CHANGED)
+    assert _unavailable(client.post(url(sid, "original/file"), json={}, headers=admin), FILE_CHANGED)
+
+
+def test_a_package_that_cannot_be_patched_is_off_with_the_patch_reason(client, session, admin):
+    """꾸러미 자체를 고칠 수 없으면(여기선 zip 이 아님) 오류가 아니라 꺼짐 + 까닭."""
+    from app.files.xlsx_patch import UNREADABLE
+
+    fid = put_data(session, b"not a zip at all", "broken.xlsx")
+    sha = session.get(FileRow, fid).sha256
+    sid, _ = _linked_sid(session, origin_change=lambda o: replace(o, file_id=fid, sha256=sha))
+    assert _formats(_options(client, admin, sid), "gantt")["original"] == {"on": False, "reason": UNREADABLE}
+
+
+# ── 미리보기와 파일: 한 벌의 자료 ───────────────────────────────────────────────────
+
+LONGER = _changed({"1": 7, "2": 9}, (Activity("9", "준공 청소", "task", "0", 2),))
+
+
+def test_preview_shape(client, session, admin, monkeypatch):
+    monkeypatch.setattr(service, "today", lambda: date(2027, 7, 16))
+    sid, _ = _linked_sid(session, sched=LONGER)
+    p = _preview(client, admin, sid)
+    assert p["file_name"] == "form_ChronOS_2027-07-16.xlsx"
+    assert (p["sheet"], p["sheets"], p["width"]) == (SHEET, ["표지", SHEET, "공종별 집계"], 8)
+    assert [r["n"] for r in p["rows"]] == list(range(1, 13))  # 1~11행 + 덧붙는 12행
+    assert p["rows"][2]["cells"][:3] == ["No", "공종", "세부 작업"]
+    assert p["rows"][11]["cells"][2] == "준공 청소" and len(p["rows"][11]["cells"]) == 8
+    assert p["merges"] == [[1, 1, 1, 8]]
+    assert p["appended"] == [{"row": 12, "activity_id": "9", "name": "준공 청소"}]
+    assert (p["not_appended"], p["missing"]) == ([], [])
+    f4 = next(e for e in p["edits"] if (e["row"], e["col"]) == (4, 6))
+    assert {k: f4[k] for k in ("field", "kind", "old", "new", "activity_id", "name")} == {
+        "field": "duration", "kind": "change", "old": "5", "new": "7", "activity_id": "1", "name": "가설 울타리 설치"}
+    assert p["counts"]["appended"] == 1 and p["counts"]["changed"] == sum(e["kind"] == "change" for e in p["edits"])
+    assert p["summary"].startswith(f"날짜·기간 칸 {p['counts']['changed']}개 바뀜")
+
+
+def test_file_follows_the_preview(client, session, admin):  # 한 벌의 자료
+    sid, origin = _linked_sid(session, sched=LONGER)
+    p = _preview(client, admin, sid)
+    r = client.post(url(sid, "original/file"), json={"token": p["token"]}, headers=admin)
+    assert r.status_code == 200, r.text
+    assert r.headers["content-type"] == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    wb = load_workbook(io.BytesIO(r.content))
+    written = [e for e in p["edits"] if e["kind"] in ("change", "append")]
+    assert len(written) >= 5
+    for e in written:
+        assert shown(wb[p["sheet"]].cell(e["row"], e["col"])) == e["new"], e
+    before = load_workbook(io.BytesIO(raw_path(origin.sha256).read_bytes()))
+    touched = {(e["row"], e["col"]) for e in written}
+    for row in before[SHEET].iter_rows():
+        for c in row:
+            if (c.row, c.column) not in touched:
+                assert wb[SHEET].cell(c.row, c.column).value == c.value
+    assert hashlib.sha256(raw_path(origin.sha256).read_bytes()).hexdigest() == origin.sha256  # 원본은 그대로
+
+
+def test_other_sheet_is_shown_without_edits(client, session, admin):
+    sid, _ = _linked_sid(session, sched=LONGER)
+    whole = _preview(client, admin, sid)
+    p = _preview(client, admin, sid, sheet="공종별 집계")
+    assert p["sheet"] == "공종별 집계" and p["sheets"] == whole["sheets"]
+    assert p["rows"][0] == {"n": 1, "cells": ["공종", "작업 수"]}
+    assert (p["edits"], p["appended"], p["not_appended"], p["missing"]) == ([], [], [], [])
+    assert (p["token"], p["counts"], p["summary"]) == (whole["token"], whole["counts"], whole["summary"])
+    r = client.post(url(sid, "original/preview"), json={"sheet": "없는 시트"}, headers=admin)
+    assert r.status_code == 422 and r.json()["code"] == "export_sheets"
+
+
+def test_csv_source_downloads_csv(client, session, admin):
+    sid, _ = _linked_sid(session, "form.csv", sched=_changed({"1": 7}))
+    p = _preview(client, admin, sid)
+    assert (p["sheet"], p["sheets"]) == (None, [])
+    assert p["file_name"].startswith("form_ChronOS_") and p["file_name"].endswith(".csv")
+    f4 = next(e for e in p["edits"] if (e["row"], e["col"]) == (4, 6))
+    assert (f4["old"], f4["new"]) == ("5일", "7일")
+    r = client.post(url(sid, "original/file"), json={"token": p["token"]}, headers=admin)
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/csv")
+    lines = r.content.decode("cp949").split("\r\n")
+    assert lines[3].split(",")[5] == "7일"
+
+
+def test_stale_token_is_409_and_download_is_logged(client, session, admin):  # Review Focus 1
+    sid, _ = _linked_sid(session)
+    p = _preview(client, admin, sid, target="table")
+    assert client.patch(f"/api/schedules/{sid}/activities/1", json={"od": 6, "base_version": 1}, headers=admin).status_code == 200
+    r = client.post(url(sid, "original/file"), json={"target": "table", "token": p["token"]}, headers=admin)
+    assert r.status_code == 409 and r.json()["code"] == "export_stale" and r.json()["message"] == service.STALE
+    again = _preview(client, admin, sid, target="table")
+    assert again["token"] != p["token"] and again["counts"]["changed"] >= 2
+    assert client.post(url(sid, "original/file"), json={"target": "table", "token": again["token"]}, headers=admin).status_code == 200
+    session.expire_all()
+    logs = list(session.scalars(select(ActivityLog).where(ActivityLog.user_id == _admin(session).id)
+                                .where(ActivityLog.feature.like("내보내기%"))))
+    assert [x.feature for x in logs] == ["내보내기 · 스케줄표 · 원본 양식"]
+    assert (logs[0].schedule_id, logs[0].route) == (sid, "/api/schedules/{schedule_id}/export/original/file")
+
+
+def test_schedule_route_refuses_the_draft_target(client, session, admin):
+    sid, _ = _linked_sid(session)
+    r = client.post(url(sid, "original/preview"), json={"target": "draft"}, headers=admin)
+    assert r.status_code == 422 and r.json()["code"] == "export_target"
+
+
+def test_all_rows_missing_still_previews(client, session, admin):  # Review Focus 5
+    other = replace(schedule(), activities=tuple(replace(a, id=f"X{a.id}") for a in schedule().activities),
+                    relations=tuple(replace(r, pred=f"X{r.pred}", succ=f"X{r.succ}") for r in schedule().relations))
+    sid, _ = _linked_sid(session, sched=other)
+    p = _preview(client, admin, sid, options={"append": False})
+    assert p["counts"] == {"changed": 0, "appended": 0, "missing": 8, "formula": 0, "kept": 0, "not_appended": 0}
+    assert [m["row"] for m in p["missing"]] == list(range(4, 12))
+    assert p["missing"][0]["name"] == "가설 울타리 설치"
+    assert client.post(url(sid, "original/file"), json={"token": p["token"], "options": {"append": False}},
+                       headers=admin).status_code == 200
+
+
+# ── 쓸 수 없는 칸은 미리보기 때부터 「그대로 둠」 ───────────────────────────────────
+
+
+def _put_workbook(session, wb, name: str) -> tuple[int, str]:
+    out = io.BytesIO()
+    wb.save(out)
+    fid = put_data(session, out.getvalue(), name)
+    return fid, session.get(FileRow, fid).sha256
+
+
+def test_a_cell_under_an_array_formula_is_kept_and_the_file_still_downloads(client, session, admin):
+    wb = form()
+    wb[SHEET]["E4"] = ArrayFormula("E4:E5", "=D4:D5+F4:F5-1")  # E5(2번 완료)는 배열의 딸린 칸
+    fid, sha = _put_workbook(session, wb, "array.xlsx")
+    sid, _ = _linked_sid(session, sched=_changed({"2": 9}),
+                         origin_change=lambda o: replace(o, file_id=fid, sha256=sha))
+    p = _preview(client, admin, sid)
+    e5 = next(e for e in p["edits"] if (e["row"], e["col"]) == (5, 5))
+    assert (e5["kind"], e5["new"], e5["note"]) == ("kept", "", original.BLOCKED)
+    assert original.BLOCKED_NOTE.format(1) in p["notes"]
+    r = client.post(url(sid, "original/file"), json={"token": p["token"]}, headers=admin)
+    assert r.status_code == 200, r.text
+    got = load_workbook(io.BytesIO(r.content))[SHEET]
+    assert got["E5"].value == wb[SHEET]["E5"].value and shown(got["F5"]) == "9"
+
+
+def test_appending_below_an_excel_table_says_so(client, session, admin):
+    wb = form()
+    wb[SHEET].add_table(Table(displayName="공정표", ref="A3:H11"))
+    fid, sha = _put_workbook(session, wb, "table.xlsx")
+    sid, origin = _linked_sid(session, sched=LONGER, origin_change=lambda o: replace(o, file_id=fid, sha256=sha))
+    assert original.TABLE_NOTE in _preview(client, admin, sid)["notes"]
+    sid2 = schedules.store(session, _changed({"1": 7}))
+    assert save_source(session, sid2, origin.to_json())
+    session.commit()
+    assert original.TABLE_NOTE not in _preview(client, admin, sid2)["notes"]  # 덧붙임이 없으면 말하지 않는다
+
+
+def test_a_name_the_csv_encoding_cannot_hold_is_kept(client, session, admin):
+    sid, _ = _linked_sid(session, "form.csv", sched=_changed(added=(Activity("9", "청소 🧹", "task", "0", 2),)))
+    p = _preview(client, admin, sid)
+    name = next(e for e in p["edits"] if e["field"] == "name")
+    assert (name["kind"], name["note"]) == ("kept", original.ENCODING_KEPT.format("CP949"))
+    assert original.BLOCKED_NOTE.format(1) in p["notes"]
+    r = client.post(url(sid, "original/file"), json={"token": p["token"]}, headers=admin)
+    assert r.status_code == 200
+    assert r.content.decode("cp949").split("\r\n")[11].split(",")[:3] == ["9", "", ""]
+
+
+# ── 초안 길 ────────────────────────────────────────────────────────────────────
+
+
+def _imported_draft(session, sched=None) -> int:
+    """FORM 원본에 이어진, 저장 전 가져온 초안."""
+    _, origin, _ = linked(session)
+    d = make_draft(session, schedule=sched or schedule())
+    row = drafts.get_draft(session, d)
+    row.review_json = {**drafts.review_of(row), "import": {**TABLE_META, "source": origin.to_json()}}
+    session.commit()
+    return d
+
+
+def test_imported_draft_route(client, session, admin):
+    d = _imported_draft(session, LONGER)
+    r = client.get(durl(d, "options"), headers=admin)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert (body["schedule_id"], body["draft_id"], body["version"], body["activities"]) == (None, d, None, 9)
+    on = {t["target"]: [f for f, s in t["formats"].items() if s["on"]] for t in body["targets"]}
+    assert on == {t: ["xlsx", "pdf", "original"] if t == "draft" else [] for t in TARGETS}
+    assert _formats(body, "gantt")["xlsx"]["reason"] == DRAFT_ONLY
+    assert _formats(body, "draft")["docx"]["reason"] == WORD_REPORT_ONLY
+    assert body["source"] == {"file_name": "form.xlsx", "sheet": SHEET}
+    p = client.post(durl(d, "original/preview"), json={}, headers=admin).json()
+    assert len(p["rows"]) == 12 and p["appended"][0]["activity_id"] == "9"
+    f = client.post(durl(d, "original/file"), json={"token": p["token"]}, headers=admin)
+    assert f.status_code == 200
+    session.expire_all()
+    logs = list(session.scalars(select(ActivityLog).where(ActivityLog.feature.like("내보내기%"))))
+    assert [(x.feature, x.schedule_id) for x in logs] == [("내보내기 · 초안 · 원본 양식", None)]
+
+
+def test_draft_without_import_is_not_imported(client, session, admin):
+    d = make_draft(session)
+    body = client.get(durl(d, "options"), headers=admin).json()
+    assert _formats(body, "draft")["original"] == {"on": False, "reason": NOT_IMPORTED}
+    assert _formats(body, "draft")["xlsx"]["on"]
+
+
+def test_saved_draft_is_all_off_and_its_original_is_409(client, session, admin):
+    d = _imported_draft(session)
+    drafts.get_draft(session, d).used_at = datetime.now(UTC)
+    session.commit()
+    body = client.get(durl(d, "options"), headers=admin).json()
+    assert all(s == {"on": False, "reason": SAVED_MESSAGE} for t in body["targets"] for s in t["formats"].values())
+    r = client.post(durl(d, "original/preview"), json={}, headers=admin)
+    assert r.status_code == 409 and r.json()["code"] == "draft_saved"
+
+
+def test_other_users_draft_is_404(client, session, admin, user):
+    d = _imported_draft(session)
+    for end in ("options", "original/preview", "original/file"):
+        r = (client.get if end == "options" else client.post)(durl(d, end), **({} if end == "options" else {"json": {}}),
+                                                               headers=user)
+        assert r.status_code == 404, end
+
+
+def test_any_signed_in_user_can_read_the_schedule_options(client, session, user, sid):
+    assert client.get(url(sid, "options"), headers=user).status_code == 200
+    assert client.get(url(sid, "options")).status_code == 401
+    assert client.get(url(99999, "options"), headers=user).status_code == 404

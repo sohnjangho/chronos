@@ -87,6 +87,19 @@ def _line(text: str, fields: list[tuple[int, int, bool]], writes: dict[int, Writ
     return delimiter.join(raw)
 
 
+def unencodable(data: bytes, writes: Sequence[Write]) -> tuple[set[tuple[int, int]], str]:
+    """(writes 가운데 원본 인코딩으로 적을 수 없는 칸 — patch_csv 가 CANNOT_ENCODE 로 거부할 칸, 인코딩 이름 「UTF-8」·「CP949」).
+    인코딩을 알 수 없으면 PatchProblem."""
+    encoding = _encoding(data)[0]
+    out = set()
+    for w in writes:
+        try:
+            _field(w, ",", False).encode(encoding)
+        except UnicodeEncodeError:
+            out.add((w.row, w.col))
+    return out, encoding.upper()
+
+
 def patch_csv(data: bytes, writes: Sequence[Write]) -> bytes:
     """CSV 원본(바이트) + 적을 칸 → 그 칸만 바꾼 사본(같은 인코딩·BOM·구분 글자·줄바꿈). 덧붙는 줄은 끝에 더한다."""
     encoding, bom, text = _encoding(data)

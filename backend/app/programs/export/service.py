@@ -20,13 +20,13 @@ from app.programs.export.book import (
 )
 from app.programs.export.book_gantt import gantt_book, table_book
 from app.programs.export.book_more import compare_book, draft_book, progress_book
-from app.programs.export.schemas import BookIn
+from app.programs.export.schemas import BookIn, OptionsOut
 from app.programs.progress.service import progress
 from app.programs.scenarios.compare import compare
 from app.programs.schedule.service import get_view
 from app.store import activity
 from app.store.drafts import newer_draft_id
-from app.store.schedules import NotFound, get_record
+from app.store.schedules import NotFound, from_json, get_record, load
 from app.store.tables import ScheduleDraft, User
 
 STALE = "그 사이 일정이 바뀌었습니다 — 미리보기를 다시 불러옵니다."
@@ -105,6 +105,32 @@ def log_export(user: User, schedule_id: int | None, target: Target, fmt: Format,
                            feature=f"내보내기 · {TARGET_LABEL[target]} · {FORMAT_LABEL[fmt]}")
 
 
-def xlsx_response(data: bytes, name: str) -> Response:
-    return Response(content=data, media_type=XLSX_TYPE,
+def xlsx_response(data: bytes, name: str, media_type: str = XLSX_TYPE) -> Response:
+    return Response(content=data, media_type=media_type,
                     headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"})
+
+
+def options(session: Session, *, schedule_id: int | None = None, draft: ScheduleDraft | None = None) -> OptionsOut:
+    """내보내기 창 ① 의 대상×형식 켜짐/꺼짐과 까닭(둘 가운데 하나). 원본 양식은 연결·원본 파일·꾸러미를 본 상태."""
+    # original 이 이 모듈(today·STALE)을 부르므로 여기서 부른다
+    from app.programs.export import original
+
+    if draft is None:
+        check_schedule(session, schedule_id)
+        record = get_record(session, schedule_id)
+        schedule, _, _ = load(session, schedule_id)
+        name, version, count, saved = record.name, record.current_version, len(schedule.activities), False
+        origin, reason = original.origin_of(session, schedule_id=schedule_id)
+    else:
+        saved = drafts.status_of(session, draft) == "saved"
+        count = len(from_json(draft.schedule_json).activities) if saved else len(drafts.draft_view(session, draft).activities)
+        name, version = drafts._title(session, draft), None
+        origin, reason = original.origin_of(session, draft=draft)
+    if saved:  # 저장된 초안은 모두 꺼진다(원본을 볼 것도 없다)
+        state, row = original.FormatState(on=False, reason=drafts.SAVED_MESSAGE), None
+    else:
+        state, row = original.original_state(session, origin, reason)
+    targets = original.targets(state, draft_route=draft is not None, saved=saved)
+    source = {"file_name": row.name, "sheet": origin.sheet} if state.on and row is not None and origin is not None else None
+    return OptionsOut(schedule_id=schedule_id if draft is None else None, draft_id=None if draft is None else draft.id,
+                      name=name, version=version, activities=count, targets=targets, source=source)

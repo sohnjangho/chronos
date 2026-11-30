@@ -2,7 +2,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from app.programs.export.book import BookOptions, Target
+from app.files.original_edits import OriginalOptions
+from app.programs.export.book import BookOptions, Format, Target
 
 
 class Strict(BaseModel):
@@ -30,3 +31,51 @@ class BookPreviewOut(BaseModel):
 class PrintedIn(Strict):
     target: Target
     format: Literal["pdf"] = "pdf"
+
+
+class FormatState(BaseModel):
+    on: bool
+    reason: str | None = None  # 꺼졌을 때의 까닭(화면에 그대로)
+
+
+class TargetState(BaseModel):
+    target: Target
+    label: str
+    group: Literal["일정", "진행·보고", "검토"]
+    formats: dict[Format, FormatState]
+
+
+class OptionsOut(BaseModel):
+    """내보내기 창 ① 의 대상×형식 — 켜짐/꺼짐과 까닭."""
+
+    schedule_id: int | None
+    draft_id: int | None
+    name: str
+    version: int | None
+    activities: int
+    targets: list[TargetState]  # 일곱, 설계 2절 표의 차례
+    source: dict | None  # {"file_name", "sheet"} — 원본 양식이 켜졌을 때
+
+
+class OriginalIn(Strict):
+    target: Literal["gantt", "table", "draft"] = "gantt"
+    options: OriginalOptions = OriginalOptions()
+    sheet: str | None = None  # 미리보기에서 볼 시트(None = 연결된 시트)
+    token: str | None = None  # 미리보기가 준 것 — 파일 요청에 실어 보낸다
+
+
+class OriginalPreviewOut(BaseModel):
+    token: str
+    file_name: str
+    sheet: str | None
+    sheets: list[str]
+    width: int
+    rows: list[dict]  # [{"n": 줄 번호, "cells": [글…]}] — 그 시트의 모든 줄 + 덧붙는 줄
+    merges: list[list[int]]
+    edits: list[dict]  # [{"row","col","field","kind","old","new","activity_id","name","note"}]
+    appended: list[dict]
+    not_appended: list[dict]
+    missing: list[dict]  # [{"row"?, "activity_id"?, "name"}]
+    notes: list[str]
+    counts: dict[str, int]
+    summary: str

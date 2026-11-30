@@ -886,6 +886,8 @@ class Origin:
             raise ValueError("연결의 종류·기간 단위가 맞지 않습니다")
         if not isinstance(data["sha256"], str) or not (sheet is None or isinstance(sheet, str)):
             raise TypeError("연결의 파일 내용·시트가 글이 아닙니다")
+        if missing := set(ORIGIN_COLUMNS) - set(dict(data["columns"])):
+            raise KeyError(f"연결의 열 대응에 빠진 열쇠가 있습니다: {sorted(missing)}")
         return cls(int(data["file_id"]), data["sha256"], kind, sheet, dict(data["layout"]),
                    {str(k): None if v is None else int(v) for k, v in dict(data["columns"]).items()},
                    {str(k): int(v) for k, v in dict(data["lines"]).items()}, int(data["last_line"]), unit,
