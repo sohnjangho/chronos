@@ -14,7 +14,7 @@ import { getSchedule, type ScheduleView } from '../../../shared/schedule/schedul
 import { getDraftView, type Source } from '../exportApi';
 import type { Options, State } from '../exportState';
 import { extraColumns, exportRows, ID_W, leftWidth, pageModel } from './ganttModel';
-import { PageFrame, type PageMeta } from './PageFrame';
+import { HEAD_LINE, PageFrame, type PageMeta } from './PageFrame';
 import { pageBox, planGantt, type GanttPages as Plan, type PageBox, type Span } from './paginate';
 import type { PageSet } from './PdfPreview';
 
@@ -35,31 +35,39 @@ export function useGanttView(src: Source, on: boolean): { view: ScheduleView | n
   return st.key === key ? st : { view: null, error: null };
 }
 
-/** 쪽 나누기: 줄(접힌 묶음은 여는 인자 그대로 · 「펼쳐서」면 모두) × 기간(고른 범위, 없으면 일정 전체). 초안에는 조건 표시가 없다. */
+/** 글 폭 어림(px 글꼴): 한글 1 · 그 밖 0.6. */
+const textW = (t: string, px: number) => [...t].reduce((n, ch) => n + (/[가-힣]/.test(ch) ? 1 : 0.6), 0) * px;
+
+/**
+ * 쪽 나누기: 줄(접힌 묶음은 여는 인자 그대로 · 「펼쳐서」면 모두) × 기간(고른 범위, 없으면 일정 전체). 초안에는 조건 표시가 없다.
+ * 쪽 머리에 셋째 줄이 필요하면(부제와 범례가 한 줄에 들지 않음 · 줄 방향으로 이어지는 쪽이 있음) 모든 쪽의 머리를 HEAD_LINE 만큼 높이고
+ * 그만큼 줄인 안쪽(box.innerH)으로 다시 나눈다 — 쪽 틀은 box 에서 머리 높이를 읽으므로 쪽 나누기와 늘 맞다.
+ */
 export function useGanttPages(view: ScheduleView, s: State): { plan: ReturnType<typeof planGantt>; rows: GanttRow[]; marks: ConditionMarks; box: PageBox } {
   const loaded = useConditionMarks(view.id, view.version);
   const marks = s.target === 'draft' ? NO_MARKS : loaded;
   const o = s.options;
   const groupBy = s.open.groupBy ?? view.display?.gantt_group_by ?? 'wbs';
   const collapsed = s.open.collapsed;
+  const draft = s.target === 'draft';
   const rows = useMemo(() => exportRows(view, { groupBy, collapsed: collapsed ?? [], expandAll: o.expandAll }), [view, groupBy, collapsed, o.expandAll]);
-  const box = useMemo(() => pageBox(o.paper, o.landscape, o.marginMm, o.headFoot), [o.paper, o.landscape, o.marginMm, o.headFoot]);
   const range = useMemo(() => o.range ?? rangeOf([view], marks), [o.range, view, marks]);
-  const plan = useMemo(
-    () => planGantt({ rowCount: rows.length, range, box, leftW: leftWidth(o.leftColumns), headH: HEADER_H, rowH: ROW_H, unit: o.barUnit, fitWidth: o.fitWidth }),
-    [rows.length, range, box, o.leftColumns, o.barUnit, o.fitWidth],
-  );
-  return { plan, rows, marks, box };
+  return useMemo(() => {
+    const plan = (box: PageBox) =>
+      planGantt({ rowCount: rows.length, range, box, leftW: leftWidth(o.leftColumns), headH: HEADER_H, rowH: ROW_H, unit: o.barUnit, fitWidth: o.fitWidth });
+    const box0 = pageBox(o.paper, o.landscape, o.marginMm, o.headFoot);
+    const plan0 = plan(box0);
+    const narrow = textW(subOf(view, range, o, draft), 11) + LEGEND_W + 24 > box0.innerW;
+    const continues = 'pages' in plan0 && plan0.rows.length > 1;
+    if (!o.headFoot || !(narrow || continues)) return { plan: plan0, rows, marks, box: box0 };
+    const box = { ...box0, innerH: box0.innerH - HEAD_LINE };
+    return { plan: plan(box), rows, marks, box };
+  }, [rows, range, o, view, draft, marks]);
 }
 
-const pad = (n: number) => String(n).padStart(2, '0');
-/** 출력 일시 「YYYY-MM-DD HH:mm」(이 컴퓨터의 시각). */
-const stampOf = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-
-/** 대상마다의 쪽 묶음(간트·초안). 출력 일시는 창을 연 때 한 번 — 미리보기와 인쇄가 같은 글이다. */
+/** 대상마다의 쪽 묶음(간트·초안). 출력 일시는 미리보기가 정해 넘긴다([인쇄] 를 누르면 그때로 — 미리보기와 인쇄가 같은 글). */
 export function useGanttSet(view: ScheduleView, s: State): PageSet {
   const { plan, rows, marks, box } = useGanttPages(view, s);
-  const [printedAt] = useState(() => stampOf(new Date()));
   const draft = s.target === 'draft';
   const o = s.options;
   return useMemo(() => {
@@ -69,11 +77,11 @@ export function useGanttSet(view: ScheduleView, s: State): PageSet {
     return {
       total: plan.pages.length,
       box,
-      render: (n: number) => (
+      render: (n: number, printedAt: string) => (
         <GanttPage view={view} rows={rows} marks={marks} plan={plan} page={plan.pages[n - 1]} box={box} options={o} draft={draft} printedAt={printedAt} today={today} />
       ),
     };
-  }, [plan, rows, marks, box, view, o, draft, printedAt]);
+  }, [plan, rows, marks, box, view, o, draft]);
 }
 
 /** 범례(SVG — 간트와 같은 class): Plan · 실적 · 예측 · 크리티컬 · Data Date · 마일스톤. */
@@ -86,9 +94,11 @@ const LEGEND: [string, (x: number) => ReactNode][] = [
   ['마일스톤', (x) => <path className="gantt-ms" d={`M${x + 7} 2 L${x + 12} 7 L${x + 7} 12 L${x + 2} 7 Z`} />],
 ];
 const legendW = (t: string) => 22 + [...t].reduce((n, ch) => n + (/[가-힣]/.test(ch) ? 11 : 6.5), 0) + 12;
+const LEGEND_XS = LEGEND.reduce<number[]>((acc, [t]) => [...acc, acc[acc.length - 1] + legendW(t)], [0]);
+const LEGEND_W = LEGEND_XS[LEGEND_XS.length - 1];
 
 function Legend() {
-  const xs = LEGEND.reduce<number[]>((acc, [t]) => [...acc, acc[acc.length - 1] + legendW(t)], [0]);
+  const xs = LEGEND_XS;
   return (
     <svg className="gantt-svg xp-legend" width={xs[xs.length - 1]} height={14} aria-label="범례">
       {LEGEND.map(([t, draw], i) => (
@@ -158,13 +168,30 @@ function subOf(view: ScheduleView, span: Span, o: Options, draft: boolean): stri
     .join(' · ');
 }
 
+/** 줄 방향으로 이어지는 쪽의 머리 한 줄: 첫 줄이 속한 묶음 길 「2 골조 › 2.2 지상층 골조 부터」. 첫 쪽 띠·첫 줄이 묶음 머리 줄이면 없음. */
+function contOf(rows: GanttRow[], first: number): string | undefined {
+  if (first <= 0 || rows[first]?.kind === 'group' || !rows[first]) return undefined;
+  const path: string[] = [];
+  let depth = rows[first].depth;
+  for (let i = first - 1; i >= 0 && depth > 0; i -= 1) {
+    if (rows[i].kind === 'group' && rows[i].depth < depth) {
+      path.unshift(rows[i].label);
+      depth = rows[i].depth;
+    }
+  }
+  return path.length ? `${path.join(' › ')} 부터` : undefined;
+}
+
 /** 간트 쪽 하나: PageFrame 안에 왼쪽 표 + 날짜 머리 + ChartRows(그 쪽의 줄 · 그 쪽의 기간). */
 export function GanttPage({ view, rows, marks, plan, page, box, options, draft, printedAt, today }: PageProps) {
   const m = useMemo(() => pageModel(view, rows, marks, page.span, plan.pxPerDay, today), [view, rows, marks, page.span, plan.pxPerDay, today]);
   const { first, last } = page.rows;
   const leftW = leftWidth(options.leftColumns);
   const bodyH = (last - first + 1) * ROW_H;
-  const meta: PageMeta = { title: `${view.name} — 간트`, sub: subOf(view, page.span, options, draft), n: page.n, total: plan.pages.length, printedAt, legend: <Legend />, draft };
+  const meta: PageMeta = {
+    title: `${view.name} — 간트`, sub: subOf(view, page.span, options, draft), n: page.n, total: plan.pages.length, printedAt, legend: <Legend />, draft,
+    cont: contOf(rows, first),
+  };
   return (
     <PageFrame box={box} meta={meta} mono={options.mono} headFoot={options.headFoot}>
       <svg className="gantt-svg xp-sheet" width={box.innerW} height={HEADER_H + bodyH}>

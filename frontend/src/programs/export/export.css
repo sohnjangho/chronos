@@ -281,6 +281,31 @@
 .xp-pv-count { min-width: 64px; text-align: center; white-space: nowrap; }
 .xp-pv-hint { margin-left: 16px; color: var(--fg-muted); font-weight: 400; }
 
+/* 쪽(종이)은 테마와 상관없이 밝다(인쇄와 같은 색) — 어두운 테마에서는 쪽 안에서만 tokens.css 의 밝은 테마 값을 다시 준다(쪽이 쓰는 토큰만). */
+:root[data-theme='dark'] .xp-page {
+  color-scheme: light;
+  --bg-app: #edf2f8;
+  --bg-panel: #ffffff;
+  --bg-panel-alt: #f4f7fb;
+  --bg-selected: #dceafe;
+  --fg: #182132;
+  --fg-muted: #566175;
+  --border: #d9dfe8;
+  --border-strong: #b9c2d0;
+  --accent: #2f6fdb;
+  --accent-text: #2a64c7;
+  --danger: #c93b3b;
+  --danger-text: #9b2c2c;
+  --success: #1f9d55;
+  --success-text: #17703f;
+  --warning: #d98a1c;
+  --warning-text: #8a5411;
+  --tone-info-bg: #e3edfb;
+  --tone-info-fg: #1f4f9e;
+  --tone-warning-bg: #fbebd0;
+  --neutral-strong: #5b6577;
+}
+
 /* 쪽(종이): 크기는 쪽 틀이 px 로 준다. 글 크기는 종이 위의 크기라 기기 토큰(휴대폰 글꼴)을 따르지 않는다. 흑백은 회색조로. */
 .xp-page {
   box-sizing: border-box;
@@ -300,10 +325,12 @@
 .xp-page.is-mono { filter: grayscale(1); }
 .xp-page-head { box-sizing: border-box; flex: none; display: flex; flex-direction: column; justify-content: center; gap: 2px; overflow: hidden; padding-bottom: 4px; border-bottom: 1px solid var(--border-strong); }
 .xp-page-h1,
-.xp-page-h2 { display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; }
+.xp-page-h2,
+.xp-page-h3 { display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; }
 .xp-page-h1 b { min-width: 0; overflow: hidden; font-size: 16px; line-height: 22px; text-overflow: ellipsis; }
 .xp-page-no { flex: none; font-size: 12px; font-weight: 700; }
 .xp-page-sub { min-width: 0; overflow: hidden; color: var(--fg-muted); text-overflow: ellipsis; }
+.xp-page-cont { min-width: 0; overflow: hidden; color: var(--fg-muted); font-weight: 700; text-overflow: ellipsis; }
 .xp-page-draft { flex: none; padding: 0 8px; border-radius: 999px; background: var(--tone-warning-bg); color: var(--warning-text); font-weight: 700; }
 .xp-page-body { flex: none; overflow: hidden; }
 .xp-page-foot { box-sizing: border-box; flex: none; display: flex; align-items: center; justify-content: flex-end; border-top: 1px solid var(--border); color: var(--fg-muted); font-size: 10px; }
@@ -323,17 +350,6 @@
 }
 .xp-legend { flex: none; }
 .xp-legend text { font-size: 10px; }
-
-/* 인쇄용 판(print.ts): 화면에서는 숨기고, 인쇄 때는 판만 — 쪽마다 정확히 한 장(@page 크기 = 쪽 크기, 여백 0). */
-#xp-print { display: none; }
-@media print {
-  html,
-  body { width: auto !important; height: auto !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; overflow: visible !important; background: none !important; }
-  body > :not(#xp-print) { display: none !important; }
-  #xp-print { display: block; }
-  #xp-print .xp-page { break-after: page; break-inside: avoid; }
-  #xp-print .xp-page:last-child { break-after: auto; }
-}
 
 /* ── 아래 줄(스크롤 상자 밖) ── */
 .xp-foot { flex: none; display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px 16px; border-top: 1px solid var(--border); background: var(--bg-panel); }

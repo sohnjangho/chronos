@@ -4,12 +4,13 @@
 import { Fragment, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import Button from '../../../shared/ui/Button';
 import { postPrinted, type Source } from '../exportApi';
+import { stampOf } from './PageFrame';
 import type { State } from '../exportState';
 import { STOP_TEXT, type Cannot, type PageBox } from './paginate';
 import { printPages } from './print';
 
-/** 대상마다 만드는 쪽 묶음(Task 14 도). render(n) 은 1쪽부터. tooMany·cannot 이면 쪽이 없다(total 0). */
-export interface PageSet { total: number; box: PageBox; render(n: number): ReactNode; tooMany?: number; cannot?: Cannot }
+/** 대상마다 만드는 쪽 묶음(Task 14 도). render(n, 출력 일시) — n 은 1쪽부터, 출력 일시는 미리보기가 정한다. tooMany·cannot 이면 쪽이 없다(total 0). */
+export interface PageSet { total: number; box: PageBox; render(n: number, printedAt: string): ReactNode; tooMany?: number; cannot?: Cannot }
 
 export const PRINT_HINT = '[인쇄] → 브라우저 인쇄 창 → 「PDF로 저장」';
 const THUMB_W = 132;
@@ -55,7 +56,7 @@ function Scaled({ box, k, children }: { box: PageBox; k: number; children: React
 }
 
 /** 왼쪽 쪽 그림 줄: 자리는 모두(스크롤 길이), 그림은 보이는 것 + 앞뒤 AROUND 개만. */
-function Thumbs({ set, cur, onPick }: { set: PageSet; cur: number; onPick(n: number): void }) {
+function Thumbs({ set, cur, stamp, onPick }: { set: PageSet; cur: number; stamp: string; onPick(n: number): void }) {
   const ref = useRef<HTMLDivElement>(null);
   const size = useSize(ref);
   const [top, setTop] = useState(0);
@@ -77,7 +78,7 @@ function Thumbs({ set, cur, onPick }: { set: PageSet; cur: number; onPick(n: num
             {i >= first && i <= last && (
               <span className="xp-thumb-page" aria-hidden="true">
                 <Scaled box={set.box} k={k}>
-                  {set.render(i + 1)}
+                  {set.render(i + 1, stamp)}
                 </Scaled>
               </span>
             )}
@@ -90,7 +91,7 @@ function Thumbs({ set, cur, onPick }: { set: PageSet; cur: number; onPick(n: num
 }
 
 /** 가운데 지금 쪽(쪽 맞춤 · 폭 맞춤 · 100%) — 이 상자 안에서만 스크롤한다. */
-function Stage({ set, n, zoom }: { set: PageSet; n: number; zoom: Zoom }) {
+function Stage({ set, n, stamp, zoom }: { set: PageSet; n: number; stamp: string; zoom: Zoom }) {
   const ref = useRef<HTMLDivElement>(null);
   const { w, h } = useSize(ref);
   const fitW = (w - GUTTER) / set.box.w;
@@ -99,7 +100,7 @@ function Stage({ set, n, zoom }: { set: PageSet; n: number; zoom: Zoom }) {
     <div className="xp-pv-stage" ref={ref}>
       <div className="xp-pv-main" aria-label={`${n}쪽 미리보기`}>
         <Scaled box={set.box} k={k}>
-          {set.render(n)}
+          {set.render(n, stamp)}
         </Scaled>
       </div>
     </div>
@@ -133,14 +134,17 @@ function Nav({ n, total, zoom, onPage, onZoom }: { n: number; total: number; zoo
 export function PdfPreview({ set, state, src, label, onBack }: { set: PageSet; state: State; src: Source; label: string; onBack(): void }) {
   const [cur, setCur] = useState(1);
   const [zoom, setZoom] = useState<Zoom>('page');
+  const [stamp, setStamp] = useState(() => stampOf(new Date())); // 출력 일시 — [인쇄] 를 누르면 그때로
   const n = Math.min(Math.max(1, cur), Math.max(1, set.total));
   const stop = stopText(set);
   const can = !stop && set.total > 0;
   const o = state.options;
   const onPrint = () => {
+    const now = stampOf(new Date());
+    setStamp(now);
     void postPrinted(src, state.target).catch(() => undefined); // 기록을 남기지 못해도 인쇄는 한다
     void printPages(
-      Array.from({ length: set.total }, (_, i) => <Fragment key={i}>{set.render(i + 1)}</Fragment>),
+      Array.from({ length: set.total }, (_, i) => <Fragment key={i}>{set.render(i + 1, now)}</Fragment>),
       set.box,
     );
   };
@@ -154,9 +158,9 @@ export function PdfPreview({ set, state, src, label, onBack }: { set: PageSet; s
           </div>
         ) : (
           <div className="xp-pdf">
-            <Thumbs set={set} cur={n} onPick={setCur} />
+            <Thumbs set={set} cur={n} stamp={stamp} onPick={setCur} />
             <div className="xp-pv-col">
-              <Stage set={set} n={n} zoom={zoom} />
+              <Stage set={set} n={n} stamp={stamp} zoom={zoom} />
               <Nav n={n} total={set.total} zoom={zoom} onPage={setCur} onZoom={setZoom} />
             </div>
           </div>

@@ -14,10 +14,10 @@ let renders: number[] = [];
 const setOf = (total: number, extra: Partial<PageSet> = {}): PageSet => ({
   total,
   box,
-  render: (n) => {
+  render: (n, printedAt) => {
     renders.push(n);
     return (
-      <PageFrame box={box} meta={{ title: '5층 사무동 신축 — 간트', sub: '', n, total, printedAt: '2027-07-16 09:00' }} mono={false} headFoot>
+      <PageFrame box={box} meta={{ title: '5층 사무동 신축 — 간트', sub: '', n, total, printedAt }} mono={false} headFoot>
         {`쪽 본문 ${n}`}
       </PageFrame>
     );
@@ -97,5 +97,24 @@ describe('쪽 미리보기', () => {
     const a4 = Number(/A4 가로 (\d+)쪽/.exec(foot().textContent!)![1]);
     expect(a4).toBeGreaterThan(a3);
     expect(screen.getByRole('group', { name: '쪽 넘기기' })).toHaveTextContent(`1 / ${a4}쪽`);
+  });
+
+  // 고침 1회차(지시 4): 출력 일시는 [인쇄] 를 누른 때 — 미리보기와 인쇄용 판이 같은 값
+  it('출력 일시는 [인쇄] 를 누른 때로 바뀐다', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date(2027, 6, 16, 9, 0));
+      render(<PdfPreview set={setOf(2)} state={pdfState()} src={SRC} label="간트" onBack={() => {}} />);
+      const shownFoot = () => document.querySelector('.xp-pv-main .xp-page-foot')!.textContent;
+      expect(shownFoot()).toBe('ChronOS · 쪽 1 / 2 · 출력 2027-07-16 09:00');
+      let printed = '';
+      printSpy.mockImplementation(() => (printed = document.querySelector('#xp-print .xp-page-foot')!.textContent!));
+      vi.setSystemTime(new Date(2027, 6, 16, 10, 25));
+      fireEvent.click(printBtn());
+      expect(printed).toBe('ChronOS · 쪽 1 / 2 · 출력 2027-07-16 10:25');
+      expect(shownFoot()).toBe('ChronOS · 쪽 1 / 2 · 출력 2027-07-16 10:25');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -37,6 +37,8 @@ export interface ChartModel {
   labelY?: number;
   /** 끌어 고칠 수 있는가(미리 보기 중·그림 내보내기에서는 아니다). */
   editable: boolean;
+  /** 이름표를 차트 상자(0~total) 안에만 쓴다 — 인쇄 쪽(기간으로 잘린 쪽). 막대가 상자 밖이면 쓰지 않고, 걸친 막대는 상자 안으로 당기며, 자리가 없으면 뺀다. 기본 꺼짐. */
+  labelsInside?: boolean;
   drag?: DragState | null;
   onBar?(e: ReactPointerEvent, a: Activity, rowKey: string, mode: DragMode): void;
   onEdit?(rowKey: string): void;
@@ -135,10 +137,30 @@ function NameLabel({ m, a, y, t }: { m: ChartModel; a: Activity; y: number; t: T
   const starts = all.map((s) => s.x);
   const late = a.status.startsWith('late');
   const text = [a.name, late ? statusBadge(a.status).label : '', !planOf(a) && !m.noPlan ? 'Plan 없음' : ''].filter(Boolean).join(' · ');
-  const right = (ends.length ? Math.max(...ends) : x(m.scale, a.es)) + (a.kind === 'task' ? 6 : 10);
+  const gap = a.kind === 'task' ? 6 : 10;
+  const hi = ends.length ? Math.max(...ends) : x(m.scale, a.es);
+  const lo = starts.length ? Math.min(...starts) : x(m.scale, a.es);
+  const tone = late ? 'danger' : undefined;
+  if (m.labelsInside) {
+    const spot = insideSpot(lo, hi, gap, labelWidth(text), m.total);
+    return spot && <Label x={spot.x} y={y} text={text} tone={tone} anchor={spot.end ? 'end' : undefined} />;
+  }
+  const right = hi + gap;
   const fits = right + labelWidth(text) <= m.total;
-  const at = fits ? right : (starts.length ? Math.min(...starts) : x(m.scale, a.es)) - (a.kind === 'task' ? 6 : 10);
-  return <Label x={at} y={y} text={text} tone={late ? 'danger' : undefined} anchor={fits ? undefined : 'end'} />;
+  return <Label x={fits ? right : lo - gap} y={y} text={text} tone={tone} anchor={fits ? undefined : 'end'} />;
+}
+
+/**
+ * 차트 상자(0~total) 안의 이름표 자리(labelsInside): 막대(lo~hi)가 상자 밖이면 없음. 막대 오른쪽 → 막대 왼쪽(오른쪽 맞춤) →
+ * 상자 안에 보이는 막대 부분의 안쪽 왼쪽 끝 차례로, 글 전체가 상자 안에 드는 첫 자리. 어디에도 들지 않으면 없음(왼쪽 표에 이름이 있다).
+ */
+function insideSpot(lo: number, hi: number, gap: number, w: number, total: number): { x: number; end: boolean } | null {
+  const seen = lo === hi ? lo >= 0 && lo <= total : hi > 0 && lo < total; // ◆(폭 0)는 상자 끝에 있어도 보인다
+  if (!seen) return null;
+  if (hi + gap >= 0 && hi + gap + w <= total) return { x: hi + gap, end: false };
+  if (lo - gap - w >= 0 && lo - gap <= total) return { x: lo - gap, end: true };
+  const from = Math.max(0, lo) + 4;
+  return from + w <= total ? { x: from, end: false } : null;
 }
 
 /** 여유 꼬리(CPM 층): 예측 끝(EF 다음 날 0시) → LF 끝. 끝난 것에는 없다. */

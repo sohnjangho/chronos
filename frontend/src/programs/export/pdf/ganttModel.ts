@@ -29,7 +29,7 @@ export function leftWidth(columns: string[]): number {
 
 /**
  * 쪽 하나(기간 span)의 그리기 모델. 눈금은 span 그대로(덧대는 날 없음) · 고칠 수 없음 · 이전 자리 없음 · 고른 것 없음 · 층 셋 다 켬 ·
- * rowOf 는 모든 줄 기준(쪽 밖 줄과의 관계선은 차트 상자에서 잘린다) · 세로선은 그 쪽 기간 안의 것만.
+ * rowOf 는 모든 줄 기준(쪽 밖 줄과의 관계선은 차트 상자에서 잘린다) · 세로선은 그 쪽 기간 안의 것만 · 이름표는 쪽 안에만(labelsInside).
  */
 export function pageModel(view: ScheduleView, rows: GanttRow[], marks: ConditionMarks, span: Span, pxPerDay: number, today: string): ChartModel {
   const scale: Scale = { start: toDate(span.start), end: toDate(span.end), pxPerDay };
@@ -44,5 +44,6 @@ export function pageModel(view: ScheduleView, rows: GanttRow[], marks: Condition
     rowOf: rowIndex(rows),
     vmarks: vmarks(view, marks, scale, today, total).filter((v) => v.x >= 0 && v.x <= total),
     editable: false,
+    labelsInside: true,
   };
 }
