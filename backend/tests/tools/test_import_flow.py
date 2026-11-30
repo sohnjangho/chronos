@@ -1024,14 +1024,14 @@ async def test_reading_is_released_when_generation_fails_before_any_draft_row(ct
     assert session.get(ImportReading, out["reading_id"]).used_at is None
 
 
-# ---- 고침 1회차: 결과 카드가 먼저 · 제안 단계는 가져오기를 실패시키지 않는다 ----
+# ---- 고침 1회차: 결과 카드가 화면에 먼저 · 제안 단계는 가져오기를 실패시키지 않는다 ----
 
 NOT_PROPOSED = "제안을 만들지 못했습니다 — 가져온 일정은 그대로입니다."
 
 
-async def test_result_card_goes_out_before_the_proposal_call(ctx, events, llm, session):
-    """초안이 생기면 결과 카드를 먼저 낸다 — 제안 LLM 을 기다리는 동안 턴이 끊겨도 카드는 대화에 있다. 제안 줄은 카드가
-    아니라 도구 결과의 notes 에 간다. 제안을 만들기 시작할 때 한 줄 안내(notice)를 낸다."""
+async def test_result_card_is_emitted_to_the_screen_before_the_proposal_call(ctx, events, llm, session):
+    """결과 카드가 제안 호출보다 먼저 화면에 나간다(사건의 차례만 본다 — 대화에 저장되는 것은 도구가 끝날 때다). 제안 줄은
+    카드가 아니라 도구 결과의 notes 에 간다. 제안을 만들기 시작할 때 한 줄 안내(notice)를 낸다."""
     fid, out = await checked(ctx, llm, session, "titled")
     seen: list[list[str]] = []
     llm.on_request = lambda body: seen.append([e.data.get("kind") or e.type for e in events])

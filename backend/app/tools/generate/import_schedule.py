@@ -24,7 +24,7 @@
 - 파일에서 온 글(이름·WBS·자원 값)은 LLM 에 줄 때 자료 블록(data_block)으로 감싼다. LLM 이 쓴 글(reason)은 한 줄로 줄인다.
 - 제안: 초안이 생기면 결과 카드를 먼저 내고, 그 뒤에(멈춤 요청이 없을 때) 선후 관계·빠진 작업 제안을 만들어
   (agent.import_proposals — LLM 은 묶음마다 한 번, 간격은 코드가 센다) 초안의 검토 칸에 붙이고 결과(proposals: 수 · notes 의
-  한 줄)로 알린다. 시작할 때 한 줄 안내(notice)를 낸다. 결과 카드에는 제안 줄이 없다(카드는 이미 나갔고, 낸 카드를 고쳐
+  한 줄)로 알린다. 시작할 때 한 줄 안내(notice)를 낸다. 결과 카드에는 제안 줄이 없다(카드는 이미 화면에 나갔고, 낸 카드를 고쳐
   다시 내는 길이 없다 — 제안은 초안 검토 창에서 본다). 제안은 일정에 넣지 않는다 — 사용자가 초안 검토에서 고른다.
   제안 단계에서 무슨 일이 나도(LLM 실패·저장 실패) 가져오기는 그대로다.
 """
@@ -734,7 +734,8 @@ async def _proposed(ctx: ToolContext, llm: LlmClient, draft_id: int) -> tuple[di
     try:
         draft = get_draft(ctx.session, draft_id)
         got = await propose(ctx, llm, draft)
-        set_proposals(ctx.session, draft, got.model_dump(exclude={"failed", "partial"}))
+        if not set_proposals(ctx.session, draft, got.model_dump(exclude={"failed", "partial"})):
+            return dict(NO_COUNTS), [NO_PROPOSALS]  # 그 사이 초안이 닫혔다(저장됐거나 승인 대기) — 제안을 붙이지 않는다
         unpinned = bool((review_of(draft)["import"] or {}).get("unpinned"))
     except Exception as exc:  # noqa: BLE001 — 초안은 이미 있다: 제안 때문에 가져오기가 실패로 끝나지 않게
         logger.warning("제안을 만들지 못했습니다: draft=%s (%s)", draft_id, type(exc).__name__)
@@ -751,7 +752,8 @@ async def _import(ctx: ToolContext, llm: LlmClient, row: FileRow, args: ImportIn
                   stored: ImportReading | None) -> ImportOut:
     """가져오기(양식·열 대응을 정하는 LLM 호출 없음). stored(확인한 읽기)가 없으면 호출이 columns 를 넘긴 예전 표 길이다.
     읽기가 깨졌거나 그 사이 쓰였으면 _Unusable. 결과 카드는 초안이 있으면 검토 단추를 띄운다(reviewable — generate.run 과
-    같다)와 원본 대조 줄 + 읽기·settle 알림을 싣고, 제안보다 먼저 나간다(제안을 기다리다 턴이 끊겨도 카드는 대화에 있다).
+    같다)와 원본 대조 줄 + 읽기·settle 알림을 싣고, 제안 호출보다 먼저 화면에 나간다(대화에 저장되는 것은 다른 도구
+    사건처럼 도구가 끝날 때다 — agent.loop).
     도구 결과의 알림은 원본 대조 줄 · 제안 줄 뒤에 읽기·settle 알림을 잇는다."""
     calendar = _calendar(args.domain)
     got = await _table_source(ctx, args, stored) if PATHS[row.kind] == "table" else _read_source(row, stored)

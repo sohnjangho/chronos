@@ -12,7 +12,7 @@
   자로 줄인다. 제안은 초안에 붙는 제안일 뿐이다 — 여기서 일정에 넣거나 저장하지 않는다.
 - LLM 은 묶음(chunks)마다 한 번(PROPOSE_TIMEOUT_S 까지만 기다린다), 다시 부르지 않는다. 실패·읽지 못한 답이면 그 묶음은
   빈 답이다(모두 그러면 failed, 일부면 partial) — 가져오기는 그대로다. 묶음 사이에서 멈춤 요청을 보고, 멈춤이면 남은 묶음은
-  부르지 않는다(이미 받은 답은 쓴다).
+  부르지 않는다(이미 받은 답은 쓴다 — 살펴보지 않은 구간이 있으니 partial).
 """
 
 from collections.abc import Collection, Mapping, Sequence
@@ -259,7 +259,7 @@ def _domain_name(domain: str) -> str:
 async def propose(ctx: ToolContext, llm: LlmClient, draft: ScheduleDraft) -> Proposals:
     """가져온 초안의 제안을 만든다: 묶음마다 LLM 한 번, 답을 이어 settle_proposals 로 검사한다. 초안은 바꾸지 않는다(저장은
     부르는 쪽 — store.drafts.set_proposals). LLM 답을 받지 못한 묶음이 있으면 failed(모두)·partial(일부) — LLM 실패로
-    예외를 내지 않는다. 둘째 묶음부터는 부르기 전에 멈춤 요청을 본다."""
+    예외를 내지 않는다. 둘째 묶음부터는 부르기 전에 멈춤 요청을 보고, 멈춤이면 남은 묶음을 건너뛴다(partial)."""
     schedule, conditions = from_json(draft.schedule_json), list(draft.conditions_json or [])
     source = review_of(draft)["import"] or {}
     held, unpinned = source.get("held") or [], source.get("unpinned") or {}
@@ -268,13 +268,14 @@ async def propose(ctx: ToolContext, llm: LlmClient, draft: ScheduleDraft) -> Pro
     except ScheduleError:
         return Proposals(failed=True)
     candidates = {*held, *unpinned}
-    domain, raw, asked, lost = _domain_name(draft.domain), {"relations": [], "activities": []}, 0, 0
+    domain, raw, asked, lost, skipped = _domain_name(draft.domain), {"relations": [], "activities": []}, 0, 0, False
     for chunk in chunks(schedule):
         if asked and ctx.stop_requested():
+            skipped = True  # 살펴보지 않은 구간이 남는다
             break
         got = await _asked(ctx, llm, _user(domain, schedule, chunk, base, candidates))
         asked, lost = asked + 1, lost + (got is None)
         for key in raw:
             raw[key] += (got or {}).get(key, [])
     out = settle_proposals(schedule, conditions, held, bool(source.get("promised")), raw, unpinned=unpinned)
-    return out.model_copy(update={"failed": lost == asked, "partial": 0 < lost < asked})
+    return out.model_copy(update={"failed": lost == asked, "partial": lost < asked and (lost > 0 or skipped)})

@@ -326,7 +326,7 @@ async def test_stop_between_chunks_skips_the_rest(ctx, llm, liner, session):
     stopping = replace(ctx, stop_requested=lambda: len(liner.bodies) >= 1)
     out = await propose(stopping, llm, draft)
     assert len(liner.bodies) == 1 and got(out) == [("1-0", "1-1", "SS", 1)]
-    assert (out.failed, out.partial) == (False, False)
+    assert (out.failed, out.partial) == (False, True)  # 살펴보지 않은 구간이 있다
 
 
 async def test_some_failed_chunks_are_partial_and_all_failed_is_failed(ctx, llm, liner, session):
@@ -358,3 +358,39 @@ def test_llm_text_is_sixty_characters_at_most():
     out = settle_proposals(four(), [], ["B"], False, {"relations": [rel("A", "B", reason="가" * 200)], "activities": []})
     assert len(out.relations[0].reason) == 60 and out.relations[0].reason.endswith("…")
     assert note_value("가" * 30) == "가" * 30 and note_value("가" * 31) == "가" * 29 + "…"  # 「…」까지 한도 안
+
+
+# ---- 고침 2회차 ----
+
+def test_set_proposals_keeps_what_was_saved_while_proposing(session):
+    """제안을 만드는 동안(LLM 호출) 다른 세션이 저장한 검토 고침은 지워지지 않는다 — 쓰기 직전에 줄을 새로 읽는다."""
+    from sqlalchemy.orm import Session
+
+    from app.store.drafts import set_edits
+
+    draft = draft_of(session, four(), {"held": ["A"]})
+    assert review_of(draft)["edits"] == {}  # 제안 호출 전에 읽어 둔 줄
+    with Session(session.get_bind()) as other:
+        set_edits(other, get_draft(other, draft.id), {"removed": ["C"]})
+    assert set_proposals(session, draft, {"relations": [], "activities": [], "discarded": 1}) is True
+    session.expire_all()
+    review = review_of(get_draft(session, draft.id))
+    assert review["edits"] == {"removed": ["C"]} and review["proposals"]["discarded"] == 1
+
+
+@pytest.mark.parametrize("state", ["saved", "waiting"])
+def test_set_proposals_does_not_write_on_a_draft_that_is_no_longer_open(session, state):
+    from datetime import UTC, datetime
+
+    from app.store.tables import Approval
+
+    draft = draft_of(session, four(), {"held": ["A"]})
+    if state == "saved":
+        draft.used_at = datetime.now(UTC)
+    else:
+        session.add(Approval(draft_id=draft.id, kind="first_save", title="가상 공정표", base_version=0, summary_json={},
+                             snapshot_json={}, requested_by="에이전트"))
+    session.commit()
+    assert set_proposals(session, draft, {"relations": [], "activities": [], "discarded": 4}) is False
+    session.expire_all()
+    assert "proposals" not in get_draft(session, draft.id).review_json

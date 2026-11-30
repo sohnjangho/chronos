@@ -16,7 +16,7 @@ from app.core.model import Schedule
 from app.harness.checks import CheckReport, Violation
 from app.harness.conditions import Condition
 from app.store.schedules import NotFound, to_json
-from app.store.tables import ScheduleDraft
+from app.store.tables import Approval, ScheduleDraft
 
 
 def violation_json(v: Violation) -> dict:
@@ -98,7 +98,14 @@ def set_edits(session: Session, row: ScheduleDraft, edits: dict) -> None:
     session.commit()
 
 
-def set_proposals(session: Session, row: ScheduleDraft, proposals: dict) -> None:
-    """제안(proposals)을 바꾸고 commit 한다. 일정·조건·검토 고침은 그대로."""
+def set_proposals(session: Session, row: ScheduleDraft, proposals: dict) -> bool:
+    """제안(proposals)을 바꾸고 commit 한다. 일정·조건·검토 고침은 그대로 — 쓰기 직전에 줄을 새로 읽어 그때의 검토 칸에
+    제안만 얹는다(제안을 만드는 동안 저장된 검토 고침을 덮지 않게). 초안이 더는 열려 있지 않으면(일정으로 저장됐거나
+    승인을 기다림) 쓰지 않고 False."""
+    session.refresh(row)
+    pending = select(Approval.id).where(Approval.draft_id == row.id, Approval.status == "pending")
+    if row.used_at is not None or session.scalar(pending) is not None:
+        return False
     row.review_json = {**review_of(row), "proposals": proposals}
     session.commit()
+    return True
