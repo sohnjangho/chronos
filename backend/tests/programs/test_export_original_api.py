@@ -530,3 +530,53 @@ def test_a_long_other_sheet_and_hidden_sheets(client, session, admin):
     assert original.CUT_NOTE.format("2300줄") in p["notes"]
     r = client.post(url(sid, "original/preview"), json={"sheet": "숨김"}, headers=admin)
     assert r.status_code == 422 and r.json()["code"] == "export_sheets"
+
+
+# ── 자료 시작 줄(화면의 「바뀐 줄만 보기」가 그 위 줄을 머리로 남긴다) ─────────────────────────────
+
+
+def test_data_start_of_the_linked_sheet_csv_and_other_tab(client, session, admin):
+    sid, _ = _linked_sid(session, sched=LONGER)
+    assert _preview(client, admin, sid)["data_start"] == 4  # 머리 3행 · 작업 4행부터
+    assert _preview(client, admin, sid, sheet="표지")["data_start"] is None  # 다른 시트 탭은 이 옵션을 쓰지 않는다
+    sid, _ = _linked_sid(session, "form.csv", sched=_changed({"1": 7}))
+    assert _preview(client, admin, sid)["data_start"] == 4
+
+
+def test_data_start_of_the_real_form_is_its_layout(client, session, admin):
+    """실측 양식(머리 5·6행 · 묶음 제목 7행 · 첫 작업 8행) → 7."""
+    from app.files.schedule_import import convert, read_grid, table_from
+    from tests.import_files import REAL_LAYOUT, REAL_PLAN, put_fixture
+
+    got = convert(table_from(read_grid(session, put_fixture(session, "real_form.xlsx"), None), REAL_LAYOUT), REAL_PLAN)
+    sid = schedules.store(session, schedules.make([schedules.task(r.id, 1) for r in got.rows]))
+    assert save_source(session, sid, got.origin.to_json())
+    session.commit()
+    assert _preview(client, admin, sid)["data_start"] == 7
+
+
+@pytest.mark.parametrize("top, start", [(1, 2), (2, 3)])  # 첫 줄 머리 표 · 1행이 빈 파일(기본 읽는 법 — 가져오기는 첫 내용 줄을 머리로)
+def test_data_start_with_the_default_layout(client, session, admin, top, start):
+    from openpyxl import Workbook
+
+    from app.files.schedule_import import Layout, Origin
+    from tests.export_kit import COLUMNS
+
+    wb = Workbook()  # 날짜는 일정의 것과 달라도 된다(바뀌는 칸만 생긴다)
+    ws = wb.active
+    ws.title = SHEET
+    for col, text in enumerate(["No", "공종", "세부 작업", "착수", "완료", "일수"], start=1):
+        ws.cell(top, col, text)
+    for k, (i, trade, name, od, _, _) in enumerate(FORM, start=top + 1):
+        ws.cell(k, 1, i), ws.cell(k, 2, trade), ws.cell(k, 3, name), ws.cell(k, 4, "2027-03-02"), ws.cell(k, 5, "2027-03-09")
+        ws.cell(k, 6, od)
+    buf = io.BytesIO()
+    wb.save(buf)
+    fid = put_data(session, buf.getvalue(), "top.xlsx")
+    row = session.get(FileRow, fid)
+    origin = Origin(fid, row.sha256, "sheet", SHEET, Layout(sheet=SHEET).model_dump(mode="json"), dict(COLUMNS),
+                    {r[0]: top + 1 + k for k, r in enumerate(FORM)}, top + len(FORM), "day", 6)
+    sid = schedules.store(session, schedule())
+    assert save_source(session, sid, origin.to_json())
+    session.commit()
+    assert _preview(client, admin, sid)["data_start"] == start

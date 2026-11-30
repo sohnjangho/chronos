@@ -71,6 +71,7 @@ class OriginalPreviewOut(BaseModel):
     sheet: str | None
     sheets: list[str]
     width: int
+    data_start: int | None = None  # 연결된 시트의 자료 시작 줄(그 위가 머리) — 다른 시트 탭은 None
     rows: list[dict]  # [{"n": 줄 번호, "cells": [글…]}] — 그 시트의 모든 줄 + 덧붙는 줄
     merges: list[list[int]]
     edits: list[dict]  # [{"row","col","field","kind","old","new","activity_id","name","note"}]

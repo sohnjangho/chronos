@@ -329,6 +329,17 @@ def _other(path, data: bytes, sheet: str) -> tuple[int, list[dict], list, str | 
     return _grid(texts, last, (styles or {}).get("merges", ()), after, far)
 
 
+def _data_start(origin: Origin, source: SourceSheet) -> int:
+    """연결된 시트의 자료 시작 줄(화면의 「바뀐 줄만 보기」가 그 위 줄을 머리로 남긴다). 연결의 읽는 법(layout.data_start)에서 —
+    기본 읽는 법([1]·2)인데 1행이 빈 파일이면 가져오기(table_from)처럼 첫 내용 줄 다음 줄. layout 의 줄 번호가 실제와 다를 수 있어
+    가장 이른 작업 줄(lines)보다 크지 않게 잡는다(묶음 제목 줄은 연결에 남지 않아 볼 수 없다)."""
+    heads, start = list(origin.layout.get("header_rows") or [1]), int(origin.layout.get("data_start") or 2)
+    first = min((n for n, _ in source.cells), default=1)
+    if (heads, start) == ([1], 2) and first != 1:
+        start = first + 1
+    return min([start, *origin.lines.values()])
+
+
 def original_preview(session: Session, view: ScheduleView, origin: Origin, opt: OriginalOptions,
                      sheet: str | None, draft: bool = False) -> OriginalPreviewOut:
     """원본 시트(덧붙는 줄 포함 — 상한 안)와 고칠 목록. sheet 가 연결된 시트가 아니면 그 시트의 앞 줄만(고칠 것은 비움) —
@@ -367,6 +378,7 @@ def original_preview(session: Session, view: ScheduleView, origin: Origin, opt: 
 
     return OriginalPreviewOut(
         **head, notes=notes + [cut] * bool(cut) + tail, sheet=linked, width=width, rows=rows, merges=merges,
+        data_start=_data_start(origin, p.source),
         edits=[{"row": e.row, "col": e.col, "field": e.field, "kind": e.kind, "old": e.old, "new": e.new,
                 "activity_id": e.activity_id, "name": names_of.get(e.activity_id, ""), "note": e.note}
                for e in p.edits.edits],
