@@ -146,6 +146,11 @@ def estimate(*acts: dict) -> dict:
     return reply({"activities": list(acts)})
 
 
+def cells_reply(items: list[dict]) -> dict:
+    """못 읽은 칸의 해석 답(확인 단계가 못 읽은 날짜·기간 칸이 있을 때 한 번 더 부른다)."""
+    return reply({"cells": items})
+
+
 def importing(fid: int, **over) -> dict:
     return {"file_id": fid, "confirmed": True, "domain": "construction", "level": "L2", **over}
 
@@ -383,10 +388,11 @@ async def test_importing_needs_domain_and_level(ctx, llm, session):
     assert llm.bodies == []
 
 
+# 못 읽는 칸이 있어 확인 단계가 칸 해석을 한 번 더 부른다 — 열 대응 답 바로 뒤에 빈 해석 답(cells_reply([]))
 async def test_unreadable_cell_is_blanked_and_estimated(ctx, llm, session):
     """못 읽는 칸(5행 기간 「2주」)은 그 칸만 비워 추정으로 가져온다 — 가져오기 전체를 멈추지 않는다."""
     fid = put(session, PRED_CSV.replace("C,기초 거푸집,3", "C,기초 거푸집,2주").encode(), "기초_공정.csv", "table")
-    llm.push(csv_plan(), estimate(est("B", 4), est("C", 3), est("D", 2)))
+    llm.push(csv_plan(), cells_reply([]), estimate(est("B", 4), est("C", 3), est("D", 2)))
     r = await confirmed_import(ctx, llm, importing(fid))
     assert r.ok, r.error
     draft = get_draft(session, r.output["draft"]["draft_id"])

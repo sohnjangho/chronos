@@ -351,11 +351,13 @@ async def test_gantt_without_a_year_asks_instead_of_showing_a_dateless_card(ctx,
     assert TICKS_UNREAD in card_of(events)["notes"]
 
 
+# 못 읽는 칸이 있어 확인 단계가 칸 해석을 한 번 더 부른다 — 열 대응 답 바로 뒤에 빈 해석 답(reply({"cells": []}))
 async def test_card_shows_five_notes_and_counts_the_rest(ctx, events, llm, session):
     rows = ["ID,작업,기간", *(f"A{i},공종 {i},{i}주" for i in range(1, 8))]  # 7칸 모두 못 읽음(단위 day)
     fid = put_data(session, "\n".join(rows).encode(), "주_단위.csv")
     llm.push(layout_reply(**{**first_row_layout(), "header_rows": []}), plan_reply(id_col="ID", name_col="작업",
-                                                                               duration_col="기간"))
+                                                                               duration_col="기간"),
+             reply({"cells": []}))
     r = await call("schedule.import", {"file_id": fid}, ctx)
     assert r.ok, r.error
     notes = card_of(events)["notes"]

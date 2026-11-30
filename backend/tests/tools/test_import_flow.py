@@ -98,6 +98,11 @@ def estimate(*acts: dict) -> dict:
     return reply({"activities": list(acts)})
 
 
+def cells_reply(items: list[dict]) -> dict:
+    """못 읽은 칸의 해석 답(확인 단계가 못 읽은 날짜·기간 칸이 있을 때 한 번 더 부른다)."""
+    return reply({"cells": items})
+
+
 def importing(fid: int, **over) -> dict:
     return {"file_id": fid, "confirmed": True, "domain": "construction", "level": "L2", **over}
 
@@ -513,12 +518,13 @@ async def test_import_with_columns_keeps_the_old_first_row_path(ctx, llm, sessio
 
 # ---- 알림에 넣는 칸 글 ----
 
+# 못 읽는 기간 칸이 있어 확인 단계가 칸 해석을 한 번 더 부른다 — 대본에 빈 해석 답(cells_reply([]))을 넣는다
 async def test_long_cell_text_in_a_note_is_cut_and_the_draft_survives_the_output_limit(ctx, llm, session):
     """4000자짜리 칸 글: 알림의 그 값은 한 줄·30자, 도구 결과에서 draft·dates 는 notes 앞이라 잘려도 남는다."""
     long = "가나다라마\n" + "x" * 4000
     text = f'ID,작업,기간,선행\nA,울타리,5,\nB,터파기,"{long}","{long}"\n'
     fid = put_data(session, text.encode(), "긴_칸.csv")
-    llm.push(detect(), mapped(start_col=None, finish_col=None))
+    llm.push(detect(), mapped(start_col=None, finish_col=None), cells_reply([]))
     out = (await call("schedule.import", {"file_id": fid}, ctx)).output
     llm.push(estimate(est("B", 4)))
     r = await call("schedule.import", importing(fid, reading_id=out["reading_id"]), ctx)
@@ -638,6 +644,7 @@ FIVE_READ = [  # 판독한 5작업(선행 칸 없음 · 기간 칸 없음) — �
 ]
 
 
+# 원본 대조(dates)에 「원본 시작·종료 칸을 읽지 못한 작업 수」(unread) 칸이 더해졌다 — 판독한 날짜는 다 읽었으니 0
 @pytest.mark.parametrize("answer", ["relations", "none", "failed"])
 async def test_read_draft_shows_the_same_finish_on_the_card_the_review_and_the_save_request(ctx, events, llm, session, answer):
     """사진에서 읽은 초안도 원본 날짜를 지킨다: 결과 카드의 준공일 = 검토 창의 준공일 = 저장 요청에 들어가는 일정의 준공일 =
@@ -652,7 +659,7 @@ async def test_read_draft_shows_the_same_finish_on_the_card_the_review_and_the_s
     r = await call("schedule.import", importing(fid, reading_id=out["reading_id"]), ctx)
     assert r.ok, r.error
     assert r.output["proposals"]["relations"] == (4 if answer == "relations" else 0)
-    assert r.output["dates"] == {"compared": 10, "differ": 0, "items": []}  # 가져온 직후의 날짜 = 판독한 날짜
+    assert r.output["dates"] == {"compared": 10, "differ": 0, "items": [], "unread": 0}  # 가져온 직후의 날짜 = 판독한 날짜
     [card] = cards(events, "generation_result")
     draft = get_draft(session, r.output["draft"]["draft_id"])
     assert review_of(draft)["import"]["held"] == ["R1", "R2", "R3", "R4", "R5"]
@@ -669,6 +676,7 @@ async def test_read_draft_shows_the_same_finish_on_the_card_the_review_and_the_s
     assert ("proposal_note" in row.summary_json) is (answer == "relations")
 
 
+# 원본 대조(dates)에 「원본 시작·종료 칸을 읽지 못한 작업 수」(unread) 칸이 더해졌다 — 판독한 날짜는 다 읽었으니 0
 async def test_rows_read_from_a_picture_are_pinned_like_table_rows(ctx, events, llm, session):
     """판독 행도 시작을 고정한다(표 파일과 같은 규칙): 늦게 시작한다고 적힌 선행 없는 작업은 그 날짜에 놓이고 원본과 같다."""
     from app.core.model import Constraint
@@ -680,7 +688,7 @@ async def test_rows_read_from_a_picture_are_pinned_like_table_rows(ctx, events, 
     assert r.ok, r.error
     s = from_json(get_draft(session, r.output["draft"]["draft_id"]).schedule_json)
     assert [a.constraint for a in s.activities] == [Constraint("SNET", date(2027, 3, 2)), Constraint("SNET", date(2027, 3, 10))]
-    assert r.output["dates"] == {"compared": 4, "differ": 0, "items": []}
+    assert r.output["dates"] == {"compared": 4, "differ": 0, "items": [], "unread": 0}
     assert "원본 날짜와 같습니다" in r.output["notes"][0]
 
 
@@ -843,10 +851,11 @@ WEEKEND_CSV = "ID,작업,기간,선행,시작,종료\nA,울타리,5,,2027-03-02,
 WEEKEND_NOTE = "3행 시작~종료에 근무일이 없어 기간을 추정합니다"
 
 
+# 못 읽는 기간 칸(「2주」)이 있어 확인 단계가 칸 해석을 한 번 더 부른다 — 대본에 빈 해석 답(cells_reply([]))을 넣는다
 async def test_notes_are_in_the_result_and_the_stored_reading(ctx, events, llm, session):
     text = PRED_CSV.replace("C,기초 거푸집,3", "C,기초 거푸집,2주")
     fid = put_data(session, text.encode(), "기초_공정.csv")
-    llm.push(detect(), mapped())
+    llm.push(detect(), mapped(), cells_reply([]))
     out = (await call("schedule.import", {"file_id": fid}, ctx)).output
     unread = "5행 기간 '2주' — 읽지 못해 비웠습니다"
     assert unread in out["notes"] and unread in cards(events, "schedule_file")[0]["notes"]
