@@ -54,7 +54,7 @@
 
 /* ── 「제안」 띠(요약 띠 아래, 가져온 초안만) — 펼친 몸통은 220px 까지 그 안에서 스크롤하고, 띠 전체는 창 본문의 45% 까지라
    목록·간트를 밀어내지 않는다. 이름·까닭은 한 줄 말줄임(title 에 다 있음). ── */
-.dr-prop { flex: 0 1 auto; min-height: 0; max-height: 45%; display: flex; flex-direction: column; border-bottom: 1px solid var(--border); }
+.dr-prop { flex: none; max-height: 45%; display: flex; flex-direction: column; border-bottom: 1px solid var(--border); }
 .dr-prop-bar { flex: none; display: flex; align-items: center; gap: 10px; min-width: 0; padding: 6px 14px; }
 .dr-prop-sum { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .dr-prop-find { flex: none; box-sizing: border-box; max-width: calc(100% - 28px); margin: 0 14px 6px; }
