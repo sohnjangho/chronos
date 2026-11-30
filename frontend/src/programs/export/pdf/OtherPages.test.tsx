@@ -1,6 +1,8 @@
-import { render } from '@testing-library/react';
+import { render, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useCurrentSchedule } from '../../../os/currentSchedule';
+import { C } from '../../../shared/compare/testKit';
+import type { CompareOut } from '../../../shared/compare/compareApi';
 import type { ExportOpen, Target } from '../../../shared/export/open';
 import type { Activity, ScheduleView } from '../../../shared/schedule/scheduleApi';
 import { layoutNetwork } from '../../../shared/cpm/layout';
@@ -10,7 +12,8 @@ import { initial, type Options, type State } from '../exportState';
 import { capsOf, NOT_IMPORTED, setup } from '../testKit';
 import type { PageSet } from './PdfPreview';
 import { cpmPages } from './CpmPages';
-import { progressPages } from './OtherPages';
+import { comparePages, progressPages } from './OtherPages';
+import { useOtherSet } from './OtherPdf';
 import { pageBox, tiles } from './paginate';
 import { SMALL_TEXT, tablePages } from './TablePages';
 import { exportRows } from './ganttModel';
@@ -151,6 +154,43 @@ describe('공정률', () => {
     expect(rows).toHaveLength(P.curve.length);
     expect(rows[1]).toEqual(['2027.03.03', '20.0', '10.0', '−10.0']);
     expect(rows[2]).toEqual(['2027.03.08', '50.0', '', '']);
+  });
+});
+
+describe('비교', () => {
+  // A 는 날짜가 같지만 크리티컬에서 빠짐 — 서버 비교 책과 같은 줄 집합에 든다
+  const data = {
+    ...C,
+    rows: C.rows.map((r) => ({ ...r, base: r.base && { ...r.base, critical: true }, other: r.other && { ...r.other, critical: r.activity_id !== 'A' } })),
+  } as CompareOut;
+
+  it('비교는 간트 쪽 뒤에 달라진 작업 표 쪽', () => {
+    const s = stateOf('compare', {}, { base: 'current', other: 's:5' });
+    const set = comparePages(data, '5층 사무동 신축', s);
+    const { container } = render(<All set={set} />);
+    const all = pagesIn(container);
+    expect(all).toHaveLength(set.total);
+    const kinds = all.map((p) => (p.querySelector('.cmp-sbs') ? 'sbs' : p.querySelector('table.xp-tbl') ? 'table' : '?'));
+    expect(kinds).toEqual(['sbs', 'table']);
+    // 나란한 간트는 판 하나의 폭 = (안쪽 폭 − 8) / 2
+    const paneW = (set.box.innerW - 8) / 2;
+    const row = all[0].querySelector<HTMLElement>('.cmp-pane-row')!;
+    const [label, chart] = row.style.gridTemplateColumns.split(' ').map(parseFloat);
+    expect(label).toBe(180);
+    expect(chart).toBeCloseTo(paneW - 180, 2);
+    // 달라진 작업 표: 날짜나 크리티컬이 달라진 줄(같음 A 도 크리티컬이 바뀌어 든다) · 시작 차이 · 종료 차이
+    const table = all[1];
+    expect([...table.querySelectorAll('thead th')].map((t) => t.textContent)).toContain('시작 차이');
+    expect([...table.querySelectorAll('tbody tr[data-id]')].map((r) => r.getAttribute('data-id'))).toEqual(['A', 'B', 'E', 'C', 'M']);
+    expect(table.querySelector('tr[data-id="A"]')).toHaveTextContent('크리티컬에서 빠짐');
+    expect(table.querySelector('tr[data-id="B"]')).toHaveTextContent('−2일');
+  });
+
+  it('견줄 안이 없으면 고르라고 말한다', () => {
+    const s = stateOf('compare', {}, { base: 'current' });
+    const { result } = renderHook(() => useOtherSet({ kind: 'schedule', id: 3 }, s, { report: null, base: 'current', other: null }, '5층 사무동 신축', true));
+    expect(result.current.set).toBeNull();
+    expect(result.current.note).toBe('견줄 안을 ① 에서 고르세요');
   });
 });
 

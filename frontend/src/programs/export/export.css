@@ -417,6 +417,10 @@
 .xp-tile-next.is-right { right: 4px; top: 50%; }
 .xp-tile-next.is-down { bottom: 4px; left: 50%; }
 
+/* 비교의 나란한 간트(쪽 안): 판은 굴리지 않고, 안 이름 줄은 OtherPages 의 SBS_HEAD 셈과 같은 28px. */
+.xp-page .cmp-pane { overflow: hidden; }
+.xp-page .cmp-pane-title { box-sizing: border-box; height: 28px; line-height: 16px; }
+
 /* ── 아래 줄(스크롤 상자 밖) ── */
 .xp-foot { flex: none; display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px 16px; border-top: 1px solid var(--border); background: var(--bg-panel); }
 .xp-foot-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-muted); }
