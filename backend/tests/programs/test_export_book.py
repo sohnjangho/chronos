@@ -2,7 +2,7 @@
 
 import re
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -10,6 +10,7 @@ import pytest
 from app.core.model import Relation, WbsNode
 from app.programs.export.book import (
     BUMPED,
+    CUT,
     FILL,
     MAX_BAR_COLS,
     PREVIEW_ROWS,
@@ -64,6 +65,26 @@ def _row(sheet, aid):
     return next(r for r in sheet.rows[sheet.head_rows:] if r[1].value == aid)
 
 
+def _row_by_id(sheet, aid):  # 스케줄표: ID 가 첫 칸
+    return next(r for r in sheet.rows[sheet.head_rows:] if r[0].value == aid)
+
+
+def _act(view, aid):
+    return next(a for a in view.activities if a.id == aid)
+
+
+def _days(view):
+    """일 단위 막대 칸의 날짜: 가장 이른 시작 ~ 완료일(달력 날)."""
+    first = min(a.es for a in view.activities)
+    return [first + timedelta(days=n) for n in range((view.finish - first).days + 1)]
+
+
+def _bar_fills(view, aid, colour):
+    """보기 자료의 es~ef 가 막대, 그 밖에서 기준일 칸만 기준일 칠."""
+    a = _act(view, aid)
+    return [colour if a.es <= d <= a.ef else (FILL["data_date"] if d == view.data_date else None) for d in _days(view)]
+
+
 def test_gantt_book_has_three_sheets_and_the_fixed_header(view):
     b = gantt_book(view, BookOptions(), today=T)
     assert [s.name for s in b.sheets] == ["일정", "선후 관계", "요약"]
@@ -86,6 +107,15 @@ def test_dates_and_numbers_keep_their_kind(view):
     assert row[10].kind == "blank"
 
 
+def test_float_row_cells_are_the_view_values(view):
+    c = _act(view, "C")
+    assert not c.critical and c.tf > 0
+    row = _row(gantt_book(view, BookOptions(), today=T).sheets[0], "C")
+    assert [(x.kind, x.value) for x in row[4:8]] == [("date", c.es), ("date", c.ef), ("number", c.tf), ("text", "")]
+    table = table_book(view, BookOptions(columns=["id", "es", "ef", "tf", "ff"]), today=T).sheets[0]
+    assert [x.value for x in _row_by_id(table, "C")[1:]] == [c.es, c.ef, c.tf, c.ff]
+
+
 def test_formula_like_text_stays_text(session):
     v = _view(session, make([task("=A1", 1, name="+SUM(1)")]))
     row = _row(gantt_book(v, BookOptions(), today=T).sheets[0], "=A1")
@@ -99,14 +129,16 @@ def test_bars_are_coloured_by_criticality_and_groups_are_bold(view):
     assert all(c.bold and c.fill == FILL["group"] for c in group[:HEAD])
     a, c = _row(s, "A"), _row(s, "C")
     assert a[7].value == "●" and c[7].value == ""
-    assert _head(s)[HEAD:] == ["3/1", "3/2", "3/3", "3/4", "3/5", "3/6", "3/7", "3/8"]
-    assert [x.fill for x in a[HEAD:]] == [FILL["critical"]] * 4 + [None] * 4  # 3/1~3/4
-    assert [x.fill for x in c[HEAD:HEAD + 3]] == [None, FILL["float"], None]  # 3/2
+    assert _act(view, "A").critical and not _act(view, "C").critical
+    # 기대값을 글자로 박지 않고 보기 자료(es·ef·finish·data_date)에서 끌어온다(Task 2 검토)
+    assert _head(s)[HEAD:] == [f"{d.month}/{d.day}" for d in _days(view)]
+    assert [x.fill for x in a[HEAD:]] == _bar_fills(view, "A", FILL["critical"])
+    assert [x.fill for x in c[HEAD:]] == _bar_fills(view, "C", FILL["float"])
 
 
 def test_data_date_column_is_marked(view):
     s = gantt_book(view, BookOptions(bar_unit="day"), today=T).sheets[0]
-    col = HEAD + _head(s)[HEAD:].index("3/2")
+    col = HEAD + _days(view).index(view.data_date)
     assert _row(s, "B")[col].fill == FILL["data_date"]  # B 는 3/5 부터라 3/2 칸은 막대가 아니다
     assert s.rows[1][col].fill == FILL["data_date"]  # 묶음 줄의 막대 칸도
     assert _row(s, "A")[col].fill == FILL["critical"]  # 막대는 막대 색 그대로
@@ -132,6 +164,29 @@ def test_plan_option_uses_plan_dates(view):
 def test_too_many_bar_columns_bumps_the_unit(view_3_years):  # 일 단위 1,000일 → 주 단위
     b = gantt_book(view_3_years, BookOptions(bar_unit="day"), today=T)
     assert len(b.sheets[0].rows[0]) - 11 <= MAX_BAR_COLS and BUMPED.format("주") in b.notes
+
+
+def test_too_many_weeks_bumps_twice_to_months(session):  # 2,200 근무일 ≈ 440주
+    v = _view(session, make([task("A", 2200)]))
+    for unit in ("day", "week"):
+        b = gantt_book(v, BookOptions(bar_unit=unit), today=T)
+        assert b.notes == (BUMPED.format("월"),)
+        first = _act(v, "A").es
+        assert _head(b.sheets[0])[HEAD] == f"{first.year % 100:02d}.{first.month}"
+        assert len(b.sheets[0].rows[0]) - HEAD <= MAX_BAR_COLS
+
+
+def test_more_than_400_months_is_cut(session):  # 9,000 근무일 ≈ 34년 > 400달
+    v = _view(session, make([task("A", 9000)]))
+    a = _act(v, "A")
+    assert (v.finish.year - a.es.year) * 12 + v.finish.month - a.es.month + 1 > MAX_BAR_COLS
+    b = gantt_book(v, BookOptions(), today=T)
+    s = b.sheets[0]
+    end = a.es.year * 12 + a.es.month - 1 + MAX_BAR_COLS - 1  # 400번째 달
+    assert len(s.rows[0]) - HEAD == MAX_BAR_COLS == len(s.widths) - HEAD
+    assert _head(s)[-1] == f"{end // 12 % 100:02d}.{end % 12 + 1}"
+    assert b.notes == (BUMPED.format("월"), CUT.format(f"{end // 12}년 {end % 12 + 1}월"))
+    assert all(x.fill == FILL["critical"] for x in _row(s, "A")[HEAD:])
 
 
 def test_sheet_filter(view):

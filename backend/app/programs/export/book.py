@@ -17,6 +17,7 @@ FORMAT_LABEL = {"xlsx": "엑셀", "pdf": "인쇄용 PDF", "original": "원본 �
 PREVIEW_ROWS, MAX_BAR_COLS = 50, 400
 FILL = {"head": "DCE3EE", "group": "EEF1F6", "critical": "E5484D", "float": "5B8DEF", "data_date": "FFE8B3"}  # RRGGBB
 BUMPED = "막대 칸이 400개를 넘어 {} 단위로 바꿨습니다."  # {} = 주 | 월
+CUT = "막대 칸이 400개를 넘어 {}까지만 그렸습니다."  # {} = 끝 달(2061년 4월) — 월 단위로도 넘을 때(33년 넘음)
 
 DEFAULT_NAME = "내보내기"
 _UNSAFE = re.compile(r'[\\/:*?"<>|\x00-\x1f\x7f]')

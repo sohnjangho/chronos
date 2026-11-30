@@ -95,7 +95,9 @@ def feature_name(method: str, route: str) -> str:
 
 
 def skipped(route: str) -> bool:
-    return route in SKIP_ROUTES or route.startswith(SKIP_PREFIXES) or not route.startswith("/api/")
+    # 내보내기는 미리보기 되풀이를 적지 않는다 — 내려받기·인쇄는 그 라우터가 직접 적는다(로그인과 같은 방식)
+    return (route in SKIP_ROUTES or route.startswith(SKIP_PREFIXES) or not route.startswith("/api/")
+            or "/export/" in route)
 
 
 def utcnow() -> datetime:

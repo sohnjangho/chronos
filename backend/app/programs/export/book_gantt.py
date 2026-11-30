@@ -7,6 +7,7 @@ from datetime import date, timedelta
 from app.files.schedule_import import pred_text
 from app.programs.export.book import (
     BUMPED,
+    CUT,
     FILL,
     MAX_BAR_COLS,
     Book,
@@ -128,14 +129,19 @@ def _bar_columns(first: date, last: date, unit: str) -> list[tuple[date, date, s
 
 
 def _bars(first: date, last: date, unit: str) -> tuple[list[tuple[date, date, str]], str, list[str]]:
-    """칸이 MAX_BAR_COLS 를 넘으면 한 단계씩 큰 단위로 바꾼다. (칸, 쓴 단위, 알림)."""
+    """칸이 MAX_BAR_COLS 를 넘으면 한 단계씩 큰 단위로 바꾼다. 월로도 넘으면 앞에서부터 MAX_BAR_COLS 칸까지만. (칸, 쓴 단위, 알림)."""
     i = _UNITS.index(unit)
     cols = _bar_columns(first, last, unit)
     while len(cols) > MAX_BAR_COLS and i < len(_UNITS) - 1:
         i += 1
         cols = _bar_columns(first, last, _UNITS[i])
     used = _UNITS[i]
-    return cols, used, ([BUMPED.format(_UNIT_LABEL[used])] if used != unit else [])
+    notes = [BUMPED.format(_UNIT_LABEL[used])] if used != unit else []
+    if len(cols) > MAX_BAR_COLS:
+        cols = cols[:MAX_BAR_COLS]
+        end = cols[-1][0]
+        notes.append(CUT.format(f"{end.year}년 {end.month}월"))
+    return cols, used, notes
 
 
 # ---- 간트 ----
