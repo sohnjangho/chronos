@@ -8,6 +8,7 @@
 - 담당자원: 파일에 적힌 자원만 붙인다(LLM 이 자원을 짓지 않는다). 빈 칸은 추정하지 않고 「미지정」 가정(출처 「추정」)으로 남긴다.
 """
 
+import calendar
 import csv
 import io
 import logging
@@ -19,12 +20,19 @@ import time
 import zipfile
 from collections import Counter
 from dataclasses import dataclass, field, replace
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Literal
 
 from openpyxl import load_workbook
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 from sqlalchemy.orm import Session
 
 from app.agent.generation_build import MAX_ACTIVITIES, MAX_LAG, MAX_OD, DraftProblem
@@ -70,6 +78,13 @@ _PART = re.compile(r"(\S+)(?:\s+(FS|SS|FF|SF)([+-]\d+)?)?", re.IGNORECASE | re.A
 _LAG_ONLY = re.compile(r"(\S+?)([+-]\d+)", re.ASCII)
 _RESOURCE_SPLIT = re.compile(r"[,/]")
 _DAY = re.compile(r"(\d{4})\s*(?:[-./]|년)\s*(\d{1,2})\s*(?:[-./]|월)\s*(\d{1,2})\s*일?(?:[ T].*)?", re.ASCII)
+_LETTERS = re.compile(r"[A-Z]{1,3}", re.ASCII)  # Layout 의 열 글자
+_ISO_DAY = re.compile(r"(\d{4})-(\d{2})-(\d{2})", re.ASCII)  # Timeline.anchor_date 의 꼴
+
+GRID_ROWS, GRID_COLS, GRID_CELL = 40, 30, 30  # LLM 에 보이는 격자: 앞 줄 수 · 줄마다 열 수 · 칸 글자 수
+TICKS_UNREAD = "눈금의 날짜를 알 수 없어 날짜 없이 가져옵니다."
+NO_COLOURS = "칸 색을 읽지 못해 날짜 없이 가져옵니다."
+ANCHOR_NOTE = "눈금이 날짜 칸이 아니어서 머리글에서 판단한 시작일({}) 기준으로 날짜를 정했습니다(판독)."
 
 
 class ImportProblem(Exception):
@@ -80,6 +95,53 @@ class ImportProblem(Exception):
         self.message = message
 
 
+class Timeline(BaseModel):
+    """막대 색칠 간트의 눈금(LLM 판단): 눈금 열 범위(열 글자)·눈금 날짜가 적힌 줄·눈금 칸 하나의 단위."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    first_col: str
+    last_col: str
+    date_row: int
+    unit: Literal["day", "week", "month"]
+    anchor_date: date | None = None  # 눈금이 날짜 칸이 아닐 때만: 첫 눈금 칸(first_col)의 첫날. 날짜 칸이면 null
+
+    @field_validator("anchor_date", mode="before")
+    @classmethod
+    def _day_or_none(cls, value: object) -> date | None:
+        """날짜 꼴(YYYY-MM-DD)이 아니거나 1900~2199 밖이면 None — 양식 전체가 아니라 이 칸만 버린다."""
+        if isinstance(value, date):
+            got = value
+        elif isinstance(value, str) and (m := _ISO_DAY.fullmatch(value.strip())):
+            try:
+                got = date(int(m[1]), int(m[2]), int(m[3]))
+            except ValueError:
+                return None
+        else:
+            return None
+        return got if 1900 <= got.year <= 2199 else None
+
+
+class Layout(BaseModel):
+    """표 읽는 법(LLM 판단): 머리줄·자료 시작 줄·건너뛸 줄·묶음 줄·막대 눈금·값의 꼴. 줄 번호는 파일 행 번호(1부터),
+    열은 글자. 기본값(FIRST_ROW) = 지금 동작(첫 줄 머리). 값은 코드가 이 꼴대로 파일에서 읽는다."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    sheet: str | None = None  # 공정표가 있는 시트(지금 보인 시트면 null)
+    header_rows: list[int] = [1]
+    data_start: int = 2
+    skip_if_blank_col: str | None = None  # 열 글자 — 이 열이 빈 줄은 건너뛴다
+    group_rows: bool = False  # 이름만 있고 기간·날짜가 빈 줄은 묶음 제목(WBS)
+    timeline: Timeline | None = None
+    duration_unit: Literal["day", "week", "month"] = "day"
+    date_order: Literal["ymd", "mdy", "dmy"] = "ymd"
+    pred_style: Literal["spaced", "attached"] = "spaced"  # "A1 SS+2" / "A1SS+2d"
+
+
+FIRST_ROW = Layout()  # 지금 동작(첫 줄 머리)
+
+
 @dataclass(frozen=True)
 class Table:
     file_id: int
@@ -88,6 +150,14 @@ class Table:
     sheets: list[str]  # 엑셀의 모든 시트(csv 는 [])
     header: list[str]  # 빈 머리 칸은 「열 n」, 겹치면 「이름 (n열)」
     rows: list[tuple[int, list[str]]]  # (파일 행 번호, 칸 글) — 빈 행은 뺐다
+    layout: Layout = field(default_factory=lambda: FIRST_ROW)
+    # 눈금에서 읽은 (시작, 끝 칸의 기간 끝 날) — 자료 줄 번호마다. None = 눈금 길을 쓰지 않음
+    spans: dict[int, tuple[date | None, date | None]] | None = None
+    span_unit: Literal["day", "week", "month"] | None = None
+    span_read_by: Literal["file", "llm"] = "file"  # "llm" = 눈금 날짜를 anchor_date 에서 세었다(판독)
+    needs_anchor: bool = False  # 색은 있는데 눈금이 날짜가 아니고 anchor_date 도 없다(도구가 묻는다)
+    skipped: tuple[tuple[str, int], ...] = ()  # (까닭, 줄 수)
+    notes: tuple[str, ...] = ()
 
     @property
     def title(self) -> str:
@@ -333,6 +403,183 @@ def read_table(session: Session, file_id: int, sheet: str | None) -> Table:
     g = read_grid(session, file_id, sheet)
     width = max(len(cells) for _, cells in g.lines)
     return Table(g.file_id, g.name, g.sheet, g.sheets, _header(g.lines[0][1], width), g.lines[1:])
+
+
+def layout_from(parsed: object, grid: Grid) -> Layout | None:
+    """LLM 답 → Layout. 쓸 수 없는 답(모양이 틀림 · 머리줄이 비었거나 3줄 넘음·오름차순 아님·격자에 없는 줄 ·
+    자료 시작이 머리줄 뒤가 아님 · 열 글자가 꼴 밖이거나 격자 폭 밖 · 눈금 범위가 거꾸로·눈금 줄이 자료 안)이면 None.
+    sheet 는 여기서 보지 않는다."""
+    try:
+        got = Layout.model_validate(parsed)
+    except ValidationError:
+        return None
+    heads, t = got.header_rows, got.timeline
+    if not 1 <= len(heads) <= 3 or heads != sorted(set(heads)) or not set(heads) <= {n for n, _ in grid.lines}:
+        return None
+    width = max(len(cells) for _, cells in grid.lines)
+    letters = ([got.skip_if_blank_col] if got.skip_if_blank_col is not None else []) + ([t.first_col, t.last_col] if t else [])
+    if got.data_start <= heads[-1] or any(not _LETTERS.fullmatch(c) or (col_number(c) or 0) > width for c in letters):
+        return None
+    if t and ((col_number(t.first_col) or 0) > (col_number(t.last_col) or 0) or not 1 <= t.date_row < got.data_start):
+        return None
+    return got
+
+
+def _spread(grid: Grid, data_start: int) -> dict[int, list[str]]:
+    """줄 번호 → 칸 글(병합 칸을 채움). data_start 앞 줄(머리·눈금)은 병합 범위 전체에 왼쪽 위 값을, 자료 줄은 한 열짜리
+    세로 병합만(가로로 병합한 묶음 제목이 기간·날짜 칸까지 채워지지 않게). 빈 줄은 그대로 뺀다."""
+    rows = {n: list(cells) for n, cells in grid.lines}
+    for r1, c1, r2, c2 in grid.merges:
+        top = rows.get(r1, [])
+        value = top[c1 - 1] if c1 <= len(top) else ""
+        if not value:
+            continue
+        for r in range(r1, r2 + 1):
+            if r not in rows or (r >= data_start and c1 != c2):
+                continue
+            cells = rows[r]
+            cells.extend([""] * (c2 - len(cells)))
+            cells[c1 - 1:c2] = [value] * (c2 - c1 + 1)
+    return {n: extract._trim(cells) for n, cells in rows.items()}
+
+
+def _joined(lines: list[list[str]]) -> list[str]:
+    """머리줄 여러 줄 → 열마다 위에서 아래로 이은 글(빈 것·바로 위와 같은 것은 빼고 사이는 빈칸 하나)."""
+    out = []
+    for i in range(max((len(cells) for cells in lines), default=0)):
+        parts: list[str] = []
+        for cells in lines:
+            text = cells[i] if i < len(cells) else ""
+            if text and (not parts or parts[-1] != text):
+                parts.append(text)
+        out.append(" ".join(parts))
+    return out
+
+
+def _period_end(d: date, unit: str) -> date:
+    """눈금 칸 하나의 끝 날: day 는 그 날, week 는 +6일, month 는 그 달 말일."""
+    if unit == "day":
+        return d
+    if unit == "week":
+        return d + timedelta(days=6)
+    return d.replace(day=calendar.monthrange(d.year, d.month)[1])
+
+
+def _counted(anchor: date, unit: str, k: int) -> date:
+    """anchor 에서 센 k번째(0부터) 눈금 칸의 첫날."""
+    if unit == "day":
+        return anchor + timedelta(days=k)
+    if unit == "week":
+        return anchor + timedelta(weeks=k)
+    m = anchor.month - 1 + k
+    return date(anchor.year + m // 12, m % 12 + 1, 1)
+
+
+def _tick_periods(cells: list[str], t: Timeline, first: int, last: int) -> list[tuple[date, date] | None]:
+    """눈금 칸마다 (첫날, 끝 날) — 파일 값. 날짜로 읽지 못한 칸은 None."""
+    out: list[tuple[date, date] | None] = []
+    for c in range(first, last + 1):
+        try:
+            d = day(cells[c - 1] if c <= len(cells) else "")
+            out.append((d, _period_end(d, t.unit)))
+        except (ValueError, OverflowError):
+            out.append(None)
+    return out
+
+
+def _spans(grid: Grid, cells: list[str], t: Timeline, lines: list[int], notes: list[str]):
+    """(spans, span_read_by, needs_anchor). 줄마다 눈금 범위 안 색칠된 첫 열의 첫날 ~ 끝 열의 끝 날."""
+    if not grid.fills:
+        notes.append(NO_COLOURS)
+        return None, "file", False
+    first, last = col_number(t.first_col) or 0, col_number(t.last_col) or 0
+    periods, by = _tick_periods(cells, t, first, last), "file"
+    if not any(periods):  # 눈금이 날짜 칸이 아니다: LLM 이 판단한 첫날에서 코드가 센다(판독)
+        if t.anchor_date is None:
+            notes.append(TICKS_UNREAD)
+            return None, "file", True
+        periods, by = [(d, _period_end(d, t.unit)) for d in (_counted(t.anchor_date, t.unit, k)
+                                                             for k in range(last - first + 1))], "llm"
+        notes.append(ANCHOR_NOTE.format(t.anchor_date))
+    spans: dict[int, tuple[date | None, date | None]] = {}
+    unread = 0
+    for n in lines:
+        cols = [c for c in grid.fills.get(n, ()) if first <= c <= last]
+        a, b = (periods[cols[0] - first], periods[cols[-1] - first]) if cols else (None, None)
+        if cols and (a is None or b is None):
+            unread += 1
+        spans[n] = (a[0], b[1]) if a and b else (None, None)
+    if unread:
+        notes.append(f"눈금 날짜를 읽지 못한 작업 {unread}개는 날짜 없이 가져옵니다.")
+    return spans, by, False
+
+
+def table_from(grid: Grid, layout: Layout) -> Table:
+    """격자 + 표 읽는 법 → Table(값은 코드가 파일에서 읽는다). 머리줄 여러 줄은 열마다 위에서 아래로 잇고, data_start 부터
+    끝까지가 자료다. skip_if_blank_col 열이 빈 줄은 skipped 에 센다. timeline 이 있으면 눈금 열은 header·rows 에서 빼고
+    줄마다 색칠 막대의 날짜를 spans 에 둔다. FIRST_ROW 면 read_table 과 같은 header·rows."""
+    heads, start = layout.header_rows, layout.data_start
+    if (heads, start) == ([1], 2) and grid.lines[0][0] != 1:  # 기본값인데 1행이 빈 줄: 첫 줄이 머리(read_table 과 같다)
+        heads, start = [grid.lines[0][0]], grid.lines[0][0] + 1
+    rows, t = _spread(grid, start), layout.timeline
+    ticks = range((col_number(t.first_col) or 1) - 1, col_number(t.last_col) or 0) if t else range(0)  # 0부터
+
+    def keep(cells: list[str]) -> list[str]:
+        return extract._trim([c for i, c in enumerate(cells) if i not in ticks])
+
+    skip = (col_number(layout.skip_if_blank_col) or 1) - 1 if layout.skip_if_blank_col else None
+    data, skipped = [], 0
+    for n, cells in rows.items():
+        if n < start:
+            continue
+        if skip is not None and not (cells[skip] if skip < len(cells) else ""):
+            skipped += 1
+        elif any(kept := keep(cells)):
+            data.append((n, kept))
+    header = keep(_joined([rows.get(n, []) for n in heads]))
+    width = max([len(header), *(len(cells) for _, cells in data)])
+    notes = list(grid.notes)
+    spans, by, ask = _spans(grid, rows.get(t.date_row, []), t, [n for n, _ in data], notes) if t else (None, "file", False)
+    return Table(grid.file_id, grid.name, grid.sheet, grid.sheets, _header(header, width), data, layout=layout,
+                 spans=spans, span_unit=t.unit if t and spans is not None else None, span_read_by=by, needs_anchor=ask,
+                 skipped=((f"건너뛸 줄({layout.skip_if_blank_col}열이 빔)", skipped),) if skipped else (),
+                 notes=tuple(notes))
+
+
+def _cut(text: str) -> str:
+    return text if len(text) <= GRID_CELL else text[:GRID_CELL] + "…"
+
+
+def _runs(cols: tuple[int, ...]) -> str:
+    """색칠된 열 번호(오름차순) → 「C~E, G」(떨어진 구간은 쉼표)."""
+    parts, begin = [], 0
+    for i, c in enumerate(cols):
+        if i == 0 or c != cols[i - 1] + 1:
+            begin = c
+        if i == len(cols) - 1 or cols[i + 1] != c + 1:
+            parts.append(col_letter(c) if begin == c else f"{col_letter(begin)}~{col_letter(c)}")
+    return ", ".join(parts)
+
+
+def grid_text(grid: Grid) -> str:
+    """LLM 에 보일 격자 글(판단 없이 값 그대로): 파일·시트, 앞 GRID_ROWS 줄(빈 줄 포함, 줄마다 GRID_COLS 열·칸마다
+    GRID_CELL 자까지), 앞 줄의 병합 범위와 색칠 구간."""
+    width, last = max(len(cells) for _, cells in grid.lines), grid.lines[-1][0]
+    by_row = dict(grid.lines)
+    out = [f"파일: {grid.name}" + (f" · 시트: {grid.sheet} (모든 시트: {', '.join(grid.sheets)})" if grid.sheet else ""),
+           f"전체 {last}줄 · 열 A~{col_letter(width)} · 앞 {GRID_ROWS}줄(빈 줄 포함, 칸은 {GRID_CELL}자까지):",
+           "   | " + " | ".join(col_letter(c) for c in range(1, min(width, GRID_COLS) + 1))]
+    for n in range(1, min(last, GRID_ROWS) + 1):
+        cells = by_row.get(n, [])
+        line = f"{n:>2} |" + (" " + " | ".join(_cut(c) for c in cells[:GRID_COLS]) if cells else "")
+        if len(cells) > GRID_COLS:
+            line += f" … (+{len(cells) - GRID_COLS}칸, 끝 열 {col_letter(len(cells))}, 끝 값 {_cut(cells[-1])})"
+        out.append(line)
+    if merges := [f"{col_letter(c1)}{r1}:{col_letter(c2)}{r2}" for r1, c1, r2, c2 in grid.merges if r1 <= GRID_ROWS]:
+        out.append("병합: " + ", ".join(merges))
+    if runs := [f"{n}: {_runs(cols)}" for n, cols in grid.fills.items() if n <= GRID_ROWS]:
+        out.append("색칠(행: 열 범위): " + " · ".join(runs))
+    return "\n".join(out)
 
 
 class Plan(BaseModel):
