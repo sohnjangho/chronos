@@ -818,6 +818,8 @@ def pred_text(items: list[dict]) -> str:
 
 
 Field3 = Literal["start", "finish", "od"]  # LLM 이 해석할 수 있는 칸(시작일·종료일·기간)
+FIELD_LABELS = {"start": LABELS["start_col"], "finish": LABELS["finish_col"], "od": LABELS["duration_col"]}
+MISFIT = "{}행 {} 해석 '{}' — 기간 칸과 맞지 않아 쓰지 않았습니다"  # 해석한 날짜가 코드가 읽은 기간과 맞지 않아 버림(settle)
 
 
 @dataclass(frozen=True)
@@ -896,6 +898,7 @@ class ImportedRows:
     skip_texts: tuple[tuple[str, tuple[str, ...]], ...] = ()  # (까닭, 그 까닭 줄의 글 예시 앞 SKIP_EXAMPLES 개)
     unread: tuple[Unread, ...] = ()  # 못 읽어 비운 시작·종료·기간 칸(파일 차례) — LLM 해석의 대상
     solved: tuple[Solved, ...] = ()  # LLM 해석이 검증을 통과해 채운 칸(파일 차례)
+    date_order: Literal["ymd", "mdy", "dmy"] = "ymd"  # 표의 날짜 차례(Layout.date_order) — 해석 검증이 월·일 차례를 본다
 
     @property
     def blanks(self) -> int:
@@ -916,7 +919,7 @@ class ImportedRows:
                 "span_unit": self.span_unit, "method": self.method, "duration_basis": self.duration_basis,
                 "skip_texts": [[reason, list(texts)] for reason, texts in self.skip_texts],
                 "unread": [[u.line, u.field, u.text, u.note] for u in self.unread],
-                "solved": [[c.line, c.field, c.text, c.value] for c in self.solved]}
+                "solved": [[c.line, c.field, c.text, c.value] for c in self.solved], "date_order": self.date_order}
 
     @classmethod
     def from_json(cls, data: dict) -> "ImportedRows":
@@ -936,7 +939,7 @@ class ImportedRows:
                    duration_basis=data.get("duration_basis", "work"),
                    skip_texts=tuple((reason, tuple(texts)) for reason, texts in data.get("skip_texts", [])),
                    unread=tuple(Unread(*u) for u in data.get("unread", [])),
-                   solved=tuple(Solved(*c) for c in data.get("solved", [])))
+                   solved=tuple(Solved(*c) for c in data.get("solved", [])), date_order=data.get("date_order", "ymd"))
 
     def meta(self) -> dict:
         """초안에 남길 출처(검토 칸의 import): 누가 읽었나(판독 행이 하나라도 있으면 llm)·읽은 길·시작을 고정한 작업(held —
@@ -959,11 +962,17 @@ class ImportedRows:
         return out
 
     def source_notes(self) -> list[dict]:
-        """가정 줄(묶어서 한 줄씩): 시작~종료 날짜에서 기간을 센 작업 수 · LLM 이 해석한 칸 수(작업 수)."""
+        """가정 줄(묶어서 한 줄씩): 시작~종료 날짜에서 기간을 센 작업 수(LLM 이 해석한 날짜가 섞인 작업은 따로) · LLM 이
+        해석한 칸 수(작업 수)."""
         out = []
-        if n := sum(r.od_from == "dates" for r in self.rows):
+        counted = [r for r in self.rows if r.od_from == "dates"]
+        mixed = sum(bool({"start", "finish"} & set(r.interpreted)) for r in counted)
+        if n := len(counted) - mixed:
             out.append({"label": "기간", "value": f"작업 {n}개의 기간은 파일의 시작~종료 날짜에서 근무일로 셌습니다",
                         "source": "파일 날짜"})
+        if mixed:
+            out.append({"label": "기간", "value": f"작업 {mixed}개의 기간은 시작~종료 날짜(LLM 해석 날짜 포함)에서 근무일로 셌습니다",
+                        "source": "LLM 해석 날짜"})
         if n := sum(len(r.interpreted) for r in self.rows):
             m = sum(bool(r.interpreted) for r in self.rows)
             out.append({"label": "LLM 해석", "value": f"날짜·기간 칸 {n}개(작업 {m}개)는 LLM 이 해석한 값입니다 — 초안 검토에서 확인하세요",
@@ -1243,7 +1252,8 @@ def convert(table: Table, p: Plan) -> ImportedRows:
     return ImportedRows(table.title, tuple(out), _wbs_nodes([r.wbs for r in out], table.title, titles),
                         p.start_constraint, p.finish_constraint, notes=tuple(notes), skipped=tuple(skipped),
                         duration_unit=layout.duration_unit, span_unit=table.span_unit, method=method_of(table),
-                        duration_basis=layout.duration_basis, skip_texts=tuple(skip_texts), unread=tuple(unread))
+                        duration_basis=layout.duration_basis, skip_texts=tuple(skip_texts), unread=tuple(unread),
+                        date_order=layout.date_order)
 
 
 def calendar_of(domain: str) -> CalendarSpec:
@@ -1252,10 +1262,20 @@ def calendar_of(domain: str) -> CalendarSpec:
     return CalendarSpec(cal.days_per_week, holidays_of(cal.holidays))
 
 
+def _misfit(r: ImportedRow, start: date | None, finish: date | None, od: int | None, cal: WorkCalendar) -> list[str]:
+    """해석한 날짜와 코드가 읽은 기간: 기간 칸을 읽었고(마일스톤 0 제외) 시작·종료가 모두 있으며 그 가운데 해석한 날짜가
+    있을 때, 시작~종료의 근무일 수도 달력일 수도 그 기간과 다르면 버릴 칸(해석한 시작·종료), 아니면 []."""
+    mine = [f for f in ("start", "finish") if f in r.interpreted]
+    if not mine or not od or "od" in r.interpreted or not (start and finish):
+        return []
+    fits = od in (cal.workdays_between(start - timedelta(days=1), finish), (finish - start).days + 1)
+    return [] if fits else mine
+
+
 def _settled(r: ImportedRow, rows: ImportedRows, cal: WorkCalendar, days_per_week: int, notes: list[str],
-             counts: Counter) -> ImportedRow:
+             counts: Counter, dropped: list[tuple[int, str]]) -> ImportedRow:
     """한 행을 달력에 맞춘다. 셀 것(counts): 기간 칸과 날짜가 맞지 않은 작업(win — day 단위만) · 날짜 없는 달력일
-    기간(undated)."""
+    기간(undated). 코드가 읽은 기간과 맞지 않는 해석 날짜는 버리고(MISFIT 알림) dropped 에 (줄, 칸)을 남긴다."""
     start, finish, od = r.start, r.finish, r.od
     if rows.span_unit in ("week", "month"):  # 눈금 칸의 첫날·끝 날을 근무일로 맞춘다
         start, finish = (start and cal.next_workday(start)), (finish and cal.prev_workday(finish))
@@ -1268,6 +1288,13 @@ def _settled(r: ImportedRow, rows: ImportedRows, cal: WorkCalendar, days_per_wee
             notes.append(f"{r.line}행 기간 {r.od}{UNIT_WORD[rows.duration_unit]}는 근무일 {od}일로 한도({MAX_OD}일)를 넘어 "
                          "비웠습니다")
             od = None
+    if misfit := _misfit(r, start, finish, od, cal):  # 읽은 기간이 남는다(해석한 날짜는 비운 칸으로)
+        texts = {(c.line, c.field): c.text for c in rows.solved}
+        for f in misfit:
+            notes.append(MISFIT.format(r.line, FIELD_LABELS[f], note_value(texts.get((r.line, f), ""))))
+            dropped.append((r.line, f))
+        start, finish = (None if "start" in misfit else start), (None if "finish" in misfit else finish)
+        r = replace(r, interpreted=tuple(f for f in r.interpreted if f not in misfit))
     od_from: Literal["file", "dates"] | None = (r.od_from or "file") if od is not None else None
     basis = rows.duration_basis if rows.duration_unit == "day" else "work"
     no_workday = f"{r.line}행 시작~종료에 근무일이 없어 기간을 추정합니다"
@@ -1310,11 +1337,19 @@ def settle(rows: ImportedRows, calendar: CalendarSpec) -> ImportedRows:
     비움), 날짜 칸의 시작·종료가 모두 있으면 기간은 그 사이 근무일로 세고(날짜가 기간보다 앞선다 — 마일스톤 0 은 그대로,
     막대 눈금의 날짜는 기간 칸을 덮지 않는다), 달력일 기간은 날짜 하나로 근무일로 바꾸고, 날짜가 있는 작업은 선행을 추정하지 않고, 선행 없는 날짜 작업은 시작을 고정(hold)
     한다(표 파일의 행도 판독한 행도). 못 맞춘 칸은 비우고 notes 에 몇 행인지 남긴다 — 끝에 DATES_WIN·CALENDAR_UNDATED.
+    LLM 이 해석한 날짜도 「날짜가 기간보다 앞선다」에 들지만, 코드가 읽은 기간이 있는 줄은 시작~종료의 근무일 수나 달력일
+    수가 그 기간과 같을 때만 쓴다(아니면 그 해석을 버리고 다시 못 읽은 칸으로 — 읽은 기간이 남는다).
     결과의 기간은 근무일(단위 day, 눈금 없음)."""
-    cal, notes, counts = WorkCalendar(calendar), list(rows.notes), Counter()
-    out = tuple(_settled(r, rows, cal, calendar.days_per_week, notes, counts) for r in rows.rows)
+    cal, notes, counts, dropped = WorkCalendar(calendar), list(rows.notes), Counter(), []
+    out = tuple(_settled(r, rows, cal, calendar.days_per_week, notes, counts, dropped) for r in rows.rows)
     notes += [DATES_WIN.format(counts["win"])] if counts["win"] else []
     notes += [CALENDAR_UNDATED.format(counts["undated"])] if counts["undated"] else []
+    if dropped:  # 버린 해석 칸은 다시 못 읽은 칸(그 MISFIT 알림 줄과 함께)
+        back = tuple(Unread(c.line, c.field, c.text, MISFIT.format(c.line, FIELD_LABELS[c.field], note_value(c.text)))
+                     for c in rows.solved if (c.line, c.field) in dropped)
+        order = {k: i for i, k in enumerate(("od", "start", "finish"))}
+        rows = replace(rows, solved=tuple(c for c in rows.solved if (c.line, c.field) not in dropped),
+                       unread=tuple(sorted((*rows.unread, *back), key=lambda u: (u.line, order[u.field]))))
     return replace(rows, rows=out, notes=tuple(notes), duration_unit="day", span_unit=None)
 
 

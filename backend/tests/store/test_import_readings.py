@@ -216,14 +216,16 @@ def test_latest_reading_skips_one_that_never_showed_a_card(session):
 
 
 def test_interpreted_cells_survive_the_round_trip_and_old_json_reads_as_none():
-    """LLM 해석(F1): 못 읽은 칸(unread)·해석한 칸(solved)·줄의 interpreted 가 JSON 왕복에 남고, 그 칸들이 없던 옛 JSON 도 읽힌다."""
+    """LLM 해석(F1): 못 읽은 칸(unread)·해석한 칸(solved)·줄의 interpreted·날짜 차례(date_order)가 JSON 왕복에 남고,
+    그 칸들이 없던 옛 JSON 도 읽힌다(date_order 는 ymd)."""
     base = _rows()
     rows = replace(base, rows=(replace(base.rows[0], interpreted=("start", "finish")), *base.rows[1:]),
                    unread=(Unread(3, "od", "2주", "3행 기간 '2주' — 읽지 못해 비웠습니다"),),
-                   solved=(Solved(2, "start", "3/2", "2027-03-02"), Solved(2, "finish", "3/6", "2027-03-06")))
+                   solved=(Solved(2, "start", "3/2", "2027-03-02"), Solved(2, "finish", "3/6", "2027-03-06")),
+                   date_order="dmy")
     assert ImportedRows.from_json(rows.to_json()) == rows
     old = base.to_json()
-    for key in ("unread", "solved"):
+    for key in ("unread", "solved", "date_order"):
         del old[key]
     for r in old["rows"]:
         del r["interpreted"]
