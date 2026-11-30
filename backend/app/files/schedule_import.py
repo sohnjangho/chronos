@@ -20,6 +20,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 import zipfile
 from collections import Counter
@@ -62,6 +63,8 @@ LABELS = {"id_col": "ID", "name_col": "이름", "wbs_col": "WBS", "duration_col"
 NEEDED = ("name_col", "duration_col", "pred_col")  # 없으면 카드의 「빠진 것」
 NOT_TABLE = "표 파일(csv·tsv·xlsx)만 공정표로 가져올 수 있습니다."
 TOO_MANY = f"행이 {ROW_LIMIT:,}개를 넘어 가져올 수 없습니다. 표를 나눠 올려 주세요."
+CELL_LIMIT = ROW_LIMIT * 1000  # 읽는 칸 수(줄마다 마지막 값이 있는 열까지의 합)의 상한 — 먼 열의 칸 때문에 수천만 칸을 돌지 않게
+TOO_WIDE = "표의 칸이 너무 많아 가져올 수 없습니다. 쓰지 않는 열·행을 지우거나 표를 나눠 올려 주세요."
 UNREAD = "표를 판단하지 못했습니다. 다시 시도해 주세요."
 BLANK_LIMIT = 150  # 빈 칸 행이 이보다 많으면 추정하지 않는다(한 번의 추정 답이 max_tokens 안에 들게)
 TOO_MANY_ROWS = "액티비티가 {}개입니다. 한 번에 " + f"{MAX_ACTIVITIES}개까지 가져올 수 있습니다 — 표를 나눠 주세요."
@@ -70,15 +73,16 @@ REPAIR_NOTE = "가져온 공정표의 고침이다: '고친 초안 전체'·'전
 FULL_LOAD_LIMIT = extract.MAX_XML_BYTES  # 시트 XML 합이 이보다 크면 병합·색을 읽지 않는다(값만 흘려 읽는다)
 BIG_NO_STYLE = "파일이 커서 병합 칸·칸 색은 읽지 못했습니다."
 CF_NOTE = "조건부 서식으로 칠한 색은 읽지 못합니다."
-MERGE_CELLS_LIMIT = 200_000  # 시트의 병합 면적 합(칸)이 이보다 크면 병합·색을 읽지 않는다(병합 폭탄)
-STYLE_READ_SECONDS = 10  # 병합·색 읽기(자식 프로세스)의 시간 한도 — 넘으면 죽이고 값만 읽는다
+MERGE_CELLS_LIMIT = 200_000  # 시트의 병합·하이퍼링크 범위 면적 합(칸)이 이보다 크면 병합·색을 읽지 않는다(범위 폭탄)
+STYLE_READ_SECONDS = 10  # 병합·색 읽기의 시간 한도(차례 기다리기 + 자식 프로세스) — 넘으면 죽이고 값만 읽는다
+_STYLE_GATE = threading.Semaphore(1)  # 병합·색 읽기(자식 프로세스)는 한 번에 하나만 — 겹치면 메모리가 곱으로 든다
 GUARD_SECONDS = 3  # 앞 가드(시트 XML 훑기)의 시간 한도 — 넘으면 값만 읽는다
 TAG_BYTES = 1 << 20  # 앞 가드가 다음 조각으로 넘기는 덜 읽힌 태그의 상한(넘으면 값만 읽는다)
 STYLE_REPLY_BYTES = 16 << 20  # 자식이 돌려주는 JSON 의 상한
 _BACKEND = Path(__file__).resolve().parents[2]  # 자식 프로세스가 app 패키지를 찾는 곳
 _CHILD_ENV = ("PATH", "SYSTEMROOT", "LANG", "LC_ALL", "LC_CTYPE")  # 자식에 넘기는 환경 변수(SYSTEMROOT 는 Windows)
 _COL = re.compile(r"[A-Za-z]{1,3}", re.ASCII)
-_SHEET_REF = re.compile(rb'<(?:\w+:)?(mergeCell|dimension|c|row)\b[^<>]*?\b(?:ref|r)="([^"<>]*)"')
+_SHEET_REF = re.compile(rb'<(?:\w+:)?(mergeCell|hyperlink|dimension|c|row)\b[^<>]*?\b(?:ref|r)="([^"<>]*)"')
 _RANGE = re.compile(rb"([A-Za-z]{1,3})(\d{1,7})(?::([A-Za-z]{1,3})(\d{1,7}))?")
 
 _UNIT_WORDS = {"day": r"근무일|일|days?|d", "week": r"주일|주|weeks?|wks?|w", "month": r"개월|달|월|months?|mons?|m"}
@@ -229,8 +233,14 @@ def _text(value: object) -> str:
 
 
 def _collect(numbered) -> list[tuple[int, list[str]]]:
-    out = []
+    """빈 줄을 뺀 (줄 번호, 칸 글). 내용 있는 줄이 ROW_LIMIT 를, 읽은 칸 수가 CELL_LIMIT 를 넘으면 ImportProblem."""
+    out, seen = [], 0
     for n, raw in numbered:
+        if not raw:
+            continue
+        seen += len(raw)
+        if seen > CELL_LIMIT:
+            raise ImportProblem(TOO_WIDE)
         cells = extract._trim([_text(v) for v in raw])
         if any(cells):
             out.append((n, cells))
@@ -281,7 +291,7 @@ def _corners(ref: bytes) -> tuple[int, int, int, int] | None:
 
 
 def _refs(f, deadline: float):
-    """시트 XML 을 흐름으로 읽어 (태그, ref) 를 낸다 — 태그는 mergeCell·dimension·c(칸)·row. 정규식만 쓴다
+    """시트 XML 을 흐름으로 읽어 (태그, ref) 를 낸다 — 태그는 mergeCell·hyperlink·dimension·c(칸)·row. 정규식만 쓴다
     (XML 파서·개체 풀기 없음). 덜 읽힌 태그가 TAG_BYTES 를 넘거나 deadline 이 지나면 (b"?", b"") 를 내고 멈춘다."""
     tail = b""
     while chunk := f.read(1 << 20):
@@ -297,8 +307,9 @@ def _refs(f, deadline: float):
 
 
 def _sheet_ok(f, deadline: float) -> bool:
-    """시트 하나: 병합 면적 합 ≤ MERGE_CELLS_LIMIT, 적힌 dimension 과 실제 칸·행 번호의 범위(최대 행 × 최대 열)가
-    각각 그 열 배 이하. ref 를 읽을 수 없으면 False. dimension 은 파일이 스스로 적는 값이라 칸 좌표도 함께 본다."""
+    """시트 하나: 병합·하이퍼링크 범위의 면적 합 ≤ MERGE_CELLS_LIMIT(통째 열기는 둘 다 범위를 칸마다 펼친다), 적힌
+    dimension 과 실제 칸·행 번호의 범위(최대 행 × 최대 열)가 각각 그 열 배 이하. ref 를 읽을 수 없으면 False.
+    dimension 은 파일이 스스로 적는 값이라 칸 좌표도 함께 본다."""
     span = 10 * MERGE_CELLS_LIMIT
     merged = last_row = last_col = 0
     for tag, ref in _refs(f, deadline):
@@ -311,7 +322,7 @@ def _sheet_ok(f, deadline: float) -> bool:
         elif tag == b"dimension":
             if (box[2] - box[0] + 1) * (box[3] - box[1] + 1) > span:
                 return False
-        elif tag == b"mergeCell":
+        elif tag in (b"mergeCell", b"hyperlink"):
             merged += (box[2] - box[0] + 1) * (box[3] - box[1] + 1)
         else:  # 칸
             last_row, last_col = max(last_row, box[2]), max(last_col, box[3])
@@ -322,7 +333,7 @@ def _sheet_ok(f, deadline: float) -> bool:
 
 def _full_load(path: Path) -> bool:
     """병합·색을 읽어 볼 만한가(빠른 거르개): 시트 XML 합이 FULL_LOAD_LIMIT 이하이고 모든 시트가 _sheet_ok
-    (GUARD_SECONDS 안에). 여기서 놓친 꼴(하이퍼링크 범위 등)은 자식 프로세스의 시간 한도가 막는다."""
+    (GUARD_SECONDS 안에). 여기서 놓친 꼴은 자식 프로세스의 시간 한도가 막는다."""
     if _sheet_bytes(path) > FULL_LOAD_LIMIT:
         return False
     deadline = time.monotonic() + GUARD_SECONDS
@@ -361,22 +372,30 @@ def _child_env() -> dict[str, str]:
 
 
 def _read_styles(path: Path, sheet: str) -> dict | None:
-    """병합·색을 자식 프로세스에서 STYLE_READ_SECONDS 안에 읽는다. 시간을 넘기면 죽인다. 넘김·실패·깨진 답·
-    띄우지 못함(OSError)은 None."""
-    try:
-        child = subprocess.Popen(_child_args(path, sheet), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                 stderr=subprocess.DEVNULL, cwd=_BACKEND, env=_child_env())
-    except OSError as exc:
-        logger.warning("병합·색 읽기를 시작하지 못했습니다 (%s)", type(exc).__name__)
+    """병합·색을 자식 프로세스에서 읽는다 — 한 번에 하나만(_STYLE_GATE), 차례를 기다린 시간까지 STYLE_READ_SECONDS
+    안에. 시간을 넘기면 죽인다. 차례가 오지 않음·넘김·실패·깨진 답·띄우지 못함(OSError)은 None."""
+    limit = STYLE_READ_SECONDS
+    deadline = time.monotonic() + limit
+    if not _STYLE_GATE.acquire(timeout=limit):
+        logger.warning("병합·색 읽기의 차례가 %s초 안에 오지 않아 값만 읽습니다", limit)
         return None
-    with child:
+    try:
         try:
-            out, _ = child.communicate(timeout=STYLE_READ_SECONDS)
-        except subprocess.TimeoutExpired:
-            child.kill()
-            child.communicate()
-            logger.warning("병합·색 읽기가 %s초를 넘어 멈췄습니다", STYLE_READ_SECONDS)
+            child = subprocess.Popen(_child_args(path, sheet), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                     stderr=subprocess.DEVNULL, cwd=_BACKEND, env=_child_env())
+        except OSError as exc:
+            logger.warning("병합·색 읽기를 시작하지 못했습니다 (%s)", type(exc).__name__)
             return None
+        with child:
+            try:
+                out, _ = child.communicate(timeout=max(deadline - time.monotonic(), 0))
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.communicate()
+                logger.warning("병합·색 읽기가 %s초를 넘어 멈췄습니다", limit)
+                return None
+    finally:
+        _STYLE_GATE.release()
     if child.returncode != 0 or len(out) > STYLE_REPLY_BYTES:
         logger.warning("병합·색 읽기 실패: 종료 코드 %s", child.returncode)
         return None
@@ -401,6 +420,7 @@ def _xlsx(path: Path, sheet: str | None) -> tuple[str, list[str], list[tuple[int
             if sheet is not None and sheet not in names:
                 raise ImportProblem(f"없는 시트입니다: {sheet} (시트: {', '.join(names)})")
             ws = wb[sheet or names[0]]
+            ws.reset_dimensions()  # 파일이 적은 dimension 을 믿지 않는다(크게 적으면 빈 칸을 돌고, 작게 적으면 행이 빠진다)
             title, lines = ws.title, _collect(enumerate(ws.iter_rows(values_only=True), start=1))
         finally:
             wb.close()

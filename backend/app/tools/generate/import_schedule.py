@@ -108,6 +108,7 @@ UNPINNED_NOTE = "{}에서 읽은 날짜는 원본과 견주기만 하고 작업�
 READ_LABELS = ("이름", "기간", "시작일", "종료일", "선행", "WBS")  # 판독 카드의 「찾은 열」 이름표
 PREVIEW_SHOWN = 10  # 판독 카드에 미리 보일 줄 수
 PREVIEW_ROWS = 20  # 판단에 보여 줄 앞 행 수(숫자는 코드가 센 통계로 따로 준다)
+MAP_COLS, MAP_CELL = 60, 60  # 열 대응 판단에 보일 열 수 · 칸(열 이름·값) 글자 수 — 넘으면 「 … (+n)」(값은 코드가 그대로 읽는다)
 NOTES_SHOWN = 5  # 카드에 보일 알림 줄 수(더 있으면 「외 n개」)
 NOTES_OUT = 20  # 도구 결과(ImportOut.notes)에 실을 알림 줄 수 — 전부는 읽기(import_readings)에 남는다
 REASON_CHARS = 200  # LLM 이 쓴 까닭(reason)의 글자 수(한 줄로 접은 뒤)
@@ -264,17 +265,32 @@ class Detected:
     move_to: str | None = None  # 첫 판단이 가리킨 다른(있는) 시트 — 그 시트로 옮겨 다시 판단한다
 
 
+def _shown_cell(text: str) -> str:
+    """열 대응 판단에 보일 칸 글(열 이름·값): MAP_CELL 자까지."""
+    return imports._clip(text, MAP_CELL)
+
+
+def _shown_cells(cells: list[str]) -> str:
+    """한 줄: 앞 MAP_COLS 칸만(넘으면 「 … (+n)」)."""
+    return imports._first([_shown_cell(c) for c in cells[:MAP_COLS + 1]] + cells[MAP_COLS + 1:], MAP_COLS, " | ")
+
+
 def _preview(table: Table) -> str:
-    lines = [f"파일: {table.title}", "열: " + " | ".join(table.header), f"앞 {PREVIEW_ROWS}행:"]
-    return "\n".join(lines + [" | ".join(cells) for _, cells in table.rows[:PREVIEW_ROWS]])
+    """열 이름과 앞 PREVIEW_ROWS 행 — 받은 표가 아무리 넓어도 열 MAP_COLS 개·칸 MAP_CELL 자까지만 보인다."""
+    lines = [f"파일: {table.title}", "열: " + _shown_cells(table.header), f"앞 {PREVIEW_ROWS}행:"]
+    return "\n".join(lines + [_shown_cells(cells) for _, cells in table.rows[:PREVIEW_ROWS]])
 
 
 def _stats(table: Table) -> str:
+    """앞 MAP_COLS 열의 통계(코드가 센다). 더 있는 열은 수만 적는다."""
     lines = [f"열마다 값이 있는 칸(코드가 셈, 전체 {len(table.rows)}행):"]
-    for i, name in enumerate(table.header):
+    for i, name in enumerate(table.header[:MAP_COLS]):
         values = [cells[i] for _, cells in table.rows if i < len(cells) and cells[i]]
-        samples = ", ".join(list(dict.fromkeys(values))[:3])
-        lines.append(f"- {name}: 값 {len(values)} · 빈 칸 {len(table.rows) - len(values)}" + (f" · 예: {samples}" if samples else ""))
+        samples = ", ".join(_shown_cell(v) for v in list(dict.fromkeys(values))[:3])
+        lines.append(f"- {_shown_cell(name)}: 값 {len(values)} · 빈 칸 {len(table.rows) - len(values)}"
+                     + (f" · 예: {samples}" if samples else ""))
+    if (more := len(table.header) - MAP_COLS) > 0:
+        lines.append(f"… (+{more})")
     return "\n".join(lines)
 
 
@@ -350,8 +366,8 @@ def _line(text: str, limit: int = REASON_CHARS) -> str:
 async def _plan(llm: LlmClient, table: Table, ctx: ToolContext) -> Plan:
     """열 대응·빈 칸·날짜 제약(에이전트 판단, prompts/import_map.md). 코드가 센 열 통계를 함께 보낸다."""
     parsed = await _judge(llm, "import_map", _data(f"{_preview(table)}\n{_stats(table)}"), PLAN_SCHEMA, ctx)
-    if isinstance(parsed, dict):  # 자료 블록에서 꺾쇠를 바꾼 열 이름(「기간‹일›」)으로 답한 것을 진짜 머리 이름으로 되돌린다
-        back = {h.translate(_ANGLES): h for h in reversed(table.header)}
+    if isinstance(parsed, dict):  # 보인 꼴(꺾쇠를 바꾼 「기간‹일›」 · 줄인 긴 이름)로 답한 열 이름을 진짜 머리 이름으로 되돌린다
+        back = {_shown_cell(h).translate(_ANGLES): h for h in reversed(table.header)}
         parsed = {k: back.get(v, v) if k in COLUMNS and isinstance(v, str) and v not in table.header else v
                   for k, v in parsed.items()}
     return imports.plan_from(parsed, table)
@@ -460,11 +476,11 @@ def _lead(fell_back: bool) -> list[str]:
     return [LAYOUT_FALLBACK] if fell_back else []
 
 
-def _table_card(ctx: ToolContext, row: FileRow, table: Table, plan: Plan, reason: str, payload: dict,
+def _table_card(ctx: ToolContext, row: FileRow, table: Table, plan: Plan, rows: ImportedRows, reason: str, payload: dict,
                 stored: ImportReading | None = None, first: tuple[str, ...] = ()) -> ImportOut:
-    """표의 확인 카드: 읽은 행을 기본 분야 달력으로 맞춘 숫자·알림을 싣고, 그 읽기를 저장한다. first 는 알림 맨 앞 줄."""
+    """표의 확인 카드: 읽은 행(rows — convert 의 결과)을 기본 분야 달력으로 맞춘 숫자·알림을 싣고, 그 읽기를 저장한다.
+    first 는 알림 맨 앞 줄."""
     card = imports.card(table, plan)
-    rows = imports.convert(table, plan)  # 건너뛴 줄·알림을 카드에 싣는다(가져올 수 없으면 여기서 ImportProblem)
     card |= imports.defaults(ctx.session, ctx.schedule_id, card["rows"])  # 카드 단추가 쓸 기본 분야·정밀도(I1)
     # 빈 칸 수·알림은 기본 분야 달력으로 맞춘 뒤의 것(날짜에서 기간을 센 행은 빈 칸이 아니다) — 행 수·열은 읽은 그대로
     settled = imports.settle(rows, _calendar(card["domain"]))
@@ -492,27 +508,30 @@ async def _check_table(ctx: ToolContext, llm: LlmClient, row: FileRow, args: Imp
     if found.move_to:  # 다른 시트: 그 시트로 한 번만 더 판단(이 답의 sheet 칸은 무시한다)
         grid = await _grid(ctx, args.file_id, found.move_to)
         found = await _detect(llm, grid, ctx, follow=False)
-    table = _table(grid, found.layout)
+    table = await asyncio.to_thread(_table, grid, found.layout)  # 넓은 표는 오래 걸린다 — 루프를 막지 않게
     if not found.is_schedule:
         return _out("checked", table, False, found.reason)
     plan = await _plan(llm, table, ctx)
     _name_known(table, plan)
     payload = _table_payload(found.layout, plan, found.fell_back)
+    # 건너뛴 줄·알림을 카드에 싣는다(가져올 수 없으면 여기서 ImportProblem — 묻기 전에 멈춘다)
+    rows = await asyncio.to_thread(imports.convert, table, plan)
     if not table.needs_anchor:
-        return _table_card(ctx, row, table, plan, found.reason, payload, first=first)
+        return _table_card(ctx, row, table, plan, rows, found.reason, payload, first=first)
     # 눈금에 연도가 없다: 카드 대신 시작 연·월을 묻는다. 읽기(양식·열 대응)는 저장해 두고 답이 오면 LLM 없이 다시 읽는다
     card = imports.card(table, plan)
-    notes = [*first, *_lead(found.fell_back), *imports.convert(table, plan).notes]  # 가져올 수 없는 표면 묻기 전에 멈춘다
+    notes = [*first, *_lead(found.fell_back), *rows.notes]
     rid = _kept(ctx, row, table.sheet, payload | {"notes": notes, "domain": None})
     return _out("asked", table, True, found.reason, card, notes=notes, questionnaire=await _ask_anchor(ctx, args),
                 next=NEXT_AFTER_ANCHOR, reading_id=rid)
 
 
-def _stored_table(grid: Grid, stored: ImportReading, anchor: date | None = None) -> tuple[Table, Plan, dict]:
-    """저장한 양식·열 대응으로 표를 다시 읽는다(LLM 없음) → (표, 열 대응·빈 칸 판단, 읽기 내용). anchor 가 있으면 눈금의
+def _stored_table(grid: Grid, stored: object, anchor: date | None = None) -> tuple[Table, Plan, dict]:
+    """저장한 양식·열 대응(stored — 읽기의 payload_json)으로 표를 다시 읽는다(LLM 없음, DB 를 보지 않는다 — 작업 스레드에서
+    돈다) → (표, 열 대응·빈 칸 판단, 읽기 내용). anchor 가 있으면 눈금의
     첫날로 넣는다(읽기 내용에도) — 날짜가 범위 밖이면 ToolError(BAD_START). 읽기의 모양이 틀리면 _Unusable."""
     try:
-        payload = dict(stored.payload_json)
+        payload = dict(stored)
         layout = Layout.model_validate(payload["layout"])
         if anchor is not None and layout.timeline is not None:  # Timeline 의 날짜 범위 검사를 다시 거친다
             timeline = Timeline.model_validate({**layout.timeline.model_dump(), "anchor_date": anchor})
@@ -536,9 +555,11 @@ async def _check_answered(ctx: ToolContext, row: FileRow, args: ImportIn) -> Imp
     if stored is None:
         raise _Unusable
     grid = await _grid(ctx, args.file_id, stored.sheet)
-    table, plan, payload = _stored_table(grid, stored, None if args.timeline_unknown else args.timeline_start)
+    table, plan, payload = await asyncio.to_thread(_stored_table, grid, stored.payload_json,
+                                                   None if args.timeline_unknown else args.timeline_start)
     _name_known(table, plan)
-    return _table_card(ctx, row, table, plan, plan.reason, payload, stored)
+    rows = await asyncio.to_thread(imports.convert, table, plan)
+    return _table_card(ctx, row, table, plan, rows, plan.reason, payload, stored)
 
 
 def _read_card(rows: ImportedRows) -> dict:
@@ -647,14 +668,15 @@ async def _table_source(ctx: ToolContext, args: ImportIn, stored: ImportReading 
     """표 파일에서 가져올 것(LLM 판단 없음). 읽기가 있으면 저장한 양식·열 대응으로 코드가 다시 읽는다(args.columns·sheet 는
     보지 않는다). 없으면 호출이 columns 를 넘긴 예전 길: 첫 줄 머리 + 그 열 대응(빈 칸은 묻지 않고 추정)."""
     if stored is None:
-        table = _table(await _grid(ctx, args.file_id, args.sheet), FIRST_ROW)
+        table = await asyncio.to_thread(_table, await _grid(ctx, args.file_id, args.sheet), FIRST_ROW)
         plan = imports.plan_from(args.columns.model_dump(), table)
         lead: list[str] = []
     else:
-        table, plan, payload = _stored_table(await _grid(ctx, args.file_id, stored.sheet), stored)
+        table, plan, payload = await asyncio.to_thread(_stored_table, await _grid(ctx, args.file_id, stored.sheet),
+                                                       stored.payload_json)
         lead = _lead(payload["fell_back"])
     _name_known(table, plan)
-    read = imports.convert(table, plan)  # 액티비티 400 한도는 여기서 — 추정 LLM 전
+    read = await asyncio.to_thread(imports.convert, table, plan)  # 액티비티 400 한도는 여기서 — 추정 LLM 전
     anchor = table.layout.timeline.anchor_date if table.layout.timeline else None
     said = _read_said(read, TICKS_NOTE.format(sum(r.read_by == "llm" for r in read.rows), anchor))
     return _Source(table, read, plan, imports.card(table, plan), lead, said)

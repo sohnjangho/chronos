@@ -5,12 +5,14 @@
 
 import io
 import json
+import threading
 
 import pytest
 from openpyxl import Workbook
 from sqlalchemy import select
 
 import app.tools.generate as generate_tools
+import app.tools.generate.import_schedule as import_tool
 from app.files.schedule_import import ANCHOR_NOTE, FIRST_ROW, TICKS_UNREAD
 from app.llm.client import LlmClient
 from app.store.tables import Approval, LlmCall, ScheduleDraft
@@ -359,3 +361,53 @@ def test_detect_schema_has_the_anchor_date():
     layout = DETECT_SCHEMA["properties"]["layout"]
     assert set(layout["required"]) == set(FIRST_ROW.model_dump()) and DETECT_SCHEMA["required"] == [
         "is_schedule", "reason", "layout"]
+
+
+def wide_xlsx(rows: int) -> bytes:
+    """작업 rows 개 + 줄마다 먼 열(XFD)에 값 하나 — 열이 16,384개인 표."""
+    wb = Workbook()
+    ws = wb.active
+    ws.append(["ID", "작업명", "기간", "시작", "종료"])
+    for i in range(rows):
+        ws.append([f"A{i}", f"작업 {i}" + " 긴 이름" * 30, 5, "2027-03-02", "2027-03-08"])
+        ws.cell(row=i + 2, column=16384, value="x")
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+async def test_column_mapping_request_is_bounded_for_a_very_wide_table(ctx, events, llm, session):
+    """열 대응 판단에 가는 글(앞 행 미리 보기 + 열 통계)에 상한이 있다: 열 60개·칸 60자, 줄인 사실은 「… (+n)」."""
+    fid = put_data(session, wide_xlsx(30), "넓은_표.xlsx")
+    llm.push(layout_reply(**first_row_layout()), plan_reply(id_col="ID", name_col="작업명", duration_col="기간",
+                                                            start_col="시작", finish_col="종료"))
+    r = await call("schedule.import", {"file_id": fid}, ctx)
+    assert r.ok, r.error
+    sent = user_text(llm, 1)
+    assert len(sent) < 20_000
+    assert "열: ID | 작업명 | 기간 | 시작 | 종료 | 열 6" in sent and "… (+16324)" in sent  # 앞 60열만, 나머지는 수로
+    assert "- 종료: 값 30" in sent and "- 열 61" not in sent
+    assert "작업 0" + " 긴 이름" * 30 not in sent and "… (+" in sent.split("앞 20행:")[1]  # 칸은 60자까지
+    assert card_of(events)["rows"] == 30  # 줄인 것은 LLM 에 보이는 글뿐 — 값은 코드가 그대로 읽는다
+
+
+async def test_table_reading_and_conversion_run_off_the_event_loop(ctx, llm, session, monkeypatch):
+    """격자 → 표(table_from)와 행 → 작업(convert)은 넓은 표에서 오래 걸릴 수 있어 작업 스레드에서 돈다."""
+    seen: dict[str, bool] = {}
+    real_table, real_convert = import_tool.imports.table_from, import_tool.imports.convert
+
+    def table_from(*args):
+        seen["table"] = threading.current_thread() is threading.main_thread()
+        return real_table(*args)
+
+    def convert(*args):
+        seen["convert"] = threading.current_thread() is threading.main_thread()
+        return real_convert(*args)
+
+    monkeypatch.setattr(import_tool.imports, "table_from", table_from)
+    monkeypatch.setattr(import_tool.imports, "convert", convert)
+    fid = put_fixture(session, "titled.xlsx")
+    llm.push(layout_reply("titled"), fixture_plan("titled"))
+    r = await call("schedule.import", {"file_id": fid}, ctx)
+    assert r.ok, r.error
+    assert seen == {"table": False, "convert": False}

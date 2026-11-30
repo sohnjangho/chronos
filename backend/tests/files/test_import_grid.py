@@ -2,8 +2,11 @@
 
 import io
 import os
+import re
+import signal
 import subprocess
 import sys
+import threading
 import time
 import zipfile
 
@@ -16,6 +19,7 @@ from app.files import schedule_import
 from app.files.schedule_import import (
     BIG_NO_STYLE,
     CF_NOTE,
+    ImportProblem,
     col_letter,
     col_number,
     read_grid,
@@ -174,16 +178,137 @@ def gone(p: subprocess.Popen) -> bool:
     return False
 
 
-def test_hyperlink_bomb_times_out_to_values_only(session, admin_user, monkeypatch, children):
-    """가드가 보지 않는 꼴(hyperlink 가 시트 전체) — 통째 열기는 자식 프로세스에서 시간 한도 안에 끊는다."""
-    monkeypatch.setattr(schedule_import, "STYLE_READ_SECONDS", 1.5)
-    data = edited("two_row_header.xlsx", b"</mergeCells>",
-                  b'</mergeCells><hyperlinks><hyperlink ref="A1:XFD1048576" display="x" /></hyperlinks>')
+HYPERLINK_BOMB = b'</mergeCells><hyperlinks><hyperlink ref="A1:XFD1048576" display="x" /></hyperlinks>'
+SLEEPER = "import time; time.sleep(30)"  # 끝나지 않는 자식(시간 한도 시험)
+
+
+def test_hyperlink_bomb_is_caught_by_the_guard_without_a_child(session, admin_user, tmp_path, children):
+    """hyperlink 가 시트 전체인 작은 파일 — 통째로 열면 범위를 칸마다 펼쳐 메모리가 찬다. 앞 가드가 병합처럼 면적을 세어
+    자식을 띄우지 않고 값만 읽는다."""
+    data = edited("two_row_header.xlsx", b"</mergeCells>", HYPERLINK_BOMB)
+    (path := tmp_path / "link.xlsx").write_bytes(data)
     begin = time.monotonic()
+    assert schedule_import._full_load(path) is False
     g = read_grid(session, put_data(session, data, "link.xlsx"), None)
+    assert time.monotonic() - begin < 1
+    assert g.merges == () and g.fills == {} and BIG_NO_STYLE in g.notes and len(g.lines) == 10
+    assert children == []
+
+
+def test_small_hyperlinks_still_load_fully(tmp_path):
+    data = edited("two_row_header.xlsx", b"</mergeCells>",
+                  b'</mergeCells><hyperlinks><hyperlink ref="A1" display="x" /><hyperlink ref="B2:C3" display="y" />'
+                  b"</hyperlinks>")
+    (path := tmp_path / "links.xlsx").write_bytes(data)
+    assert schedule_import._full_load(path) is True
+
+
+def test_slow_child_times_out_to_values_only(session, admin_user, monkeypatch, children):
+    """가드가 보지 않는 꼴로 오래 걸리는 통째 열기 — 자식 프로세스를 시간 한도에서 죽이고 값만 읽는다."""
+    monkeypatch.setattr(schedule_import, "STYLE_READ_SECONDS", 1.5)
+    monkeypatch.setattr(schedule_import, "_child_args", lambda path, sheet: [sys.executable, "-c", SLEEPER])
+    begin = time.monotonic()
+    g = read_grid(session, put_fixture(session, "two_row_header.xlsx"), None)
     assert time.monotonic() - begin < 4
     assert g.merges == () and g.fills == {} and BIG_NO_STYLE in g.notes and len(g.lines) == 10
     assert len(children) == 1 and gone(children[0])
+
+
+def test_style_reads_run_one_at_a_time_and_the_waiter_gives_up_within_the_limit(tmp_path, monkeypatch):
+    """색 읽기는 한 번에 하나만: 첫 읽기가 도는 동안 온 둘째는 기다리고(자식이 겹쳐 돌지 않는다), 기다린 시간까지 한도 안에
+    값만 읽는 길로 끝난다."""
+    monkeypatch.setattr(schedule_import, "STYLE_READ_SECONDS", 1.5)
+    monkeypatch.setattr(schedule_import, "_child_args", lambda path, sheet: [sys.executable, "-c", SLEEPER])
+    children: list[subprocess.Popen] = []
+    overlapped: list[bool] = []
+
+    class Spy(subprocess.Popen):
+        def __init__(self, *args, **kwargs):
+            overlapped.append(any(p.poll() is None for p in children))  # 띄우는 순간 앞의 자식이 아직 도는가
+            super().__init__(*args, **kwargs)
+            children.append(self)
+
+    monkeypatch.setattr(schedule_import.subprocess, "Popen", Spy)
+    (path := tmp_path / "gantt.xlsx").write_bytes((FIXTURES / "gantt_bars.xlsx").read_bytes())
+    took: list[float] = []
+
+    def one() -> None:
+        begin = time.monotonic()
+        assert schedule_import._read_styles(path, "공정표") is None
+        took.append(time.monotonic() - begin)
+
+    first = threading.Thread(target=one)
+    first.start()
+    while not children and first.is_alive():  # 첫 읽기가 자식을 띄울 때까지
+        time.sleep(0.01)
+    one()  # 둘째: 첫 읽기가 끝나기를 기다린다
+    first.join()
+    assert children and all(gone(p) for p in children) and not any(overlapped)  # 겹쳐 돌지 않았다
+    assert len(took) == 2 and max(took) < 1.5 + 1  # 둘 다 한도 안에(여유 1초)
+
+
+def test_child_ends_itself_when_the_parent_never_kills_it():
+    """자식은 스스로 끝나는 시간 한도를 건다(부모가 죽어 아무도 죽여 주지 않을 때)."""
+    if not hasattr(signal, "alarm"):
+        pytest.skip("signal.alarm 이 없는 플랫폼")
+    script = ("import time\nfrom app.files import sheet_styles as s\ns.SELF_LIMIT_SECONDS = 1\n"
+              "s.read = lambda path, sheet: time.sleep(30)\ns.main(['x', 'p', 's'])")
+    begin = time.monotonic()
+    done = subprocess.run([sys.executable, "-c", script], cwd=schedule_import._BACKEND, capture_output=True, timeout=20,
+                          check=False)
+    assert done.returncode == -signal.SIGALRM and time.monotonic() - begin < 10
+
+
+def sheet_xml(rows: bytes, dimension: bytes) -> bytes:
+    """「ID·작업명 / A1·가설」 두 줄짜리 xlsx 의 시트 XML 에 dimension 을 바꿔 적고 rows 를 덧붙인 xlsx 바이트."""
+    wb = Workbook()
+    ws = wb.active
+    ws.append(["ID", "작업명"])
+    ws.append(["A1", "가설"])
+    buf = io.BytesIO()
+    wb.save(buf)
+    src, out = zipfile.ZipFile(io.BytesIO(buf.getvalue())), io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for info in src.infolist():
+            data = src.read(info)
+            if info.filename == "xl/worksheets/sheet1.xml":
+                data, n = re.subn(rb'<dimension ref="[^"]*"', b'<dimension ref="' + dimension + b'"', data)
+                assert n == 1 and b"</sheetData>" in data
+                data = data.replace(b"</sheetData>", rows + b"</sheetData>")
+            z.writestr(info, data)
+    return out.getvalue()
+
+
+def far_row(n: int, col: str = "XFD") -> bytes:
+    return f'<row r="{n}"><c r="{col}{n}" t="inlineStr"><is><t>x</t></is></c></row>'.encode()
+
+
+@pytest.mark.parametrize("far", [30_000, 1_048_576])
+def test_written_dimension_is_not_trusted_for_values(tmp_path, far):
+    """dimension 을 시트 전체(A1:XFD1048576)로 적고 먼 행에 칸 하나 — 적힌 대로 믿으면 빈 행마다 16,384칸을 돈다."""
+    (path := tmp_path / "far.xlsx").write_bytes(sheet_xml(far_row(far), b"A1:XFD1048576"))
+    begin = time.monotonic()
+    _, _, lines, _ = schedule_import._xlsx(path, None)
+    assert time.monotonic() - begin < 1
+    assert [n for n, _ in lines] == [1, 2, far] and lines[:2] == [(1, ["ID", "작업명"]), (2, ["A1", "가설"])]
+    assert len(lines[2][1]) == 16384 and lines[2][1][-1] == "x"
+
+
+def test_rows_behind_a_too_small_dimension_are_read(tmp_path):
+    """dimension 이 실제보다 작게(A1:B1) 적혀 있어도 뒤 행이 빠지지 않는다."""
+    (path := tmp_path / "small.xlsx").write_bytes(sheet_xml(far_row(3, "C"), b"A1:B1"))
+    _, _, lines, _ = schedule_import._xlsx(path, None)
+    assert lines == [(1, ["ID", "작업명"]), (2, ["A1", "가설"]), (3, ["", "", "x"])]
+
+
+def test_too_many_cells_are_refused_instead_of_read(tmp_path, monkeypatch):
+    """줄마다 먼 열에 칸이 있는 표 — 칸 수 한도(CELL_LIMIT)에서 멈추고 까닭을 알린다(수천만 칸을 돌지 않는다)."""
+    rows = b"".join(far_row(n) for n in range(3, 400))
+    (path := tmp_path / "wide.xlsx").write_bytes(sheet_xml(rows, b"A1:B2"))
+    begin = time.monotonic()
+    with pytest.raises(ImportProblem) as e:
+        schedule_import._xlsx(path, None)
+    assert e.value.message == schedule_import.TOO_WIDE and time.monotonic() - begin < 3
 
 
 def test_normal_files_read_styles_in_a_child(session, admin_user, children):

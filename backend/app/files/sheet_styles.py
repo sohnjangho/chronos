@@ -3,17 +3,20 @@
 python -m app.files.sheet_styles <xlsx 경로> <시트 이름>
 → stdout 에 JSON {"merges": [[첫 행, 첫 열, 끝 행, 끝 열], …], "fills": {"행": [열, …]}, "cf": 조건부 서식이 있나}.
 값은 돌려주지 않는다(값은 부모가 read_only 로 읽는다). 병합 범위 수·색칠 칸 수가 STYLE_ITEMS_LIMIT 를 넘으면 종료 코드 3.
+스스로 끝나는 시간 한도(SELF_LIMIT_SECONDS)를 건다 — 부모가 죽어 아무도 죽여 주지 않아도 남지 않게.
 openpyxl 만 쓴다(네트워크·DB 없음). 통째 열기(read_only 아님)는 받은 파일에 따라 오래 걸리거나 메모리를 많이 쓸 수
 있어 서버 프로세스 밖에서 한다.
 """
 
 import json
+import signal
 import sys
 
 from openpyxl import load_workbook
 
 STYLE_ITEMS_LIMIT = 200_000  # 병합 범위 수·색칠 칸 수 상한(넘으면 값만 읽는 길)
 OVER = 3  # 한도를 넘었을 때의 종료 코드
+SELF_LIMIT_SECONDS = 15  # 스스로 끝나는 시간 한도 — 부모의 한도(schedule_import.STYLE_READ_SECONDS 10초)보다 조금 길게
 
 
 def coloured(cell) -> bool:
@@ -44,6 +47,8 @@ def read(path: str, sheet: str) -> dict | None:
 
 
 def main(argv: list[str]) -> int:
+    if hasattr(signal, "alarm"):  # 없는 플랫폼(Windows)이면 건너뛴다 — 부모의 시간 한도만 남는다
+        signal.alarm(SELF_LIMIT_SECONDS)  # SIGALRM 의 기본 동작 = 프로세스 종료
     got = read(argv[1], argv[2])
     if got is None:
         return OVER
