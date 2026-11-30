@@ -1,4 +1,4 @@
-"""확인한 읽기(import_readings): 만든 사용자·대화·일정·파일(그때의 내용)에 묶이고, 한 번 쓰거나 오래되면 못 찾는다.
+"""확인한 읽기(import_readings): 만든 사용자·대화·파일(그때의 내용)에 묶이고, 한 번 쓰거나 오래되면 못 찾는다.
 가져온 행(ImportedRows)은 JSON 으로 왕복하면 같다. 초안의 검토 칸에는 가져온 출처(import)를 둔다."""
 
 from datetime import UTC, date, datetime, timedelta
@@ -20,11 +20,11 @@ from app.store.tables import ImportReading
 from tests.import_files import PHOTO_ROWS
 from tests.schedules import sample
 
-MINE = {"user_id": 1, "chat_session_id": 10, "schedule_id": None, "file_id": 5, "sha256": "a" * 64}
+MINE = {"user_id": 1, "chat_session_id": 10, "file_id": 5, "sha256": "a" * 64}
 
 
-def _saved(session, sheet: str | None = "공정표", payload: dict | None = None, **over) -> int:
-    return save_reading(session, **{**MINE, **over}, sheet=sheet, kind="table",
+def _saved(session, sheet: str | None = "공정표", payload: dict | None = None, schedule_id: int | None = None, **over) -> int:
+    return save_reading(session, **{**MINE, **over}, schedule_id=schedule_id, sheet=sheet, kind="table",
                         payload={"layout": {}, "columns": {}, "shown": True} if payload is None else payload)
 
 
@@ -37,10 +37,16 @@ def test_reading_is_found_only_for_its_chat_and_file(session):
     assert find_reading(session, rid + 1, **MINE) is None  # 없는 id
 
 
-def test_reading_belongs_to_its_user_and_project(session):
+def test_reading_belongs_to_its_user(session):
     rid = _saved(session)
     assert find_reading(session, rid, **{**MINE, "user_id": 2}) is None  # 다른 사용자
-    assert find_reading(session, rid, **{**MINE, "schedule_id": 3}) is None  # 다른 일정(프로젝트)
+
+
+def test_reading_is_not_tied_to_the_schedule_window_that_was_active(session):
+    """읽기는 확인할 때 활성이던 일정 창에 묶이지 않는다 — 확인과 [가져오기] 사이에 다른 일정 창을 눌러도 그 읽기를 쓴다."""
+    rid = _saved(session, schedule_id=3)
+    assert find_reading(session, rid, **MINE).id == rid
+    assert latest_reading(session, **MINE, kind="table").id == rid
 
 
 def test_reading_of_a_replaced_file_is_stale(session):

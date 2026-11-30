@@ -7,7 +7,7 @@
   눈금에 연도가 없는 간트는 카드 대신 시작 연·월을 묻고(step asked) 답(timeline_start·timeline_unknown)과 reading_id 로
   다시 부르면 LLM 없이 저장한 양식으로 읽어 카드를 낸다.
 - confirmed=true(가져오기): reading_id 의 읽기를 그대로 쓴다 — 표는 저장한 양식·열 대응으로 코드가 다시 읽고, 그림·PDF 는
-  저장한 행을 쓴다(LLM 이 다시 판단·판독하지 않는다). 읽기는 만든 사용자·대화·일정·파일(그때의 내용)의 것이고 한 번만 쓴다
+  저장한 행을 쓴다(LLM 이 다시 판단·판독하지 않는다). 읽기는 만든 사용자·대화·파일(그때의 내용)의 것이고 한 번만 쓴다
   (store.import_readings). reading_id 를 빼고 오면 이 대화에서 확인 카드를 낸 안 쓴 가장 새 읽기를 쓴다.
   쓸 읽기가 없으면(넘긴 id 가 낡았거나, 빼고 왔는데 그런 읽기가 없음) 오류로 끝내지 않고 확인 단계로 넘어가 새 카드를 띄운다 —
   카드에 보인 적 없는 행으로는 가져오지 않는다. 가져올 때 양식·열 대응을 정하는 LLM 호출은 없다.
@@ -112,6 +112,7 @@ PREVIEW_ROWS = 20  # 판단에 보여 줄 앞 행 수(숫자는 코드가 센 �
 MAP_COLS, MAP_CELL = 60, 60  # 열 대응 판단에 보일 열 수 · 칸(열 이름·값) 글자 수 — 넘으면 「 … (+n)」(값은 코드가 그대로 읽는다)
 NOTES_SHOWN = 5  # 카드에 보일 알림 줄 수(더 있으면 「외 n개」)
 NOTES_OUT = 20  # 도구 결과(ImportOut.notes)에 실을 알림 줄 수 — 전부는 읽기(import_readings)에 남는다
+MEMO_OUT = 60  # 도구 결과에 실을 「판독 메모」 한 줄의 글자 수(그림 속 글을 판독 LLM 이 옮긴 글 — 전체는 카드·읽기에만)
 REASON_CHARS = 200  # LLM 이 쓴 까닭(reason)의 글자 수(한 줄로 접은 뒤)
 LINE_SLACK = 40  # 사전 검사에서 제목·머리 줄 몫으로 봐주는 줄 수(정확한 작업 수 검사는 convert)
 TOO_MANY_LINES = "표가 {}줄입니다. 한 번에 작업 " + f"{imports.MAX_ACTIVITIES}개까지 가져올 수 있습니다 — 표를 나눠 주세요."
@@ -405,12 +406,14 @@ def _where(src: Table | FileRow) -> dict:
 
 def _out(step: str, src: Table | FileRow, is_schedule: bool, reason: str, card: dict | None = None, *,
          notes: list[str] | None = None, **more) -> ImportOut:
-    """도구 결과. card(요약 카드의 칸)가 없으면 행 수만(표의 줄 수). notes 는 알림 전부 — 앞 NOTES_OUT 줄만 싣는다."""
+    """도구 결과. card(요약 카드의 칸)가 없으면 행 수만(표의 줄 수). notes 는 알림 전부 — 앞 NOTES_OUT 줄만 싣고,
+    「판독 메모」 줄은 MEMO_OUT 자로 줄인다(대화 모델이 읽는 글이다)."""
     card = card or {"rows": len(src.rows) if isinstance(src, Table) else 0, "columns_found": [], "missing": []}
     return ImportOut(step=step, is_schedule=is_schedule, reason=_line(reason), **_where(src), rows=card["rows"],
                      columns_found=card["columns_found"], missing=card["missing"], columns=card.get("columns"),
                      domain=card.get("domain"), level=card.get("level"), read_by=card.get("read_by"),
-                     notes=_shown(notes or [], NOTES_OUT), **more)
+                     notes=_shown([imports.note_value(n, MEMO_OUT) if n.startswith(reading.MEMO) else n for n in notes or []],
+                                  NOTES_OUT), **more)
 
 
 async def _grid(ctx: ToolContext, file_id: int, sheet: str | None) -> Grid:
@@ -432,18 +435,18 @@ def _name_known(table: Table, plan: Plan) -> None:
 
 
 def _owner(ctx: ToolContext, row: FileRow) -> dict:
-    """읽기를 묶는 것: 사용자·대화·일정·파일과 그 내용."""
+    """읽기를 묶는 것: 사용자·대화·파일과 그 내용(그때 활성이던 일정은 적어 두기만 한다 — 묶지 않는다)."""
     return {"user_id": ctx.user.id if ctx.user is not None else None, "chat_session_id": ctx.chat_session_id,
-            "schedule_id": ctx.schedule_id, "file_id": row.id, "sha256": row.sha256}
+            "file_id": row.id, "sha256": row.sha256}
 
 
 class _Unusable(Exception):
-    """확인한 읽기를 쓸 수 없다(없음·남의 것·쓰임·오래됨·파일이나 일정이 바뀜·모양이 깨짐) — 까닭을 가르지 않고 다시 확인한다."""
+    """확인한 읽기를 쓸 수 없다(없음·남의 것·쓰임·오래됨·파일이 바뀜·모양이 깨짐) — 까닭을 가르지 않고 다시 확인한다."""
 
 
 def _found(ctx: ToolContext, row: FileRow, args: ImportIn) -> ImportReading | None:
-    """쓸 읽기: reading_id 가 있으면 그것, 없으면 이 사용자·대화·일정·파일(지금 내용)의 안 쓴 가장 새 읽기(확인 카드를 낸
-    것만, 호출이 시트를 주었으면 그 시트의 것만). 둘 다 이 사용자·대화·일정·파일의 것이고 아직 쓰지 않은 것만 — 아니면
+    """쓸 읽기: reading_id 가 있으면 그것, 없으면 이 사용자·대화·파일(지금 내용)의 안 쓴 가장 새 읽기(확인 카드를 낸
+    것만, 호출이 시트를 주었으면 그 시트의 것만). 둘 다 이 사용자·대화·파일의 것이고 아직 쓰지 않은 것만 — 아니면
     None(reading_id 가 가리키는 줄이 있는지는 드러내지 않는다)."""
     owner, path = _owner(ctx, row), PATHS[row.kind]
     if args.reading_id is None:
@@ -457,7 +460,8 @@ def _kept(ctx: ToolContext, row: FileRow, sheet: str | None, payload: dict, stor
     if stored is not None:
         import_readings.set_payload(ctx.session, stored, payload)
         return stored.id
-    return import_readings.save_reading(ctx.session, **_owner(ctx, row), sheet=sheet, kind=PATHS[row.kind], payload=payload)
+    return import_readings.save_reading(ctx.session, **_owner(ctx, row), schedule_id=ctx.schedule_id, sheet=sheet,
+                                        kind=PATHS[row.kind], payload=payload)
 
 
 def _skipped(rows: ImportedRows) -> list[dict]:

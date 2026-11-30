@@ -8,11 +8,14 @@
   간격이 음수인 것은 SS(시작 차이)로 바꾼다. 남은 것을 모두 받아들여 다시 계산해 날짜가 하나라도 달라지면 그 제안을 버린다.
 - 파일에서 온 글(작업·WBS 이름)은 자료 블록(data_block)으로 감싸 보내고, LLM 이 쓴 글(까닭·새 작업 이름)은 한 줄 TEXT_CHARS
   자로 줄인다. 제안은 초안에 붙는 제안일 뿐이다 — 여기서 일정에 넣거나 저장하지 않는다.
-- LLM 은 묶음(chunks)마다 한 번(PROPOSE_TIMEOUT_S 까지만 기다린다), 다시 부르지 않는다. 실패·읽지 못한 답이면 그 묶음은
+- LLM 은 묶음(chunks)마다 한 번(PROPOSE_TIMEOUT_S 까지만 기다린다), 다시 부르지 않는다. 묶음이 몇 개든 제안 단계 전체는
+  PROPOSE_TOTAL_S 를 넘지 않는다 — 묶음마다 남은 시간까지만 기다리고, 남은 시간이 없으면 남은 묶음은 건너뛴다(partial).
+ 실패·읽지 못한 답이면 그 묶음은
   빈 답이다(모두 그러면 failed, 일부면 partial) — 가져오기는 그대로다. 묶음 사이에서 멈춤 요청을 보고, 멈춤이면 남은 묶음은
   부르지 않는다(이미 받은 답은 쓴다 — 살펴보지 않은 구간이 있으니 partial).
 """
 
+import time
 from collections.abc import Collection, Mapping, Sequence
 
 from app.agent.generation_build import MAX_LAG, MAX_OD
@@ -38,6 +41,8 @@ from app.tools.context import ToolContext
 CHUNK, MAX_ACTIVITY_PROPOSALS = 300, 10  # LLM 한 번에 보일 작업 수 · 빠진 작업 제안 수
 TEXT_CHARS = 60  # LLM 이 쓴 글(까닭·새 작업 이름)의 글자 수(한 줄로 접은 뒤)
 PROPOSE_TIMEOUT_S = 90  # 묶음 하나의 답을 기다리는 시간 — 넘으면 그 묶음은 빈 답(제안은 덤이다, 가져오기를 붙잡지 않는다)
+PROPOSE_TOTAL_S = 150  # 제안 단계 전체(모든 묶음)의 시간 — 남은 시간이 없으면 남은 묶음은 부르지 않는다
+_clock = time.monotonic  # 지금(초) — 시험이 바꾼다
 TYPES = ("FS", "SS", "FF")
 _STR = {"type": "string"}
 _NULLABLE = {"type": ["string", "null"]}
@@ -203,13 +208,13 @@ def _user(domain: str, schedule: Schedule, chunk: list[Activity], base: CpmResul
     return f"분야: {domain}\n" + data_block("\n".join(table))
 
 
-async def _asked(ctx: ToolContext, llm: LlmClient, user: str) -> dict | None:
-    """묶음 하나를 LLM 에 한 번 묻는다(hard, strict JSON). 실패·읽지 못한 답·잘린 답이면 None."""
+async def _asked(ctx: ToolContext, llm: LlmClient, user: str, timeout_s: float) -> dict | None:
+    """묶음 하나를 LLM 에 한 번 묻는다(hard, strict JSON, timeout_s 까지). 실패·읽지 못한 답·잘린 답이면 None."""
     system = (PROMPTS / "import_propose.md").read_text(encoding="utf-8")
     messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
     try:
         reply = await llm.chat("hard", messages, json_schema=PROPOSE_SCHEMA, chat_session_id=ctx.chat_session_id,
-                               timeout_s=PROPOSE_TIMEOUT_S)
+                               timeout_s=timeout_s)
     except (LlmNotReady, LlmFailed):
         return None
     parsed = reply.parsed
@@ -230,7 +235,8 @@ def _domain_name(domain: str) -> str:
 async def propose(ctx: ToolContext, llm: LlmClient, draft: ScheduleDraft) -> Proposals:
     """가져온 초안의 제안을 만든다: 묶음마다 LLM 한 번, 답을 이어 settle_proposals 로 검사한다. 초안은 바꾸지 않는다(저장은
     부르는 쪽 — store.drafts.set_proposals). LLM 답을 받지 못한 묶음이 있으면 failed(모두)·partial(일부) — LLM 실패로
-    예외를 내지 않는다. 둘째 묶음부터는 부르기 전에 멈춤 요청을 보고, 멈춤이면 남은 묶음을 건너뛴다(partial)."""
+    예외를 내지 않는다. 둘째 묶음부터는 부르기 전에 멈춤 요청과 남은 시간(PROPOSE_TOTAL_S)을 보고, 멈춤이거나 시간이
+    없으면 남은 묶음을 건너뛴다(partial)."""
     schedule, conditions = from_json(draft.schedule_json), list(draft.conditions_json or [])
     source = review_of(draft)["import"] or {}
     held = source.get("held") or []
@@ -240,11 +246,13 @@ async def propose(ctx: ToolContext, llm: LlmClient, draft: ScheduleDraft) -> Pro
         return Proposals(failed=True)
     candidates = set(held)
     domain, raw, asked, lost, skipped = _domain_name(draft.domain), {"relations": [], "activities": []}, 0, 0, False
+    deadline = _clock() + PROPOSE_TOTAL_S
     for chunk in chunks(schedule):
-        if asked and ctx.stop_requested():
+        left = deadline - _clock()
+        if asked and (ctx.stop_requested() or left <= 0):
             skipped = True  # 살펴보지 않은 구간이 남는다
             break
-        got = await _asked(ctx, llm, _user(domain, schedule, chunk, base, candidates))
+        got = await _asked(ctx, llm, _user(domain, schedule, chunk, base, candidates), min(PROPOSE_TIMEOUT_S, left))
         asked, lost = asked + 1, lost + (got is None)
         for key in raw:
             raw[key] += (got or {}).get(key, [])

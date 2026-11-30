@@ -110,6 +110,7 @@ GROUP_SKIP = "묶음 제목 줄 — WBS 이름으로 씀"  # skipped 의 까닭
 NO_NAME_SKIP = "이름·ID 가 없는 줄"
 NO_GROUPS = "묶음 제목 줄을 가려낼 수 없어 모든 줄을 작업으로 읽었습니다."
 GROUP_NAME = 60  # 묶음 제목 → WBS 이름의 글자 수
+NAME_LIMIT, ID_LIMIT = 120, 64  # 작업 이름·ID 의 글자 수 — 넘으면 자르고 알린다(검토 창은 ID 를 64자까지만 받는다)
 GROUP_LINES = 20  # 알림에 보일 묶음 제목 줄 번호 수
 MONTH_DAYS = {5: 22, 6: 26, 7: 30}  # 기간 1개월의 근무일(주 근무일 수마다)
 UNIT_WORD = {"week": "주", "month": "개월"}
@@ -1073,7 +1074,7 @@ def _dates(got: dict[str, str], span: tuple[date | None, date | None], n: int, n
 
 def convert(table: Table, p: Plan) -> ImportedRows:
     """행 → 액티비티(파일 값 그대로, 값의 꼴은 table.layout). 못 읽는 칸은 그 칸만 비우고 notes 에 남긴다(기간 → 추정할
-    빈 칸, 선행 → 없음, 날짜 → 없음). 이름 열 없음·행 0·한도 초과·겹치는 ID·고리는 ImportProblem. 기간은 아직 파일의
+    빈 칸, 선행 → 없음, 날짜 → 없음). 작업 이름은 NAME_LIMIT 자, ID 는 ID_LIMIT 자에서 자르고 notes 에 남긴다. 이름 열 없음·행 0·한도 초과·겹치는 ID·고리는 ImportProblem. 기간은 아직 파일의
     단위(duration_unit)다 — 근무일로 바꾸기와 빈 칸 한도(check_blanks)는 settle 뒤."""
     if table.index(p.name_col) is None:
         raise ImportProblem("작업 이름 열을 찾지 못해 가져올 수 없습니다.")
@@ -1088,6 +1089,8 @@ def convert(table: Table, p: Plan) -> ImportedRows:
         raise ImportProblem(TOO_MANY_ROWS.format(len(rows)) if rows else "가져올 행이 없습니다.")
     has = {c: table.index(getattr(p, c)) is not None for c in COLUMNS}
     ids = [(got["id_col"] or f"R{n}") if has["id_col"] else str(k) for k, (n, got) in enumerate(rows, start=1)]
+    notes += [f"{n}행 ID 가 {ID_LIMIT}자를 넘어 줄였습니다" for (n, _), i in zip(rows, ids, strict=True) if len(i) > ID_LIMIT]
+    ids = [i[:ID_LIMIT] for i in ids]
     doubled: list[str] = []
     seen: set[str] = set()
     for (n, _), i in zip(rows, ids, strict=True):
@@ -1103,7 +1106,10 @@ def convert(table: Table, p: Plan) -> ImportedRows:
         preds = _parse(got["pred_col"], "선행", n, notes, lambda t: predecessors(t, seen, layout.pred_style))
         start, finish, from_span = _dates(got, spans.get(n, (None, None)), n, notes, layout.date_order)
         named = (resources(got["resource_col"]) or None) if has["resource_col"] else ()
-        out.append(ImportedRow(n, i, got["name_col"] or i, groups.get(n, got["wbs_col"] or ROOT), od,
+        if len(name := got["name_col"] or i) > NAME_LIMIT:
+            name = name[:NAME_LIMIT]
+            notes.append(f"{n}행 작업 이름이 {NAME_LIMIT}자를 넘어 줄였습니다")
+        out.append(ImportedRow(n, i, name, groups.get(n, got["wbs_col"] or ROOT), od,
                                tuple(preds or ()) if has["pred_col"] else None, start, finish, named,
                                "llm" if from_span and table.span_read_by == "llm" else "file"))
     if looped := _cycle(out):

@@ -317,6 +317,26 @@ async def test_stop_between_chunks_skips_the_rest(ctx, llm, liner, session):
     assert (out.failed, out.partial) == (False, True)  # 살펴보지 않은 구간이 있다
 
 
+async def test_the_whole_proposal_step_stays_within_its_total_time(ctx, llm, session, monkeypatch):
+    """묶음이 몇 개든 제안 단계 전체가 PROPOSE_TOTAL_S 를 넘지 않는다: 묶음마다 남은 시간까지만 기다리고, 남은 시간이
+    없으면 남은 묶음은 건너뛴다(partial)."""
+    assert (import_proposals.PROPOSE_TOTAL_S, import_proposals.PROPOSE_TIMEOUT_S) == (150, 90)
+    clock, waits = [1000.0], []
+
+    async def slow(ctx, llm, user, timeout_s):
+        waits.append(timeout_s)
+        clock[0] += 80  # 묶음마다 80초 걸렸다
+        return {"relations": [], "activities": []}
+
+    monkeypatch.setattr(import_proposals, "_clock", lambda: clock[0])
+    monkeypatch.setattr(import_proposals, "_asked", slow)
+    draft = draft_of(session, many(250, 250, 250), {"held": []})
+    assert len(chunks(many(250, 250, 250))) == 3
+    out = await propose(ctx, llm, draft)
+    assert waits == [90, 70]  # 셋째 묶음은 남은 시간이 없어 부르지 않았다
+    assert (out.failed, out.partial) == (False, True)
+
+
 async def test_some_failed_chunks_are_partial_and_all_failed_is_failed(ctx, llm, liner, session):
     draft = draft_of(session, many_held(200, 150), {"read_by": "llm", "held": HELD})
     liner.push(reply({"relations": [rel("1-0", "1-1", "SS")], "activities": []}), FAIL("timeout"))

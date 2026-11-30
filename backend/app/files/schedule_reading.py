@@ -21,7 +21,9 @@ from app.agent.generation_steps import HARD_TIMEOUT_S, PROMPTS, strict_object
 from app.files import extract
 from app.files.schedule_import import (
     GROUP_NAME,
+    ID_LIMIT,
     MAX_OD,
+    NAME_LIMIT,
     ROOT,
     UNREAD,
     ImportedRow,
@@ -48,6 +50,7 @@ PICTURE_METHOD, PDF_METHOD = "사진에서 판독", "PDF 글에서 판독"
 PICTURE_ASK = "붙인 그림의 공정표를 행 목록으로 옮겨 적는다."
 PDF_ASK = "PDF 에서 뽑은 글(쪽마다 [n쪽])의 공정표를 행 목록으로 옮겨 적는다."
 NOTES_KEPT, NOTE_CHARS = 10, 200  # LLM 의 notes 에서 잇는 수 · 한 줄 글자 수(reason 도)
+MEMO = "판독 메모: "  # LLM 의 notes 를 알림에 실을 때의 머리말(도구 결과에는 이 줄을 더 줄여 싣는다 — schedule.import)
 PAGES_NOTE = "PDF {}쪽 가운데 앞 {}쪽만 읽었습니다."  # 쪽 한도(extract.MAX_PAGES)를 넘는 PDF
 SHOWN = 30  # 알림에 적는 이름·값의 글자 수(넘으면 「…」)
 _ISO_DAY = re.compile(r"(\d{4})-(\d{2})-(\d{2})", re.ASCII)
@@ -127,11 +130,15 @@ def _preds(value: object, k: int, ids: set[str], notes: list[str]) -> tuple[dict
 
 
 def _ids(kept: list[tuple[int, dict]], notes: list[str]) -> list[str]:
-    """줄마다 id: 답의 id(앞뒤 빈칸 뺌), 없으면 R{k}, 앞 줄과 겹치면 뒤의 것을 R{k} 로 바꾸고 알린다."""
+    """줄마다 id: 답의 id(앞뒤 빈칸 뺌, ID_LIMIT 자까지 — 넘으면 자르고 알린다), 없으면 R{k}, 앞 줄과 겹치면 뒤의 것을
+    R{k} 로 바꾸고 알린다."""
     out: list[str] = []
     seen: set[str] = set()
     for k, item in kept:
         given = item.get("id").strip() if isinstance(item.get("id"), str) else ""
+        if len(given) > ID_LIMIT:
+            given = given[:ID_LIMIT]
+            notes.append(f"{k}번째 줄 ID 가 {ID_LIMIT}자를 넘어 줄였습니다")
         got = given if given and given not in seen else f"R{k}"
         n = 1
         while got in seen:  # 답이 「R{k}」를 앞 줄 id 로 썼다
@@ -171,6 +178,9 @@ def rows_from_reading(title: str, method: str, parsed: object) -> ImportedRows:
     known, groups, out = set(ids), {}, []
     for (k, item), i in zip(kept, ids, strict=True):
         name = _one_line(item["name"])
+        if len(name) > NAME_LIMIT:
+            name = name[:NAME_LIMIT]
+            notes.append(f"{k}번째 줄 작업 이름이 {NAME_LIMIT}자를 넘어 줄였습니다")
         start, finish = _day(item.get("start"), k, "시작일", notes), _day(item.get("finish"), k, "종료일", notes)
         if start and finish and finish < start:
             notes.append(f"{k}번째 줄 종료일이 시작일보다 앞서 종료일을 비웠습니다")
@@ -185,7 +195,7 @@ def rows_from_reading(title: str, method: str, parsed: object) -> ImportedRows:
         notes += [f"{r.line}번째 줄 선행이 고리를 이뤄 비웠습니다" for r in out if r.id in looped]
         out = [replace(r, preds=()) if r.id in looped else r for r in out]
     told = parsed.get("notes") if isinstance(parsed.get("notes"), list) else []
-    notes += [f"판독 메모: {_one_line(n)[:NOTE_CHARS]}" for n in [n for n in told if isinstance(n, str)][:NOTES_KEPT]]
+    notes += [f"{MEMO}{_one_line(n)[:NOTE_CHARS]}" for n in [n for n in told if isinstance(n, str)][:NOTES_KEPT]]
     skipped = ((NO_NAME, len(items) - len(kept)),) if len(kept) < len(items) else ()
     titles = {code: group for group, code in groups.items()}
     return ImportedRows(title, tuple(out), _wbs_nodes([r.wbs for r in out], title, titles), snet=False, fnlt=False,

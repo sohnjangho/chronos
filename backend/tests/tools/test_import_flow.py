@@ -261,14 +261,29 @@ async def test_reading_of_another_file_or_chat_is_rechecked(ctx, events, llm, se
     other = put_data(session, PRED_CSV.encode(), "기초_공정.csv")
     chat = dataclasses.replace(ctx, chat_session_id=chats.create_chat(session, user_id=ctx.user.id).id)
     cases = ((other, ctx, (detect(), mapped())), (fid, chat, (detect("titled"), mapped("titled"))),
-             (fid, dataclasses.replace(ctx, schedule_id=77), (detect("titled"), mapped("titled"))),
              (fid, ctx, (detect("titled"), mapped("titled"))))
     for n, (target, where, script) in enumerate(cases):
         llm.push(*script)
-        rid = out["reading_id"] + (100 if n == 3 else 0)  # 마지막은 없는 id — 같은 처리
+        rid = out["reading_id"] + (100 if n == 2 else 0)  # 마지막은 없는 id — 같은 처리
         rechecked(await call("schedule.import", importing(target, reading_id=rid), where), out["reading_id"])
-    assert len(cards(events, "schedule_file")) == 5 and cards(events, "schedule_file")[-1]["notes"][0] == RECHECKED
+    assert len(cards(events, "schedule_file")) == 4 and cards(events, "schedule_file")[-1]["notes"][0] == RECHECKED
     assert session.scalars(select(ScheduleDraft)).all() == [] and cards(events, "generation_result") == []
+
+
+@pytest.mark.parametrize("with_id", [True, False])
+async def test_reading_is_used_after_the_active_schedule_window_changed(ctx, events, llm, session, with_id):
+    """확인 뒤 다른 일정 창을 눌러 턴의 일정이 바뀌어도(schedule_id) 확인한 읽기로 가져온다 — 다시 읽지 않는다."""
+    from tests import schedules
+
+    fid, out = await checked(ctx, llm, session, "titled")
+    elsewhere = dataclasses.replace(ctx, schedule_id=schedules.store(session, schedules.sample()))
+    llm.push(no_proposals())
+    args = importing(fid, **({"reading_id": out["reading_id"]} if with_id else {}))
+    r = await call("schedule.import", args, elsewhere)
+    assert r.ok, r.error
+    assert (r.output["step"], r.output["reading_id"]) == ("drafted", out["reading_id"])
+    assert len(cards(events, "schedule_file")) == 1 and RECHECKED not in r.output["notes"]
+    assert len(llm.bodies) == 3  # 확인 2 + 제안 1 — 다시 판단하지 않았다
 
 
 async def test_reading_of_another_user_is_rechecked(ctx, llm, session):
@@ -516,6 +531,55 @@ async def test_long_cell_text_in_a_note_is_cut_and_the_draft_survives_the_output
     assert keys.index("draft") < keys.index("notes") and keys.index("dates") < keys.index("notes") == len(keys) - 1
     sent = result_text(r, limit=4000)
     assert f'"draft_id": {r.output["draft"]["draft_id"]}' in sent or f'"draft_id":{r.output["draft"]["draft_id"]}' in sent
+
+
+async def test_very_long_names_and_ids_are_cut_with_one_grouped_note(ctx, events, llm, session):
+    """작업 이름은 120자, ID 는 64자까지 — 넘으면 자르고 알린다(같은 꼴 알림은 한 줄로 묶인다). 긴 글이 그대로 추정 요청·
+    제안 요청·검토 칸으로 가지 않는다."""
+    long_name, long_id = "가" * 300, "A" * 100
+    text = f"ID,작업,기간\n{long_id},{long_name} 하나,5\nB,{long_name} 둘,3\nC,울타리,2\n"
+    fid = put_data(session, text.encode(), "긴_이름.csv")
+    llm.push(detect(), mapped(pred_col=None, start_col=None, finish_col=None))
+    out = (await call("schedule.import", {"file_id": fid}, ctx)).output
+    card = cards(events, "schedule_file")[-1]
+    assert "작업 이름이 120자를 넘어 줄였습니다 — 2개 행: 2, 3" in card["notes"]
+    assert "2행 ID 가 64자를 넘어 줄였습니다" in card["notes"]
+    llm.push(estimate(est("A" * 64, 5, predecessors=[]), est("B", 3), est("C", 2)), no_proposals())
+    r = await call("schedule.import", importing(fid, reading_id=out["reading_id"]), ctx)
+    assert r.ok, r.error
+    acts = get_draft(session, r.output["draft"]["draft_id"]).schedule_json["activities"]
+    assert [(a["id"], len(a["name"])) for a in acts] == [("A" * 64, 120), ("B", 120), ("C", 3)]
+    assert all("가" * 121 not in body["messages"][-1]["content"] for body in llm.bodies[2:])  # 추정·제안 요청
+
+
+async def test_read_names_and_ids_are_cut_too(ctx, events, llm, session):
+    rows = [_photo_row("K" * 100, "나" * 300, 5, "2027-03-02", "2027-03-08", None)]
+    _, out = await photo_checked(ctx, llm, session, rows=rows)
+    card = cards(events, "schedule_file")[-1]
+    assert card["preview"][0]["name"] == "나" * 120
+    assert "1번째 줄 작업 이름이 120자를 넘어 줄였습니다" in card["notes"] and "1번째 줄 ID 가 64자를 넘어 줄였습니다" in card["notes"]
+    stored = session.get(ImportReading, out["reading_id"]).payload_json["rows"]["rows"][0]
+    assert (stored["id"], len(stored["name"])) == ("K" * 64, 120)
+
+
+async def test_reading_memos_go_to_the_model_as_one_short_line_each(ctx, events, llm, session):
+    """「판독 메모」(그림 속 글 → 판독 LLM 이 쓴 글)는 도구 결과(대화 모델이 읽는다)에는 줄마다 한 줄·60자까지만 싣고,
+    전체는 확인 카드와 저장한 읽기에 둔다."""
+    memo = "오른쪽 아래 범례가 흐려 색 구분이 분명하지 않습니다. " * 6  # 한 줄 200자까지 남는다
+    fid, out = await photo_checked(ctx, llm, session, notes=[memo, "둘째 메모"])
+    full = "판독 메모: " + " ".join(memo.split())[:200]
+    stored = session.get(ImportReading, out["reading_id"]).payload_json["notes"]
+    assert full in stored and "판독 메모: 둘째 메모" in stored and len(full) > 150
+    assert full in cards(events, "schedule_file")[-1]["notes"]
+    memos = [n for n in out["notes"] if n.startswith("판독 메모: ")]
+    assert memos == [full[:59] + "…", "판독 메모: 둘째 메모"] and all(len(n) <= 60 for n in memos)
+    llm.push(no_proposals())
+    r = await call("schedule.import", importing(fid, reading_id=out["reading_id"]), ctx)
+    assert r.ok, r.error
+    assert [n for n in r.output["notes"] if n.startswith("판독 메모: ")] == memos
+    assert full in cards(events, "generation_result")[-1]["notes"]  # 카드에는 전체
+    session.expire_all()
+    assert full in session.get(ImportReading, out["reading_id"]).payload_json["notes"]  # 읽기에도 전체
 
 
 # ---- 사진·PDF(판독) ----
