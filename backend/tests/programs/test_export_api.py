@@ -61,31 +61,45 @@ def big_schedule(session, n: int) -> int:
     return schedules.store(session, make([task(i, 1) for i in ids], [Relation(a, b) for a, b in pairwise(ids)]))
 
 
-def test_file_cells_equal_the_preview(client, session, admin, sid):  # spec 10절 첫 줄
-    p = client.post(url(sid, "preview"), json={"target": "gantt"}, headers=admin).json()
-    wb = _workbook(client.post(url(sid, "file"), json={"target": "gantt", "token": p["token"]}, headers=admin))
-    assert [s["name"] for s in p["sheets"]] == wb.sheetnames == ["일정", "선후 관계", "요약"]
+def _same_cells(p: dict, wb) -> int:
+    """미리보기 JSON 의 칸마다 파일 칸과 같은지 본다(미리보기가 책 전체일 때). 파일에 더 있는 줄·칸도 없어야 한다."""
+    assert [s["name"] for s in p["sheets"]] == wb.sheetnames
     seen = 0
     for s in p["sheets"]:
         ws = wb[s["name"]]
+        assert s["total_rows"] == len(s["rows"])
+        assert (ws.max_row, ws.max_column) == (s["total_rows"], max(len(r) for r in s["rows"]))
         assert ws.freeze_panes == f"A{s['head_rows'] + 1}"
         for r, row in enumerate(s["rows"], start=1):
             for c, cell in enumerate(row, start=1):
                 got = ws.cell(r, c)
                 assert (shown(got), kind(got), fill(got), bool(got.font.b)) == (cell["v"], cell["k"], cell["fill"], cell["bold"]), (s["name"], r, c)
                 seen += 1
-    assert seen > 50
+    return seen
+
+
+def test_file_cells_equal_the_preview(client, session, admin, sid):  # spec 10절 첫 줄
+    p = client.post(url(sid, "preview"), json={"target": "gantt"}, headers=admin).json()
+    wb = _workbook(client.post(url(sid, "file"), json={"target": "gantt", "token": p["token"]}, headers=admin))
+    assert wb.sheetnames == ["일정", "선후 관계", "요약"]
+    assert _same_cells(p, wb) > 50
 
 
 def test_table_file_cells_equal_the_preview(client, admin, sid):
     body = {"target": "table", "options": {"columns": ["id", "name", "od", "es", "status"]}}
     p = client.post(url(sid, "preview"), json=body, headers=admin).json()
-    wb = _workbook(client.post(url(sid, "file"), json=body, headers=admin))
-    s = p["sheets"][0]
-    for r, row in enumerate(s["rows"], start=1):
-        for c, cell in enumerate(row, start=1):
-            got = wb["일정"].cell(r, c)
-            assert (shown(got), kind(got)) == (cell["v"], cell["k"])
+    wb = _workbook(client.post(url(sid, "file"), json={**body, "token": p["token"]}, headers=admin))
+    assert _same_cells(p, wb) > 20
+
+
+def test_control_characters_are_dropped_in_both(client, session, admin):  # xlsx 에 쓸 수 없는 글자
+    sid = schedules.store(session, make([task("A", 1, name="작업\x0b이름\x01")]))
+    p = client.post(url(sid, "preview"), json={"target": "gantt"}, headers=admin)
+    assert p.status_code == 200
+    f = client.post(url(sid, "file"), json={"target": "gantt", "token": p.json()["token"]}, headers=admin)
+    wb = _workbook(f)
+    _same_cells(p.json(), wb)
+    assert next(r for r in wb["일정"].iter_rows(min_row=2) if r[1].value == "A")[2].value == "작업이름"
 
 
 @pytest.mark.parametrize("name", ["=1+1", "+82 담당", "-3일 당김", "@현장"])
@@ -106,14 +120,45 @@ def test_dates_are_date_cells_and_numbers_are_numbers(client, admin, sid):
     assert wb["일정"].column_dimensions["C"].width == 30
 
 
+def _stale(r) -> bool:
+    return r.status_code == 409 and r.json()["code"] == "export_stale" and r.json()["message"] == service.STALE
+
+
+# token 은 v{버전} 이 아니라 책 전체의 해시다(검토 고침 1회차) — 버전 밖 바뀜·옵션 차이도 409
 def test_stale_token_is_refused(client, session, admin, sid):  # Review Focus 1
     p = client.post(url(sid, "preview"), json={"target": "gantt"}, headers=admin).json()
-    assert p["token"] == "v1"
     assert client.patch(f"/api/schedules/{sid}/activities/A", json={"progress": 0.5, "base_version": 1}, headers=admin).status_code == 200
-    r = client.post(url(sid, "file"), json={"target": "gantt", "token": p["token"]}, headers=admin)
-    assert r.status_code == 409 and r.json()["code"] == "export_stale" and r.json()["message"] == service.STALE
+    assert _stale(client.post(url(sid, "file"), json={"target": "gantt", "token": p["token"]}, headers=admin))
     assert client.post(url(sid, "file"), json={"target": "gantt"}, headers=admin).status_code == 200
-    assert client.post(url(sid, "file"), json={"target": "gantt", "token": "v2"}, headers=admin).status_code == 200
+    again = client.post(url(sid, "preview"), json={"target": "gantt"}, headers=admin).json()["token"]
+    assert again != p["token"]
+    assert client.post(url(sid, "file"), json={"target": "gantt", "token": again}, headers=admin).status_code == 200
+
+
+def test_unchanged_schedule_keeps_its_token(client, admin, sid):
+    body = {"target": "table", "options": {"bar_unit": "day"}}
+    p = client.post(url(sid, "preview"), json=body, headers=admin).json()
+    assert client.post(url(sid, "preview"), json=body, headers=admin).json()["token"] == p["token"]
+    assert client.post(url(sid, "file"), json={**body, "token": p["token"]}, headers=admin).status_code == 200
+
+
+def test_weight_mode_change_without_a_new_version_is_stale(client, admin, sid):
+    p = client.post(url(sid, "preview"), json={"target": "table"}, headers=admin).json()
+    assert client.put(f"/api/schedules/{sid}/weight-mode", json={"mode": "manual"}, headers=admin).status_code == 200
+    assert client.get(f"/api/schedules/{sid}", headers=admin).json()["version"] == 1  # 버전은 그대로
+    assert _stale(client.post(url(sid, "file"), json={"target": "table", "token": p["token"]}, headers=admin))
+
+
+def test_schedule_rename_is_stale(client, admin, sid):
+    p = client.post(url(sid, "preview"), json={"target": "gantt"}, headers=admin).json()
+    assert client.patch(f"/api/projects/{sid}", json={"name": "새 이름 일정"}, headers=admin).status_code == 200
+    assert _stale(client.post(url(sid, "file"), json={"target": "gantt", "token": p["token"]}, headers=admin))
+
+
+def test_options_unlike_the_preview_are_stale(client, admin, sid):
+    p = client.post(url(sid, "preview"), json={"target": "gantt"}, headers=admin).json()
+    for options in ({"sheets": ["일정"]}, {"bar_unit": "day"}):
+        assert _stale(client.post(url(sid, "file"), json={"target": "gantt", "options": options, "token": p["token"]}, headers=admin))
 
 
 def test_download_is_logged_once_and_previews_are_not(client, session, admin, sid):
@@ -125,6 +170,9 @@ def test_download_is_logged_once_and_previews_are_not(client, session, admin, si
     assert [r.feature for r in rows] == ["내보내기 · 간트 · 엑셀"]
     assert (rows[0].schedule_id, rows[0].method, rows[0].status) == (sid, "POST", 200)
     assert rows[0].route == "/api/schedules/{schedule_id}/export/book/file"
+    client.get(f"/api/schedules/{sid}", headers=admin)  # 미들웨어가 적는 줄과 같은 기기
+    rows = _features(session)
+    assert rows[1].feature == "일정 보기" and rows[0].device_id is not None and rows[0].device_id == rows[1].device_id
 
 
 def test_printed_is_logged(client, session, admin, sid):
@@ -143,6 +191,19 @@ def test_file_name_header(client, admin, sid, monkeypatch):
     assert unquote(head.split("''", 1)[1]) == "시험 일정_v1_간트_2027-07-16.xlsx"
     p = client.post(url(sid, "preview"), json={"target": "gantt"}, headers=admin).json()
     assert p["file_name"] == "시험 일정_v1_간트_2027-07-16.xlsx"
+
+
+def test_dangerous_file_name_header_is_one_ascii_line(client, admin, sid):
+    r = client.post(url(sid, "file"), json={"target": "gantt", "options": {"file_name": "a/b\"c\r\nd;e'f%한글"}}, headers=admin)
+    head = r.headers["content-disposition"]
+    assert head.isascii() and "\r" not in head and "\n" not in head and head.count(";") == 1
+    assert unquote(head.split("''", 1)[1]) == "abcd;e'f%한글.xlsx"
+
+
+def test_any_signed_in_user_can_export(client, session, user, sid):
+    assert client.post(url(sid, "preview"), json={"target": "gantt"}, headers=user).status_code == 200
+    assert client.post(url(sid, "file"), json={"target": "table"}, headers=user).status_code == 200
+    assert client.post(url(sid, "printed"), json={"target": "gantt"}, headers=user).status_code == 204
 
 
 def test_login_and_missing_schedule(client, admin):

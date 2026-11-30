@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.orm import Session
 
 from app.db import get_session
@@ -27,18 +27,18 @@ def book_preview(schedule_id: int, body: BookIn, session: SessionDep) -> BookPre
 
 
 @router.post("/book/file")
-def book_file(schedule_id: int, body: BookIn, session: SessionDep, user: UserDep) -> Response:
+def book_file(schedule_id: int, body: BookIn, request: Request, session: SessionDep, user: UserDep) -> Response:
     book, token = service.book_of(session, schedule_id, body)
     if body.token is not None and body.token != token:
         raise ApiError(409, "export_stale", service.STALE)
     data = write_xlsx(book)
-    service.log_export(user, schedule_id, body.target, "xlsx", f"{PREFIX}/book/file")
+    service.log_export(user, schedule_id, body.target, "xlsx", f"{PREFIX}/book/file", request.state.device_id)
     return service.xlsx_response(data, book.file_name)
 
 
 @router.post("/printed", status_code=204)
-def printed(schedule_id: int, body: PrintedIn, session: SessionDep, user: UserDep) -> Response:
+def printed(schedule_id: int, body: PrintedIn, request: Request, session: SessionDep, user: UserDep) -> Response:
     """화면이 [인쇄]를 누를 때 부른다 — 기록만 남긴다."""
     service.check_schedule(session, schedule_id)
-    service.log_export(user, schedule_id, body.target, body.format, f"{PREFIX}/printed")
+    service.log_export(user, schedule_id, body.target, body.format, f"{PREFIX}/printed", request.state.device_id)
     return Response(status_code=204)

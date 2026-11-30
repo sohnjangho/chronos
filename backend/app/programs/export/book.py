@@ -3,11 +3,14 @@
 미리보기와 파일이 같은 책을 쓴다 — 미리보기는 preview(), 파일은 같은 책을 그대로 적는다(설계 4절).
 """
 
+import hashlib
+import json
 import re
 from dataclasses import dataclass
 from datetime import date
 from typing import Literal
 
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from pydantic import BaseModel, ConfigDict
 
 Target = Literal["gantt", "table", "cpm", "progress", "report", "compare", "draft"]
@@ -47,8 +50,9 @@ class Book:
 
 
 def text(v: object, **style) -> Cell:
-    """글 칸. 수·날짜처럼 보이거나 = + - @ 로 시작해도 글이다(수식으로 쓰지 않는다)."""
-    return Cell("" if v is None else str(v), "text", **style)
+    """글 칸. 수·날짜처럼 보이거나 = + - @ 로 시작해도 글이다(수식으로 쓰지 않는다).
+    xlsx 에 쓸 수 없는 제어 글자는 여기서 뺀다 — 미리보기와 파일이 같은 값을 갖는다."""
+    return Cell("" if v is None else ILLEGAL_CHARACTERS_RE.sub("", str(v)), "text", **style)
 
 
 def number(v: float | None, **style) -> Cell:  # int 도 받는다(PYI041)
@@ -80,6 +84,18 @@ def preview(book: Book) -> dict:
             for s in book.sheets
         ],
     }
+
+
+def book_token(book: Book) -> str:
+    """책 전체(파일 이름·알림·시트마다 이름·열 너비·머리줄 수·모든 칸)의 sha256 앞 24자.
+    미리보기가 준 것과 파일 요청 때 다시 만든 것이 다르면 본 것과 다른 파일이다(409)."""
+    whole = {
+        "file_name": book.file_name,
+        "notes": list(book.notes),
+        "sheets": [[s.name, list(s.widths), s.head_rows, [[_cell_json(c) for c in r] for r in s.rows]] for s in book.sheets],
+    }
+    raw = json.dumps(whole, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+    return hashlib.sha256(raw.encode()).hexdigest()[:24]
 
 
 def safe_file_name(name: str) -> str:

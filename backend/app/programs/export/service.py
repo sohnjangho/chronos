@@ -9,10 +9,16 @@ from sqlalchemy.orm import Session
 
 from app import db
 from app.errors import ApiError
-from app.programs.export.book import FORMAT_LABEL, TARGET_LABEL, Book, Format, Target
+from app.programs.export.book import (
+    FORMAT_LABEL,
+    TARGET_LABEL,
+    Book,
+    Format,
+    Target,
+    book_token,
+)
 from app.programs.export.book_gantt import gantt_book, table_book
 from app.programs.export.schemas import BookIn
-from app.programs.schedule.schemas import ScheduleView
 from app.programs.schedule.service import get_view
 from app.store import activity
 from app.store.schedules import NotFound, get_record
@@ -28,10 +34,6 @@ SEOUL = ZoneInfo("Asia/Seoul")
 def today() -> date:
     """오늘(서울). 시험은 이 함수를 바꿔 끼운다."""
     return datetime.now(SEOUL).date()
-
-
-def schedule_token(view: ScheduleView) -> str:
-    return f"v{view.version}"
 
 
 def check_schedule(session: Session, schedule_id: int) -> None:
@@ -54,7 +56,8 @@ def _check_sheets(book: Book, asked: list[str] | None) -> None:
 
 
 def book_of(session: Session, schedule_id: int, body: BookIn) -> tuple[Book, str]:
-    """(책, token). 미리보기와 파일이 함께 쓴다. progress·compare 는 Task 4."""
+    """(책, token). 미리보기와 파일이 함께 쓴다. token 은 책 전체의 해시(book_token) — 버전·이름·가중치 방식·옵션·날짜
+    무엇이 달라져도 책이 달라지면 token 도 달라진다. progress·compare 는 Task 4."""
     view = get_view(session, schedule_id)
     if body.target == "gantt":
         book = gantt_book(view, body.options, today=today())
@@ -63,13 +66,15 @@ def book_of(session: Session, schedule_id: int, body: BookIn) -> tuple[Book, str
     else:
         raise ApiError(422, "export_target", f"{TARGET_LABEL[body.target]} 엑셀은 아직 만들 수 없습니다.")
     _check_sheets(book, body.options.sheets)
-    return book, schedule_token(view)
+    return book, book_token(book)
 
 
-def log_export(user: User, schedule_id: int | None, target: Target, fmt: Format, route: str) -> None:
-    """내려받기·인쇄 한 번 = 접속 기록 한 줄(파일 내용은 남기지 않는다)."""
+def log_export(user: User, schedule_id: int | None, target: Target, fmt: Format, route: str,
+               device_id: int | None = None) -> None:
+    """내려받기·인쇄 한 번 = 접속 기록 한 줄(파일 내용은 남기지 않는다). device_id 는 미들웨어와 같은 토큰의 기기."""
     activity.record_safely(db.current_engine(), user_id=user.id, method="POST", route=route, status=200,
-                           schedule_id=schedule_id, feature=f"내보내기 · {TARGET_LABEL[target]} · {FORMAT_LABEL[fmt]}")
+                           schedule_id=schedule_id, device_id=device_id,
+                           feature=f"내보내기 · {TARGET_LABEL[target]} · {FORMAT_LABEL[fmt]}")
 
 
 def xlsx_response(data: bytes, name: str) -> Response:
