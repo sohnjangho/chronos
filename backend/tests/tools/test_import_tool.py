@@ -157,6 +157,7 @@ async def test_detect_card_counts_rows_by_code(ctx, events, llm, session):
         "kind": "schedule_file", "file_id": fid, "sheet": "공정표", "rows": 120,
         "columns_found": ["작업 ID", "작업명", "WBS", "선행 작업", "시작일", "종료일"], "missing": ["기간"],
         "columns": BIG_COLUMNS, "over_limit": False, "blank_rows": 120, "blank_limit": 150,
+        "read_by": "file", "method": "표에서 읽음 · 머리줄 1행", "skipped": [], "notes": [],  # 양식 답 없음 → 첫 줄 머리
         "domain": "general", "level": "L4",  # I1: 가져오기 기본값(일정 없는 대화 · 120행)
     }]
     out = r.output
@@ -511,13 +512,13 @@ def test_guide_says_to_call_import_again_after_the_questionnaire():
 async def test_table_is_read_off_the_event_loop(ctx, llm, session, monkeypatch):
     """M10: 표 읽기(원본 전체)는 asyncio.to_thread 로 — 이벤트 루프를 막지 않는다."""
     seen = []
-    real = schedule_import.read_table
+    real = schedule_import.read_grid
 
     def spy(*args):
         seen.append(threading.current_thread() is threading.main_thread())
         return real(*args)
 
-    monkeypatch.setattr(schedule_import, "read_table", spy)
+    monkeypatch.setattr(schedule_import, "read_grid", spy)
     fid = put(session, MATERIALS_CSV.encode(), "자재_목록.csv", "table")
     llm.push(reply({"is_schedule": False, "reason": "자재 표"}))
     r = await call("schedule.import", {"file_id": fid}, ctx)
