@@ -542,10 +542,11 @@ def _table_card(ctx: ToolContext, row: FileRow, table: Table, plan: Plan, rows: 
     rid = _kept(ctx, row, table.sheet, payload | {"notes": notes, "domain": card["domain"], "shown": True}, stored)
     card |= {"blank_rows": settled.blanks, "read_by": settled.meta()["read_by"], "method": rows.method,
              "notes": _shown(notes), "skipped": _skipped(rows), "reading_id": rid}
-    if rows.solved:  # 해석한 칸(settle 전 — 가져올 때 기간과 맞지 않는 칸은 버려질 수 있다)
-        card["interpreted"] = _interpreted(rows)
+    used = replace(rows, solved=settled.solved)  # settle 뒤 실제로 쓴 해석(기간과 맞지 않아 버린 칸 빼고) · 단위 낱말은 표의 것
+    if used.solved:
+        card["interpreted"] = _interpreted(used)
     ctx.emit(AgentEvent("card", {"kind": "schedule_file", **card}))
-    return _out("checked", table, True, reason, card, notes=[*first, *_solved_note(rows), *told], next=NEXT_AFTER_CHECK,
+    return _out("checked", table, True, reason, card, notes=[*first, *_solved_note(used), *told], next=NEXT_AFTER_CHECK,
                 reading_id=rid)
 
 

@@ -214,16 +214,33 @@ async def test_stored_cells_are_revalidated_at_import(ctx, llm, session):
     assert notes[notes.index(import_tool.NONE_PROPOSED) + 1].startswith("LLM 이 해석한 칸 24개")
 
 
+MISFIT_CSV = "ID,작업,기간,선행,시작,종료\nA,울타리,5,,2027-03-02,3/6\nB,터파기,3,,2027-03-08,3/20\n"
+MISFIT_CELLS = [{"line": 2, "field": "finish", "value": "2027-03-06"}, {"line": 3, "field": "finish", "value": "2027-03-20"}]
+MISFIT_PLAN = Plan(id_col="ID", name_col="작업", duration_col="기간", pred_col="선행", start_col="시작", finish_col="종료")
+
+
+async def test_check_card_lists_only_the_interpretations_it_uses(ctx, events, llm, session):
+    """최종 검토 M1: 확인 카드의 해석 묶음·도구 결과의 해석 줄은 settle 뒤(기본 분야 달력) 값 — 기간과 맞지 않아 쓰지 않은 B 의
+    「3/20」은 「해석한 칸」에 없고 「쓰지 않았습니다」로만 보인다. 읽기에 두는 cells 는 settle 전 그대로(가져올 때 다시 거른다)."""
+    fid = put_data(session, MISFIT_CSV.encode(), "해석_공정.csv")
+    llm.push(detect(FIRST_ROW.model_dump(mode="json")), mapped(MISFIT_PLAN), cells_reply(MISFIT_CELLS))
+    r = await call("schedule.import", {"file_id": fid}, ctx)
+    assert r.ok, r.error
+    card = cards(events, "schedule_file")[-1]
+    assert card["interpreted"] == {"count": 1, "lines": ["2행 종료일 '3/6' → 2027-03-06"]}
+    assert "3행 종료일 해석 '3/20' — 기간 칸과 맞지 않아 쓰지 않았습니다" in card["notes"]
+    assert r.output["notes"][0] == "LLM 이 해석한 칸 1개(예: 2행 종료일 '3/6' → 2027-03-06) — 확인 카드의 값을 확인하세요"
+    assert session.get(ImportReading, r.output["reading_id"]).payload_json["cells"] == MISFIT_CELLS
+
+
 async def test_interpreted_date_dropped_at_import_shows_the_real_count_and_why(ctx, events, llm, session):
-    """확인 카드의 해석 수는 settle 전의 것 — 가져올 때 기간과 맞지 않아 버린 칸만큼 결과의 수가 줄고, 결과 카드에 그 까닭
-    (기간 칸과 맞지 않아 쓰지 않았습니다)이 보인다. B 의 「3/20」은 칸 글·범위로는 맞지만 기간 3일과 맞지 않는다."""
-    text = "ID,작업,기간,선행,시작,종료\nA,울타리,5,,2027-03-02,3/6\nB,터파기,3,,2027-03-08,3/20\n"
-    fid = put_data(session, text.encode(), "해석_공정.csv")
-    plan = Plan(id_col="ID", name_col="작업", duration_col="기간", pred_col="선행", start_col="시작", finish_col="종료")
-    llm.push(detect(FIRST_ROW.model_dump(mode="json")), mapped(plan), cells_reply([{"line": 2, "field": "finish", "value": "2027-03-06"},
-                                             {"line": 3, "field": "finish", "value": "2027-03-20"}]))
+    """가져올 때 기간과 맞지 않아 버린 칸만큼 결과의 수가 줄고, 결과 카드에 그 까닭(기간 칸과 맞지 않아 쓰지 않았습니다)이
+    보인다. B 의 「3/20」은 칸 글·범위로는 맞지만 기간 3일과 맞지 않는다."""
+    fid = put_data(session, MISFIT_CSV.encode(), "해석_공정.csv")
+    llm.push(detect(FIRST_ROW.model_dump(mode="json")), mapped(MISFIT_PLAN), cells_reply(MISFIT_CELLS))
     out = (await call("schedule.import", {"file_id": fid}, ctx)).output
-    assert cards(events, "schedule_file")[-1]["interpreted"]["count"] == 2
+    # 까닭: 최종 검토 M1 — 확인 카드의 해석 수도 settle 뒤 값(기본 분야 달력에서도 B 는 맞지 않는다)
+    assert cards(events, "schedule_file")[-1]["interpreted"]["count"] == 1
     llm.push(no_proposals())
     r = await call("schedule.import", importing(fid, reading_id=out["reading_id"]), ctx)
     assert r.ok, r.error
