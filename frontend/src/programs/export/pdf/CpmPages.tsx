@@ -1,6 +1,6 @@
 // 인쇄용 PDF 의 CPM 네트워크 쪽(설계 5절): 「한 장에 맞춤」(그림 전체를 쪽 안쪽에 줄여 넣음 — 0.6배 아래면 미리보기 위와 쪽 머리에 알림, 막지는 않는다)
 // 또는 「여러 장으로 이어 붙이기」(원래 크기 그림을 tiles 로 깔고 이웃 쪽과 OVERLAP px 겹침 — 겹치는 띠를 옅게 칠하고, 이어지는 쪽 번호는 쪽 머리에).
-// 이어 붙이기는 쪽마다 그 범위(겹치는 띠 포함)에 걸치는 카드·관계선만 그리고, 카드가 하나도 걸치지 않는 쪽은 뺀다.
+// 이어 붙이기는 쪽마다 그 범위(겹치는 띠 포함)에 걸치는 카드·관계선만 그리고, 카드도 관계선도 걸치지 않는 쪽은 뺀다.
 // 그림은 CPM 창과 같은 shared/cpm 의 NetworkSvg · layoutNetwork(모든 작업)를 쓴다.
 import { NetworkSvg, nodesIn } from '../../../shared/cpm/NetworkSvg';
 import { layoutNetwork, type Network } from '../../../shared/cpm/layout';
@@ -69,6 +69,16 @@ function fitSet(view: ScheduleView, graph: Network, s: State, meta: Meta, boxOf:
   };
 }
 
+/** 관계선(꺾은선의 토막 하나하나)이 타일을 지나는가. 토막은 가로·세로뿐이라 토막의 테두리 상자로 본다. */
+function crosses(graph: Network, t: Tile): boolean {
+  return graph.edges.some((e) =>
+    e.points.slice(1).some(([x1, y1], i) => {
+      const [x0, y0] = e.points[i];
+      return Math.min(x0, x1) <= t.x + t.w && Math.max(x0, x1) >= t.x && Math.min(y0, y1) <= t.y + t.h && Math.max(y0, y1) >= t.y;
+    }),
+  );
+}
+
 /** 이어지는 쪽 글: 남은 쪽 가운데 왼쪽·오른쪽·위·아래 이웃의 새 쪽 번호(뺀 쪽은 가리키지 않는다). */
 function neighbors(t: Tile, nOf: Map<string, number>): string | undefined {
   const at = (r: number, c: number) => nOf.get(`${r}:${c}`);
@@ -81,7 +91,8 @@ function tileSet(view: ScheduleView, graph: Network, s: State, meta: Meta, box: 
   const o = s.options;
   if (box.innerW <= OVERLAP || box.innerH <= OVERLAP) return { total: 0, box, render: () => null, cannot: 'narrow', why: STOP_OTHER.narrow };
   const all = tiles(graph.width, graph.height, { w: box.innerW, h: box.innerH }, OVERLAP);
-  const ts = graph.nodes.length ? all.filter((t) => nodesIn(graph, t).length > 0) : all.slice(0, 1); // 카드가 하나도 걸치지 않는 쪽은 뺀다
+  // 카드도 관계선도 걸치지 않는 쪽만 뺀다 — 선만 지나는 쪽을 빼면 이웃 쪽에서 선이 까닭 없이 끊긴다
+  const ts = graph.nodes.length ? all.filter((t) => nodesIn(graph, t).length > 0 || crosses(graph, t)) : all.slice(0, 1);
   if (ts.length > MAX_PAGES) return { total: 0, box, render: () => null, tooMany: ts.length, why: CPM_TOO_MANY };
   const nOf = new Map(ts.map((t, i) => [`${t.row}:${t.col}`, i + 1]));
   const dropped = all.length - ts.length;

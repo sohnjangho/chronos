@@ -132,7 +132,7 @@ describe('CPM', () => {
     expect(small.notice).toBeUndefined();
   });
 
-  it('CPM 이어 붙이기는 카드가 하나도 걸치지 않는 쪽을 빼고 쪽 번호·이어지는 쪽을 남은 쪽에 맞춘다', () => {
+  it('CPM 이어 붙이기는 카드도 관계선도 걸치지 않는 쪽을 빼고 쪽 번호·이어지는 쪽을 남은 쪽에 맞춘다', () => {
     // S → 갈래 1(여섯 작업 → E) · 갈래 2~8(한 작업씩): 오른쪽 아래 타일에는 카드가 없다
     const v = wideNet();
     const keep = new Set(['S', 'E', 'L11', 'L12', 'L13', 'L14', 'L15', 'L16', ...[2, 3, 4, 5, 6, 7, 8].map((b) => `L${b}1`)]);
@@ -146,6 +146,30 @@ describe('CPM', () => {
     expect(all.map((p) => p.querySelector('.xp-page-sub')!.textContent!.split(' · ').slice(0, 2).join(' · '))).toEqual(['세로 1 · 가로 1', '세로 1 · 가로 2', '세로 2 · 가로 1']);
     expect(all.map((p) => p.querySelector('.xp-page-foot')!.textContent!.split(' · ')[1])).toEqual(['쪽 1 / 3', '쪽 2 / 3', '쪽 3 / 3']);
     expect(all.map((p) => p.querySelector('.xp-page-cont')?.textContent)).toEqual(['이어지는 쪽: → 2쪽 · ↓ 3쪽', '이어지는 쪽: ← 1쪽', '이어지는 쪽: ↑ 1쪽']);
+  });
+
+  it('CPM 이어 붙이기는 카드 없이 관계선만 지나는 쪽을 남기고 이웃 쪽이 그 쪽을 가리킨다', () => {
+    // 사슬 S → L11…L18 → Z1~Z7(열 9) · S → L21~L81(열 1 아래로) · L81 → Z7: 세로 2 · 가로 2 타일에는 카드 없이 L81 → Z7 선만 지난다
+    const base = wideNet().activities[0];
+    const chain = ['S', ...Array.from({ length: 8 }, (_, i) => `L1${i + 1}`)];
+    const side = [2, 3, 4, 5, 6, 7, 8].map((b) => `L${b}1`);
+    const zs = Array.from({ length: 7 }, (_, i) => `Z${i + 1}`);
+    const pairs = [...chain.slice(1).map((id, i) => [chain[i], id]), ...side.map((id) => ['S', id]), ...zs.map((z) => ['L18', z]), ['L81', 'Z7']];
+    const view = makeView({
+      activities: [...chain, ...side, ...zs].map((id) => ({ ...base, id, name: id })),
+      relations: pairs.map(([pred, succ]) => ({ pred, succ, type: 'FS' as const, lag: 0 })),
+    });
+    const set = cpmPages(view, stateOf('cpm', { cpmMode: 'tile' }));
+    expect(set.total).toBe(6);
+    expect(set.notice).toBeUndefined();
+    const all = pagesIn(render(<All set={set} />).container);
+    const lineOnly = all[4];
+    expect(lineOnly.querySelector('.xp-page-sub')).toHaveTextContent('세로 2 · 가로 2');
+    expect(lineOnly.querySelectorAll('[data-node]')).toHaveLength(0);
+    expect(lineOnly.querySelectorAll('[data-edge]').length).toBeGreaterThan(0);
+    expect([all[3], all[4], all[5]].map((p) => p.querySelector('.xp-page-cont')?.textContent)).toEqual([
+      '이어지는 쪽: → 5쪽 · ↑ 1쪽', '이어지는 쪽: ← 4쪽 · → 6쪽 · ↑ 2쪽', '이어지는 쪽: ← 5쪽 · ↑ 3쪽',
+    ]);
   });
 
   it('CPM 이어 붙이기가 200쪽을 넘으면 그 대상의 옵션으로 안내한다', () => {
