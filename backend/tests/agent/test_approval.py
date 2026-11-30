@@ -239,6 +239,8 @@ def test_a_rejected_first_save_is_remade_and_left_for_the_user_to_save():
         "승인 요청이 거부됨 (승인 5: 사무동 신축).",
         "거부 이유: 준공을 당겨서",
         "새 일정 저장이 거부됐다. 이 이유를 반영해 generate__run 으로 일정을 다시 만들고 결과를 짧게 알린 뒤 턴을 끝낸다.",
+        ("다만 파일에서 가져온 초안(schedule__import 로 만든 것)이면 generate__run 을 부르지 않는다 — 거부 이유를 알리고, "
+         "「초안 검토」에서 직접 고치거나 고친 파일을 다시 가져오자고 한 뒤 턴을 끝낸다."),
         "저장은 사용자가 결과 카드의 [이대로 저장 요청]으로 요청한다 — 이 턴에 out__submit_change 를 부르지 않는다.",
     ]
     assert "다시 낸다" not in first and "다시 내" not in first
