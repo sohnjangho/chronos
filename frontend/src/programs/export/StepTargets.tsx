@@ -62,7 +62,7 @@ function TargetCards({ caps, state, open, onTarget }: { caps: OptionsOut; state:
           <h3>{g}</h3>
           <div className="xp-tcards" style={{ '--xp-n': items.length } as CSSProperties}>
             {items.map((t) => (
-              <TargetCard key={t.target} t={t} now={t.target === state.target} from={open.from && t.target === asked ? open.from : null} onPick={() => onTarget(t.target)} />
+              <TargetCard key={t.target} t={t} now={t.target === state.target} from={open.from && t.target === asked && offReason(t) === null ? open.from : null} onPick={() => onTarget(t.target)} />
             ))}
           </div>
         </section>
@@ -75,6 +75,8 @@ function FormatCards({ caps, state, open, onFormat }: { caps: OptionsOut; state:
   const formats = caps.targets.find((t) => t.target === state.target)?.formats;
   if (!formats) return null;
   const source = caps.source;
+  // 연 곳이 고른 대상을 보고 있을 때만 「열 때 기본」 — 고를 수 없어 다른 대상으로 바뀌었으면 붙이지 않는다
+  const fromHere = !!open.from && state.target === (open.draft !== undefined ? 'draft' : open.target);
   return (
     <div className="xp-fcards" role="group" aria-label="형식">
       {FORMATS.map((f) => {
@@ -88,7 +90,7 @@ function FormatCards({ caps, state, open, onFormat }: { caps: OptionsOut; state:
             <span className="xp-fc-name">
               {FORMAT_NAME[f]}
               {!st.on && <Badge>쓸 수 없음</Badge>}
-              {st.on && open.from && f === open.format && <Badge tone="info">{open.from}에서 열 때 기본</Badge>}
+              {st.on && fromHere && f === open.format && <Badge tone="info">{open.from}에서 열 때 기본</Badge>}
             </span>
             {st.on ? (
               <span className="xp-fc-desc">
@@ -140,6 +142,7 @@ function ReportPick({ scheduleId, value, onPick }: { scheduleId: number; value: 
 /** 견줄 두 안: 비교판 요약의 안(지금·Plan·복사본) + 지난 버전. */
 function ComparePick({ scheduleId, picks, onPicks }: { scheduleId: number; picks: Picks; onPicks(p: Partial<Picks>): void }) {
   const [list, setList] = useState<{ ref: string; label: string }[] | null>(null);
+  const [error, setError] = useState(false);
   useEffect(() => {
     let live = true;
     Promise.all([getSummary(scheduleId), getVersions(scheduleId)])
@@ -148,7 +151,7 @@ function ComparePick({ scheduleId, picks, onPicks }: { scheduleId: number; picks
         const versions = v.filter((x) => x.n !== now).map((x) => ({ ref: `v:${x.n}`, label: `버전 ${x.n}` }));
         if (live) setList([...s.sides.map((x) => ({ ref: x.ref, label: x.label })), ...versions]);
       })
-      .catch(() => live && setList([]));
+      .catch(() => live && setError(true));
     return () => {
       live = false;
     };
@@ -158,6 +161,7 @@ function ComparePick({ scheduleId, picks, onPicks }: { scheduleId: number; picks
     const next = list?.find((x) => x.ref !== picks.base)?.ref ?? null;
     if (list && !list.some((x) => x.ref === other) && next !== other) onPicks({ other: next });
   }, [list, other, picks.base, onPicks]);
+  if (error) return <p className="xp-pick xp-muted" role="alert">견줄 안을 읽지 못했습니다.</p>;
   if (!list) return <p className="xp-pick xp-muted">견줄 안을 읽는 중…</p>;
   const select = (name: '기준' | '비교', value: string | null, set: (ref: string) => void) => (
     <label className="xp-pick">

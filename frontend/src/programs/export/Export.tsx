@@ -5,8 +5,8 @@ import { useWindows } from '../../os/windowStore';
 import { ApiError } from '../../shared/api';
 import { readExportParams, type ExportOpen } from '../../shared/export/open';
 import Button from '../../shared/ui/Button';
-import { base, getOptions, type OptionsOut, type Source } from './exportApi';
-import { FORMAT_NAME, initial, isOn, picksReady, reduce, type Action, type Picks, type State } from './exportState';
+import { base, getOptions, spanOf, type OptionsOut, type Source } from './exportApi';
+import { FORMAT_NAME, initial, isOn, picksOf, picksReady, reduce, type Action, type Picks, type State } from './exportState';
 import StepOptions from './StepOptions';
 import StepPreview, { PreviewBar } from './StepPreview';
 import StepTargets from './StepTargets';
@@ -20,7 +20,7 @@ const STEPS: [1 | 2 | 3, string][] = [
 
 const messageOf = (e: unknown) => (e instanceof ApiError ? e.message : '요청을 처리할 수 없습니다.');
 
-/** 단계 칩(눌러 오간다). ②·③ 은 지금 대상·형식이 켜져 있고 고를 것(보고서·두 안)을 골랐을 때만. */
+/** 단계 칩(눌러 오간다). ① 에서 ②·③ 은 지금 대상·형식이 켜져 있고 고를 것(보고서·두 안)을 골랐을 때만 — ②·③ 에서 고른 것이 없으면 ① 로 데려간다(onStep). */
 function Steps({ step, ready, onStep }: { step: 1 | 2 | 3; ready: boolean; onStep(n: 1 | 2 | 3): void }) {
   return (
     <nav className="xp-steps" aria-label="단계">
@@ -32,7 +32,7 @@ function Steps({ step, ready, onStep }: { step: 1 | 2 | 3; ready: boolean; onSte
             className={`xp-step${n === step ? ' is-now' : n < step ? ' is-done' : ''}`}
             aria-label={`${n} ${label}`}
             aria-current={n === step ? 'step' : undefined}
-            disabled={n !== 1 && !ready}
+            disabled={n !== 1 && !ready && step === 1}
             onClick={() => onStep(n)}
           >
             <i aria-hidden="true">{n < step ? '✓' : n}</i>
@@ -84,24 +84,27 @@ function Footer({ s, caps, label, ready, onStep, onClose }: { s: State; caps: Op
   );
 }
 
-function Wizard({ caps, open, scheduleId, windowId }: { caps: OptionsOut; open: ExportOpen; scheduleId: number | null; windowId: string }) {
+function Wizard({ caps, open, src, windowId }: { caps: OptionsOut; open: ExportOpen; src: Source; windowId: string }) {
+  const scheduleId = src.kind === 'schedule' ? src.id : null;
   const [s, setS] = useState(() => initial(open, caps));
   const act = useCallback((a: Action) => setS((prev) => reduce(prev, a, caps)), [caps]);
-  const [picks, setPicks] = useState<Picks>({ report: open.report ?? null, base: open.base ?? 'current', other: open.other ?? null });
+  const [picks, setPicks] = useState<Picks>(() => picksOf(open));
   const onPicks = useCallback((p: Partial<Picks>) => setPicks((prev) => ({ ...prev, ...p })), []);
   const ready = isOn(caps, s.target, s.format) && picksReady(s.target, picks);
   const label = caps.targets.find((t) => t.target === s.target)?.label ?? s.target;
-  const onStep = (n: 1 | 2 | 3) => (n === 1 || ready) && act({ type: 'step', step: n });
+  // 고를 것이 남았으면(보고서·두 안) 어느 단추로든 ① 로 — ③ 에서 먹통이 되지 않게
+  const onStep = (n: 1 | 2 | 3) => act({ type: 'step', step: n === 1 || ready ? n : 1 });
   const set = (patch: Partial<State['options']>) => act({ type: 'options', patch });
+  const onRange = () => void spanOf(src).then((range) => range && act({ type: 'options', patch: { range } }));
   return (
     <div className="xp-root">
       <Steps step={s.step} ready={ready} onStep={onStep} />
-      {s.step === 3 && <PreviewBar caps={caps} state={s} label={label} onFormat={(format) => act({ type: 'format', format })} onStep={onStep} set={set} />}
+      {s.step === 3 && <PreviewBar caps={caps} state={s} label={label} onFormat={(format) => act({ type: 'format', format })} onStep={onStep} set={set} onRange={onRange} />}
       <div className={`xp-body xp-body-${s.step}`}>
         {s.step === 1 && (
           <StepTargets caps={caps} state={s} open={open} scheduleId={scheduleId} picks={picks} onPicks={onPicks} onTarget={(target) => act({ type: 'target', target })} onFormat={(format) => act({ type: 'format', format })} />
         )}
-        {s.step === 2 && <StepOptions state={s} label={label} set={set} />}
+        {s.step === 2 && <StepOptions state={s} label={label} set={set} onRange={onRange} />}
         {s.step === 3 && <StepPreview state={s} label={label} />}
       </div>
       <Footer s={s} caps={caps} label={label} ready={ready} onStep={onStep} onClose={() => useWindows.getState().close(windowId)} />
@@ -155,5 +158,5 @@ export default function Export({ windowId, params }: ProgramProps) {
   }, [windowId, name]);
   if (!src) return <Empty text="메뉴바에서 일정을 먼저 고르세요." />;
   if (!caps) return <Empty text={error ?? '내보낼 수 있는 것을 읽는 중…'} onRetry={error ? reload : undefined} />;
-  return <Wizard key={n} caps={caps} open={open} scheduleId={src.kind === 'schedule' ? src.id : null} windowId={windowId} />;
+  return <Wizard key={n} caps={caps} open={open} src={src} windowId={windowId} />;
 }

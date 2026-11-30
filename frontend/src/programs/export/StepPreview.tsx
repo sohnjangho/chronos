@@ -19,7 +19,7 @@ const K = ({ k, children }: { k: string; children: ReactNode }) => (
 );
 
 /** 자주 바꾸는 옵션(설계 3절 보완 2): 용지·방향·기간 범위(PDF) · 칸 단위·시트 고르기(엑셀). ② 에는 전체가 그대로 있다. */
-function Quick({ state, set }: { state: State; set: Patch }) {
+function Quick({ state, set, onRange }: { state: State; set: Patch; onRange(): void }) {
   const { format, target, options: o } = state;
   return (
     <div className="xp-quick" role="group" aria-label="자주 바꾸는 옵션">
@@ -33,7 +33,7 @@ function Quick({ state, set }: { state: State; set: Patch }) {
           </K>
           {RANGED.includes(target) && (
             <K k="기간">
-              <Range o={o} set={set} />
+              <Range o={o} set={set} onRange={onRange} />
             </K>
           )}
         </>
@@ -61,9 +61,28 @@ interface BarProps {
   onFormat(f: Format): void;
   onStep(step: 1 | 2): void;
   set: Patch;
+  onRange(): void;
 }
 
-export function PreviewBar({ caps, state, label, onFormat, onStep, set }: BarProps) {
+/** 꺼진 형식의 까닭(서버 글 그대로)을 보이는 글로 — 같은 까닭은 형식 이름을 묶어 한 번. 시안 2 의 꺼진 카드처럼 「쓸 수 없음」 띠. */
+function OffReasons({ formats }: { formats: ReturnType<typeof formatsOf> }) {
+  const byReason = new Map<string, string[]>();
+  for (const f of FORMATS) {
+    const st = formats?.[f];
+    if (st && !st.on) byReason.set(st.reason ?? '', [...(byReason.get(st.reason ?? '') ?? []), FORMAT_SHORT[f]]);
+  }
+  if (!byReason.size) return null;
+  return (
+    <p className="xp-off-line" role="note" aria-label="쓸 수 없는 형식">
+      <span className="xp-off-k">쓸 수 없음</span>
+      {[...byReason].map(([why, names]) => (
+        <span key={why}>{`${names.join('·')}: ${why}`}</span>
+      ))}
+    </p>
+  );
+}
+
+export function PreviewBar({ caps, state, label, onFormat, onStep, set, onRange }: BarProps) {
   const formats = formatsOf(caps, state.target);
   return (
     <div className="xp-pv-bar">
@@ -80,10 +99,11 @@ export function PreviewBar({ caps, state, label, onFormat, onStep, set }: BarPro
           ))}
         </span>
       </K>
-      <Quick state={state} set={set} />
+      <Quick state={state} set={set} onRange={onRange} />
       <span className="xp-gap" />
       <Button onClick={() => onStep(1)}>① 대상·형식 바꾸기</Button>
       <Button onClick={() => onStep(2)}>② 옵션 바꾸기</Button>
+      <OffReasons formats={formats} />
     </div>
   );
 }

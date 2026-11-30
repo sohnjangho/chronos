@@ -36,6 +36,16 @@ export const FORMAT_SHORT: Record<Format, string> = { xlsx: '엑셀', pdf: '인�
 export interface Picks { report: number | null; base: string; other: string | null }
 export const picksReady = (t: Target, p: Picks): boolean =>
   t === 'report' ? p.report !== null : t === 'compare' ? p.other !== null && p.other !== p.base : true;
+/** 여는 인자에 실려 온 고른 것(기준이 없으면 지금 일정). */
+export const picksOf = (open: ExportOpen): Picks => ({ report: open.report ?? null, base: open.base ?? 'current', other: open.other ?? null });
+
+/** 그 대상에 있는 시트만 남긴다. 남는 것이 없거나 모두면 null(= 모두). */
+function fitSheets(sheets: string[] | null, t: Target): string[] | null {
+  if (sheets === null) return null;
+  const all = SHEETS[t] ?? [];
+  const kept = all.filter((x) => sheets.includes(x));
+  return kept.length === 0 || kept.length === all.length ? null : kept;
+}
 
 export interface State { step: 1 | 2 | 3; target: Target; format: Format; options: Options; open: ExportOpen }
 
@@ -48,7 +58,7 @@ export const firstOn = (caps: OptionsOut, t: Target): Format | null => FORMATS.f
 const selectable = (caps: OptionsOut, t: Target) => firstOn(caps, t) !== null;
 
 /**
- * 처음 상태. 대상·형식이 둘 다 왔고 그 조합이 켜져 있고 step 이 없으면 ③, 아니면 ①. 형식이 꺼져 있으면 그 대상의 첫 켜진 형식으로.
+ * 처음 상태. 대상·형식이 둘 다 왔고 그 조합이 켜져 있고 그 대상에 고를 것(보고서 · 견줄 안)이 다 왔고 step 이 없으면 ③, 아니면 ①. 형식이 꺼져 있으면 그 대상의 첫 켜진 형식으로.
  * 대상이 없으면 간트 · 엑셀. 초안 인자가 있으면 대상은 초안. 고를 수 없는 대상(일정의 길의 초안 등)이면 첫 고를 수 있는 대상으로.
  */
 export function initial(open: ExportOpen, caps: OptionsOut): State {
@@ -58,11 +68,11 @@ export function initial(open: ExportOpen, caps: OptionsOut): State {
   const wanted = open.format ?? 'xlsx';
   const format = isOn(caps, target, wanted) ? wanted : (firstOn(caps, target) ?? wanted);
   const direct = open.target !== undefined && open.format !== undefined && open.step === undefined;
-  const step = direct && target === asked && format === open.format ? 3 : 1;
+  const step = direct && target === asked && format === open.format && picksReady(target, picksOf(open)) ? 3 : 1;
   return { step, target, format, options, open };
 }
 
-/** 꺼진 조합으로는 가지 않는다(대상을 바꿔 지금 형식이 꺼지면 첫 켜진 형식으로). 형식만 바꾸면 대상은 그대로. 바뀐 것이 없으면 같은 상태. */
+/** 꺼진 조합으로는 가지 않는다(대상을 바꿔 지금 형식이 꺼지면 첫 켜진 형식으로, 시트 고르기는 그 대상의 시트로). 형식만 바꾸면 대상은 그대로. 바뀐 것이 없으면 같은 상태. */
 export function reduce(s: State, a: Action, caps: OptionsOut): State {
   switch (a.type) {
     case 'step':
@@ -71,7 +81,9 @@ export function reduce(s: State, a: Action, caps: OptionsOut): State {
     case 'target': {
       if (a.target === s.target) return s;
       const format = isOn(caps, a.target, s.format) ? s.format : firstOn(caps, a.target);
-      return format ? { ...s, target: a.target, format } : s;
+      if (!format) return s;
+      const sheets = fitSheets(s.options.sheets, a.target);
+      return { ...s, target: a.target, format, options: sheets === s.options.sheets ? s.options : { ...s.options, sheets } };
     }
     case 'format':
       return a.format === s.format || !isOn(caps, s.target, a.format) ? s : { ...s, format: a.format };

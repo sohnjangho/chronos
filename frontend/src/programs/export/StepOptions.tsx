@@ -52,12 +52,12 @@ export const BarUnit = ({ o, set }: { o: Options; set: Patch }) => (
   <Seg label="칸 단위" value={o.barUnit} choices={[['day', '일'], ['week', '주'], ['month', '월']]} onPick={(barUnit) => set({ barUnit })} />
 );
 
-/** 기간 범위: 전체 · 직접 고르기(시작 ~ 끝). */
-export function Range({ o, set }: { o: Options; set: Patch }) {
+/** 기간 범위: 전체 · 직접 고르기(시작 ~ 끝). 직접 고르기의 처음 값은 일정의 시작·완료일(onRange 가 채운다 — 빈 날짜로 켜지지 않는다). */
+export function Range({ o, set, onRange }: { o: Options; set: Patch; onRange(): void }) {
   const r = o.range;
   return (
     <span className="xp-range">
-      <Seg label="기간 범위" value={r ? 'pick' : 'all'} choices={[['all', '전체'], ['pick', '직접 고르기']]} onPick={(v) => set({ range: v === 'all' ? null : (r ?? { start: '', end: '' }) })} />
+      <Seg label="기간 범위" value={r ? 'pick' : 'all'} choices={[['all', '전체'], ['pick', '직접 고르기']]} onPick={(v) => (v === 'all' ? set({ range: null }) : !r && onRange())} />
       {r && (
         <>
           <input type="date" aria-label="기간 시작" value={r.start} onChange={(e) => set({ range: { ...r, start: e.target.value } })} />
@@ -124,7 +124,7 @@ function LeftColumns({ o, set }: { o: Options; set: Patch }) {
   );
 }
 
-function PdfOptions({ target, o, set }: { target: Target; o: Options; set: Patch }) {
+function PdfOptions({ target, o, set, onRange }: { target: Target; o: Options; set: Patch; onRange(): void }) {
   return (
     <>
       <Row k="용지">
@@ -141,7 +141,7 @@ function PdfOptions({ target, o, set }: { target: Target; o: Options; set: Patch
       </Row>
       {RANGED.includes(target) && (
         <Row k="기간 범위">
-          <Range o={o} set={set} />
+          <Range o={o} set={set} onRange={onRange} />
         </Row>
       )}
       {target === 'cpm' && (
@@ -183,14 +183,14 @@ function OriginalOptions({ o, set }: { o: Options; set: Patch }) {
   );
 }
 
-const BODY: Record<Format, (p: { target: Target; o: Options; set: Patch }) => ReactNode> = {
+const BODY: Record<Format, (p: { target: Target; o: Options; set: Patch; onRange(): void }) => ReactNode> = {
   xlsx: XlsxOptions,
   pdf: PdfOptions,
   original: OriginalOptions,
   docx: () => <p className="xp-muted">Word 는 보고서 화면에서 내려받는 것과 같은 파일입니다 — 고를 옵션이 없습니다.</p>,
 };
 
-export default function StepOptions({ state, label, set }: { state: State; label: string; set: Patch }) {
+export default function StepOptions({ state, label, set, onRange }: { state: State; label: string; set: Patch; onRange(): void }) {
   const Body = BODY[state.format];
   return (
     <div className="xp-step2">
@@ -199,7 +199,7 @@ export default function StepOptions({ state, label, set }: { state: State; label
         <span className="xp-tag">{FORMAT_NAME[state.format]}</span>
         <span className="xp-muted">① 에서 고름</span>
       </p>
-      <Body target={state.target} o={state.options} set={set} />
+      <Body target={state.target} o={state.options} set={set} onRange={onRange} />
     </div>
   );
 }

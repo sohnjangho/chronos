@@ -30,6 +30,15 @@ describe('initial', () => {
     expect(pick(initial({ target: 'report', format: 'xlsx' }, SCHEDULE))).toEqual([1, 'report', 'pdf']);
   });
 
+  it('고를 것(보고서 · 견줄 안)이 남은 대상은 ① 에서, 다 골라져 왔으면 ③ 에서 시작한다', () => {
+    expect(pick(initial({ target: 'report', format: 'docx' }, SCHEDULE))).toEqual([1, 'report', 'docx']);
+    expect(pick(initial({ target: 'report', format: 'docx', report: 12 }, SCHEDULE))).toEqual([3, 'report', 'docx']);
+    expect(pick(initial({ target: 'compare', format: 'pdf' }, SCHEDULE))).toEqual([1, 'compare', 'pdf']);
+    expect(pick(initial({ target: 'compare', format: 'pdf', base: 'plan', other: 'plan' }, SCHEDULE))).toEqual([1, 'compare', 'pdf']);
+    expect(pick(initial({ target: 'compare', format: 'pdf', base: 'current', other: 'v:4' }, SCHEDULE))).toEqual([3, 'compare', 'pdf']);
+    expect(pick(initial({ target: 'compare', format: 'pdf', other: 'plan' }, SCHEDULE))).toEqual([3, 'compare', 'pdf']); // 기준은 지금 일정
+  });
+
   it('초안 인자가 있으면 대상은 초안이다', () => {
     expect(pick(initial({ draft: 7, session: 3, target: 'draft', format: 'pdf' }, DRAFT))).toEqual([3, 'draft', 'pdf']);
     expect(pick(initial({ draft: 7, target: 'gantt', format: 'original' }, DRAFT))).toEqual([3, 'draft', 'original']);
@@ -81,6 +90,18 @@ describe('reduce', () => {
     const s = initial({ target: 'gantt', format: 'pdf' }, IMPORTED_CAPS);
     const x = reduce(s, { type: 'format', format: 'original' }, IMPORTED_CAPS);
     expect(pick(x)).toEqual([3, 'gantt', 'original']);
+  });
+
+  it('대상을 바꾸면 시트 고르기를 그 대상의 시트에 맞춘다', () => {
+    const g = reduce(initial({ target: 'gantt', format: 'xlsx', step: 1 }, SCHEDULE), { type: 'options', patch: { sheets: ['일정'] } }, SCHEDULE);
+    // 공정률에는 「일정」 시트가 없다 → 남는 것이 없으니 기본(모두)
+    expect(reduce(g, { type: 'target', target: 'progress' }, SCHEDULE).options.sheets).toBeNull();
+    // 남는 것은 그대로
+    const two = reduce(g, { type: 'options', patch: { sheets: ['일정', '요약'] } }, SCHEDULE);
+    expect(reduce(two, { type: 'target', target: 'progress' }, SCHEDULE).options.sheets).toEqual(['요약']);
+    expect(reduce(two, { type: 'target', target: 'table' }, SCHEDULE).options.sheets).toEqual(['일정', '요약']);
+    // 엑셀이 없는 대상(CPM)으로 가면 기본으로
+    expect(reduce(two, { type: 'target', target: 'cpm' }, SCHEDULE).options.sheets).toBeNull();
   });
 
   it('옵션은 바꾼 칸만 덮는다', () => {

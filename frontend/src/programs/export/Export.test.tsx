@@ -1,10 +1,11 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { useCurrentSchedule } from '../../os/currentSchedule';
 import Export from './Export';
 import manifest from './index';
-import { fetchMock, IMPORTED, REPORTS, setup, titleSpy, WHY } from './testKit';
+import { json } from '../../test-helpers';
+import { capsOf, fetchMock, IMPORTED, NOT_IMPORTED, REPORTS, setup, titleSpy, WHY } from './testKit';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -130,3 +131,105 @@ describe('여는 곳과 고르기', () => {
     expect(await screen.findByText('메뉴바에서 일정을 먼저 고르세요.')).toBeInTheDocument();
   });
 });
+
+describe('고침 1회차', () => {
+  const optionCalls = () => fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/export/options')).length;
+
+  test('보고서·비교를 고른 것 없이 열면 ① 에서, 고른 것과 함께 열면 ③ 에서 시작한다', async () => {
+    setup();
+    const cases: [Record<string, string>, 1 | 3][] = [
+      [{ id: '3', target: 'report', format: 'docx' }, 1],
+      [{ id: '3', target: 'report', format: 'docx', report: '12' }, 3],
+      [{ id: '3', target: 'compare', format: 'pdf' }, 1],
+      [{ id: '3', target: 'compare', format: 'pdf', base: 'current', other: 'plan' }, 3],
+    ];
+    for (const [params, step] of cases) {
+      const view = await renderExport(params);
+      expect(chip(step)).toHaveAttribute('aria-current', 'step');
+      view.unmount();
+    }
+  });
+
+  test('③ 에서 [← 이전]·[② 옵션 바꾸기]·칩으로 오간다(고른 것과 함께 연 보고서)', async () => {
+    setup();
+    await renderExport({ id: '3', target: 'report', format: 'pdf', report: '12' });
+    await userEvent.click(screen.getByRole('button', { name: '② 옵션 바꾸기' }));
+    expect(chip(2)).toHaveAttribute('aria-current', 'step');
+    await userEvent.click(chip(3));
+    await userEvent.click(within(screen.getByRole('group', { name: '내보내기 단추' })).getByRole('button', { name: '← 이전' }));
+    expect(chip(2)).toHaveAttribute('aria-current', 'step');
+  });
+
+  test('③ 의 꺼진 형식은 까닭이 글로 보인다', async () => {
+    setup();
+    await renderExport({ id: '3', target: 'gantt', format: 'pdf' });
+    const off = screen.getByRole('note', { name: '쓸 수 없는 형식' });
+    expect(off).toHaveTextContent(`원본 양식: ${WHY.notImported}`);
+    expect(off).toHaveTextContent(`Word: ${WHY.wordReport}`);
+  });
+
+  test('비교 고르기에서 견줄 안을 읽지 못하면 안내 글', async () => {
+    setup(undefined, { '/api/schedules/3/compare/summary': () => json(500, { code: 'x', message: '오류', detail: null }) });
+    await renderExport({ id: '3', target: 'compare', format: 'pdf', step: '1' });
+    expect(await screen.findByText('견줄 안을 읽지 못했습니다.')).toBeInTheDocument();
+  });
+
+  test('일정의 길에서 target=draft 로 열면 꺼진 초안 카드에 「에서 엶」을 붙이지 않는다', async () => {
+    setup();
+    await renderExport({ id: '3', target: 'draft', format: 'pdf', from: '대화' });
+    expect(within(targets()).getByRole('button', { name: /초안/ })).not.toHaveTextContent('에서 엶');
+    expect(screen.queryByText('대화에서 엶')).toBeNull();
+    expect(screen.queryByText('대화에서 열 때 기본')).toBeNull(); // 대상이 간트로 바뀌었으니 형식 배지도 없다
+  });
+
+  test('「직접 고르기」를 누르면 기간이 일정의 시작·완료일로 채워진다', async () => {
+    setup();
+    await renderExport({ id: '3', target: 'gantt', format: 'pdf' });
+    await userEvent.click(within(screen.getByRole('group', { name: '기간 범위' })).getByRole('button', { name: '직접 고르기' }));
+    expect(await screen.findByLabelText('기간 시작')).toHaveValue('2027-03-02');
+    expect(screen.getByLabelText('기간 끝')).toHaveValue('2027-11-26');
+  });
+
+  test('options 를 읽지 못하면 글과 [다시 읽기], 다시 읽으면 그려진다', async () => {
+    let fail = true;
+    setup(undefined, {
+      '/api/schedules/3/export/options': () => (fail ? json(500, { code: 'x', message: '서버 오류입니다.', detail: null }) : json(200, capsOf({ original: NOT_IMPORTED }))),
+    });
+    render(<Export windowId="w1" params={{ id: '3' }} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('서버 오류입니다.');
+    fail = false;
+    await userEvent.click(screen.getByRole('button', { name: '다시 읽기' }));
+    expect(await screen.findByRole('navigation', { name: '단계' })).toBeInTheDocument();
+  });
+
+  test('같은 인자로 창을 다시 열면 처음 상태로 시작하고, options 는 열 때·다시 열 때만 부른다', async () => {
+    setup();
+    const params = { id: '3', target: 'gantt', format: 'pdf' };
+    const view = await renderExport(params);
+    expect(optionCalls()).toBe(1);
+    await userEvent.click(chip(1));
+    await userEvent.click(within(targets()).getByRole('button', { name: /공정률/ }));
+    await userEvent.click(within(targets()).getByRole('button', { name: /CPM 네트워크/ }));
+    await userEvent.click(chip(2));
+    expect(optionCalls()).toBe(1); // 대상·단계를 바꿔도 다시 묻지 않는다
+    // windowStore.open 은 이미 열린 창이면 새 params 객체를 넘긴다 → 처음 상태로
+    view.rerender(<Export windowId="w1" params={{ ...params }} />);
+    await waitFor(() => expect(chip(3)).toHaveAttribute('aria-current', 'step'));
+    expect(screen.getByRole('group', { name: '고른 것' })).toHaveTextContent('간트');
+    expect(optionCalls()).toBe(2);
+    // 닫았다(unmount) 다시 열어도 처음 상태
+    view.unmount();
+    await renderExport(params);
+    await waitFor(() => expect(chip(3)).toHaveAttribute('aria-current', 'step'));
+    expect(optionCalls()).toBe(3);
+  });
+
+  test('바닥 줄 단추 글은 형식을 따른다', async () => {
+    setup(IMPORTED);
+    await renderExport({ id: '3', target: 'table', format: 'original' });
+    expect(within(screen.getByRole('group', { name: '내보내기 단추' })).getByRole('button', { name: '내려받기 (.xlsx)' })).toBeDisabled();
+    fireEvent.click(within(screen.getByRole('group', { name: '형식 바꾸기' })).getByRole('button', { name: '인쇄용 PDF' }));
+    expect(within(screen.getByRole('group', { name: '내보내기 단추' })).getByRole('button', { name: '인쇄…' })).toBeDisabled();
+  });
+});
+

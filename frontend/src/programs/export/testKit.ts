@@ -77,6 +77,9 @@ export function setup(original: FormatState = NOT_IMPORTED, extra: Routes = {}) 
     '/api/schedules/3/reports': () => json(200, { items: REPORTS }),
     '/api/schedules/3/compare/summary': () => json(200, { sides: SIDES }),
     '/api/schedules/3/versions': () => json(200, VERSIONS),
+    // 「직접 고르기」 기간의 처음 값: 일정의 시작(가장 이른 작업 시작)·완료일 — 쓰는 칸만
+    '/api/schedules/3': () =>
+      json(200, { id: 3, finish: '2027-11-26', activities: [{ id: 'A2', es: '2027-03-09', actual_start: null }, { id: 'A1', es: '2027-03-04', actual_start: '2027-03-02' }] }),
     ...extra,
   });
   titleSpy = vi.fn();
