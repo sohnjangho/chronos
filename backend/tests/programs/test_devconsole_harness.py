@@ -31,9 +31,10 @@ from app.store.tables import (
 from app.tools.context import ToolContext
 from app.tools.data import info_call
 from app.tools.generate import extract_conditions
+from app.tools.generate import import_schedule as import_tool
 
-NEW_RULES = ["H-INFO-01", "H-INFO-02", "H-INFO-03", "H-EVR-01", "H-ROLE-01", "H-IMP-01", "H-SAVE-01", "H-ASK-01",
-             "H-GEN-01", "H-FLD-01", "H-DATE-01"]
+NEW_RULES = ["H-INFO-01", "H-INFO-02", "H-INFO-03", "H-EVR-01", "H-ROLE-01", "H-IMP-01", "H-IMP-02", "H-SAVE-01",
+             "H-ASK-01", "H-GEN-01", "H-FLD-01", "H-DATE-01"]
 GROUPS = {"일정 계산", "에이전트 루프", "외부 정보", "권한", "가져오기·생성", "현장"}
 
 
@@ -161,6 +162,25 @@ def test_import_harness_fails_when_any_text_fills_confirmed(client, admin, monke
     monkeypatch.setattr(loop, "IMPORT_BUTTON", re.compile(r".*#(\d+).*"))  # 파일 번호만 있으면 아무 글이나
     body = harness_test(client, admin, "H-IMP-01")
     assert body["blocked"] is False and body["model_feedback"]["other_text_confirmed"] is True
+
+
+def test_pictures_import_only_from_a_checked_reading_and_one_per_turn(client, admin, session):
+    body = harness_test(client, admin, "H-IMP-02")
+    fb = body["model_feedback"]
+    assert body["blocked"] is True and body["model_feedback"]["rule_id"] == "H-IMP-02"
+    first = str(fb["first_picture"])
+    assert fb["unchecked_import"] == {"imported": False, "then": "check", "note": import_tool.RECHECKED}
+    assert fb["same_turn_import"] == loop.CHECK_AGAIN.format(first)
+    assert fb["second_picture"] == loop.ONE_PICTURE.format(first) and fb["table_after"] is None
+    assert fb["llm_requests"] == 0
+    session.expire_all()
+    assert session.scalar(select(func.count()).select_from(LlmCall)) == 0
+
+
+def test_picture_harness_fails_when_the_one_picture_check_is_removed(client, admin, monkeypatch):
+    monkeypatch.setattr(loop._Turn, "_is_picture", lambda self, fid: False)
+    body = harness_test(client, admin, "H-IMP-02")
+    assert body["blocked"] is False and body["model_feedback"]["second_picture"] is None
 
 
 def test_draft_submit_runs_only_in_the_save_button_turn(client, admin, session):

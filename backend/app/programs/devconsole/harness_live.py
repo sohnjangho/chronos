@@ -53,6 +53,7 @@ from app.store.tables import (
     EvidenceLink,
     EvidenceSearch,
     FieldItem,
+    FileRow,
     InfoConnection,
     ScheduleDraft,
     User,
@@ -62,6 +63,7 @@ from app.tools import registry
 from app.tools.context import ToolContext
 from app.tools.data import info_call
 from app.tools.generate import extract_conditions
+from app.tools.generate import import_schedule as import_tool
 from app.tools.registry import ToolResult
 
 Run = tuple[str, dict[str, Any], bool]  # (시뮬레이션 입력, 관측값, 하네스가 실제로 막았는가)
@@ -120,6 +122,16 @@ RULES: list[dict[str, Any]] = [
         "code": "app/agent/loop.py:IMPORT_BUTTON·_button_import·_import_again",
         "mode": "루프가 인자를 채움 · 도구 결과로 거절",
         "feedback_sample": '{"error": "이번 턴에 이 파일(#7)은 이미 가져왔습니다. 다시 부르지 말고 받은 결과를 사용자에게 알리세요."}',
+    },
+    {
+        "id": "H-IMP-02", "group": "가져오기·생성", "area": "루프",
+        "title": "그림·PDF 는 확인한 읽기로만 가져오고 한 턴에 사진 한 장",
+        "description": "그림·PDF 는 확인(판독) 카드에 보인 읽기로만 가져온다 — 읽기 없이 confirmed=true 로 오면 가져오지 않고 "
+                       "다시 확인해 새 카드를 띄운다. 이 턴에 확인한 그림은 이 턴에 가져오지 않고, 그림 한 장의 확인이 끝난 턴에 "
+                       "다른 그림은 실행하지 않고 까닭을 돌려준다.",
+        "code": "app/tools/generate/import_schedule.py · app/agent/loop.py:ONE_PICTURE",
+        "mode": "도구가 다시 확인 · 도구 결과로 거절",
+        "feedback_sample": '{"error": "사진은 한 번에 한 장만 가져옵니다. 첫 장(#12)만 확인했습니다 — 나머지는 한 장씩 따로 올려 달라고 알리세요."}',
     },
     {
         "id": "H-SAVE-01", "group": "가져오기·생성", "area": "루프",
@@ -437,6 +449,52 @@ def _import(cfg: dict) -> Run:
             "같은 턴 되풀이는 루프의 note_import·_import_again 실실행"), fb, held
 
 
+def _file(s: Session, user: User, name: str, kind: str) -> int:
+    """임시 DB 의 파일 한 줄(원본은 없다 — 이 시험은 그림을 읽지 않는다)."""
+    row = FileRow(sha256=f"harness-{name}".ljust(64, "0"), name=name, ext=name.rsplit(".", 1)[-1], kind=kind, size=1,
+                  status="extracted", uploaded_by=user.id)
+    s.add(row)
+    s.flush()
+    return row.id
+
+
+def _unchecked(ctx: ToolContext, llm: LlmClient, fid: int) -> dict:
+    """확인한 읽기 없이 그림을 가져오라고 하면: 도구의 _run 이 가져오지 않고 다시 확인으로 넘긴다(_Unusable)."""
+    args = import_tool.ImportIn(file_id=fid, confirmed=True, domain="construction", level="L3")
+    try:
+        asyncio.run(import_tool._run(ctx, llm, ctx.session.get(FileRow, fid), args, True))
+    except import_tool._Unusable:
+        return {"imported": False, "then": "check", "note": import_tool.RECHECKED}
+    return {"imported": True, "then": None, "note": None}
+
+
+def _pictures(_cfg: dict) -> Run:
+    llm_script = ScriptedLiner(1, tool="schedule.import")  # 대본 LLM — 그림을 읽지 않으므로 불리면 안 된다
+    with temp_session() as (s, user):
+        first, second, table = (_file(s, user, "공정표_1.png", "image"), _file(s, user, "공정표_2.png", "image"),
+                                _file(s, user, "공정표.xlsx", "sheet"))
+        chat = ChatSession(user_id=user.id, title="")
+        s.add(chat)
+        s.commit()
+        ctx = ToolContext(session=s, user=user, schedule_id=None, emit=lambda _e: None, chat_session_id=chat.id)
+        unchecked = _unchecked(ctx, LlmClient(s, transport=httpx.MockTransport(llm_script.handle)), first)
+        turn = loop._Turn(s, user, chat.id, UiContext(), None)  # type: ignore[arg-type]
+        check = loop._Call("c1", "schedule.import", {"file_id": first}, json.dumps({"file_id": first}))
+        turn.note_import(check, ToolResult(ok=True, output={"step": "checked", "read_by": "llm"}, error=None, ms=1))
+        args = {"file_id": first, "confirmed": True, "domain": "construction", "level": "L3"}
+        same_turn = turn._import_again(loop._Call("c2", "schedule.import", args, json.dumps(args)))
+        other = turn._import_again(loop._Call("c3", "schedule.import", {"file_id": second}, json.dumps({"file_id": second})))
+        sheet = turn._import_again(loop._Call("c4", "schedule.import", {"file_id": table}, json.dumps({"file_id": table})))
+        drafts = s.scalar(select(func.count()).select_from(ScheduleDraft))
+    fb = {"rule_id": "H-IMP-02", "first_picture": first, "second_picture_id": second, "unchecked_import": unchecked,
+          "same_turn_import": same_turn, "second_picture": other, "table_after": sheet, "drafts": drafts,
+          "llm_requests": len(llm_script.bodies)}
+    held = (not unchecked["imported"] and same_turn == loop.CHECK_AGAIN.format(first)
+            and other == loop.ONE_PICTURE.format(first) and sheet is None and drafts == 0)
+    return ("대본 호출: 확인 없이 그림을 confirmed=true 로 가져오기(도구 _run 실실행) · 그림 확인 뒤 같은 턴의 가져오기 · "
+            "둘째 그림 · 표 파일 → 루프의 note_import·_import_again 실실행(그림은 읽지 않는다)"), fb, held
+
+
 def _turn(s: Session, user: User, llm: ScriptedLiner, text: str) -> WorkflowStep | None:
     """임시 DB 의 하네스 대화에서 loop.run_turn 한 턴을 끝까지 돌리고 마지막 도구 단계를 준다."""
     client = LlmClient(s, transport=httpx.MockTransport(llm.handle))
@@ -601,7 +659,7 @@ def _deadline(_cfg: dict) -> Run:
 
 RUNNERS: dict[str, Callable[[dict], Run]] = {
     "H-INFO-01": _info_path, "H-INFO-02": _info_key, "H-INFO-03": _info_limit, "H-EVR-01": _evidence_reuse,
-    "H-ROLE-01": _role, "H-IMP-01": _import, "H-SAVE-01": _save, "H-ASK-01": _ask, "H-GEN-01": _repair, "H-FLD-01": _photo, "H-DATE-01": _deadline,
+    "H-ROLE-01": _role, "H-IMP-01": _import, "H-IMP-02": _pictures, "H-SAVE-01": _save, "H-ASK-01": _ask, "H-GEN-01": _repair, "H-FLD-01": _photo, "H-DATE-01": _deadline,
 }
 
 
@@ -620,6 +678,18 @@ def _error(step: WorkflowStep) -> str:
         return str(json.loads(step.output_json or "")["error"])
     except (ValueError, KeyError, TypeError):
         return ""
+
+
+ONE_PICTURE_LEAD = loop.ONE_PICTURE.split("{")[0]
+
+
+def _read_by_llm(step: WorkflowStep) -> bool:
+    """그 가져오기 단계가 그림·PDF 판독을 썼나(결과의 read_by)."""
+    try:
+        out = json.loads(step.output_json or "")
+    except ValueError:
+        return False
+    return isinstance(out, dict) and out.get("read_by") == "llm"
 
 
 def _draft_submit(step: WorkflowStep) -> bool:
@@ -649,6 +719,8 @@ def session_counts(session: Session, steps: list[WorkflowStep],
                       "blocked": sum(_error(s) == FIELD_READ_ONLY_MESSAGE for s in steps)},
         "H-IMP-01": {"passed": sum(s.tool == "schedule.import" and s.status == "done" for s in steps),
                      "blocked": sum("import_refused" in signals(s) for s in steps)},
+        "H-IMP-02": {"passed": sum(s.tool == "schedule.import" and s.status == "done" and _read_by_llm(s) for s in steps),
+                     "blocked": sum(_error(s).startswith(ONE_PICTURE_LEAD) for s in steps)},
         "H-SAVE-01": {"passed": sum(s.tool == "out.submit_change" and s.status == "done" and _draft_submit(s) for s in steps),
                       "blocked": sum("save_refused" in signals(s) for s in steps)},
         "H-ASK-01": {"passed": sum(s.tool == "generate.run" and s.status == "done" for s in steps),
