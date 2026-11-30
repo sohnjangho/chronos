@@ -6,7 +6,9 @@
   감싼다). 스캔본(글 없음)은 부르지 않고 사진으로 안내한다 — 쪽을 그림으로 바꾸려면 새 라이브러리가 든다.
 - 답은 믿지 않는다(파일 내용이자 모델 출력): 날짜 꼴·범위, 종료 ≥ 시작, 기간 범위, 선행이 가리키는 id, 고리, 이름 빈 줄,
   READ_LIMIT 줄을 코드가 본다. 어긴 칸만 비우고 notes 에 「k번째 줄」로 남긴다(k = 답의 차례 = ImportedRow.line).
-- 모든 행은 출처 「판독」(read_by "llm")이고 날짜 제약은 걸지 않는다(snet·fnlt false — 판독 값은 예전 계획의 결과로 본다).
+- 모든 행은 출처 「판독」(read_by "llm")이고 날짜 제약은 걸지 않는다(snet·fnlt false, 시작 고정도 없음 hold_starts false —
+  판독 값은 예전 계획의 결과로 보고 원본 대조에만 쓴다).
+- LLM 이 쓴 글(까닭·메모·알림에 넣는 값)은 한 줄로 접고 길이를 줄인다. 파일의 종류(그림인가 PDF 인가)는 부르는 도구가 가른다.
 """
 
 import asyncio
@@ -45,7 +47,8 @@ NO_ROWS = "가져올 행이 없습니다."
 PICTURE_METHOD, PDF_METHOD = "사진에서 판독", "PDF 글에서 판독"
 PICTURE_ASK = "붙인 그림의 공정표를 행 목록으로 옮겨 적는다."
 PDF_ASK = "PDF 에서 뽑은 글(쪽마다 [n쪽])의 공정표를 행 목록으로 옮겨 적는다."
-NOTES_KEPT, NOTE_CHARS = 10, 200  # LLM 의 notes 에서 잇는 수 · 한 줄 글자 수
+NOTES_KEPT, NOTE_CHARS = 10, 200  # LLM 의 notes 에서 잇는 수 · 한 줄 글자 수(reason 도)
+PAGES_NOTE = "PDF {}쪽 가운데 앞 {}쪽만 읽었습니다."  # 쪽 한도(extract.MAX_PAGES)를 넘는 PDF
 SHOWN = 30  # 알림에 적는 이름·값의 글자 수(넘으면 「…」)
 _ISO_DAY = re.compile(r"(\d{4})-(\d{2})-(\d{2})", re.ASCII)
 
@@ -72,9 +75,9 @@ def _one_line(text: str) -> str:
     return " ".join(text.split())
 
 
-def _short(text: str) -> str:
+def _short(text: str, limit: int = SHOWN) -> str:
     text = _one_line(text)
-    return text if len(text) <= SHOWN else text[:SHOWN] + "…"
+    return text if len(text) <= limit else text[:limit] + "…"
 
 
 def _iso(value: object) -> date | None:
@@ -117,8 +120,9 @@ def _preds(value: object, k: int, ids: set[str], notes: list[str]) -> tuple[dict
         return ()
     try:
         return tuple(predecessors(value, ids))
-    except ValueError as e:
-        notes.append(f"{k}번째 줄 선행: {e} — 비웠습니다")
+    except ValueError as e:  # 글은 「까닭: 읽은 값」 — 값(LLM 이 쓴 글)만 줄인다
+        why, _, raw = str(e).partition(": ")
+        notes.append(f"{k}번째 줄 선행: {why}: {_short(raw)} — 비웠습니다")
         return ()
 
 
@@ -181,16 +185,17 @@ def rows_from_reading(title: str, method: str, parsed: object) -> ImportedRows:
         notes += [f"{r.line}번째 줄 선행이 고리를 이뤄 비웠습니다" for r in out if r.id in looped]
         out = [replace(r, preds=()) if r.id in looped else r for r in out]
     told = parsed.get("notes") if isinstance(parsed.get("notes"), list) else []
-    notes += [f"판독 메모: {n[:NOTE_CHARS]}" for n in [n for n in told if isinstance(n, str)][:NOTES_KEPT]]
+    notes += [f"판독 메모: {_one_line(n)[:NOTE_CHARS]}" for n in [n for n in told if isinstance(n, str)][:NOTES_KEPT]]
     skipped = ((NO_NAME, len(items) - len(kept)),) if len(kept) < len(items) else ()
     titles = {code: group for group, code in groups.items()}
     return ImportedRows(title, tuple(out), _wbs_nodes([r.wbs for r in out], title, titles), snet=False, fnlt=False,
-                        notes=tuple(notes), skipped=skipped, method=method)
+                        notes=tuple(notes), skipped=skipped, method=method, hold_starts=False)
 
 
 async def _read(llm: LlmClient, purpose: str, content: str | list[dict], row: FileRow, method: str,
-                chat_session_id: int | None) -> Reading:
-    """판독 한 번(strict JSON). 잘린 답은 CUT_READ, 읽지 못한 답은 UNREAD. LLM 실패는 그대로 올라간다."""
+                chat_session_id: int | None, lead: tuple[str, ...] = ()) -> Reading:
+    """판독 한 번(strict JSON). 잘린 답은 CUT_READ, 읽지 못한 답은 UNREAD. LLM 실패는 그대로 올라간다.
+    lead(읽기 전에 정해진 알림 — 읽은 쪽 수)는 알림 맨 앞에, 공정표가 아니면 까닭 뒤에 붙인다."""
     system = (PROMPTS / "import_read.md").read_text(encoding="utf-8")
     messages = [{"role": "system", "content": system}, {"role": "user", "content": content}]
     reply = await llm.chat(purpose, messages, json_schema=READ_SCHEMA, max_tokens=READ_MAX_TOKENS,
@@ -200,10 +205,11 @@ async def _read(llm: LlmClient, purpose: str, content: str | list[dict], row: Fi
     parsed = reply.parsed
     if not isinstance(parsed, dict) or not isinstance(parsed.get("is_schedule"), bool):
         raise ImportProblem(UNREAD)
-    reason = str(parsed.get("reason") or "")
+    reason = _short(str(parsed.get("reason") or ""), NOTE_CHARS)
     if not parsed["is_schedule"]:
-        return Reading(False, reason, None)
-    return Reading(True, reason, rows_from_reading(row.name, method, parsed))
+        return Reading(False, " ".join([reason, *(f"({n})" for n in lead)]).strip(), None)
+    rows = rows_from_reading(row.name, method, parsed)
+    return Reading(True, reason, replace(rows, notes=(*lead, *rows.notes)))
 
 
 async def read_picture(llm: LlmClient, row: FileRow, *, chat_session_id: int | None) -> Reading:
@@ -217,7 +223,8 @@ async def read_picture(llm: LlmClient, row: FileRow, *, chat_session_id: int | N
 
 async def read_pdf(llm: LlmClient, row: FileRow, *, chat_session_id: int | None) -> Reading:
     """PDF 의 글을 판독한다(longdoc, 한 번에). 스캔본은 SCANNED_GUIDE, 글이 PDF_TEXT_LIMIT 자를 넘으면 PDF_TOO_LONG —
-    둘 다 부르지 않는다. 글은 자료 블록으로 감싼다(그 안의 글은 지시가 아니다)."""
+    둘 다 부르지 않는다. 글은 자료 블록으로 감싼다(그 안의 글은 지시가 아니다). 쪽 한도(extract.MAX_PAGES)를 넘는 PDF 는
+    앞쪽만 읽고 몇 쪽 가운데 몇 쪽을 읽었는지 알림에 남긴다."""
     try:
         got = await asyncio.to_thread(extract.extract, files.raw_path(row.sha256), "pdf")
     except extract.ExtractError as e:
@@ -227,4 +234,5 @@ async def read_pdf(llm: LlmClient, row: FileRow, *, chat_session_id: int | None)
     text = "\n\n".join(f"[{where}]\n{body}" for where, body in got.text_parts)
     if len(text) > PDF_TEXT_LIMIT:
         raise ImportProblem(PDF_TOO_LONG)
-    return await _read(llm, "longdoc", f"{PDF_ASK}\n{data_block(text)}", row, PDF_METHOD, chat_session_id)
+    lead = (PAGES_NOTE.format(got.pages, extract.MAX_PAGES),) if got.pages > extract.MAX_PAGES else ()
+    return await _read(llm, "longdoc", f"{PDF_ASK}\n{data_block(text)}", row, PDF_METHOD, chat_session_id, lead)

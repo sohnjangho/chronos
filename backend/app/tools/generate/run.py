@@ -5,6 +5,7 @@
 초안을 하나도 못 만들었으면(멈춤은 빼고) 카드를 낸 뒤 ToolError 로 끝난다 — 워크플로우 단계가 실패로 남는다.
 base_draft_id(초안 검토의 「에이전트에게 맞춰 달라고 하기」)를 주면 이 대화의 그 초안(아직 저장을 요청하지 않은 것)에 검토 수정을 넣은
 일정에서 고침 회차만 돌아 새 초안을 만든다 — 분야·정밀도·조건·가정은 그 초안의 것이고 모델이 넘긴 것은 쓰지 않는다.
+파일에서 가져온 초안(검토 칸에 import)은 바탕으로 쓰지 않는다 — 파일의 기간을 LLM 이 바꾸지 않는다.
 """
 
 from collections.abc import Sequence
@@ -21,13 +22,15 @@ from app.core.cpm import ScheduleError
 from app.domains.loader import UnknownDomain
 from app.harness.conditions import Condition, ConditionFormatError, validate_params
 from app.store import settings as settings_store
-from app.store.drafts import violation_json
+from app.store.drafts import review_of, violation_json
 from app.store.schedules import run as run_schedule
 from app.tools.context import ToolContext, ToolError
 from app.tools.out.submit_change import open_draft
 from app.tools.registry import tool
 
 NOTHING_TO_FIX = "맞출 것이 없습니다 — 지킬 수 없는 날짜나 남은 위반이 없습니다."
+IMPORTED_NOT_FIT = ("파일에서 가져온 초안은 맞춰 달라고 할 수 없습니다 — 파일의 기간을 바꾸지 않습니다. "
+                    "초안 검토에서 직접 고쳐 주세요.")
 
 
 class FactIn(BaseModel):
@@ -158,8 +161,8 @@ def _out(r: GenResult) -> RunOut:
 
 def result_card(out: RunOut, *, reviewable: bool = False, notes: Sequence[str] = ()) -> AgentEvent:
     """대화에 보일 결과 카드: 준공·액티비티 수·크리티컬 수·가정·위반과 점검하지 않은 조건 수.
-    reviewable(generate.run 이 초안을 만들었을 때만): 카드가 [초안 검토]·[이대로 저장 요청] 단추를 띄운다 — 가져오기 카드에는
-    싣지 않는다(바로 승인함). notes: 카드에 보일 알림 줄(가져오기의 원본 대조) — 비면 칸이 없다."""
+    reviewable(generate.run·schedule.import 가 초안을 만들었을 때만): 카드가 [초안 검토]·[이대로 저장 요청] 단추를 띄운다.
+    notes: 카드에 보일 알림 줄(가져오기의 원본 대조·읽으며 비운 칸) — 비면 칸이 없다."""
     data = out.model_dump(mode="json")
     keys = ("ok", "draft_id", "finish", "activity_count", "critical_count", "assumptions", "violations")
     card = {"kind": "generation_result", **{k: data[k] for k in keys}}
@@ -182,6 +185,8 @@ def result_card(out: RunOut, *, reviewable: bool = False, notes: Sequence[str] =
 async def run(args: RunIn, ctx: ToolContext) -> RunOut:
     ctx.require_editor()  # 현장 관리자는 새 일정을 만들 수 없다(F4) — LLM 을 부르기 전에
     base = open_draft(ctx, args.base_draft_id) if args.base_draft_id is not None else None
+    if base is not None and review_of(base)["import"]:  # 가져온 초안: 파일의 기간을 LLM 이 고치지 않는다
+        raise ToolError(IMPORTED_NOT_FIT)
     # 바탕 초안이 있으면 조건·못 박을 날짜는 그 초안의 것 — 모델이 넘긴 것은 읽지 않는다
     inputs, pins = ([], []) if base is not None else (_inputs(args.conditions), _pins(args.pins))
     max_rounds = int(settings_store.get_agent_config(ctx.session)["max_check_retries"]) if ctx.session is not None else 5

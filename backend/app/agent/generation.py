@@ -79,7 +79,7 @@ from app.agent.review import Edits, apply_review
 from app.core.cpm import CpmResult, ScheduleError
 from app.core.model import Schedule
 from app.domains.loader import DomainPack, is_specialty_domain, resolve_pack
-from app.files.schedule_import import REPAIR_NOTE, ImportedRows
+from app.files.schedule_import import REPAIR_NOTE, ImportedRows, data_block
 from app.harness.assemble import assemble
 from app.harness.checks import CheckReport, Violation
 from app.harness.checks import check as check_schedule
@@ -305,9 +305,10 @@ class _Loop:
         if self.fixed is not None and not self.fixed.blanks:  # 빈 칸이 없으면 LLM 을 부르지 않는다
             return self.fixed.merge(None)
         wbs = [n.model_dump() for n in self.wbs or ()]
+        quote = data_block if self.fixed is not None else str  # 가져온 WBS·작업 이름은 파일의 글이다 — 자료 블록으로
         if not self.drafted:
             self.drafted = True
-            messages = schedule_messages(self.pack, self.brief, wbs)
+            messages = schedule_messages(self.pack, self.brief, wbs, quote=quote)
             return await ask(self.llm, messages, SCHEDULE_SCHEMA, self.chat_session_id)
         draft = [a.model_dump() for a in self.draft.activities] if self.draft else None
         resources = [r.model_dump() for r in self.draft.resources] if self.draft and self.draft.resources else None
@@ -315,7 +316,7 @@ class _Loop:
         if self.base is not None:  # 사용자가 검토에서 정한 것을 미리 알린다
             feedback += listed_note(REMOVED_HEAD, self.base.removed) + listed_note(REQUIRED_HEAD, self.base.kept)
             feedback += numbered_note(UNMATCHED_HEAD, self.base.asked())
-        messages = repair_messages(self.pack, self.brief, wbs, draft, feedback, resources=resources)
+        messages = repair_messages(self.pack, self.brief, wbs, draft, feedback, resources=resources, quote=quote)
         if self.fixed is not None:  # repair.md 의 「activities 전부」 를 덮는다: '?' 칸 행만
             messages[-1]["content"] += f"\n{REPAIR_NOTE}"
         return await ask(self.llm, messages, REPAIR_SCHEMA, self.chat_session_id)
@@ -450,7 +451,7 @@ class _Loop:
         draft_id = create_draft(
             self.ctx.session, chat_session_id=self.chat_session_id, domain=self.pack.id, level=self.brief.level,
             schedule=best.schedule, conditions=conditions, report=best.report, assumptions=assumptions,
-            required=best.required,
+            required=best.required, imported=self.fixed.meta() if self.fixed is not None else None,
         )
         uncheckable, invalid = _unchecked(best.report, conditions)
         return GenResult(

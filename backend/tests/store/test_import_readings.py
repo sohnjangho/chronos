@@ -1,0 +1,138 @@
+"""확인한 읽기(import_readings): 만든 사용자·대화·일정·파일(그때의 내용)에 묶이고, 한 번 쓰거나 오래되면 못 찾는다.
+가져온 행(ImportedRows)은 JSON 으로 왕복하면 같다. 초안의 검토 칸에는 가져온 출처(import)를 둔다."""
+
+from datetime import UTC, date, datetime, timedelta
+
+from app.files.schedule_import import ImportedRow, ImportedRows, calendar_of, settle
+from app.files.schedule_reading import rows_from_reading
+from app.harness.checks import CheckReport
+from app.store import drafts
+from app.store.import_readings import (
+    READING_TTL,
+    find_reading,
+    mark_used,
+    save_reading,
+    set_payload,
+)
+from app.store.tables import ImportReading
+from tests.import_files import PHOTO_ROWS
+from tests.schedules import sample
+
+MINE = {"user_id": 1, "chat_session_id": 10, "schedule_id": None, "file_id": 5, "sha256": "a" * 64}
+
+
+def _saved(session, **over) -> int:
+    return save_reading(session, **{**MINE, **over}, sheet="공정표", kind="table", payload={"layout": {}, "columns": {}})
+
+
+def test_reading_is_found_only_for_its_chat_and_file(session):
+    rid = _saved(session)
+    got = find_reading(session, rid, **MINE)
+    assert got is not None and (got.kind, got.sheet, got.payload_json) == ("table", "공정표", {"layout": {}, "columns": {}})
+    assert find_reading(session, rid, **{**MINE, "chat_session_id": 11}) is None  # 다른 대화
+    assert find_reading(session, rid, **{**MINE, "file_id": 6}) is None  # 다른 파일
+    assert find_reading(session, rid + 1, **MINE) is None  # 없는 id
+
+
+def test_reading_belongs_to_its_user_and_project(session):
+    rid = _saved(session)
+    assert find_reading(session, rid, **{**MINE, "user_id": 2}) is None  # 다른 사용자
+    assert find_reading(session, rid, **{**MINE, "schedule_id": 3}) is None  # 다른 일정(프로젝트)
+
+
+def test_reading_of_a_replaced_file_is_stale(session):
+    rid = _saved(session)
+    assert find_reading(session, rid, **{**MINE, "sha256": "b" * 64}) is None  # 파일 내용이 바뀌었다
+
+
+def test_reading_is_used_once(session):
+    rid = _saved(session)
+    mark_used(session, find_reading(session, rid, **MINE))
+    assert find_reading(session, rid, **MINE) is None
+    assert session.get(ImportReading, rid).used_at is not None  # 줄은 남는다
+
+
+def test_reading_expires(session):
+    rid = _saved(session)
+    later = datetime.now(UTC) + READING_TTL
+    assert find_reading(session, rid, **MINE, now=later - timedelta(minutes=1)) is not None
+    assert find_reading(session, rid, **MINE, now=later + timedelta(minutes=1)) is None
+
+
+def test_payload_can_be_replaced(session):
+    rid = _saved(session)
+    set_payload(session, find_reading(session, rid, **MINE), {"layout": {"data_start": 4}})
+    session.expire_all()
+    assert find_reading(session, rid, **MINE).payload_json == {"layout": {"data_start": 4}}
+
+
+def _rows() -> ImportedRows:
+    return ImportedRows(
+        "공정.csv",
+        (ImportedRow(2, "A", "가설 울타리", "1.1", 5, (), date(2027, 3, 2), date(2027, 3, 6), ("골조팀", "장비팀")),
+         ImportedRow(3, "B", "터파기", "1.1", None, ({"pred": "A", "type": "SS", "lag": 2},), None, date(2027, 3, 12), None,
+                     read_by="llm"),
+         ImportedRow(4, "C", "되메우기", "0", 3, None, None, None)),
+        ({"code": "1", "name": "1", "parent": None}, {"code": "1.1", "name": "토공", "parent": "1"},
+         {"code": "0", "name": "공정.csv", "parent": None}),
+        snet=True, fnlt=True, notes=("3행 기간 '2주' — 읽지 못해 비웠습니다",), skipped=(("이름·ID 가 없는 줄", 2),),
+        duration_unit="week", span_unit="week", method="표에서 읽음 · 머리줄 1행")
+
+
+def test_imported_rows_round_trip():
+    rows = _rows()
+    assert ImportedRows.from_json(rows.to_json()) == rows
+    settled = settle(rows, calendar_of("construction"))  # od_from·hold 가 선 행도
+    assert ImportedRows.from_json(settled.to_json()) == settled
+    read = rows_from_reading("공정.png", "사진에서 판독", {"rows": PHOTO_ROWS, "notes": []})
+    assert ImportedRows.from_json(read.to_json()) == read
+
+
+def test_json_of_rows_is_plain(session):
+    import json
+
+    data = _rows().to_json()
+    assert json.loads(json.dumps(data)) == data  # 날짜는 ISO 글
+    assert data["rows"][0]["start"] == "2027-03-02" and data["rows"][1]["start"] is None
+
+
+def test_meta_says_who_read_and_what_is_held():
+    rows = settle(ImportedRows(
+        "간트.xlsx",
+        (ImportedRow(4, "1", "가설 공사", "0", None, (), date(2027, 3, 1), date(2027, 3, 21), read_by="llm"),
+         ImportedRow(5, "2", "자재 반입", "0", 3, ({"pred": "1", "type": "FS", "lag": 0},), None, None)),
+        ({"code": "0", "name": "간트.xlsx", "parent": None},), snet=True, span_unit="week", method="표에서 읽음"),
+        calendar_of("construction"))
+    assert rows.meta() == {
+        "read_by": "llm", "method": "표에서 읽음", "held": ["1"], "promised": True,
+        # 읽은 값만: 날짜에서 센 기간은 읽은 것이 아니다
+        "cells": {"1": {"od": None, "start": "2027-03-02", "finish": "2027-03-20"}},
+    }
+    plain = ImportedRows("표.csv", (ImportedRow(2, "A", "울타리", "0", 5, (), None, None),), ())
+    assert plain.meta() == {"read_by": "file", "method": "", "held": [], "promised": False, "cells": {}}
+
+
+def test_rows_read_from_a_picture_are_not_held_at_their_dates():
+    """판독(사진·PDF) 행: 날짜는 원본으로 남기되(대조) 시작을 고정하지 않는다 — 표 파일을 코드가 읽은 행만 고정한다."""
+    read = settle(rows_from_reading("공정.png", "사진에서 판독", {"rows": PHOTO_ROWS, "notes": []}),
+                  calendar_of("construction"))
+    assert [r.hold for r in read.rows] == [False] * 8 and read.meta()["held"] == []
+    assert read.rows[0].start == date(2027, 3, 2) and read.rows[0].preds == ()  # 날짜는 그대로, 선행은 추정하지 않는다
+    table = settle(ImportedRows("표.csv", (ImportedRow(2, "A", "울타리", "0", 5, (), date(2027, 3, 2), None),), ()),
+                   calendar_of("construction"))
+    assert [r.hold for r in table.rows] == [True]
+
+
+def _draft(session, **k) -> int:
+    return drafts.create_draft(session, chat_session_id=None, domain="construction", level="L3", schedule=sample(),
+                               conditions=[], report=CheckReport([], [], []), assumptions=[], **k)
+
+
+def test_draft_keeps_where_it_was_imported_from(session):
+    meta = {"read_by": "file", "method": "표에서 읽음 · 머리줄 1행", "held": ["A"], "promised": False, "cells": {}}
+    row = drafts.get_draft(session, _draft(session, imported=meta))
+    assert drafts.review_of(row)["import"] == meta
+    assert drafts.review_of(drafts.get_draft(session, _draft(session)))["import"] is None
+    drafts.set_edits(session, row, {"removed": ["A"]})  # 검토 고침이 출처를 지우지 않는다
+    session.expire_all()
+    assert drafts.review_of(drafts.get_draft(session, row.id))["import"] == meta

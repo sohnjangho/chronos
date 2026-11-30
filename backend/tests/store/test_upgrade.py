@@ -73,6 +73,20 @@ def test_app_start_adds_missing_columns_and_keeps_rows(tmp_path):
     assert _rows(path, "SELECT login_id FROM users") == [("admin",)]  # 없던 표는 create_all 이 만든다
 
 
+def test_app_start_creates_the_import_readings_table_in_an_old_db(tmp_path):
+    """확인한 읽기 표(import_readings)는 새 표다 — 그 표가 없던 DB 에서도 시작할 때 create_all 이 만들고 있던 줄은 그대로다."""
+    path = tmp_path / "data" / "chronos.db"
+    _old_db(path)
+    assert _columns(path, "import_readings") == []
+    with TestClient(app):
+        pass
+    assert _columns(path, "import_readings") == [
+        "id", "user_id", "chat_session_id", "schedule_id", "file_id", "sha256", "sheet", "kind", "payload_json",
+        "created_at", "used_at"]
+    assert _rows(path, "SELECT * FROM schedule_drafts") == [(*DRAFT_ROW, None, None, None)]
+    assert _rows(path, "SELECT count(*) FROM llm_calls") == [(1,)]
+
+
 def test_second_run_adds_nothing_and_logs_only_names(tmp_path, caplog):
     path = tmp_path / "old.db"
     _old_db(path)

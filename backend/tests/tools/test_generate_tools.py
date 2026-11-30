@@ -589,7 +589,7 @@ async def test_run_from_a_base_draft_repairs_it_and_ignores_the_models_other_inp
     assert out["rounds"] == [{"n": 1, "activity_count": 4, "violations": 0}] and out["finish"] == "2027-04-02"
     new = get_draft(session, out["draft_id"])
     assert (new.domain, new.level, new.chat_session_id) == ("construction", "L3", cx.chat_session_id)
-    assert review_of(new) == {"required": [], "edits": {}}
+    assert review_of(new) == {"required": [], "edits": {}, "import": None}
     card = events[-1].data
     assert (card["kind"], card["draft_id"], card["reviewable"]) == ("generation_result", out["draft_id"], True)
     assert review_of(get_draft(session, did))["edits"] == FRAME_PIN  # 바탕 초안은 그대로(아직 open)
@@ -628,6 +628,21 @@ async def test_run_refuses_a_base_draft_that_is_not_this_chats_open_draft(cx, li
     session.commit()
     r = await call("generate.run", {**run_args(), "base_draft_id": did}, cx)
     assert not r.ok and r.error == message and len(liner.requests) == 2 and session.query(ScheduleDraft).count() == 1
+
+
+async def test_fit_on_an_imported_draft_is_refused(cx, liner, session):
+    """파일에서 가져온 초안(검토 칸에 import)은 맞춰 달라고 할 수 없다 — 파일의 기간을 LLM 이 바꾸지 않는다. LLM 은 부르지 않는다."""
+    from app.harness.checks import CheckReport
+    from app.store.drafts import create_draft
+    from tests.schedules import sample
+
+    meta = {"read_by": "file", "method": "표에서 읽음 · 머리줄 1행", "held": [], "promised": False, "cells": {}}
+    did = create_draft(session, chat_session_id=cx.chat_session_id, domain="construction", level="L3", schedule=sample(),
+                       conditions=[], report=CheckReport([], [], []), assumptions=[], imported=meta)
+    r = await call("generate.run", {**run_args(), "base_draft_id": did}, cx)
+    assert not r.ok and r.error == ("파일에서 가져온 초안은 맞춰 달라고 할 수 없습니다 — 파일의 기간을 바꾸지 않습니다. "
+                                    "초안 검토에서 직접 고쳐 주세요.")
+    assert liner.requests == [] and session.query(ScheduleDraft).count() == 1
 
 
 async def test_run_refuses_a_missing_base_draft(cx, liner, session):

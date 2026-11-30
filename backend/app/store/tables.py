@@ -189,6 +189,28 @@ class ScheduleDraft(Base):
     review_json: Mapped[dict | None] = mapped_column(JSON, default=None)
 
 
+class ImportReading(Base):
+    """공정표 가져오기에서 확인 카드로 보인 읽기 하나: 표 읽는 법·열 대응(table) 또는 판독한 행(picture·pdf).
+    모양은 app/store/import_readings.py. 새 표라 create_all 이 만든다.
+
+    만든 사용자·대화·일정·파일(그때의 내용 sha256)에 묶인다 — 가져올 때 모두 같아야 쓴다. used_at 이 있으면 이미 초안을 만든 것.
+    """
+
+    __tablename__ = "import_readings"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(default=None)  # 확인한 사용자 id (FK 아님)
+    chat_session_id: Mapped[int | None] = mapped_column(default=None)  # 대화 id (FK 아님). 대화 밖이면 None
+    schedule_id: Mapped[int | None] = mapped_column(default=None)  # 그 대화가 다루던 일정(프로젝트) id (FK 아님)
+    file_id: Mapped[int] = mapped_column(index=True)
+    sha256: Mapped[str] = mapped_column(String(64))  # 읽을 때의 파일 내용 — 달라졌으면 낡은 읽기다
+    sheet: Mapped[str | None] = mapped_column(String(255), default=None)  # 읽은 시트(csv·그림·PDF 는 None)
+    kind: Mapped[str] = mapped_column(String(10))  # table | picture | pdf
+    payload_json: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
+    used_at: Mapped[datetime | None] = mapped_column(default=None)  # 이 읽기로 초안을 만든 때(한 번만 쓴다)
+
+
 class Approval(Base):
     """에이전트가 낸 변경 하나(첫 저장 또는 일정 고침)와 그 결정. 모양은 app/store/approvals.py 가 정한다.
 

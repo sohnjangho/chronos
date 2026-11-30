@@ -1,7 +1,8 @@
 """일정 초안(schedule_drafts): 생성 루프의 결과를 승인(첫 저장) 전까지 둔다.
 
 일정은 `to_json` 으로 넣는다. 자원 맞춤이 넣는 `pinned_start` 는 들어가지 않는다(맞춤 전 일정을 넣는다).
-검토 칸(review_json)은 {required: [{item, activity_ids}], edits: {...}} — 원래 초안 칸은 검토로 바뀌지 않는다.
+검토 칸(review_json)은 {required: [{item, activity_ids}], edits: {...}, import: 가져온 출처 | None} — 원래 초안 칸은 검토로
+바뀌지 않는다. import 는 파일에서 가져온 초안에만 있다(ImportedRows.meta(): 누가 읽었나·시작을 고정한 작업·판독한 값).
 """
 
 from collections.abc import Sequence
@@ -48,8 +49,9 @@ def create_draft(
     report: CheckReport,
     assumptions: Sequence[dict],
     required: Sequence[dict] = (),
+    imported: dict | None = None,
 ) -> int:
-    """초안 한 줄을 넣고 commit 한 뒤 id 를 준다."""
+    """초안 한 줄을 넣고 commit 한 뒤 id 를 준다. imported 는 파일에서 가져온 초안의 출처(검토 칸의 import)."""
     row = ScheduleDraft(
         chat_session_id=chat_session_id,
         domain=domain,
@@ -58,7 +60,7 @@ def create_draft(
         conditions_json=[c.to_dict() for c in conditions],
         report_json=report_json(report),
         assumptions_json=[dict(a) for a in assumptions],
-        review_json={"required": [dict(r) for r in required], "edits": {}},
+        review_json={"required": [dict(r) for r in required], "edits": {}, "import": imported},
     )
     session.add(row)
     session.commit()
@@ -84,7 +86,7 @@ def newer_draft_id(session: Session, row: ScheduleDraft) -> int | None:
 
 def review_of(row: ScheduleDraft) -> dict:
     """검토 칸. 칸이 생기기 전 줄(NULL)이나 빠진 칸은 빈 값으로 읽는다."""
-    return {"required": [], "edits": {}, **(row.review_json or {})}
+    return {"required": [], "edits": {}, "import": None, **(row.review_json or {})}
 
 
 def set_edits(session: Session, row: ScheduleDraft, edits: dict) -> None:

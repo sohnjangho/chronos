@@ -329,14 +329,18 @@ async def test_month_week_gantt_card_says_the_dates_are_read(ctx, events, llm, s
     assert card["method"] == "표에서 읽음 · 머리줄 2~3행 · 막대 색칠 간트"
 
 
-async def test_gantt_without_a_year_is_dateless_for_now(ctx, events, llm, session):
+async def test_gantt_without_a_year_asks_instead_of_showing_a_dateless_card(ctx, events, llm, session):
+    """눈금에 연도가 없으면 확인 카드 대신 시작 연·월을 묻는다(Task 7). 모른다고 하면 날짜 없이 — 그때 알림에 남는다."""
     fid = put_fixture(session, "gantt_bars.xlsx")
     layout = LAYOUTS["gantt_bars"].model_dump(mode="json")
     layout["timeline"]["anchor_date"] = None
     llm.push(layout_reply(**layout), fixture_plan("gantt_bars"))
     r = await call("schedule.import", {"file_id": fid}, ctx)
     assert r.ok, r.error
-    assert TICKS_UNREAD in card_of(events)["notes"]  # 시작 연·월을 묻는 것은 Task 7
+    assert r.output["step"] == "asked" and card_of_or_none(events) is None
+    r = await call("schedule.import", {"file_id": fid, "reading_id": r.output["reading_id"], "timeline_unknown": True}, ctx)
+    assert r.ok, r.error
+    assert TICKS_UNREAD in card_of(events)["notes"]
 
 
 async def test_card_shows_five_notes_and_counts_the_rest(ctx, events, llm, session):

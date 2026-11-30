@@ -5,7 +5,7 @@ LLM 은 구조(WBS)와 액티비티(기간·선후 관계)만 낸다. 날짜는 
 """
 
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -148,8 +148,9 @@ def wbs_messages(pack: DomainPack, brief: Brief, problem: str) -> list[dict]:
     return _messages(system_prompt("wbs", pack), user)
 
 
-def schedule_messages(pack: DomainPack, brief: Brief, wbs: list[dict]) -> list[dict]:
-    user = f"{brief.text()}\nWBS: {compact(wbs)}"
+def schedule_messages(pack: DomainPack, brief: Brief, wbs: list[dict], quote: Callable[[str], str] = str) -> list[dict]:
+    """quote: WBS 글을 감쌀 것(가져오기는 자료 블록 — 파일에서 온 이름이다). 기본은 그대로."""
+    user = f"{brief.text()}\nWBS: {quote(compact(wbs))}"
     return _messages(system_prompt("schedule", pack), user)
 
 
@@ -160,15 +161,16 @@ def repair_messages(
     draft: list[dict] | None,
     feedback: str,
     resources: list[dict] | None = None,
+    quote: Callable[[str], str] = str,
 ) -> list[dict]:
-    """draft 가 None 이면(앞 답을 읽지 못함) 처음부터 전체 초안을 내게 한다."""
+    """draft 가 None 이면(앞 답을 읽지 못함) 처음부터 전체 초안을 내게 한다. quote 는 schedule_messages 와 같다(WBS·지금 초안)."""
     if draft is None:
         current = "(읽은 초안 없음 — 전체 초안을 처음부터 낸다)"
     elif resources:
-        current = compact({"resources": resources, "activities": draft})
+        current = quote(compact({"resources": resources, "activities": draft}))
     else:
-        current = compact({"activities": draft})
-    user = f"{brief.text()}\nWBS: {compact(wbs)}\n지금 초안: {current}\n고칠 것:\n{feedback}"
+        current = quote(compact({"activities": draft}))
+    user = f"{brief.text()}\nWBS: {quote(compact(wbs))}\n지금 초안: {current}\n고칠 것:\n{feedback}"
     return _messages(system_prompt("repair", pack), user)
 
 

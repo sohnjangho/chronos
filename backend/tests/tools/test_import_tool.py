@@ -1,4 +1,5 @@
-"""도구 schedule.import: 공정표 파일을 확인(요약 카드)하고, 물어보거나 추정해 일정 초안으로 가져와 승인함에 낸다(Task 53).
+"""도구 schedule.import: 공정표 파일을 확인(요약 카드)하고, 물어보거나 추정해 일정 초안으로 가져온다(Task 53) — 초안은 결과
+카드에서 멈춘다(저장 요청은 사용자가 한다).
 
 판단(공정표인가·열 대응·빈 칸을 물을지·파일 날짜를 제약으로 둘지)은 가짜 LLM(ScriptedLlm) 대본이고,
 행 수·빈 칸·기간·선행·날짜 계산은 코드다. 자료는 모두 가상(5층 사무동 신축).
@@ -26,6 +27,7 @@ from app.store.schedules import from_json, run
 from app.store.tables import (
     Approval,
     FileRow,
+    ImportReading,
     LlmCall,
     QuestionnaireRecord,
     ScheduleDraft,
@@ -158,8 +160,9 @@ async def test_detect_card_counts_rows_by_code(ctx, events, llm, session):
     r = await call("schedule.import", {"file_id": fid}, ctx)
     assert r.ok, r.error
     cards = [e.data for e in events if e.type == "card"]
+    rid = session.scalars(select(ImportReading)).one().id  # 확인한 읽기를 저장하고 카드·결과에 싣는다
     assert cards == [{
-        "kind": "schedule_file", "file_id": fid, "sheet": "공정표", "rows": 120,
+        "kind": "schedule_file", "file_id": fid, "sheet": "공정표", "rows": 120, "reading_id": rid,
         "columns_found": ["작업 ID", "작업명", "WBS", "선행 작업", "시작일", "종료일"], "missing": ["기간"],
         # 빈 칸 행 = 기본 분야(general, 주 5일) 달력으로 시작~종료에 근무일이 없는 행(토·일 이틀 등) — 나머지는 날짜에서 센다
         "columns": BIG_COLUMNS, "over_limit": False, "blank_rows": BIG_NO_WORKDAY, "blank_limit": 150,
@@ -169,8 +172,8 @@ async def test_detect_card_counts_rows_by_code(ctx, events, llm, session):
     }]
     out = r.output
     assert (out["step"], out["is_schedule"], out["rows"], out["sheets"]) == ("checked", True, 120, ["공정표", "메모"])
-    assert (out["domain"], out["level"]) == ("general", "L4")
-    assert out["columns"] == BIG_COLUMNS  # 확인 단계의 열 대응 — 가져올 때 그대로 넘긴다(M7)
+    assert (out["domain"], out["level"], out["reading_id"], out["read_by"]) == ("general", "L4", rid, "file")
+    assert out["columns"] == BIG_COLUMNS  # 확인 단계의 열 대응(카드와 같다)
     assert [c.purpose for c in session.scalars(select(LlmCall))] == ["normal"] * 2  # 판단은 normal
     assert [b["max_tokens"] for b in llm.bodies] == [JUDGE_MAX_TOKENS] * 2  # I4: 4000 에 잘리지 않게
     assert all(b["response_format"]["json_schema"]["strict"] for b in llm.bodies)
@@ -190,14 +193,14 @@ async def test_column_judgment_longer_than_the_normal_limit_is_read(ctx, llm, se
 
 
 async def test_check_result_says_what_to_do_next_and_the_import_result_does_not(ctx, llm, session):
-    """I1: 확인 결과(checked)에 다음 할 일 — 같은 인자로 다시 부르지 않고, 사용자가 고르면 confirmed=true·domain·level·columns.
+    """I1: 확인 결과(checked)에 다음 할 일 — 같은 인자로 다시 부르지 않고, 사용자가 고르면 confirmed=true·domain·level·reading_id.
     가져온 결과(drafted)에는 없다."""
     fid = put(session, COMPLETE_CSV.encode(), "기초_공정_완성.csv", "table")
     llm.push(reply({"is_schedule": True, "reason": "공정표"}), csv_plan())
     checked = await call("schedule.import", {"file_id": fid}, ctx)
     assert checked.ok, checked.error
     nxt = checked.output["next"]
-    assert "다시 부르지 않는다" in nxt and "confirmed=true" in nxt and "domain" in nxt and "columns" in nxt
+    assert "다시 부르지 않는다" in nxt and "confirmed=true" in nxt and "domain" in nxt and "reading_id" in nxt
     drafted = await call("schedule.import", importing(fid, columns=CSV_COLUMNS), ctx)
     assert drafted.ok, drafted.error
     assert drafted.output["step"] == "drafted" and drafted.output["next"] is None
@@ -290,20 +293,22 @@ async def test_answers_go_to_the_estimate_without_asking_again(ctx, events, llm,
     assert "A1010 | 5층 사무동 공종 2 | 1.1 | 2 | A1000" in text  # 기간은 파일 날짜에서 센 근무일, 파일 값은 그대로
 
 
-async def test_import_goes_to_approvals(ctx, events, llm, session):
+async def test_import_stops_at_the_result_card_and_the_save_request_goes_to_approvals(ctx, events, llm, session):
+    """가져오기는 초안을 만들고 결과 카드에서 멈춘다(승인 건 없음, 카드에 검토 단추). 그 초안의 저장 요청(out.submit_change —
+    루프는 저장 단추 턴에만 실행한다)이 승인함에 낸다."""
     fid = put(session, PRED_CSV.encode(), "기초_공정.csv", "table")
     llm.push(csv_plan(), estimate(est("B", 4), est("D", 2)))
     r = await call("schedule.import", importing(fid), ctx)
     assert r.ok, r.error
-    approval = r.output["approval"]
-    assert approval["applied"] is False  # 첫 저장은 승인이 필요하다(기본 수준 important)
-    row = session.get(Approval, approval["approval_id"])
+    assert "approval" not in r.output and session.scalars(select(Approval)).all() == []
+    assert events[-1].type == "card" and {"kind": "generation_result", "reviewable": True}.items() <= events[-1].data.items()
+    sent = await call("out.submit_change", {"draft_id": r.output["draft"]["draft_id"], "title": "기초_공정.csv 가져오기"}, ctx)
+    assert sent.ok, sent.error
+    assert sent.output["applied"] is False  # 첫 저장은 승인이 필요하다(기본 수준 important)
+    row = session.get(Approval, sent.output["approval_id"])
     assert (row.kind, row.status, row.draft_id) == ("first_save", "pending", r.output["draft"]["draft_id"])
     assert [a["id"] for a in row.snapshot_json["activities"]] == ["S", "A", "B", "C", "D", "F"]
-    assert "기초_공정.csv" in row.title
-    types = [e.type for e in events]
-    assert types[-1] == "approval" and {"kind": "generation_result"}.items() <= events[-2].data.items()
-    assert "reviewable" not in events[-2].data  # 가져오기 카드는 검토 단추를 띄우지 않는다(바로 승인함)
+    assert events[-1].type == "approval"
 
 
 async def test_llm_dates_are_ignored(ctx, llm, session):
@@ -344,7 +349,7 @@ async def test_complete_file_needs_no_estimate_call(ctx, llm, session):
     assert r.ok, r.error
     assert len(llm.bodies) == 1  # 열 대응만 — 빈 칸이 없으니 생성 루프가 LLM 을 부르지 않는다
     out = r.output
-    assert out["draft"]["ok"] and out["draft"]["activity_count"] == 6 and out["approval"]["approval_id"]
+    assert out["draft"]["ok"] and out["draft"]["activity_count"] == 6 and out["draft"]["draft_id"] is not None
     assert [a for a in out["draft"]["assumptions"] if a["source"] == "추정"] == []
 
 

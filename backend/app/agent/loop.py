@@ -46,7 +46,13 @@ from app.store import approvals, chats, questionnaires, skills
 from app.store import settings as settings_store
 from app.store.llm_usage import UsageSum, last_call_id, usage_since
 from app.store.messages import FIELD_READ_ONLY_MESSAGE
-from app.store.tables import QuestionnaireRecord, User, WorkflowRun, WorkflowStep
+from app.store.tables import (
+    FileRow,
+    QuestionnaireRecord,
+    User,
+    WorkflowRun,
+    WorkflowStep,
+)
 from app.tools import registry
 from app.tools.context import ToolContext
 
@@ -65,7 +71,7 @@ _MAX_SQL_INT = 2**63 - 1
 # 모델이 confirmed 를 빼도 가져오기로 부르고, 모델이 뺀 시트·열 대응·분야·정밀도는 이 대화의 확인 카드 값으로 채운다(I1).
 # 한 턴에 같은 파일은 한 번만 가져오고, 같은 확인은 한 번만 한다(I1·I2).
 IMPORT_BUTTON = re.compile(r"네, 확인했으니 이 파일\(#(\d+)\)을 일정 초안으로 가져와 줘\.?")
-IMPORT_FILLED = ("sheet", "columns", "domain", "level")  # 단추 턴에 확인 카드에서 채우는 칸
+IMPORT_FILLED = ("sheet", "columns", "domain", "level", "reading_id")  # 단추 턴에 확인 카드에서 채우는 칸
 # 한 턴에 같은 도구를 같은 인자로 불러 같은 까닭으로 FAILS_BEFORE_STOP 번 실패했으면 그 호출은 더 실행하지 않는다(I1 재확인).
 FAILS_BEFORE_STOP = 2
 # 현장 관리자에게 막힌 도구(ctx.require_editor, F4)가 실패했을 때 모델에게 주는 글 — 「인자를 고치라」 대신
@@ -82,6 +88,7 @@ ROLE_STOPPED = "「{}」 — 이 계정으로는 할 수 없는 요청이라 거
 IMPORT_AGAIN = "이번 턴에 이 파일(#{})은 이미 가져왔습니다. 다시 부르지 말고 받은 결과를 사용자에게 알리세요."
 ASKED_AGAIN = ("이번 턴에 이 파일(#{})은 빈 칸을 물을 질문지를 열었습니다(아직 가져오지 않았습니다). 다시 부르지 말고 "
                "질문지에 답해 달라고 말한 뒤 턴을 끝내세요 — 제출되면 answers·assumed 를 넣어 다시 부릅니다.")
+ONE_PICTURE = "사진은 한 번에 한 장만 가져옵니다. 첫 장(#{})만 확인했습니다 — 나머지는 한 장씩 따로 올려 달라고 알리세요."
 NO_DRAFT_AGAIN = "이번 턴에 이 파일(#{})은 초안을 만들지 못했습니다. 다시 부르지 말고 그 까닭을 사용자에게 알리세요."
 CHECK_AGAIN = (
     "이번 턴에 이 파일(#{})은 이미 확인해 결과를 받았습니다(공정표면 요약 카드도 떴습니다). 다시 부르지 말고 그 결과를 "
@@ -219,6 +226,7 @@ class _Turn:
         self.retry_turn = False  # 승인 거부 뒤 다시 짜기 턴(approval_id 로 시작) — 두 질문을 다시 묻지 않는다
         # 이 턴에 성공한 schedule.import: ("checked", 파일, 시트) | ("imported"·"asked"·"no_draft", 파일)
         self.import_seen: set[tuple] = set()
+        self.picture_checked: str | None = None  # 이 턴에 확인(판독)이 끝난 그림 파일 id — 사진은 한 턴에 한 장
         # 지금 도구를 실행하지 않은 까닭(같은 가져오기·확인 되풀이, 문 — 저장 단추·두 질문, 같은 실패 되풀이)
         self.refused: str | None = None
         self.ran = False  # 지금 도구를 실제로 실행했는가(거절한 호출은 실패 횟수에 넣지 않는다)
@@ -479,23 +487,23 @@ class _Turn:
         if not result.ok:
             self.session.rollback()  # 실패한 도구가 남긴 쓰기는 저장하지 않는다
         output = result.output if result.ok and isinstance(result.output, dict) else {}
-        # 가져오기는 안에서 out.submit_change·ask.questionnaire 를 부른다 — 그 결과(approval·step asked)를 같은 기준으로 본다
-        submitted = output.get("approval") if call.name == "schedule.import" else output
-        submitted = submitted if isinstance(submitted, dict) else {}
-        if call.name in ("schedule.create_project", "out.submit_change", "schedule.import"):
-            created_sid = submitted.get("schedule_id")
+        # 가져오기는 안에서 ask.questionnaire 를 부른다 — 그 결과(step asked)를 같은 기준으로 본다. 가져오기가 초안을 만들면
+        # generate.run 처럼 결과 카드에서 멈춘다(승인함에 내지 않는다 — 기다리는 것이 없다)
+        drafted = call.name == "schedule.import" and output.get("step") == "drafted"
+        if call.name in ("schedule.create_project", "out.submit_change"):
+            created_sid = output.get("schedule_id")
             if isinstance(created_sid, int):
                 self.schedule_id = created_sid
         if (call.name == "ask.questionnaire" and result.ok) or (call.name == "schedule.import" and output.get("step") == "asked"):
             self.asked_questionnaire = self.asked_questionnaire or call.name == "ask.questionnaire"
             self.waiting_for_user, self.wait_reason = True, "answer"
-        elif call.name in ("out.submit_change", "scenario.submit", "rules.propose", "schedule.import") and result.ok:
-            applied = submitted.get("applied")
+        elif call.name in ("out.submit_change", "scenario.submit", "rules.propose") and result.ok:
+            applied = output.get("applied")
             if applied is False:
                 self.waiting_for_user, self.wait_reason = True, "approval"
             elif applied is True:
                 self.waiting_for_user = False
-        elif call.name in ("generate.run", "generate.extract_conditions", "schedule.create_project") and result.ok:
+        elif (call.name in ("generate.run", "generate.extract_conditions", "schedule.create_project") and result.ok) or drafted:
             self.waiting_for_user = False
         self.note_import(call, result)
         if self.ran:
@@ -544,7 +552,8 @@ class _Turn:
         return self.fit_draft is not None and name == "generate.run" and isinstance(arguments, dict)
 
     def _button_arguments(self, arguments: dict) -> dict:
-        """단추로 온 가져오기의 인자: confirmed 는 true, 모델이 뺀 시트·열 대응·분야·정밀도는 이 대화의 확인 카드 값(I1).
+        """단추로 온 가져오기의 인자: confirmed 는 true, 모델이 뺀 시트·열 대응·분야·정밀도·확인한 읽기(reading_id)는 이 대화의
+        확인 카드 값(I1) — 그 읽기가 이 사용자·대화·파일의 것인지는 도구가 다시 본다.
         모델이 넣은 값은 그대로 둔다. 분야·정밀도가 없는 예전 카드는 확인 단계와 같은 셈의 기본값으로 채운다."""
         card = _checked_card(self.session, self.chat_id, self.import_file, arguments.get("sheet"))
         known: dict = {}
@@ -600,17 +609,27 @@ class _Turn:
         fid, step = str(call.arguments.get("file_id")), result.output.get("step")
         if step == "checked":
             self.import_seen.add(("checked", fid, call.arguments.get("sheet")))
+            if result.output.get("read_by") == "llm" and self._is_picture(fid):  # 그림 한 장의 확인(판독)이 끝났다
+                self.picture_checked = self.picture_checked or fid
         elif step == "asked":
             self.import_seen.add(("asked", fid))
         else:
             draft = result.output.get("draft") or {}
             self.import_seen.add(("imported" if draft.get("draft_id") is not None else "no_draft", fid))
 
+    def _is_picture(self, fid: str) -> bool:
+        """그 파일이 그림인가(올릴 때 내용으로 가린 종류)."""
+        row = self.session.get(FileRow, int(fid)) if fid.isdigit() and int(fid) <= _MAX_SQL_INT else None
+        return row is not None and row.kind == "image"
+
     def _import_again(self, call: _Call) -> str | None:
-        """이 턴에 이미 가져온 파일을 다시 가져오거나 같은 확인을 다시 하면 실행하지 않을 까닭(I1·I2). 아니면 None."""
+        """이 턴에 이미 가져온 파일을 다시 가져오거나 같은 확인을 다시 하면 실행하지 않을 까닭(I1·I2). 이 턴에 그림 한 장을
+        확인했으면 다른 그림은 실행하지 않는다(사진은 한 번에 한 장). 아니면 None."""
         if call.name != "schedule.import" or not isinstance(call.arguments, dict):
             return None
         fid = str(call.arguments.get("file_id"))
+        if self.picture_checked not in (None, fid) and self._is_picture(fid):
+            return ONE_PICTURE.format(self.picture_checked)
         if ("imported", fid) in self.import_seen:
             return IMPORT_AGAIN.format(fid)
         if ("asked", fid) in self.import_seen:
