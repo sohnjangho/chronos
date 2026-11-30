@@ -15,6 +15,7 @@ import { useGanttPages, useGanttSetOf, useGanttView } from './pdf/GanttPages';
 import { OTHER, useLoad, useOtherSet } from './pdf/OtherPdf';
 import { PdfPreview } from './pdf/PdfPreview';
 import { ReportFrame } from './pdf/ReportFrame';
+import OriginalPreview from './OriginalPreview';
 import StepOptions, { TREE } from './StepOptions';
 import StepPreview, { PreviewBar } from './StepPreview';
 import StepTargets from './StepTargets';
@@ -156,6 +157,8 @@ function Wizard({ caps, open, src, windowId }: { caps: OptionsOut; open: ExportO
         <PdfPreview set={other.set} state={s} src={src} label={label} onBack={() => onStep(2)} />
       ) : report !== null && scheduleId !== null ? (
         <ReportFrame scheduleId={scheduleId} reportId={report} state={s} onBack={() => onStep(2)} />
+      ) : s.step === 3 && s.format === 'original' && ready ? (
+        <OriginalPreview src={src} state={s} label={label} action={actionLabel(s, caps)} onBack={() => onStep(2)} />
       ) : (
         <>
           <div className={`xp-body xp-body-${s.step}`}>

@@ -199,17 +199,24 @@ function PdfOptions({ target, o, set, onRange }: { target: Target; o: Options; s
   );
 }
 
+/** 원본 양식의 옵션(② 와 ③ 위 줄이 같은 부품): 시작·종료 값 · 없는 작업 덧붙임 · 바뀐 줄만 보기(화면만의 옵션 — 미리보기를 다시 부르지 않는다). */
+export const PlanSeg = ({ o, set }: { o: Options; set: Patch }) => (
+  <Seg label="시작·종료" value={o.usePlan ? 'plan' : 'now'} choices={[['now', '지금 일정'], ['plan', '계획(Plan)']]} onPick={(v) => set({ usePlan: v === 'plan' })} />
+);
+export const Append = ({ o, set }: { o: Options; set: Patch }) => <Check on={o.append} onChange={(append) => set({ append })}>없는 작업 끝에 덧붙임</Check>;
+export const ChangedOnly = ({ o, set }: { o: Options; set: Patch }) => <Check on={o.changedOnly} onChange={(changedOnly) => set({ changedOnly })}>바뀐 줄만 보기</Check>;
+
 function OriginalOptions({ o, set }: { o: Options; set: Patch }) {
   return (
     <>
       <Row k="시작·종료">
-        <Seg label="시작·종료" value={o.usePlan ? 'plan' : 'now'} choices={[['now', '지금 일정'], ['plan', '계획(Plan)']]} onPick={(v) => set({ usePlan: v === 'plan' })} />
+        <PlanSeg o={o} set={set} />
       </Row>
       <Row k="일정에만 있는 작업">
-        <Check on={o.append} onChange={(append) => set({ append })}>원본 표 끝에 덧붙임</Check>
+        <Append o={o} set={set} />
       </Row>
       <Row k="미리보기">
-        <Check on={o.changedOnly} onChange={(changedOnly) => set({ changedOnly })}>바뀐 줄만 보기</Check>
+        <ChangedOnly o={o} set={set} />
       </Row>
     </>
   );

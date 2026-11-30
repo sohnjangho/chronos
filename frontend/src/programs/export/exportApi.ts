@@ -75,3 +75,22 @@ export async function getReportHtml(scheduleId: number, reportId: number): Promi
   if (!res.ok) throw await failure(res, token);
   return res.text();
 }
+
+// ---- 원본 양식(설계 6절): 가져왔던 원본 시트(상한이 걸린 격자)와 자르지 않은 고칠 목록 — 미리보기와 파일이 같은 목록 ----
+
+/** 고칠 칸 하나. kind: change(새 값으로) · append(덧붙는 줄의 칸) · formula(수식 — 적지 않음) · kept(그대로 둠 — 까닭은 note). */
+export interface OriginalEdit { row: number; col: number; field: string; kind: 'change' | 'append' | 'formula' | 'kept'; old: string; new: string; activity_id: string; name: string; note: string | null }
+export interface OriginalPreview {
+  token: string; file_name: string; sheet: string | null; sheets: string[];
+  width: number; rows: { n: number; cells: string[] }[]; merges: number[][]; // 병합 [첫 행, 첫 열, 끝 행, 끝 열] — 끝은 격자 밖일 수 있다
+  edits: OriginalEdit[]; appended: { row: number; activity_id: string; name: string }[]; not_appended: { activity_id: string; name: string }[];
+  missing: { row: number; activity_id: string | null; name: string }[]; notes: string[];
+  counts: Record<'changed' | 'appended' | 'missing' | 'formula' | 'kept' | 'not_appended', number>; summary: string;
+}
+export interface OriginalBody { target: Target; options: { use_plan: boolean; append: boolean }; sheet: string | null }
+
+/** OriginalIn 모양. sheet: 볼 시트(null = 연결된 시트). 「바뀐 줄만 보기」는 화면만의 옵션이라 싣지 않는다. */
+export const originalBody = (s: State, sheet: string | null): OriginalBody => ({ target: s.target, options: { use_plan: s.options.usePlan, append: s.options.append }, sheet });
+
+export const previewOriginal = (src: Source, body: OriginalBody): Promise<OriginalPreview> =>
+  api<OriginalPreview>(`${base(src)}/original/preview`, { method: 'POST', body: JSON.stringify(body) });

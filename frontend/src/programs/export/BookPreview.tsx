@@ -22,28 +22,38 @@ const messageOf = (e: unknown) => (e instanceof ApiError ? e.message : '요청�
 
 export interface BookState { book: Book | null; target: Target | null; loading: boolean; error: string | null; reload(): void }
 
-/** body 가 null 이면 부르지 않는다. body 가 바뀌면 DEBOUNCE_MS 뒤에 한 번 — 늦게 온 앞 요청의 답은 버린다. 부르는 동안 앞 책은 남는다. */
-export function useBook(src: Source, body: object | null, target: Target): BookState {
-  const key = body ? `${base(src)} ${JSON.stringify(body)}` : null;
-  const [st, setSt] = useState<Omit<BookState, 'reload'>>({ book: null, target: null, loading: key !== null, error: null });
+/** key 가 null 이면 부르지 않는다. key 가 바뀌면 DEBOUNCE_MS 뒤에 한 번 load — 늦게 온 앞 요청의 답은 버린다. 부르는 동안 앞 답은 남는다.
+ * 엑셀 책(useBook)과 원본 양식 미리보기가 함께 쓴다. code: 실패한 답의 서버 code(있으면). */
+export function useLatest<T>(key: string | null, load: () => Promise<T>) {
+  const [st, setSt] = useState<{ data: T | null; loading: boolean; error: string | null; code: string | null }>({ data: null, loading: key !== null, error: null, code: null });
   const [tick, setTick] = useState(0);
   const seq = useRef(0);
   useEffect(() => {
     const n = ++seq.current;
-    if (body === null) return;
-    setSt((x) => ({ ...x, loading: true, error: null }));
+    if (key === null) return;
+    setSt((x) => ({ ...x, loading: true, error: null, code: null }));
     const timer = setTimeout(() => {
-      previewBook(src, body)
-        .then((book) => n === seq.current && setSt({ book, target, loading: false, error: null }))
-        .catch((e: unknown) => n === seq.current && setSt((x) => ({ ...x, loading: false, error: messageOf(e) })));
+      load()
+        .then((data) => n === seq.current && setSt({ data, loading: false, error: null, code: null }))
+        .catch((e: unknown) => n === seq.current && setSt((x) => ({ ...x, loading: false, error: messageOf(e), code: e instanceof ApiError ? e.code : null })));
     }, DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [key, tick]); // body·src·target 은 key 로 정해진다
+  }, [key, tick]); // load 는 key 로 정해진다
   return { ...st, reload: () => setTick((t) => t + 1) };
 }
 
-/** [내려받기]. 409(미리보기와 달라짐)면 받지 않고 미리보기를 다시 부르고 STALE_LINE. 알림 글은 옵션이 바뀌면 사라진다. */
-export function useDownload(src: Source, body: object | null, bs: BookState) {
+/** body 가 null 이면 부르지 않는다. body 가 바뀌면 DEBOUNCE_MS 뒤에 한 번 — 늦게 온 앞 요청의 답은 버린다. 부르는 동안 앞 책은 남는다. */
+export function useBook(src: Source, body: object | null, target: Target): BookState {
+  const key = body ? `${base(src)} ${JSON.stringify(body)}` : null;
+  const r = useLatest(key, () => previewBook(src, body!).then((book) => ({ book, target })));
+  return { book: r.data?.book ?? null, target: r.data?.target ?? null, loading: r.loading, error: r.error, reload: r.reload };
+}
+
+/** 내려받기가 보는 미리보기 상태(엑셀 책 · 원본 양식) — 본 미리보기의 token 을 싣는다. */
+interface Shown { book: { token: string } | null; loading: boolean; error: string | null; reload(): void }
+
+/** [내려받기](file: 길 끝 — 엑셀 'book/file' · 원본 양식 'original/file'). 409(미리보기와 달라짐)면 받지 않고 미리보기를 다시 부르고 STALE_LINE. 알림 글은 옵션이 바뀌면 사라진다. */
+export function useDownload(src: Source, body: object | null, bs: Shown, file = 'book/file') {
   const key = body ? JSON.stringify(body) : null;
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ key: string | null; text: string } | null>(null);
@@ -52,7 +62,7 @@ export function useDownload(src: Source, body: object | null, bs: BookState) {
     setBusy(true);
     setMsg(null);
     try {
-      if ((await downloadFile(`${base(src)}/book/file`, { ...body, token: bs.book.token })) === 'stale') {
+      if ((await downloadFile(`${base(src)}/${file}`, { ...body, token: bs.book.token })) === 'stale') {
         bs.reload();
         setMsg({ key, text: STALE_LINE });
       }

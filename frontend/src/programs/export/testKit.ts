@@ -128,3 +128,74 @@ export function pdfState(o: Partial<Options> = {}, open: ExportOpen = {}, draft 
   const s = initial({ target: draft ? 'draft' : 'gantt', format: 'pdf', ...(draft ? { draft: 7 } : { scheduleId: 3 }), ...open }, capsOf({ original: NOT_IMPORTED, draft }));
   return { ...s, options: { ...s.options, ...o } };
 }
+
+// ---- 원본 양식 미리보기(서버 app/programs/export/original.py original_preview() 모양 그대로) ----
+const FORMULA = '수식 — 엑셀이 다시 계산';
+const ORIGINAL_HEAD = ['No', '공종', '세부 작업', '착수', '완료', '일수', '담당', '비고'];
+type OEdit = { row: number; col: number; field: string; kind: 'change' | 'append' | 'formula' | 'kept'; old: string; new: string; activity_id: string; name: string; note: string };
+const oedit = (row: number, col: number, kind: OEdit['kind'], old: string, nu: string, name: string, note = ''): OEdit => ({
+  row, col, field: col === 4 ? 'start' : col === 5 ? 'finish' : 'duration', kind, old, new: nu, activity_id: String(row - 3), name, note,
+});
+const day = (k: number) => `2027.${String(3 + Math.floor(k / 28)).padStart(2, '0')}.${String(1 + (k % 28)).padStart(2, '0')}`;
+
+/**
+ * 「전체공정」(가상 ○○ 근린생활시설 신축공사): 1행 제목(A1:H1 병합) · 2행 작성 글 · 3행 머리 · 4행부터 작업 tasks 줄 · 끝에 덧붙는 줄 둘.
+ * 6행은 일정에서 찾지 못한 줄 · 7행 E·F, 8행 D·E·F 바뀜 · 9행 E 수식 · 10행 F 그대로 둠. counts·summary 는 서버가 센 것(38개 — 목록보다 많다).
+ */
+export function originalPreview({ token = 'otok-1', tasks = 25, notes = ['수식 칸의 값은 엑셀이 다시 계산합니다 — ChronOS 가 계산한 값과 다를 수 있습니다.'], empty = false, merges = [[1, 1, 1, 8]] as number[][], width = 8, extraEdits = [] as OEdit[] } = {}) {
+  const first = 4;
+  const taskRows = Array.from({ length: tasks }, (_, k) => {
+    const n = first + k;
+    const name = n === 6 ? '가설 전기 인입(한전)' : n === 8 ? '터파기 및 잔토처리' : `작업 ${k + 1}`;
+    return { n, cells: [String(k + 1), '가설·토공', name, day(k), day(k + 5), String(6), '토목', n === 8 ? '우천 반영' : ''] };
+  });
+  const last = first + tasks - 1;
+  const appendedRows = empty ? [] : [
+    { n: last + 1, cells: ['+1', '', '지하 외벽 방수·되메우기', '2027-07-05', '2027-07-23', '15', '', ''] },
+    { n: last + 2, cells: ['+2', '', '철골 계단·캐노피', '2027-09-06', '2027-09-24', '15', '', ''] },
+  ];
+  const rows = [
+    { n: 1, cells: ['○○ 근린생활시설 신축공사 예정 공정표', '', '', '', '', '', '', ''] },
+    { n: 2, cells: ['작성 2027.02.14 · 현장대리인 김하늘', '', '', '', '', '', '', ''] },
+    { n: 3, cells: ORIGINAL_HEAD },
+    ...taskRows,
+    ...appendedRows,
+  ].map((r) => ({ n: r.n, cells: r.cells.slice(0, width) }));
+  const edits: OEdit[] = empty ? [] : [
+    oedit(7, 5, 'change', day(8), '2027.04.02', '작업 4'),
+    oedit(7, 6, 'change', '14', '19', '작업 4'),
+    oedit(8, 4, 'change', '2027.03.22', '2027.03.29', '터파기 및 잔토처리'),
+    oedit(8, 5, 'change', '2027.04.13', '2027.04.23', '터파기 및 잔토처리'),
+    oedit(8, 6, 'change', '17', '20', '터파기 및 잔토처리'),
+    oedit(9, 5, 'formula', day(10), '', '작업 6', FORMULA),
+    oedit(10, 6, 'kept', '6', '', '작업 7', '그대로 둠 — 10일을 주 단위로 나눌 수 없습니다'),
+    ...appendedRows.flatMap((r) => [3, 4, 5, 6].map((c) => ({ ...oedit(r.n, c, 'append', '', r.cells[c - 1], r.cells[2]), field: ['name', 'start', 'finish', 'duration'][c - 3], activity_id: `N${r.n}` }))),
+    ...extraEdits,
+  ];
+  // 고칠 칸의 원래 글은 표의 그 칸 글과 같게
+  for (const e of edits) {
+    const row = rows.find((r) => r.n === e.row);
+    if (row && e.kind !== 'append' && e.col <= row.cells.length) row.cells[e.col - 1] = e.old;
+  }
+  return {
+    token,
+    file_name: '공정표_v2_최종_ChronOS_2027-07-16.xlsx',
+    sheet: '전체공정',
+    sheets: ['표지', '전체공정', '공종별 집계'],
+    width,
+    rows,
+    merges,
+    edits,
+    appended: appendedRows.map((r) => ({ row: r.n, activity_id: `N${r.n}`, name: r.cells[2] })),
+    not_appended: [],
+    missing: empty ? [] : [{ row: 6, activity_id: null, name: '가설 전기 인입(한전)' }],
+    notes: empty ? [] : notes,
+    counts: empty ? { changed: 0, appended: 0, missing: 0, formula: 0, kept: 0, not_appended: 0 } : { changed: 38, appended: 2, missing: 1, formula: 1, kept: 1, not_appended: 0 },
+    summary: empty ? '날짜·기간 칸 0개 바뀜 · 끝에 덧붙는 작업 0개 · 일정에서 찾지 못한 줄 0개' : '날짜·기간 칸 38개 바뀜 · 끝에 덧붙는 작업 2개 · 일정에서 찾지 못한 줄 1개',
+  };
+}
+
+/** 다른 시트 탭(앞 줄만 · 고칠 것은 비움 — token·요약·알림은 파일 전체의 것). */
+export function otherSheet(name: string, base = originalPreview()) {
+  return { ...base, sheet: name, width: 2, rows: [{ n: 3, cells: ['', '5층 사무동 신축공사'] }, { n: 5, cells: ['', '전체 공정표'] }], merges: [], edits: [], appended: [], not_appended: [], missing: [] };
+}

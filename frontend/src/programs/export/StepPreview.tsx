@@ -1,5 +1,5 @@
 // ③ 미리보기·내보내기. 위 줄(PreviewBar): 고른 것 한 줄 + 형식 바꾸기(대상은 그대로) + 자주 바꾸는 옵션 + [①·② 바꾸기].
-// 가운데(StepPreview): 형식에 따라 엑셀 표(BookPreview) · 원본 양식 미리보기 — 인쇄용 PDF 쪽은 Export 가 pdf/PdfPreview 로, 보고서는 pdf/ReportFrame 으로 놓는다
+// 가운데(StepPreview): 형식에 따라 엑셀 표(BookPreview) — 인쇄용 PDF 쪽은 Export 가 pdf/PdfPreview 로, 보고서는 pdf/ReportFrame 으로, 원본 양식은 OriginalPreview 로 놓는다
 // (여기는 그 자료를 읽는 동안 · 못 읽음의 글, 아직 놓이지 않은 형식은 「미리보기 준비 중」).
 import type { ReactNode } from 'react';
 import type { Format } from '../../shared/export/open';
@@ -8,7 +8,7 @@ import Button from '../../shared/ui/Button';
 import BookPreview, { type BookState } from './BookPreview';
 import type { OptionsOut } from './exportApi';
 import { FORMAT_NAME, FORMAT_SHORT, formatsOf, type Options, type State } from './exportState';
-import { BarUnit, CpmMode, Orient, Paper, Range, RANGED, Sheets, TREE } from './StepOptions';
+import { Append, BarUnit, ChangedOnly, CpmMode, Orient, Paper, PlanSeg, Range, RANGED, Sheets, TREE } from './StepOptions';
 
 type Patch = (patch: Partial<Options>) => void;
 
@@ -20,7 +20,7 @@ const K = ({ k, children }: { k: string; children: ReactNode }) => (
   </span>
 );
 
-/** 자주 바꾸는 옵션(설계 3절 보완 2): 용지·방향·기간 범위·칸 단위·CPM 쪽 나누기(PDF) · 칸 단위·시트 고르기(엑셀). ② 에는 전체가 그대로 있다. 칸 단위는 엑셀·PDF 가 같은 값(barUnit)이다. */
+/** 자주 바꾸는 옵션(설계 3절 보완 2): 용지·방향·기간 범위·칸 단위·CPM 쪽 나누기(PDF) · 칸 단위·시트 고르기(엑셀) · 시작·종료·덧붙임·바뀐 줄만(원본 양식). ② 에는 전체가 그대로 있다. 칸 단위는 엑셀·PDF 가 같은 값(barUnit)이다. */
 function Quick({ state, set, onRange }: { state: State; set: Patch; onRange(): void }) {
   const { format, target, options: o } = state;
   return (
@@ -48,6 +48,15 @@ function Quick({ state, set, onRange }: { state: State; set: Patch; onRange(): v
               <CpmMode o={o} set={set} />
             </K>
           )}
+        </>
+      )}
+      {format === 'original' && (
+        <>
+          <K k="시작·종료">
+            <PlanSeg o={o} set={set} />
+          </K>
+          <Append o={o} set={set} />
+          <ChangedOnly o={o} set={set} />
         </>
       )}
       {format === 'xlsx' && (
