@@ -4,6 +4,7 @@ import type { ProgramProps } from '../../os/registry';
 import { useWindows } from '../../os/windowStore';
 import { ApiError } from '../../shared/api';
 import { readExportParams, type ExportOpen } from '../../shared/export/open';
+import { reviewApi } from '../../shared/draftReview';
 import type { ScheduleView } from '../../shared/schedule/scheduleApi';
 import Button from '../../shared/ui/Button';
 import { BookSummary, useBook, useDownload } from './BookPreview';
@@ -11,7 +12,7 @@ import { base, bookBody, getOptions, spanOf, type OptionsOut, type Source } from
 import { FORMAT_NAME, initial, isOn, picksOf, picksReady, reduce, type Action, type Options, type Picks, type State } from './exportState';
 import { BreakView } from './pdf/BreakView';
 import { useGanttPages, useGanttSetOf, useGanttView } from './pdf/GanttPages';
-import { OTHER, useOtherSet } from './pdf/OtherPdf';
+import { OTHER, useLoad, useOtherSet } from './pdf/OtherPdf';
 import { PdfPreview } from './pdf/PdfPreview';
 import { ReportFrame } from './pdf/ReportFrame';
 import StepOptions, { TREE } from './StepOptions';
@@ -96,12 +97,18 @@ function Footer({ s, caps, label, ready, xlsx, onStep, onClose }: { s: State; ca
   );
 }
 
+/** 서버(초안 책의 알림)와 같은 글. */
+const NEWER = '더 새 초안이 있습니다';
+
 /** ③ 간트·초안의 인쇄용 PDF: 쪽을 한 번 나눠 쪽 묶음(쪽별)과 쪽 나눔 보기에 함께 넘긴다 — 옮긴 경계는 옵션에 들어가 쪽 미리보기·인쇄가 같은 나눔을 쓴다. */
 function GanttPdf({ view, s, src, label, onBack, patch, onUndoCuts }: {
   view: ScheduleView; s: State; src: Source; label: string; onBack(): void; patch(p: Partial<Options>): void; onUndoCuts(): void;
 }) {
   const g = useGanttPages(view, s);
   const set = useGanttSetOf(view, s, g);
+  // 초안: 같은 대화에 더 새 초안이 있으면 서버(초안 검토)가 알려 준다 — 미리보기 위에 한 줄(막지는 않는다)
+  const review = useLoad(src.kind === 'draft' ? `${src.id}` : null, () => reviewApi.get(src.id));
+  const newer = review.data?.newer_draft_id;
   const breaks =
     'pages' in g.plan ? (
       <BreakView
@@ -109,7 +116,7 @@ function GanttPdf({ view, s, src, label, onBack, patch, onUndoCuts }: {
         onRowCuts={(rowCuts) => patch({ rowCuts })} onDateCuts={(dateCuts) => patch({ dateCuts })} onAuto={() => patch({ rowCuts: [], dateCuts: [] })}
       />
     ) : null;
-  return <PdfPreview set={set} state={s} src={src} label={label} onBack={onBack} breaks={breaks} onUndoCuts={onUndoCuts} />;
+  return <PdfPreview set={set} state={s} src={src} label={label} onBack={onBack} breaks={breaks} onUndoCuts={onUndoCuts} notice={newer ? `${NEWER} — 초안 #${newer}` : undefined} />;
 }
 
 function Wizard({ caps, open, src, windowId }: { caps: OptionsOut; open: ExportOpen; src: Source; windowId: string }) {

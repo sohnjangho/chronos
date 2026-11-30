@@ -173,9 +173,10 @@ export const UNDO_CUTS = '경계와 방금 바꾼 옵션을 되돌리기';
 /**
  * 미리보기(스크롤 상자) + 아래 줄(스크롤 상자 밖 — 창 최소 크기에서도 [인쇄]가 보인다).
  * breaks: 쪽 나눔 보기(간트·초안만 — 없으면 보기 바꾸기도 없다). 쪽을 만들 수 없으면 두 보기 모두 까닭 글. onUndoCuts: 비운 경계를 되돌리기.
+ * notice: 미리보기 위 한 줄(예 초안의 「더 새 초안이 있습니다」).
  */
-export function PdfPreview({ set, state, src, label, onBack, breaks, onUndoCuts }: {
-  set: PageSet; state: State; src: Source; label: string; onBack(): void; breaks?: ReactNode; onUndoCuts?(): void;
+export function PdfPreview({ set, state, src, label, onBack, breaks, onUndoCuts, notice }: {
+  set: PageSet; state: State; src: Source; label: string; onBack(): void; breaks?: ReactNode; onUndoCuts?(): void; notice?: string;
 }) {
   const [cur, setCur] = useState(1);
   const [mode, setMode] = useState<Mode>('pages');
@@ -198,6 +199,11 @@ export function PdfPreview({ set, state, src, label, onBack, breaks, onUndoCuts 
   return (
     <>
       <div className="xp-body xp-body-3">
+        {notice && (
+          <p className="xp-note-line" role="status">
+            {notice}
+          </p>
+        )}
         {state.cleared && (
           <p className="xp-note-line" role="status">
             <span>{CUTS_CLEARED[state.cleared.why]}</span>

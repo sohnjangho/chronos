@@ -9,6 +9,7 @@ import type { Activity, ScheduleView } from '../../../shared/schedule/scheduleAp
 import { layoutNetwork } from '../../../shared/cpm/layout';
 import { P } from '../../../shared/progress/testKit';
 import { activity, makeView } from '../../../shared/schedule/testKit';
+import { json } from '../../../test-helpers';
 import Export from '../Export';
 import { initial, type Options, type State } from '../exportState';
 import { capsOf, fetchMock, NOT_IMPORTED, setup } from '../testKit';
@@ -16,6 +17,7 @@ import type { PageSet } from './PdfPreview';
 import { cpmPages } from './CpmPages';
 import { comparePages, progressPages } from './OtherPages';
 import { useOtherSet } from './OtherPdf';
+import { DRAFT_TEXT } from './PageFrame';
 import { pageBox, tiles } from './paginate';
 import { SMALL_TEXT, tablePages } from './TablePages';
 import { exportRows } from './ganttModel';
@@ -233,6 +235,24 @@ describe('보고서 · 초안(창에서)', () => {
     await userEvent.click(await within(foot).findByRole('button', { name: '내려받기 (.docx)' }));
     await waitFor(() => expect(docx).toHaveBeenCalled());
     expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith('/printed'))).toBe(false);
+  });
+
+  it('초안은 쪽마다 「초안 · 저장 전」이고 초안의 길로 알린다', async () => {
+    setup(undefined, {
+      'POST /api/drafts/7/export/printed': () => new Response(null, { status: 204 }),
+      '/api/drafts/7/review': () => json(200, { newer_draft_id: 9 }),
+    });
+    vi.stubGlobal('print', vi.fn());
+    render(<Export windowId="w1" params={{ draft: '7', target: 'draft', format: 'pdf' }} />);
+    await waitFor(() => expect(document.querySelectorAll('.xp-pv-main .xp-page').length).toBe(1));
+    for (const p of document.querySelectorAll('.xp-page')) {
+      expect(p.querySelector('.xp-page-draft')).toHaveTextContent(DRAFT_TEXT);
+      expect(p.querySelector('.xp-page-water')).toHaveTextContent(DRAFT_TEXT);
+    }
+    expect(await screen.findByText('더 새 초안이 있습니다 — 초안 #9')).toBeInTheDocument();
+    await userEvent.click(within(screen.getByRole('group', { name: '내보내기 단추' })).getByRole('button', { name: '인쇄…' }));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u, i]) => u === '/api/drafts/7/export/printed' && i?.method === 'POST')).toBe(true));
+    expect(fetchMock.mock.calls.some(([u]) => u === '/api/schedules/3/export/printed')).toBe(false);
   });
 });
 
