@@ -1,0 +1,159 @@
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { useCurrentSchedule } from '../../os/currentSchedule';
+import type { ProgramProps } from '../../os/registry';
+import { useWindows } from '../../os/windowStore';
+import { ApiError } from '../../shared/api';
+import { readExportParams, type ExportOpen } from '../../shared/export/open';
+import Button from '../../shared/ui/Button';
+import { base, getOptions, type OptionsOut, type Source } from './exportApi';
+import { FORMAT_NAME, initial, isOn, picksReady, reduce, type Action, type Picks, type State } from './exportState';
+import StepOptions from './StepOptions';
+import StepPreview, { PreviewBar } from './StepPreview';
+import StepTargets from './StepTargets';
+import './export.css';
+
+const STEPS: [1 | 2 | 3, string][] = [
+  [1, '무엇을 · 어떤 형식으로'],
+  [2, '옵션'],
+  [3, '미리보기 · 내보내기'],
+];
+
+const messageOf = (e: unknown) => (e instanceof ApiError ? e.message : '요청을 처리할 수 없습니다.');
+
+/** 단계 칩(눌러 오간다). ②·③ 은 지금 대상·형식이 켜져 있고 고를 것(보고서·두 안)을 골랐을 때만. */
+function Steps({ step, ready, onStep }: { step: 1 | 2 | 3; ready: boolean; onStep(n: 1 | 2 | 3): void }) {
+  return (
+    <nav className="xp-steps" aria-label="단계">
+      {STEPS.map(([n, label]) => (
+        <Fragment key={n}>
+          {n > 1 && <span className="xp-step-line" aria-hidden="true" />}
+          <button
+            type="button"
+            className={`xp-step${n === step ? ' is-now' : n < step ? ' is-done' : ''}`}
+            aria-label={`${n} ${label}`}
+            aria-current={n === step ? 'step' : undefined}
+            disabled={n !== 1 && !ready}
+            onClick={() => onStep(n)}
+          >
+            <i aria-hidden="true">{n < step ? '✓' : n}</i>
+            <span className="xp-step-label">{label}</span>
+          </button>
+        </Fragment>
+      ))}
+    </nav>
+  );
+}
+
+/** [내려받기]/[인쇄] 단추 글. 원본 양식은 원본 파일의 확장자. */
+function actionLabel(s: State, caps: OptionsOut): string {
+  if (s.format === 'pdf') return '인쇄…';
+  if (s.format === 'original') return `내려받기 (.${caps.source?.file_name.split('.').pop()?.toLowerCase() ?? 'xlsx'})`;
+  return `내려받기 (.${s.format})`;
+}
+
+const HINT = {
+  1: '다음 단계: 옵션을 고르고 → 미리보기를 본 뒤 [내려받기] 또는 [인쇄]',
+  2: '옵션을 바꾼 뒤 미리보기에서 확인합니다',
+} as const;
+
+/** 바닥 줄(스크롤 상자 밖 — 창 최소 크기에서도 보인다). ③ 의 [내려받기]/[인쇄]는 미리보기가 놓일 때까지 꺼져 있다. */
+function Footer({ s, caps, label, ready, onStep, onClose }: { s: State; caps: OptionsOut; label: string; ready: boolean; onStep(n: 1 | 2 | 3): void; onClose(): void }) {
+  return (
+    <footer className="xp-foot" role="group" aria-label="내보내기 단추">
+      <span className="xp-foot-note">
+        {s.step === 3 ? (
+          <>
+            <b>{label}</b> · {FORMAT_NAME[s.format]} — 미리보기 준비 중
+          </>
+        ) : (
+          HINT[s.step]
+        )}
+      </span>
+      <span className="xp-gap" />
+      {s.step === 1 ? <Button onClick={onClose}>취소</Button> : <Button onClick={() => onStep(s.step === 3 ? 2 : 1)}>← 이전</Button>}
+      {s.step === 3 ? (
+        <Button variant="primary" disabled title="미리보기가 준비되면 누를 수 있습니다">
+          {actionLabel(s, caps)}
+        </Button>
+      ) : (
+        <Button variant="primary" disabled={!ready} onClick={() => onStep(s.step === 1 ? 2 : 3)}>
+          {s.step === 1 ? '다음: 옵션 →' : '다음: 미리보기 →'}
+        </Button>
+      )}
+    </footer>
+  );
+}
+
+function Wizard({ caps, open, scheduleId, windowId }: { caps: OptionsOut; open: ExportOpen; scheduleId: number | null; windowId: string }) {
+  const [s, setS] = useState(() => initial(open, caps));
+  const act = useCallback((a: Action) => setS((prev) => reduce(prev, a, caps)), [caps]);
+  const [picks, setPicks] = useState<Picks>({ report: open.report ?? null, base: open.base ?? 'current', other: open.other ?? null });
+  const onPicks = useCallback((p: Partial<Picks>) => setPicks((prev) => ({ ...prev, ...p })), []);
+  const ready = isOn(caps, s.target, s.format) && picksReady(s.target, picks);
+  const label = caps.targets.find((t) => t.target === s.target)?.label ?? s.target;
+  const onStep = (n: 1 | 2 | 3) => (n === 1 || ready) && act({ type: 'step', step: n });
+  const set = (patch: Partial<State['options']>) => act({ type: 'options', patch });
+  return (
+    <div className="xp-root">
+      <Steps step={s.step} ready={ready} onStep={onStep} />
+      {s.step === 3 && <PreviewBar caps={caps} state={s} label={label} onFormat={(format) => act({ type: 'format', format })} onStep={onStep} set={set} />}
+      <div className={`xp-body xp-body-${s.step}`}>
+        {s.step === 1 && (
+          <StepTargets caps={caps} state={s} open={open} scheduleId={scheduleId} picks={picks} onPicks={onPicks} onTarget={(target) => act({ type: 'target', target })} onFormat={(format) => act({ type: 'format', format })} />
+        )}
+        {s.step === 2 && <StepOptions state={s} label={label} set={set} />}
+        {s.step === 3 && <StepPreview state={s} label={label} />}
+      </div>
+      <Footer s={s} caps={caps} label={label} ready={ready} onStep={onStep} onClose={() => useWindows.getState().close(windowId)} />
+    </div>
+  );
+}
+
+/** 켜짐/꺼짐을 읽는다. 같은 길이라도 창이 다시 열리면(params 객체가 바뀜) 다시 읽는다. n 은 읽은 횟수(마법사를 새로 시작하는 열쇠). */
+function useCaps(src: Source | null, opened: unknown) {
+  const [state, setState] = useState<{ caps: OptionsOut | null; error: string | null; n: number }>({ caps: null, error: null, n: 0 });
+  const [tick, setTick] = useState(0);
+  const key = src ? base(src) : null;
+  useEffect(() => {
+    if (!src) return;
+    let live = true;
+    setState((x) => ({ ...x, caps: null, error: null }));
+    getOptions(src)
+      .then((caps) => live && setState((x) => ({ caps, error: null, n: x.n + 1 })))
+      .catch((e: unknown) => live && setState((x) => ({ ...x, error: messageOf(e) })));
+    return () => {
+      live = false;
+    };
+  }, [key, opened, tick]); // src 는 key 로 정해진다
+  return { ...state, reload: () => setTick((t) => t + 1) };
+}
+
+function Empty({ text, onRetry }: { text: string; onRetry?: () => void }) {
+  return (
+    <div className="xp-root">
+      <div className="xp-empty">
+        <p role={onRetry ? 'alert' : undefined}>{text}</p>
+        {onRetry && <Button onClick={onRetry}>다시 읽기</Button>}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 「내보내기」 창. params 는 shared/export/open.ts 의 exportParams. 일정은 인자의 id, 없으면 메뉴바의 지금 일정.
+ * 초안 인자(draft)가 있으면 초안의 길(/api/drafts/{id}/export)로 묻는다. 무엇이 켜지고 꺼지는지와 까닭은 서버가 준 그대로.
+ */
+export default function Export({ windowId, params }: ProgramProps) {
+  const open = useMemo(() => readExportParams(params), [params]);
+  const current = useCurrentSchedule((st) => st.current?.id ?? null);
+  const scheduleId = open.scheduleId ?? current;
+  const src: Source | null = open.draft !== undefined ? { kind: 'draft', id: open.draft } : scheduleId !== null ? { kind: 'schedule', id: scheduleId } : null;
+  const { caps, error, n, reload } = useCaps(src, params);
+  const name = caps?.name;
+  useEffect(() => {
+    useWindows.getState().setTitle(windowId, name ? `내보내기 — ${name}` : '내보내기');
+  }, [windowId, name]);
+  if (!src) return <Empty text="메뉴바에서 일정을 먼저 고르세요." />;
+  if (!caps) return <Empty text={error ?? '내보낼 수 있는 것을 읽는 중…'} onRetry={error ? reload : undefined} />;
+  return <Wizard key={n} caps={caps} open={open} scheduleId={src.kind === 'schedule' ? src.id : null} windowId={windowId} />;
+}

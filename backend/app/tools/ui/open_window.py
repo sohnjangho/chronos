@@ -13,7 +13,7 @@ from app.tools.registry import tool
 Program = Literal[
     "chat", "questionnaire", "workflow", "approvals", "explorer", "settings", "devconsole",
     "schedule-table", "gantt", "cpm", "progress", "compare", "conditions", "delays", "reports", "contacts", "library", "projects", "points",
-    "draft-review",
+    "draft-review", "export",
 ]
 
 # 관리자만 여는 프로그램(화면 매니페스트의 adminOnly 와 같게 — 맞춤 시험이 있다).
@@ -28,10 +28,12 @@ DESCRIPTION = (
     "delays(지연 기록) · reports(보고서) · contacts(연락처: 이 프로젝트의 협력사 주소록과 문자·통화, 현장 관리자 제외) · library(자료함) · "
     "projects(프로젝트 관리: 프로젝트 이름·AI 가 부를 이름·주소·소개, 현장 관리자 제외) · "
     "points(관리 포인트: 앞으로 몇 주 안에 시작하는 크리티컬·크리티컬 직전 작업의 주별 보드와 버전별 바뀜, 당김 효과·담당자 연락) · "
-    "draft-review(초안 검토: 저장 전 일정 초안에서 작업을 빼고 날짜를 못 박는 창). "
+    "draft-review(초안 검토: 저장 전 일정 초안에서 작업을 빼고 날짜를 못 박는 창) · "
+    "export(내보내기: 미리보기를 보고 엑셀·인쇄용 PDF·원본 양식으로 내보내는 창 — 창을 열 뿐 파일은 사용자가 창에서 내려받는다). "
     "일정 창의 params: id(일정 id, 없으면 사용자가 고른 지금 일정) · activity(고르고 보일 액티비티 id). "
     "contacts 의 params: id(일정) · contact(고를 연락처 id) · tab(messages 또는 calls). "
-    "draft-review 의 params: id(초안 id) · session(그 초안을 만든 대화 id)."
+    "draft-review 의 params: id(초안 id) · session(그 초안을 만든 대화 id). "
+    "export 의 params: id(일정) · target · format."
 )
 
 

@@ -64,7 +64,7 @@ async def test_open_window_rejects_a_misspelled_field(ctx, events):
 OPENABLE = [
     "chat", "questionnaire", "workflow", "approvals", "explorer", "settings", "devconsole",
     "schedule-table", "gantt", "cpm", "progress", "compare", "conditions", "delays", "reports", "contacts", "library", "projects", "points",
-    "draft-review",
+    "draft-review", "export",
 ]
 
 
@@ -72,7 +72,7 @@ def test_open_window_offers_the_screen_programs_by_id_and_name():
     spec = {t.name: t for t in list_tools()}["ui.open_window"]
     schema = spec.input_model.model_json_schema()
     assert schema["properties"]["program"]["enum"] == OPENABLE
-    for text in ("schedule-table(스케줄", "gantt(간트차트", "cpm(CPM", "progress(공정률", "compare(비교판", "delays(지연 기록", "reports(보고서", "library(자료함", "devconsole(개발 콘솔", "contacts(연락처", "projects(프로젝트 관리", "points(관리 포인트", "draft-review(초안 검토"):
+    for text in ("schedule-table(스케줄", "gantt(간트차트", "cpm(CPM", "progress(공정률", "compare(비교판", "delays(지연 기록", "reports(보고서", "library(자료함", "devconsole(개발 콘솔", "contacts(연락처", "projects(프로젝트 관리", "points(관리 포인트", "draft-review(초안 검토", "export(내보내기"):
         assert text in spec.description
     assert "일정판" not in spec.description
 

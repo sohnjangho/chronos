@@ -1,0 +1,98 @@
+// ③ 미리보기·내보내기. 위 줄(PreviewBar): 고른 것 한 줄 + 형식 바꾸기(대상은 그대로) + 자주 바꾸는 옵션 + [①·② 바꾸기].
+// 가운데(StepPreview): 형식에 따라 엑셀 표 · PDF 쪽 · 원본 양식 미리보기가 놓일 자리 — 지금은 「미리보기 준비 중」.
+import type { ReactNode } from 'react';
+import type { Format } from '../../shared/export/open';
+import { FORMATS } from '../../shared/export/open';
+import Button from '../../shared/ui/Button';
+import type { OptionsOut } from './exportApi';
+import { FORMAT_NAME, FORMAT_SHORT, formatsOf, type Options, type State } from './exportState';
+import { BarUnit, Orient, Paper, Range, RANGED, Sheets, TREE } from './StepOptions';
+
+type Patch = (patch: Partial<Options>) => void;
+
+/** 위 줄의 한 칸: 흐린 이름 + 부품. */
+const K = ({ k, children }: { k: string; children: ReactNode }) => (
+  <span className="xp-q">
+    <span className="xp-muted">{k}</span>
+    {children}
+  </span>
+);
+
+/** 자주 바꾸는 옵션(설계 3절 보완 2): 용지·방향·기간 범위(PDF) · 칸 단위·시트 고르기(엑셀). ② 에는 전체가 그대로 있다. */
+function Quick({ state, set }: { state: State; set: Patch }) {
+  const { format, target, options: o } = state;
+  return (
+    <div className="xp-quick" role="group" aria-label="자주 바꾸는 옵션">
+      {format === 'pdf' && (
+        <>
+          <K k="용지">
+            <Paper o={o} set={set} />
+          </K>
+          <K k="방향">
+            <Orient o={o} set={set} />
+          </K>
+          {RANGED.includes(target) && (
+            <K k="기간">
+              <Range o={o} set={set} />
+            </K>
+          )}
+        </>
+      )}
+      {format === 'xlsx' && (
+        <>
+          {TREE.includes(target) && (
+            <K k="칸 단위">
+              <BarUnit o={o} set={set} />
+            </K>
+          )}
+          <K k="시트">
+            <Sheets target={target} o={o} set={set} />
+          </K>
+        </>
+      )}
+    </div>
+  );
+}
+
+interface BarProps {
+  caps: OptionsOut;
+  state: State;
+  label: string;
+  onFormat(f: Format): void;
+  onStep(step: 1 | 2): void;
+  set: Patch;
+}
+
+export function PreviewBar({ caps, state, label, onFormat, onStep, set }: BarProps) {
+  const formats = formatsOf(caps, state.target);
+  return (
+    <div className="xp-pv-bar">
+      <div className="xp-chosen-line" role="group" aria-label="고른 것">
+        <span className="xp-tag">{label}</span>
+        <span className="xp-tag">{FORMAT_NAME[state.format]}</span>
+      </div>
+      <K k="형식">
+        <span className="xp-seg" role="group" aria-label="형식 바꾸기">
+          {FORMATS.map((f) => (
+            <button key={f} type="button" aria-pressed={f === state.format} disabled={!formats?.[f].on} title={formats?.[f].reason ?? undefined} onClick={() => onFormat(f)}>
+              {FORMAT_SHORT[f]}
+            </button>
+          ))}
+        </span>
+      </K>
+      <Quick state={state} set={set} />
+      <span className="xp-gap" />
+      <Button onClick={() => onStep(1)}>① 대상·형식 바꾸기</Button>
+      <Button onClick={() => onStep(2)}>② 옵션 바꾸기</Button>
+    </div>
+  );
+}
+
+export default function StepPreview({ state, label }: { state: State; label: string }) {
+  return (
+    <div className="xp-pv-empty" role="status" aria-label="미리보기">
+      <b>미리보기 준비 중</b>
+      <span className="xp-muted">{`${label} · ${FORMAT_NAME[state.format]} 미리보기가 여기에 놓입니다.`}</span>
+    </div>
+  );
+}

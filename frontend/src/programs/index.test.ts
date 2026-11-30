@@ -11,6 +11,7 @@ test('every program is registered with its id, name, kind and size', () => {
     ['chat', '에이전트 대화', 'system', 480, 760],
     ['questionnaire', '질문지', 'system', 1180, 860],
     ['draft-review', '초안 검토', 'system', 1400, 860],
+    ['export', '내보내기', 'system', 1500, 900],
     ['workflow', '워크플로우', 'system', 1400, 860],
     ['approvals', '승인함', 'system', 1200, 760],
     ['explorer', '탐색기', 'system', 1100, 720],
@@ -46,7 +47,7 @@ test('devconsole is registered after settings and shows for admins only', () => 
   registerPrograms();
   const ids = (role: 'admin' | 'user') => programs(role).map((p) => p.id);
   expect(ids('admin')).toEqual([
-    'chat', 'questionnaire', 'draft-review', 'workflow', 'approvals', 'explorer', 'settings', 'devconsole',
+    'chat', 'questionnaire', 'draft-review', 'export', 'workflow', 'approvals', 'explorer', 'settings', 'devconsole',
     'schedule-table', 'gantt', 'cpm', 'progress', 'compare', 'conditions', 'delays', 'points', 'reports', 'projects', 'contacts', 'library',
   ]);
   expect(ids('user')).not.toContain('devconsole');
@@ -67,9 +68,16 @@ test('contacts is hidden from field managers', () => {
   expect(programs('user').map((p) => p.id)).toContain('contacts');
 });
 
+test('the export window opens only from other windows and chat cards: it is not offered in the Dock, the program list or search', () => {
+  registerPrograms();
+  expect(getProgram('export')?.noLauncher).toBe(true);
+  expect(launcherPrograms('admin').map((p) => p.id)).not.toContain('export');
+});
+
 test('the draft review window opens only from a result card: it is not offered in the Dock, the program list or search', () => {
   registerPrograms();
   expect(getProgram('draft-review')?.noLauncher).toBe(true);
   expect(launcherPrograms('admin').map((p) => p.id)).not.toContain('draft-review');
-  expect(launcherPrograms('admin')).toHaveLength(programs('admin').length - 1);
+  // 내보내기 창(Task 9)도 noLauncher 라 Dock 밖 프로그램이 둘이 됐다.
+  expect(launcherPrograms('admin')).toHaveLength(programs('admin').length - 2);
 });

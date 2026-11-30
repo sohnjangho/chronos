@@ -1,0 +1,205 @@
+// ② 옵션: Options 전체를 형식·대상에 맞는 묶음으로. ③ 위 줄의 자주 바꾸는 옵션(Quick)도 같은 부품을 쓴다.
+// 옵션은 화면 상태일 뿐이다 — 미리보기·파일에 싣는 것은 형식마다의 미리보기(뒤 작업)가 한다.
+import type { ReactNode } from 'react';
+import type { Format, Target } from '../../shared/export/open';
+import { COLUMNS } from '../../shared/schedule/columns';
+import { FORMAT_NAME, SHEETS, type Options, type State } from './exportState';
+
+type Patch = (patch: Partial<Options>) => void;
+
+/** 기간 범위를 고르는 대상(가로가 날짜인 그림) · 쪽 폭 맞춤 · 묶음 펼침 · 왼쪽 표 칸을 고르는 대상. */
+export const RANGED: readonly Target[] = ['gantt', 'draft', 'compare', 'progress'];
+const FIT: readonly Target[] = ['gantt', 'draft', 'compare'];
+export const TREE: readonly Target[] = ['gantt', 'draft'];
+const LEFT: readonly Target[] = ['gantt', 'table', 'draft'];
+const PLAN: readonly Target[] = ['gantt', 'table', 'draft'];
+
+function Seg<T extends string>({ label, value, choices, onPick }: { label: string; value: T; choices: [T, string][]; onPick(v: T): void }) {
+  return (
+    <div className="xp-seg" role="group" aria-label={label}>
+      {choices.map(([v, name]) => (
+        <button key={v} type="button" aria-pressed={v === value} onClick={() => onPick(v)}>
+          {name}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Check({ on, onChange, children }: { on: boolean; onChange(v: boolean): void; children: ReactNode }) {
+  return (
+    <label className="xp-check">
+      <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} />
+      {children}
+    </label>
+  );
+}
+
+function Row({ k, children }: { k: string; children: ReactNode }) {
+  return (
+    <div className="xp-row">
+      <div className="xp-row-k">{k}</div>
+      <div className="xp-row-v">{children}</div>
+    </div>
+  );
+}
+
+export const Paper = ({ o, set }: { o: Options; set: Patch }) => <Seg label="용지" value={o.paper} choices={[['A3', 'A3'], ['A4', 'A4']]} onPick={(paper) => set({ paper })} />;
+export const Orient = ({ o, set }: { o: Options; set: Patch }) => (
+  <Seg label="방향" value={o.landscape ? 'l' : 'p'} choices={[['l', '가로'], ['p', '세로']]} onPick={(v) => set({ landscape: v === 'l' })} />
+);
+export const BarUnit = ({ o, set }: { o: Options; set: Patch }) => (
+  <Seg label="칸 단위" value={o.barUnit} choices={[['day', '일'], ['week', '주'], ['month', '월']]} onPick={(barUnit) => set({ barUnit })} />
+);
+
+/** 기간 범위: 전체 · 직접 고르기(시작 ~ 끝). */
+export function Range({ o, set }: { o: Options; set: Patch }) {
+  const r = o.range;
+  return (
+    <span className="xp-range">
+      <Seg label="기간 범위" value={r ? 'pick' : 'all'} choices={[['all', '전체'], ['pick', '직접 고르기']]} onPick={(v) => set({ range: v === 'all' ? null : (r ?? { start: '', end: '' }) })} />
+      {r && (
+        <>
+          <input type="date" aria-label="기간 시작" value={r.start} onChange={(e) => set({ range: { ...r, start: e.target.value } })} />
+          <span aria-hidden="true">~</span>
+          <input type="date" aria-label="기간 끝" value={r.end} onChange={(e) => set({ range: { ...r, end: e.target.value } })} />
+        </>
+      )}
+    </span>
+  );
+}
+
+/** 시트 고르기: 모두 켜져 있으면 null(모두). 하나는 남긴다. */
+export function Sheets({ target, o, set }: { target: Target; o: Options; set: Patch }) {
+  const all = SHEETS[target] ?? [];
+  const picked = o.sheets ?? all;
+  const toggle = (name: string, on: boolean) => {
+    const next = all.filter((s) => (s === name ? on : picked.includes(s)));
+    if (next.length) set({ sheets: next.length === all.length ? null : next });
+  };
+  return (
+    <span className="xp-checks" role="group" aria-label="시트">
+      {all.map((s) => (
+        <Check key={s} on={picked.includes(s)} onChange={(v) => toggle(s, v)}>
+          {s}
+        </Check>
+      ))}
+    </span>
+  );
+}
+
+function XlsxOptions({ target, o, set }: { target: Target; o: Options; set: Patch }) {
+  return (
+    <>
+      <Row k="시트">
+        <Sheets target={target} o={o} set={set} />
+      </Row>
+      {TREE.includes(target) && (
+        <Row k="간트 칸 단위">
+          <BarUnit o={o} set={set} />
+        </Row>
+      )}
+      {PLAN.includes(target) && (
+        <Row k="시작·종료">
+          <Seg label="시작·종료" value={o.usePlan ? 'plan' : 'now'} choices={[['now', '지금 일정'], ['plan', '계획(Plan)']]} onPick={(v) => set({ usePlan: v === 'plan' })} />
+        </Row>
+      )}
+      <Row k="파일 이름">
+        <input className="xp-input" aria-label="파일 이름" placeholder="비우면 일정 이름과 날짜로" value={o.fileName ?? ''} onChange={(e) => set({ fileName: e.target.value || null })} />
+      </Row>
+    </>
+  );
+}
+
+function LeftColumns({ o, set }: { o: Options; set: Patch }) {
+  const toggle = (key: string, on: boolean) => set({ leftColumns: on ? [...o.leftColumns, key] : o.leftColumns.filter((k) => k !== key) });
+  return (
+    <span className="xp-checks" role="group" aria-label="왼쪽 표 칸">
+      {COLUMNS.map((c) => (
+        <Check key={c.key} on={o.leftColumns.includes(c.key)} onChange={(v) => toggle(c.key, v)}>
+          {c.header}
+        </Check>
+      ))}
+    </span>
+  );
+}
+
+function PdfOptions({ target, o, set }: { target: Target; o: Options; set: Patch }) {
+  return (
+    <>
+      <Row k="용지">
+        <Paper o={o} set={set} />
+      </Row>
+      <Row k="방향">
+        <Orient o={o} set={set} />
+      </Row>
+      <Row k="여백">
+        <label className="xp-inline">
+          <input className="xp-input xp-num" type="number" min={0} max={30} aria-label="여백(mm)" value={o.marginMm} onChange={(e) => set({ marginMm: Math.max(0, Math.min(30, Number(e.target.value) || 0)) })} />
+          mm
+        </label>
+      </Row>
+      {RANGED.includes(target) && (
+        <Row k="기간 범위">
+          <Range o={o} set={set} />
+        </Row>
+      )}
+      {target === 'cpm' && (
+        <Row k="쪽 나누기">
+          <Seg label="쪽 나누기" value={o.cpmMode} choices={[['fit', '한 장에 맞춤'], ['tile', '여러 장으로 나눔']]} onPick={(cpmMode) => set({ cpmMode })} />
+        </Row>
+      )}
+      <Row k="쪽마다">
+        <span className="xp-checks">
+          <Check on={o.headFoot} onChange={(headFoot) => set({ headFoot })}>머리말·꼬리말(제목·쪽 번호)</Check>
+          <Check on={o.mono} onChange={(mono) => set({ mono })}>흑백으로</Check>
+          {FIT.includes(target) && <Check on={o.fitWidth} onChange={(fitWidth) => set({ fitWidth })}>기간을 한 장 폭에 맞춤</Check>}
+          {TREE.includes(target) && <Check on={o.expandAll} onChange={(expandAll) => set({ expandAll })}>접은 묶음도 모두 펼침</Check>}
+        </span>
+      </Row>
+      {LEFT.includes(target) && (
+        <Row k="왼쪽 표 칸">
+          <LeftColumns o={o} set={set} />
+          <span className="xp-muted xp-hint">{o.leftColumns.length ? '' : '고르지 않으면 연 화면에 보이던 칸 그대로'}</span>
+        </Row>
+      )}
+    </>
+  );
+}
+
+function OriginalOptions({ o, set }: { o: Options; set: Patch }) {
+  return (
+    <>
+      <Row k="시작·종료">
+        <Seg label="시작·종료" value={o.usePlan ? 'plan' : 'now'} choices={[['now', '지금 일정'], ['plan', '계획(Plan)']]} onPick={(v) => set({ usePlan: v === 'plan' })} />
+      </Row>
+      <Row k="일정에만 있는 작업">
+        <Check on={o.append} onChange={(append) => set({ append })}>원본 표 끝에 덧붙임</Check>
+      </Row>
+      <Row k="미리보기">
+        <Check on={o.changedOnly} onChange={(changedOnly) => set({ changedOnly })}>바뀐 줄만 보기</Check>
+      </Row>
+    </>
+  );
+}
+
+const BODY: Record<Format, (p: { target: Target; o: Options; set: Patch }) => ReactNode> = {
+  xlsx: XlsxOptions,
+  pdf: PdfOptions,
+  original: OriginalOptions,
+  docx: () => <p className="xp-muted">Word 는 보고서 화면에서 내려받는 것과 같은 파일입니다 — 고를 옵션이 없습니다.</p>,
+};
+
+export default function StepOptions({ state, label, set }: { state: State; label: string; set: Patch }) {
+  const Body = BODY[state.format];
+  return (
+    <div className="xp-step2">
+      <p className="xp-chosen-line">
+        <span className="xp-tag">{label}</span>
+        <span className="xp-tag">{FORMAT_NAME[state.format]}</span>
+        <span className="xp-muted">① 에서 고름</span>
+      </p>
+      <Body target={state.target} o={state.options} set={set} />
+    </div>
+  );
+}
