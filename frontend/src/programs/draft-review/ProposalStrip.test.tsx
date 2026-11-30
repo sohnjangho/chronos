@@ -23,7 +23,10 @@ const inStrip = (name: string) => within(strip()).getByRole('checkbox', { name }
 const withProposals = (p: Partial<Proposals>): Partial<Review> => ({ proposals: { ...P, ...p } });
 const P2 = (over: Partial<ActivityProposal>): Partial<Review> => withProposals({ activities: [P.activities[0], { ...P.activities[1], ...over }] });
 
+const realScroll = Element.prototype.scrollIntoView;
+
 afterEach(() => {
+  Element.prototype.scrollIntoView = realScroll;
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -198,5 +201,50 @@ describe('더 시험', () => {
     expect(strip().querySelector('b')).toBeNull();
     expect(within(strip()).getByTitle(`${html} → 지상 1층 골조`)).toHaveTextContent(`${html} → 지상 1층 골조`);
     expect(within(strip()).getByTitle(`까닭: ${html}`)).toHaveTextContent(`까닭: ${html}`);
+  });
+});
+
+describe('고침 1회차', () => {
+  it('꺼진 작업 제안 줄을 누르면 기댄 작업(anchor_id) 줄로 간다', async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    await renderReview();
+    await userEvent.click(screen.getByRole('button', { name: /^1 골조/ })); // 「골조」 묶음(P2 가 기댄 A2)을 접는다
+    await expand();
+    await userEvent.click(within(strip()).getByRole('button', { name: /^소방 완비 검사 \(3일, 지상 1층 골조 뒤\)/ }));
+    expect(document.querySelector('.dr-row[data-id="A2"]')).toHaveClass('is-focus');
+    expect(puts()).toEqual([]);
+  });
+
+  it('PUT 이 끝나면 방금 누른 띠의 체크로 초점이 돌아온다', async () => {
+    let release: (r: Response) => void = () => {};
+    await renderReview();
+    replyToPut(() => new Promise<Response>((ok) => (release = ok)) as unknown as Response);
+    await expand();
+    const box = inStrip('기초 타설 → 지상 1층 골조 FS +0');
+    await userEvent.click(box);
+    expect(box).toBeDisabled();
+    act(() => box.blur()); // 브라우저는 꺼진 칸의 초점을 뺀다
+    expect(box).not.toHaveFocus();
+    release(json(200, { ...importedReview, edits: { ...importedReview.edits, relations_off: ['r2', 'r1'] } }));
+    await waitFor(() => expect(inStrip('기초 타설 → 지상 1층 골조 FS +0')).toHaveFocus());
+  });
+
+  it('찾기로 거르면 [보이는 것 모두 끄기]는 보이는 관계에만', async () => {
+    const many: RelationProposal[] = Array.from({ length: 20 }, (_, i) => ({ ...P.relations[0], id: `x${i}`, reason: `층 순서 ${i}` }));
+    const edits = { ...importedReview.edits, relations_off: [] };
+    await renderReview({ ...withProposals({ relations: [...many, { ...P.relations[1], on: true, reason: '창호는 골조 뒤' }] }), edits });
+    await expand();
+    expect(within(strip()).getByRole('button', { name: '모두 끄기' })).toBeEnabled();
+    await userEvent.type(within(strip()).getByRole('searchbox', { name: '제안 찾기' }), '창호');
+    expect(within(strip()).queryByRole('button', { name: '모두 끄기' })).toBeNull();
+    expect(within(strip()).getByRole('button', { name: '보이는 것 모두 켜기' })).toBeEnabled();
+    await userEvent.click(within(strip()).getByRole('button', { name: '보이는 것 모두 끄기' }));
+    await waitFor(() => expect(puts()).toEqual([{ ...edits, relations_off: ['r2'] }])); // 보이는 r2 만(거른 x0~x19 는 그대로 켜짐)
+  });
+
+  it('작업 제안의 영향 칸에도 title', async () => {
+    await renderReview(P2({ effect: 5 }));
+    await expand();
+    expect(within(strip()).getByText('켜면 준공 +5일')).toHaveAttribute('title', '켜면 준공 +5일');
   });
 });

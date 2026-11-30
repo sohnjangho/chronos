@@ -62,6 +62,7 @@ class ActivityOut(BaseModel):
     wbs: str
     od: int
     anchor: str  # after | before (where 가 기댄 쪽)
+    anchor_id: str  # 기댄 작업(anchor 쪽)의 id — 그 작업을 뺐어도 그대로(화면이 목록의 그 줄로 간다)
     where: str  # 「{after 이름} 뒤」 | 「{before 이름} 앞」
     reason: str
     on: bool

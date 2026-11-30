@@ -409,13 +409,20 @@ def test_imported_draft_shows_proposals(client, session, admin):
     assert r1["reason"] == "앞 작업 뒤"
     assert body["links"] == [{"id": "r1", "pred": "A", "succ": "B", "type": "FS", "lag": r1["lag"]}]
     [p1] = body["proposals"]["activities"]
-    assert {k: p1[k] for k in ("id", "name", "wbs", "od", "anchor", "where", "reason")} == {
-        "id": "P1", "name": "사용승인 검사", "wbs": "1", "od": 5, "anchor": "after", "where": "작업 B 뒤",
+    assert {k: p1[k] for k in ("id", "name", "wbs", "od", "anchor", "anchor_id", "where", "reason")} == {
+        "id": "P1", "name": "사용승인 검사", "wbs": "1", "od": 5, "anchor": "after", "anchor_id": "B", "where": "작업 B 뒤",
         "reason": "준공 전 법정 절차"}
     assert body["proposals"]["discarded"] == 0
     assert rows(body)["B"]["start"] == rows(body)["B"]["base_start"] == "2027-03-08"  # 표 파일: 날짜 그대로
     assert body["summary"]["finish_shift"] == 0 and body["notes"] == []
     assert not any(r["proposed"] for r in body["rows"])
+
+
+def test_activity_proposal_anchor_id_stays_when_that_activity_is_removed(client, session, admin):
+    """기댄 작업(anchor_id)을 빼도 id 는 그대로 준다 — 화면이 목록의 그 줄(뺀 줄)로 간다."""
+    body = client.put(url(imported(session)), json={"removed": ["B"]}, headers=admin).json()
+    [p1] = body["proposals"]["activities"]
+    assert p1["anchor"] == "after" and p1["anchor_id"] == "B"
 
 
 def test_put_relation_off_keeps_dates(client, session, admin):

@@ -110,8 +110,8 @@ export const importedReview: Review = {
       relation('r3', ['A3', '창호 설치'], ['A4', '내부 마감'], true, false),
     ],
     activities: [
-      { id: 'P1', name: '사용승인 검사', wbs: '2', od: 5, anchor: 'after', where: '창호 설치 뒤', reason: '준공 전 법정 절차', on: true, effect: null },
-      { id: 'P2', name: '소방 완비 검사', wbs: '1', od: 3, anchor: 'after', where: '지상 1층 골조 뒤', reason: '사용승인 전 필요', on: false, effect: 3 },
+      { id: 'P1', name: '사용승인 검사', wbs: '2', od: 5, anchor: 'after', anchor_id: 'A3', where: '창호 설치 뒤', reason: '준공 전 법정 절차', on: true, effect: null },
+      { id: 'P2', name: '소방 완비 검사', wbs: '1', od: 3, anchor: 'after', anchor_id: 'A2', where: '지상 1층 골조 뒤', reason: '사용승인 전 필요', on: false, effect: 3 },
     ],
     discarded: 0,
   },

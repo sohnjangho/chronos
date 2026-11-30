@@ -90,6 +90,8 @@ export interface ActivityProposal {
   od: number;
   /** where 가 기댄 쪽: after | before. */
   anchor: string;
+  /** 기댄 작업(anchor 쪽)의 id — 그 작업을 뺐어도 그대로. */
+  anchor_id: string;
   /** 「{after 이름} 뒤」 | 「{before 이름} 앞」. */
   where: string;
   reason: string;

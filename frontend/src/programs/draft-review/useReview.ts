@@ -23,8 +23,8 @@ export interface ReviewState {
   reset(): void;
   /** 선후 관계 제안 하나를 켜거나 끈다(relations_off). */
   setRelation(id: string, on: boolean): void;
-  /** 쓸 수 있는(usable) 선후 관계 제안을 모두 켜거나 끈다 — 쓸 수 없는 것은 그대로. */
-  setAllRelations(on: boolean): void;
+  /** 쓸 수 있는(usable) 선후 관계 제안을 모두(only 가 있으면 그 가운데서만) 켜거나 끈다 — 쓸 수 없는 것은 그대로. */
+  setAllRelations(on: boolean, only?: string[]): void;
   /** 빠진 작업 제안 하나를 켜거나 끈다(activities_on). */
   setActivity(id: string, on: boolean): void;
   reload(): void;
@@ -129,9 +129,9 @@ export function useReview(draftId: number, opened?: unknown): ReviewState {
   const reset = useCallback(() => void send(() => EMPTY), [send]);
   const setRelation = useCallback((id: string, on: boolean) => void send((e) => ({ ...e, relations_off: picked(e.relations_off, [id], !on) })), [send]);
   const setAllRelations = useCallback(
-    (on: boolean) =>
+    (on: boolean, only?: string[]) =>
       void send((e, view) => {
-        const usable = (view.proposals?.relations ?? []).filter((r) => r.usable).map((r) => r.id);
+        const usable = (view.proposals?.relations ?? []).filter((r) => r.usable && (!only || only.includes(r.id))).map((r) => r.id);
         return { ...e, relations_off: picked(e.relations_off, usable, !on) };
       }),
     [send],

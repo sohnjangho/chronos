@@ -64,9 +64,8 @@
 .dr-prop-h h3 { flex: 1; min-width: 0; margin: 0; color: var(--fg-muted); font-size: var(--fs-12); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dr-prop-list { margin: 0; padding: 0; list-style: none; }
 .dr-prop-line { display: grid; grid-template-columns: 22px minmax(0, 1fr); align-items: center; gap: 6px; min-height: 26px; border-bottom: 1px solid var(--border); }
-.dr-prop-go { display: grid; align-items: center; gap: 10px; min-width: 0; padding: 3px 4px; border: 0; border-radius: var(--radius-2); background: none; color: var(--fg); font: inherit; text-align: left; }
-button.dr-prop-go { cursor: pointer; }
-button.dr-prop-go:hover { background: var(--menu-hover-bg); }
+.dr-prop-go { display: grid; align-items: center; gap: 10px; min-width: 0; padding: 3px 4px; border: 0; border-radius: var(--radius-2); background: none; color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
+.dr-prop-go:hover { background: var(--menu-hover-bg); }
 .is-relation .dr-prop-go { grid-template-columns: minmax(0, 1fr) 64px minmax(0, 1fr); }
 .is-activity .dr-prop-go { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 120px; }
 .dr-prop-text,

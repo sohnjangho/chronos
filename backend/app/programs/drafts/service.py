@@ -187,6 +187,7 @@ def _proposals_out(schedule: Schedule, edits: Edits, proposals: Proposals,
                              type=x.type, lag=x.lag, reason=x.reason, on=x.id not in off,
                              usable=not {x.pred, x.succ} & removed) for x in proposals.relations]
     activities = [ActivityOut(id=x.id, name=x.name, wbs=x.wbs, od=x.od, anchor="after" if x.after is not None else "before",
+                              anchor_id=x.after if x.after is not None else x.before,
                               where=f"{names[x.after]} 뒤" if x.after is not None else f"{names[x.before]} 앞", reason=x.reason,
                               on=x.id in on, effect=None if x.id in on else effect(x)) for x in proposals.activities]
     return ProposalsOut(relations=relations, activities=activities, discarded=proposals.discarded)
