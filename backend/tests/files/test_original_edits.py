@@ -89,9 +89,12 @@ def test_date_cell_gets_a_date_and_text_cell_keeps_its_shape(session, admin_user
     assert [(x.row, x.col) for x in e.edits] == [(5, 4), (10, 4)] and e.notes == ()
 
 
+# 고침 2회차: 「27-3-2」는 두 자리 연도 꼴 가운데 새 날짜 해와 1년 안인 차례가 연-월-일 하나라 이제 그 꼴로 쓴다(controller 결정) —
+# 「꼴을 못 읽음 → ISO」 몫은 시각이 붙은 글이 맡는다.
 @pytest.mark.parametrize("old, new_day, shown", [("03/02/2027", date(2027, 3, 9), "03/09/2027"),
                                                   ("2027년 3월 2일", date(2027, 11, 5), "2027년 11월 5일"),
-                                                  ("27-3-2", date(2027, 3, 9), "2027-03-09")])  # 마지막: mdy 인데 끝이 두 자리 연도가 아님 → 꼴을 못 읽음 → ISO + ISO_NOTE
+                                                  ("27-3-2", date(2027, 3, 9), "27-3-9"),
+                                                  ("2027-03-02 08:00", date(2027, 3, 9), "2027-03-09")])  # 마지막: 꼴을 못 읽음 → ISO + ISO_NOTE
 def test_text_date_shapes(old, new_day, shown, session, admin_user):
     view, origin, path = linked(session)
     s = _src(path)
@@ -100,7 +103,7 @@ def test_text_date_shapes(old, new_day, shown, session, admin_user):
     e = build_edits(moved(view, **{"2": {"es": new_day}}), origin, s, OriginalOptions())
     cell = _at(e, 5, 4)
     assert (cell.kind, cell.write, cell.new, cell.value, cell.old) == ("change", "text", shown, shown, old)
-    assert (ISO_NOTE.format(5, "시작") in e.notes) == (old == "27-3-2")
+    assert (ISO_NOTE.format(5, "시작") in e.notes) == (old == "2027-03-02 08:00")
 
 
 def test_an_empty_date_cell_is_written_as_iso_with_a_note(session, admin_user):
@@ -274,7 +277,7 @@ def test_fixtures_exist():
 ])
 def test_date_shapes_round_trip(text, order, ymd):
     """꼴마다 왕복: 읽은 날짜를 그 꼴로 다시 그리면 원래 글 그대로."""
-    s = date_shape(text, order)
+    s = date_shape(text, order, date(ymd[0] or 2027, ymd[1], ymd[2]))
     assert (s.year, s.month, s.day) == ymd
     assert s.render(date(ymd[0] or 2027, ymd[1], ymd[2])) == text
 
@@ -285,14 +288,75 @@ def test_date_shapes_round_trip(text, order, ymd):
     ("06/03", "dmy", date(2027, 4, 1), "01/04"), ("2027-03-2", "ymd", date(2027, 3, 15), "2027-03-15"),
 ])
 def test_date_shapes_render_a_new_day_in_the_same_shape(text, order, new, shown):
-    assert date_shape(text, order).render(new) == shown
+    assert date_shape(text, order, new).render(new) == shown
 
 
-@pytest.mark.parametrize("text, order", [("27-3-2", "mdy"), ("03/02/2027", "ymd"), ("2027-03-02 08:00", "ymd"),
-                                         ("D+5", "ymd"), ("13/45", "ymd"), ("3/6일", "ymd"), ("2027년 3/2", "ymd"),
-                                         ("2027.13.01", "ymd"), ("", "ymd")])
-def test_unknown_date_shapes(text, order):
-    assert date_shape(text, order) is None
+@pytest.mark.parametrize("text, order, near", [
+    ("03/02/2027", "ymd", date(2027, 3, 2)), ("2027-03-02 08:00", "ymd", date(2027, 3, 2)), ("D+5", "ymd", date(2027, 3, 2)),
+    ("13/45", "ymd", date(2027, 3, 2)), ("3/6일", "ymd", date(2027, 3, 2)), ("2027년 3/2", "ymd", date(2027, 3, 2)),
+    ("2027.13.01", "ymd", date(2027, 3, 2)), ("", "ymd", date(2027, 3, 2)),
+    ("10/11/12", "ymd", date(2011, 6, 1)),  # 연-월-일 2010-11-12 · 월-일-연 2012-10-11 둘 다 1년 안 → 모름
+    ("27.03.10", "ymd", date(2019, 3, 10)),  # 어느 차례도 새 날짜 해와 1년 안이 아님 → 모름
+])
+def test_unknown_date_shapes(text, order, near):
+    assert date_shape(text, order, near) is None
+
+
+@pytest.mark.parametrize("text, order, near, roles", [
+    ("03/10/27", "ymd", date(2027, 3, 10), ("M", "D", "Y2")),  # 연-월-일이면 2003년 — 멀다
+    ("27.03.10", "ymd", date(2027, 3, 10), ("Y2", "M", "D")),
+    ("27-3-2", "mdy", date(2027, 3, 2), ("Y2", "M", "D")),  # 표 차례와 달라도 맞는 차례가 하나뿐
+    ("25/03/27", "ymd", date(2027, 3, 25), ("D", "M", "Y2")),  # 월이 25 일 수 없어 일-월-연 하나
+    ("10/03/27", "dmy", date(2027, 3, 10), ("D", "M", "Y2")),  # 월-일-연 2027-10-03 도 1년 안 → 표 차례(일이 앞)로 가른다
+])
+def test_two_digit_year_shapes_take_the_one_order_near_the_new_day(text, order, near, roles):
+    assert date_shape(text, order, near).roles == roles
+
+
+def _column(session, texts: dict[str, str], new: date):
+    """form.xlsx 의 착수 열(4)을 글로 바꾼 원본: texts = 작업 id → 칸 글, 그 밖의 줄은 그 작업 시작일을 M/D 로.
+    2번 작업(5행)의 시작을 new 로 옮긴 고칠 목록."""
+    view, origin, path = linked(session)
+    s = _src(path)
+    cells = dict(s.cells)
+    for a in view.activities:
+        row = origin.lines[a.id]
+        cells[(row, 4)] = RawCell("text", texts.get(a.id, f"{a.es.month}/{a.es.day}"))
+    return build_edits(moved(view, **{"2": {"es": new}}), origin, replace(s, cells=cells), OriginalOptions())
+
+
+@pytest.mark.parametrize("old, new, shown", [("12/30", date(2028, 1, 4), "1/4"), ("10/31", date(2027, 11, 1), "11/1")])
+def test_unknown_padding_follows_the_same_column(old, new, shown, session, admin_user):
+    """그 칸에서 0 채움을 알 수 없으면(월·일이 모두 두 자리) 같은 열의 같은 꼴(3/6 — 안 채움)을 따른다."""
+    e = _column(session, {"2": old}, new)
+    assert [(x.row, x.col, x.old, x.new) for x in e.edits] == [(5, 4, old, shown)]
+
+
+def test_padding_follows_a_padded_column(session, admin_user):
+    view_texts = {i: f"03/{k:02d}" for k, i in enumerate("1345678", start=1)}
+    e = _column(session, {**view_texts, "2": "12/30"}, date(2028, 1, 4))
+    assert _at(e, 5, 4).new == "01/04"
+
+
+def test_a_lone_korean_locale_date_is_not_padded():
+    assert date_shape("2027. 12. 30.", "ymd", date(2028, 1, 4)).render(date(2028, 1, 4)) == "2028. 1. 4."
+    assert date_shape("2027.12.30", "ymd", date(2028, 1, 4)).render(date(2028, 1, 4)) == "2028.01.04"
+
+
+def test_ymd_table_keeps_a_month_day_year_cell(session, admin_user):
+    """I-1 — ymd 표의 03/02/27(월-일-연): 같은 날짜면 바뀌지 않고, 3일 미루면 03/05/27."""
+    view, origin, path = linked(session)
+    s = replace(_src(path), cells={**_src(path).cells, (5, 4): RawCell("text", "03/02/27")})
+    assert build_edits(view, origin, s, OriginalOptions()).edits == ()
+    e = build_edits(moved(view, **{"2": {"es": date(2027, 3, 5)}}), origin, s, OriginalOptions())
+    assert [(x.row, x.col, x.new, x.write) for x in e.edits] == [(5, 4, "03/05/27", "text")] and e.notes == ()
+
+
+def test_an_ambiguous_two_digit_year_cell_is_written_as_iso(session, admin_user):
+    view, origin, path = linked(session)
+    s = replace(_src(path), cells={**_src(path).cells, (5, 4): RawCell("text", "10/11/12")})
+    e = build_edits(moved(view, **{"2": {"es": date(2011, 6, 1)}}), origin, s, OriginalOptions())
+    assert (_at(e, 5, 4).new, _at(e, 5, 4).write) == ("2011-06-01", "text") and ISO_NOTE.format(5, "시작") in e.notes
 
 
 def _real(session):

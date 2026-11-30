@@ -196,12 +196,45 @@ def _read(text: str, field: str, order: str, unit: str) -> date | int | None:
         return None
 
 
-def _padded(parts: list[str], korean: bool) -> list[bool]:
-    """월·일 칸마다 0 채움: 「03」이면 채움, 「3」이면 안 채움, 두 자리 10 이상(모름)은 다른 칸을 따르고
-    둘 다 모르면 구분 글자 꼴은 채움·「년 월 일」은 안 채움 — 같은 날짜를 그리면 원래 글 그대로다."""
+_SHORT_ORDERS = (("Y2", "M", "D"), ("M", "D", "Y2"), ("D", "M", "Y2"))  # 두 자리 수 셋인 꼴의 가능한 차례
+_LOCALE_DOT = re.compile(r"\.\s")  # 「2027. 3. 2.」 꼴(점 뒤 빈칸)
+
+
+def _skeleton(text: str) -> tuple[list[str], list[str]] | None:
+    """글 → (수들, 칸 사이 글자와 끝 글자). 뼈대가 아니면 None."""
+    m = _SHAPE.fullmatch(text.strip())
+    if m is None:
+        return None
+    return [g for g in (m[1], m[3], m[5]) if g is not None], [g for g in (m[2], m[4]) if g is not None] + [m[6] or ""]
+
+
+def _shape_key(nums: list[str], seps: list[str]) -> tuple:
+    """「같은 꼴」의 열쇠: 구분 글자와 네 자리 수의 자리."""
+    return tuple(seps), tuple(len(n) == 4 for n in nums)
+
+
+def pad_hints(texts: list[str]) -> dict[tuple, bool | None]:
+    """한 열의 글 칸들 → 꼴마다 0 채움(「03」 꼴만 있으면 True, 「3」 꼴만 있으면 False, 섞였거나 없으면 None).
+    네 자리 연도가 아닌 수 칸을 본다(두 자리 연도 「0x」는 2000년대 첫 10년뿐이라 무시해도 된다)."""
+    seen: dict[tuple, set[bool]] = {}
+    for text in texts:
+        if (sk := _skeleton(text)) is None:
+            continue
+        got = seen.setdefault(_shape_key(*sk), set())
+        for n in sk[0]:
+            if len(n) == 1:
+                got.add(False)
+            elif len(n) == 2 and n[0] == "0":
+                got.add(True)
+    return {k: next(iter(v)) if len(v) == 1 else None for k, v in seen.items()}
+
+
+def _padded(parts: list[str], hint: bool | None, default: bool) -> list[bool]:
+    """월·일 칸마다 0 채움: 「03」이면 채움, 「3」이면 안 채움, 두 자리 10 이상(모름)은 같은 칸의 다른 수 →
+    같은 열의 같은 꼴(hint) → default 차례로 따른다 — 같은 날짜를 그리면 원래 글 그대로다."""
     known = [True if len(p) == 2 and p[0] == "0" else False if len(p) == 1 else None for p in parts]
-    default = next((k for k in known if k is not None), not korean)
-    return [default if k is None else k for k in known]
+    fallback = next((k for k in known if k is not None), default if hint is None else hint)
+    return [fallback if k is None else k for k in known]
 
 
 @dataclass(frozen=True)
@@ -223,8 +256,30 @@ class DateShape:
         return "".join(nums[r] + sep for r, sep in zip(self.roles, self.seps, strict=True))
 
 
-def _roles(nums: list[str], seps: list[str], order: str) -> tuple[str, ...] | None:
-    """수 칸의 뜻. 「년 월」 글자가 있으면 그것을, 네 자리 수가 있으면 그 자리를, 없으면 표의 날짜 차례(order)를 따른다."""
+def _value(roles: tuple[str, ...], nums: list[str]) -> date | None:
+    """그 차례로 읽은 날짜(연도 없는 꼴은 윤년 2000 — 2월 29일까지 받는다). 자릿수가 맞지 않거나 없는 날짜면 None."""
+    if any(len(n) != {"Y4": 4, "Y2": 2}.get(r, len(n)) or (r in ("M", "D") and len(n) > 2)
+           for r, n in zip(roles, nums, strict=True)):
+        return None
+    got = dict(zip(roles, (int(n) for n in nums), strict=True))
+    try:
+        return date(got["Y4"] if "Y4" in got else 2000 + got.get("Y2", 0), got["M"], got["D"])
+    except ValueError:
+        return None
+
+
+def _short_roles(nums: list[str], order: str, near: date) -> tuple[str, ...] | None:
+    """두 자리 수 셋(「03/10/27」·「27.03.10」): 날짜로 성립하고 해가 새 날짜(near) 해와 1년 안인 차례가 하나면 그것.
+    둘 이상이면 표의 월·일 앞뒤(dmy 만 일이 앞)로 가르고, 그래도 하나가 아니면 None(꼴 모름)."""
+    fit = [r for r in _SHORT_ORDERS if (d := _value(r, nums)) is not None and abs(d.year - near.year) <= 1]
+    if len(fit) > 1:
+        fit = [r for r in fit if (r.index("M") < r.index("D")) == (order != "dmy")]
+    return fit[0] if len(fit) == 1 else None
+
+
+def _roles(nums: list[str], seps: list[str], order: str, near: date) -> tuple[str, ...] | None:
+    """수 칸의 뜻. 「년 월」 글자가 있으면 그것을, 네 자리 수가 있으면 그 자리를, 연도 없는 꼴은 표의 날짜 차례(order)를,
+    두 자리 수 셋은 새 날짜(near)에 맞는 차례 하나(_short_roles)를 따른다."""
     korean = any("월" in p or "년" in p for p in seps)
     if korean:
         if len(nums) == 2 and "월" in seps[0] and "일" in seps[1]:
@@ -240,40 +295,34 @@ def _roles(nums: list[str], seps: list[str], order: str) -> tuple[str, ...] | No
         return ("Y4", "M", "D")
     if len(nums[2]) == 4:
         return {"mdy": ("M", "D", "Y4"), "dmy": ("D", "M", "Y4")}.get(order)
-    return {"ymd": ("Y2", "M", "D"), "mdy": ("M", "D", "Y2"), "dmy": ("D", "M", "Y2")}[order]
+    return _short_roles(nums, order, near)
 
 
-def date_shape(text: str, order: str = "ymd") -> DateShape | None:
+def date_shape(text: str, order: str, near: date, hints: dict | None = None) -> DateShape | None:
     """글 날짜 → 꼴과 값(「3/6」 · 「27.03.10」 · 「2027. 3. 2.」 · 「3월 6일」 · 「2027년 3월 2일」 · 「03/02/2027」 …).
-    숫자만으로 순서가 갈리는 꼴은 표의 날짜 차례(order)를 따른다. 꼴을 모르거나 없는 날짜면 None."""
-    m = _SHAPE.fullmatch(text.strip())
-    if m is None:
+    near = 그 칸에 쓸 새 날짜(두 자리 연도 꼴의 차례를 가른다), hints = 그 열의 pad_hints. 꼴을 모르거나 없는 날짜면 None."""
+    if (sk := _skeleton(text)) is None:
         return None
-    nums = [g for g in (m[1], m[3], m[5]) if g is not None]
-    seps = [g for g in (m[2], m[4]) if g is not None] + [m[6] or ""]
-    roles = _roles(nums, seps, order)
-    if roles is None or any(len(n) != {"Y4": 4, "Y2": 2}.get(r, len(n)) or (r in "MD" and len(n) > 2)
-                            for r, n in zip(roles, nums, strict=True)):
+    nums, seps = sk
+    roles = _roles(nums, seps, order, near)
+    if roles is None or (got := _value(roles, nums)) is None:
         return None
-    got = dict(zip(roles, (int(n) for n in nums), strict=True))
-    year = got["Y4"] if "Y4" in got else 2000 + got["Y2"] if "Y2" in got else None
-    try:
-        date(year or 2000, got["M"], got["D"])  # 연도 없는 꼴은 윤년(2000)으로 2월 29일까지 받는다
-    except ValueError:
-        return None
-    pads = _padded([nums[roles.index("M")], nums[roles.index("D")]], "월" in "".join(seps))
+    year = got.year if any(r[0] == "Y" for r in roles) else None
+    korean = "월" in "".join(seps)
+    default = not (year is None or korean or any(_LOCALE_DOT.match(p) for p in seps))  # 모를 때: 연도 없는 꼴·「년 월 일」·「2027. 3. 2.」는 안 채움
+    pads = _padded([nums[roles.index("M")], nums[roles.index("D")]], (hints or {}).get(_shape_key(nums, seps)), default)
     return DateShape(roles, tuple(pads[0] if r == "M" else pads[1] if r == "D" else True for r in roles),
-                     tuple(seps), year, got["M"], got["D"])
+                     tuple(seps), year, got.month, got.day)
 
 
 def _written(row: int, field: str, template: RawCell | None, new: object, order: str,
-             unit: str) -> tuple[str, str, object, str]:
+             unit: str, hints: dict) -> tuple[str, str, object, str]:
     """(쓰는 꼴, 새 글, 파일에 쓸 값, 알림) — 꼴은 template(바꿀 칸, 덧붙이면 마지막 자료 줄의 같은 열)을 따른다."""
     kind = template.kind if template else None
     if field in DATE_LABEL:
         if kind in ("date", "formula"):
             return "date", new.isoformat(), new, ""
-        shape = date_shape(template.text, order) if kind == "text" else None
+        shape = date_shape(template.text, order, new, hints) if kind == "text" else None
         if shape is not None:
             shaped = shape.render(new)
             return "text", shaped, shaped, ""
@@ -291,16 +340,17 @@ def _written(row: int, field: str, template: RawCell | None, new: object, order:
     return "text", clean, clean, ""
 
 
-def _unchanged(raw: RawCell | None, field: str, new: object, order: str, unit: str) -> bool:
+def _unchanged(raw: RawCell | None, field: str, new: object, order: str, unit: str, hints: dict) -> bool:
     """원본 칸이 이미 새 값인가. 꼴을 읽은 글 날짜는 「새 날짜를 그 꼴로 그린 글 == 원래 글」(연도 없는 꼴도 정확하다)."""
     if raw is None:
         return False
-    if field in DATE_LABEL and raw.kind == "text" and (shape := date_shape(raw.text, order)) is not None:
+    if field in DATE_LABEL and raw.kind == "text" and (shape := date_shape(raw.text, order, new, hints)) is not None:
         return shape.render(new) == raw.text.strip()
     return _read(raw.text, field, order, unit) == new
 
 
-def _row_edits(row: int, a: ActivityView, values: dict, origin: Origin, source: SourceSheet) -> list[Edit]:
+def _row_edits(row: int, a: ActivityView, values: dict, origin: Origin, source: SourceSheet,
+               pads: dict[int, dict]) -> list[Edit]:
     """연결된 줄 하나의 시작·종료·기간 칸. 수식 칸은 그 줄에 바뀌는 칸이 있거나 저장된 값이 새 값과 다를 때만 알린다."""
     order, unit = origin.layout.get("date_order", "ymd"), origin.duration_unit
     out: list[Edit] = []
@@ -318,8 +368,8 @@ def _row_edits(row: int, a: ActivityView, values: dict, origin: Origin, source: 
             out.append(Edit(row, col, field, "kept", old, "", None, None, a.id, DURATION_KEPT.format(old)))
         elif isinstance(new, _Kept):
             out.append(Edit(row, col, field, "kept", old, "", None, None, a.id, new.note))
-        elif not _unchanged(raw, field, new, order, unit):
-            write, text, value, note = _written(row, field, raw, new, order, unit)
+        elif not _unchanged(raw, field, new, order, unit, pads.get(col, {})):
+            write, text, value, note = _written(row, field, raw, new, order, unit, pads.get(col, {}))
             out.append(Edit(row, col, field, "change", old, text, value, write, a.id, note))
     return out + [f for f, differs in formulas if out or differs]
 
@@ -330,7 +380,8 @@ def _free(source: SourceSheet, rows: range) -> bool:
     return not any(r in taken or any(r1 <= r <= r2 for r1, _, r2, _ in source.merges) for r in rows)
 
 
-def _appended(row: int, a: ActivityView, values: dict, origin: Origin, source: SourceSheet) -> list[Edit]:
+def _appended(row: int, a: ActivityView, values: dict, origin: Origin, source: SourceSheet,
+              pads: dict[int, dict]) -> list[Edit]:
     """덧붙이는 줄 하나: id(칸이 있으면) · 이름 · 시작 · 종료 · 기간 — 꼴은 마지막 자료 줄의 같은 열을 따른다."""
     order = origin.layout.get("date_order", "ymd")
     out = []
@@ -342,7 +393,7 @@ def _appended(row: int, a: ActivityView, values: dict, origin: Origin, source: S
             out.append(Edit(row, col, field, "kept", "", "", None, None, a.id, new.note))
             continue
         write, text, value, note = _written(row, field, source.cells.get((origin.last_line, col)), new, order,
-                                            origin.duration_unit)
+                                            origin.duration_unit, pads.get(col, {}))
         out.append(Edit(row, col, field, "append", "", text, value, write, a.id, note))
     return out
 
@@ -351,10 +402,12 @@ def build_edits(view: ScheduleView, origin: Origin, source: SourceSheet, opt: Or
     """지금 일정(view)과 원본(source)을 견준 고칠 목록. 연결된 줄 = origin.lines 의 작업 가운데 view 에 있는 것."""
     acts = {a.id: a for a in view.activities}
     per_week = origin.days_per_week or view.calendar.days_per_week
+    pads = {col: pad_hints([c.text for (_, k), c in source.cells.items() if k == col and c.kind == "text"])
+            for f in DATE_LABEL if (col := origin.columns.get(f)) is not None}  # 날짜 열마다 같은 꼴의 0 채움
     edits: list[Edit] = []
     for aid, row in sorted(origin.lines.items(), key=lambda kv: kv[1]):
         if (a := acts.get(aid)) is not None:
-            edits += _row_edits(row, a, _wanted(a, opt, origin, per_week), origin, source)
+            edits += _row_edits(row, a, _wanted(a, opt, origin, per_week), origin, source, pads)
     added = [a for a in view.activities if a.id not in origin.lines]
     appended: list[tuple[int, str]] = []
     not_appended: tuple[str, ...] = ()
@@ -364,7 +417,7 @@ def build_edits(view: ScheduleView, origin: Origin, source: SourceSheet, opt: Or
         if source.merges_read and _free(source, rows):
             for r, a in zip(rows, added, strict=True):
                 appended.append((r, a.id))
-                edits += _appended(r, a, _wanted(a, opt, origin, per_week), origin, source)
+                edits += _appended(r, a, _wanted(a, opt, origin, per_week), origin, source, pads)
         else:
             not_appended = tuple(a.id for a in added)
     edits.sort(key=lambda e: (e.row, e.col))
