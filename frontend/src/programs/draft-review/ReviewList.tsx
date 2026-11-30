@@ -26,12 +26,22 @@ function readTitle(read: NonNullable<Row['read']>) {
   return `판독한 값(사진·PDF 에서 읽었거나 눈금 머리글 기준) — 기간 ${od} · 시작 ${day(read.start)} · 종료 ${day(read.finish)}`;
 }
 
-/** 상태 칩(차례대로): 뺌 · 제안/판독 · 시작 고정 · 종료 고정 · 지킬 수 없음 · n일 밀림/당겨짐 · 크리티컬 · 요청한 작업. */
+/** LLM 해석 칩의 title: 해석한 칸마다 원본 칸 글과 해석한 값. */
+function solvedTitle(read: NonNullable<Row['read']>, texts: Record<string, string>) {
+  const value = { od: read.od === null ? '없음' : `${read.od}일`, start: shortDate(read.start), finish: shortDate(read.finish) };
+  const parts = (['od', 'start', 'finish'] as const)
+    .filter((k) => k in texts)
+    .map((k) => `${{ od: '기간', start: '시작', finish: '종료' }[k]} '${texts[k]}' → ${value[k]}`);
+  return `LLM 이 해석한 값 — 원본 칸: ${parts.join(' · ')}`;
+}
+
+/** 상태 칩(차례대로): 뺌 · 제안/판독(표 파일의 해석 칸은 LLM 해석) · 시작 고정 · 종료 고정 · 지킬 수 없음 · n일 밀림/당겨짐 · 크리티컬 · 요청한 작업. */
 export function chipsOf(r: Row): Chip[] {
   if (r.removed) return [{ label: '뺌', tone: 'neutral' }];
   const out: Chip[] = [];
   if (r.proposed) out.push({ label: '제안', tone: 'info' });
-  if (r.read) out.push({ label: '판독', tone: 'warning', title: readTitle(r.read) });
+  if (r.read?.interpreted) out.push({ label: 'LLM 해석', tone: 'warning', title: solvedTitle(r.read, r.read.interpreted) });
+  else if (r.read) out.push({ label: '판독', tone: 'warning', title: readTitle(r.read) });
   if (r.start_pin !== null) out.push({ label: '시작 고정', tone: 'info' });
   if (r.finish_pin !== null) out.push({ label: '종료 고정', tone: 'info' });
   if (r.start_late !== null || r.finish_late !== null) out.push({ label: '지킬 수 없음', tone: 'danger' });

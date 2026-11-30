@@ -832,6 +832,16 @@ describe('가져온 초안: 판독·제안 칩 · 맞춤 끔', () => {
     expect(within(rowOf('A1')).getByText('크리티컬')).toBeVisible(); // 판독 칩이 다른 칩을 밀어내지 않는다(두 개까지)
   });
 
+  test('표 파일의 LLM 해석 줄은 「LLM 해석」 칩과 원본 칸 글 title(판독 칩 없음)', async () => {
+    const solved = { od: null, start: '2027-03-02', finish: '2027-03-06', interpreted: { start: '3/2', finish: '27.03.06' } };
+    setup({ ...importedReview, rows: importedReview.rows.map((r) => (r.id === 'A2' ? { ...r, read: solved } : r)) });
+    await renderReview();
+    const chip = within(rowOf('A2')).getByText('LLM 해석').closest('[title]');
+    expect(chip).toHaveAttribute('title', "LLM 이 해석한 값 — 원본 칸: 시작 '3/2' → 27.3.2 · 종료 '27.03.06' → 27.3.6");
+    expect(within(rowOf('A2')).queryByText('판독')).toBeNull();
+    expect(within(rowOf('A1')).getByText('판독')).toBeVisible(); // 사진·PDF 판독 줄은 그대로
+  });
+
   test('제안으로 넣은 줄은 「제안」 칩이고 빼기 체크가 꺼져 있다', async () => {
     setup(importedReview);
     await renderReview();

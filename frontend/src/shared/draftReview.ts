@@ -10,6 +10,8 @@ export interface ReadValues {
   od: number | null;
   start: string | null;
   finish: string | null;
+  /** 표 파일에서 LLM 이 해석한 칸이면 {칸 이름(od·start·finish): 원본 칸 글(한 줄·잘린 글)}. 아니면 null(없을 수도). */
+  interpreted?: Record<string, string> | null;
 }
 
 export interface Row {
