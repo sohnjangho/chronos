@@ -192,6 +192,32 @@ def test_normal_files_read_styles_in_a_child(session, admin_user, children):
     assert len(children) == 1 and gone(children[0]) and children[0].returncode == 0
 
 
+@pytest.mark.parametrize("name", ["gantt_bars.xlsx", "two_row_header.xlsx"])
+def test_child_gets_a_minimal_environment(session, admin_user, monkeypatch, name):
+    """자식 프로세스에는 앱의 비밀 열쇠·접속 설정을 넘기지 않는다(파이썬이 도는 데 필요한 것만)."""
+    monkeypatch.setenv("CHRONOS_SECRET_KEY", "x" * 40)
+    monkeypatch.setenv("CHRONOS_DATABASE_URL", "sqlite:///elsewhere.db")
+    seen: list[dict] = []
+    real = subprocess.Popen
+
+    def spy(*args, **kwargs):
+        seen.append(kwargs.get("env"))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(schedule_import.subprocess, "Popen", spy)
+    g = read_grid(session, put_fixture(session, name), None)
+    assert len(seen) == 1 and seen[0] is not None
+    assert set(seen[0]) <= {"PATH", "SYSTEMROOT", "LANG", "LC_ALL", "LC_CTYPE"} and not any("CHRONOS" in k for k in seen[0])
+    assert g.notes == () and g.merges  # 자식이 그대로 읽었다
+    assert name != "gantt_bars.xlsx" or g.fills[4] == (3, 4, 5)
+
+
+def test_child_that_cannot_start_reads_values_only(session, admin_user, monkeypatch):
+    monkeypatch.setattr(schedule_import, "_child_args", lambda path, sheet: ["/nonexistent/python3", "-c", "pass"])
+    g = read_grid(session, put_fixture(session, "two_row_header.xlsx"), None)
+    assert g.merges == () and g.fills == {} and BIG_NO_STYLE in g.notes and len(g.lines) == 10
+
+
 @pytest.mark.parametrize("script", [
     "print('{bad')",
     "print('{\"merges\": [[1, 2]], \"fills\": {}, \"cf\": false}')",

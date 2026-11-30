@@ -11,6 +11,7 @@
 import csv
 import io
 import logging
+import os
 import re
 import subprocess
 import sys
@@ -59,6 +60,7 @@ GUARD_SECONDS = 3  # 앞 가드(시트 XML 훑기)의 시간 한도 — 넘으�
 TAG_BYTES = 1 << 20  # 앞 가드가 다음 조각으로 넘기는 덜 읽힌 태그의 상한(넘으면 값만 읽는다)
 STYLE_REPLY_BYTES = 16 << 20  # 자식이 돌려주는 JSON 의 상한
 _BACKEND = Path(__file__).resolve().parents[2]  # 자식 프로세스가 app 패키지를 찾는 곳
+_CHILD_ENV = ("PATH", "SYSTEMROOT", "LANG", "LC_ALL", "LC_CTYPE")  # 자식에 넘기는 환경 변수(SYSTEMROOT 는 Windows)
 _COL = re.compile(r"[A-Za-z]{1,3}", re.ASCII)
 _SHEET_REF = re.compile(rb'<(?:\w+:)?(mergeCell|dimension|c|row)\b[^<>]*?\b(?:ref|r)="([^"<>]*)"')
 _RANGE = re.compile(rb"([A-Za-z]{1,3})(\d{1,7})(?::([A-Za-z]{1,3})(\d{1,7}))?")
@@ -240,10 +242,21 @@ def _child_args(path: Path, sheet: str) -> list[str]:
     return [sys.executable, "-E", "-s", "-m", "app.files.sheet_styles", str(path.resolve()), sheet]
 
 
+def _child_env() -> dict[str, str]:
+    """자식 프로세스의 환경: 파이썬이 도는 데 필요한 것만(앱의 비밀 열쇠·접속 설정은 넘기지 않는다)."""
+    return {k: v for k in _CHILD_ENV if (v := os.environ.get(k)) is not None}
+
+
 def _read_styles(path: Path, sheet: str) -> dict | None:
-    """병합·색을 자식 프로세스에서 STYLE_READ_SECONDS 안에 읽는다. 시간을 넘기면 죽인다. 넘김·실패·깨진 답은 None."""
-    with subprocess.Popen(_child_args(path, sheet), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                          stderr=subprocess.DEVNULL, cwd=_BACKEND) as child:
+    """병합·색을 자식 프로세스에서 STYLE_READ_SECONDS 안에 읽는다. 시간을 넘기면 죽인다. 넘김·실패·깨진 답·
+    띄우지 못함(OSError)은 None."""
+    try:
+        child = subprocess.Popen(_child_args(path, sheet), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                 stderr=subprocess.DEVNULL, cwd=_BACKEND, env=_child_env())
+    except OSError as exc:
+        logger.warning("병합·색 읽기를 시작하지 못했습니다 (%s)", type(exc).__name__)
+        return None
+    with child:
         try:
             out, _ = child.communicate(timeout=STYLE_READ_SECONDS)
         except subprocess.TimeoutExpired:
