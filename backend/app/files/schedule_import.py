@@ -692,8 +692,9 @@ def _cells(table: Table, p: Plan) -> list[tuple[int, dict[str, str]]]:
 
 
 def card(table: Table, p: Plan) -> dict:
-    """요약 카드(코드가 센다): 행 수·찾은 열·빠진 것·열 대응·한도(over_limit: 행 > 400, blank_rows·blank_limit). kind 는 도구가."""
-    rows = _cells(table, p)
+    """요약 카드(코드가 센다): 행 수·찾은 열·빠진 것·열 대응·한도(over_limit: 행 > 400, blank_rows·blank_limit). kind 는 도구가.
+    행은 convert 가 가져올 작업 줄과 같다 — 묶음 제목 줄(_groups)은 작업으로 세지 않는다."""
+    rows = _groups(table, p, _cells(table, p), [])[0]
     found = list(dict.fromkeys(getattr(p, c) for c in COLUMNS if getattr(p, c)))
     missing = [LABELS[c] for c in NEEDED if getattr(p, c) is None]
     if p.duration_col and (blank := sum(1 for _, got in rows if not got["duration_col"])):

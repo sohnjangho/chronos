@@ -438,6 +438,14 @@ describe('schedule file card (표·판독)', () => {
     expect(within(card()).getByText('판독한 값입니다 — 가져온 뒤 초안 검토에서 확인하세요')).toBeVisible();
   });
 
+  test('미리 보기가 작업 수보다 적으면 표 아래에 「외 n줄」(흐린 글), 다 보이면 없다', () => {
+    const { unmount } = renderCard('card', { ...READ, preview: preview(10) }); // 서버는 앞 10줄만 보낸다
+    expect(within(card()).getByText('외 2줄')).toHaveClass('ch-muted');
+    unmount();
+    renderCard('card', { ...READ, rows: 8, preview: preview(8) });
+    expect(within(card()).queryByText(/^외 \d+줄$/)).toBeNull();
+  });
+
   test('알림이 3줄을 넘으면 접힌다', async () => {
     const five = ['3행 기간 \'삼일\' — 읽지 못해 비웠습니다', '원본 날짜와 같습니다(대조 8개)', '알림 셋', '알림 넷', '외 2개'];
     renderCard('card', { ...TABLE, notes: five });

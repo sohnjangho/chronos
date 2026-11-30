@@ -17,14 +17,17 @@ from app.files.schedule_import import (
     TICKS_UNREAD,
     Grid,
     Layout,
+    Plan,
     Timeline,
+    card,
+    convert,
     grid_text,
     layout_from,
     read_grid,
     read_table,
     table_from,
 )
-from tests.import_files import LAYOUTS, put_data, put_fixture
+from tests.import_files import LAYOUTS, PLANS, put_data, put_fixture
 
 BAR = PatternFill("solid", fgColor="4472C4")
 
@@ -266,3 +269,20 @@ def test_huge_numbers_in_a_layout(session, admin_user, parsed, usable):
     assert (got is not None) is usable
     if got is not None:
         assert table_from(grid, got).rows == []
+
+
+@pytest.mark.parametrize("name", ["titled", "two_row_header", "gantt_bars", "p6_export"])
+def test_card_counts_the_rows_that_convert_imports(session, admin_user, name):
+    """카드의 작업 수 = 가져올 작업 수(convert) — 묶음 제목 줄(two_row_header)은 작업이 아니다."""
+    t = table_from(grid_of(session, f"{name}.xlsx"), LAYOUTS[name])
+    assert card(t, PLANS[name])["rows"] == len(convert(t, PLANS[name]).rows)
+
+
+def test_group_title_rows_are_not_counted_as_tasks_or_blank_durations(session, admin_user):
+    data = xlsx([["번호", "작업명", "기간"], [None, "1. 토목"], [1, "터파기", 5], [2, "되메우기", 3], [None, "2. 골조"],
+                 [3, "기초 타설", 4]])
+    t = table_from(sheet_grid(session, data), Layout(group_rows=True))
+    plan = Plan(id_col="번호", name_col="작업명", duration_col="기간")
+    got = card(t, plan)
+    assert got["rows"] == len(convert(t, plan).rows) == 3
+    assert not any(m.startswith("기간 빈 칸") for m in got["missing"]) and got["blank_rows"] == 3  # 선행 열이 없어 셋 다 빈 칸

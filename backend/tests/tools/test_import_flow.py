@@ -521,6 +521,20 @@ async def test_long_cell_text_in_a_note_is_cut_and_the_draft_survives_the_output
 
 # ---- 사진·PDF(판독) ----
 
+@pytest.mark.parametrize("name", ["titled", "two_row_header", "gantt_bars", "p6_export", "photo"])
+async def test_card_counts_the_activities_the_draft_gets(name, ctx, events, llm, session):
+    """확인 카드의 「작업 n개」 = 가져온 초안의 작업 수(묶음 제목 줄은 작업이 아니다 — two_row_header). 판독 카드도."""
+    fid, out = await (photo_checked(ctx, llm, session) if name == "photo" else checked(ctx, llm, session, name))
+    shown = cards(events, "schedule_file")[-1]["rows"]
+    if name == "gantt_bars":
+        llm.push(estimate(est("5", 3)))
+    llm.push(no_proposals())
+    r = await call("schedule.import", importing(fid, reading_id=out["reading_id"]), ctx)
+    assert r.ok, r.error
+    made = len(get_draft(session, r.output["draft"]["draft_id"]).schedule_json["activities"])
+    assert shown == out["rows"] == made
+
+
 async def test_picture_card_previews_and_import_reuses_the_reading(ctx, events, llm, session):
     fid, checked_out = await photo_checked(ctx, llm, session)
     card = events[-1].data

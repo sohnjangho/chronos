@@ -1,13 +1,11 @@
-"""가져오기 시험 파일 다섯을 이 폴더에 만든다(양식 불문 가져오기). 다시 만들려면:
+"""가져오기 시험 파일 넷(①~④ 표)을 이 폴더에 만든다(양식 불문 가져오기). 다시 만들려면:
 cd backend && .venv/bin/python tests/fixtures/import/make.py
 
 날짜는 손으로 적지 않는다: 건설 분야 기본 달력(주 6일·KR 공휴일)으로 core.cpm.compute 를 돌려 얻은 값을 쓴다 —
 그래서 가져온 직후 계산 날짜가 원본과 같다. 착공 2027-03-02. 자료는 모두 가상(5층 사무동 신축 · 가상건설).
 """
 
-import struct
 import sys
-import zlib
 from datetime import date, datetime
 from pathlib import Path
 
@@ -188,21 +186,12 @@ def p6_export() -> None:
     save(wb, "p6_export.xlsx")
 
 
-def photo_png() -> bytes:
-    """⑤ 자리만 둔 작은 그림(4×4 회색). 진짜 공정표 사진은 Task 12 에서 바꾼다."""
-    def part(kind: bytes, body: bytes) -> bytes:
-        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
-    ihdr = struct.pack(">IIBBBBB", 4, 4, 8, 2, 0, 0, 0)
-    raw = b"".join(b"\x00" + b"\xc0\xc0\xc0" * 4 for _ in range(4))
-    return b"\x89PNG\r\n\x1a\n" + part(b"IHDR", ihdr) + part(b"IDAT", zlib.compress(raw)) + part(b"IEND", b"")
-
-
 def main() -> None:
     titled()
     two_row_header()
     gantt_bars()
     p6_export()
-    (HERE / "photo_schedule.png").write_bytes(photo_png())
+    # ⑤ 사진 시험 파일은 ①의 표를 그려 따로 찍은 그림이다 — 이 스크립트는 만들지도 덮어쓰지도 않는다.
 
 
 if __name__ == "__main__":

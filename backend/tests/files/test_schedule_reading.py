@@ -30,7 +30,7 @@ from app.llm.assignments import resolve
 from app.llm.client import LlmClient
 from app.store.tables import FileRow
 from tests.gen_doubles import reply
-from tests.import_files import PHOTO_ROWS, put_data, put_fixture
+from tests.import_files import FIXTURES, PHOTO_ROWS, put_data, put_fixture
 from tests.llm_doubles import add_connection, chat_body
 from tests.loop_doubles import ScriptedLlm
 
@@ -320,3 +320,12 @@ async def test_reading_does_not_look_at_the_file_kind(session, llm, reader):
     row.kind = "doc"
     llm.push(reply(answer()))
     assert (await read_picture(reader, row, chat_session_id=None)).is_schedule
+
+
+def test_photo_fixture_is_a_real_picture_that_make_py_leaves_alone():
+    """⑤ 사진 시험 파일은 따로 찍은 그림이다: PNG · 폭 1200px 안팎 · 300KB 이하. make.py 는 그 파일을 만들거나 덮어쓰지 않는다."""
+    data = (FIXTURES / "photo_schedule.png").read_bytes()
+    width, height = int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+    assert data[:8] == b"\x89PNG\r\n\x1a\n" and data[12:16] == b"IHDR"
+    assert 1100 <= width <= 1300 and height >= 300 and len(data) <= 300_000
+    assert "photo_schedule.png" not in (FIXTURES / "make.py").read_text(encoding="utf-8")

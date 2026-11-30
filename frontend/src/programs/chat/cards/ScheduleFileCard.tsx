@@ -53,11 +53,12 @@ function Preview({ rows }: { rows: unknown }) {
   );
 }
 
-/** 읽은 방법이 있는 카드: 방법·작업 수(판독이면 배지) · 시트 · 찾은 칸·빠진 칸 · 건너뛴 줄 · 알림 · 판독 미리 보기. */
+/** 읽은 방법이 있는 카드: 방법·작업 수(판독이면 배지) · 시트 · 찾은 칸·빠진 칸 · 건너뛴 줄 · 알림 · 판독 미리 보기(+ 「외 n줄」). */
 function ReadBody({ data, found, missing }: { data: CardProps['data']; found: string[]; missing: string[] }) {
   const sheet = asText(data.sheet);
   const skipped = skippedLine(data.skipped);
   const preview = asList(data.preview);
+  const more = (asNum(data.rows) ?? 0) - Math.min(preview.length, PREVIEW_ROWS); // 미리 보기에 없는 작업 줄 수
   return (
     <>
       <p className="ch-option-h">
@@ -76,6 +77,7 @@ function ReadBody({ data, found, missing }: { data: CardProps['data']; found: st
       {preview.length > 0 && (
         <>
           <Preview rows={preview} />
+          {more > 0 && <p className="ch-muted">{`외 ${more}줄`}</p>}
           <p className="ch-muted ch-wrap">{READ_HINT}</p>
         </>
       )}
