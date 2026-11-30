@@ -824,7 +824,8 @@ MISFIT = "{}행 {} 해석 '{}' — 기간 칸과 맞지 않아 쓰지 않았습�
 
 @dataclass(frozen=True)
 class Unread:
-    """못 읽어 비운 칸. note = convert(판독 길은 rows_from_reading)가 notes 에 넣은 바로 그 줄."""
+    """못 읽어 비운 칸. note = convert(판독 길은 rows_from_reading)가 notes 에 넣은 바로 그 줄 — settle 이 기간과 맞지 않아
+    버린 해석 칸을 되돌려 넣을 때는 그 MISFIT 줄(어느 쪽이든 notes 에 있는 줄)."""
 
     line: int
     field: Field3

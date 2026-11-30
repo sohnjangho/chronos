@@ -72,10 +72,11 @@ def unread(line: int, field: str, text: str) -> Unread:
     return Unread(line, field, text, f"{line}행 {LABEL[field]} '{note_value(text)}' — 읽지 못해 비웠습니다")
 
 
-def made(cells: list[tuple[str, str]], read: date | None = date(2027, 3, 2), **more) -> ImportedRows:
-    """손으로 만든 표: 1행 「울타리」(시작 read — 코드가 읽은 날짜, None 이면 날짜 없음) + 못 읽은 칸마다 한 줄(2행부터).
-    more 는 ImportedRows 의 칸(duration_unit·date_order …)."""
-    first = ImportedRow(1, "A", "울타리", "0", 5, (), read, None)
+def made(cells: list[tuple[str, str]], read: date | None = date(2027, 3, 2), until: date | None = None,
+         **more) -> ImportedRows:
+    """손으로 만든 표: 1행 「울타리」(시작 read · 종료 until — 코드가 읽은 날짜, None 이면 그 날짜 없음) + 못 읽은 칸마다
+    한 줄(2행부터). more 는 ImportedRows 의 칸(duration_unit·date_order …)."""
+    first = ImportedRow(1, "A", "울타리", "0", 5, (), read, until)
     rows = [first] + [ImportedRow(k, f"T{k}", f"작업 {k}", "0", None if field == "od" else 3, (), None, None)
                       for k, (field, _) in enumerate(cells, start=2)]
     lost = tuple(unread(k, field, text) for k, (field, text) in enumerate(cells, start=2))
@@ -83,10 +84,12 @@ def made(cells: list[tuple[str, str]], read: date | None = date(2027, 3, 2), **m
                         notes=tuple(u.note for u in lost), unread=lost, **more)
 
 
-def dated(od: int | None, start: date | None, finish: date | None, cells: list[tuple[str, str]], **more) -> ImportedRows:
-    """고침 1회차: 1행 「울타리」(읽은 시작 2027-03-02 — 범위용) + 2행 「터파기」(읽은 기간 od · 읽은 시작·종료) 의 못 읽은 칸."""
+def dated(od: int | None, start: date | None, finish: date | None, cells: list[tuple[str, str]],
+          until: date | None = None, **more) -> ImportedRows:
+    """고침 1회차: 1행 「울타리」(읽은 시작 2027-03-02 · 읽은 종료 until — 범위용) + 2행 「터파기」(읽은 기간 od · 읽은
+    시작·종료) 의 못 읽은 칸."""
     lost = tuple(unread(2, field, text) for field, text in cells)
-    rows = (ImportedRow(1, "A", "울타리", "0", None, (), date(2027, 3, 2), None),
+    rows = (ImportedRow(1, "A", "울타리", "0", None, (), date(2027, 3, 2), until),
             ImportedRow(2, "B", "터파기", "0", od, (), start, finish))
     return ImportedRows("공정.csv", rows, ({"code": "0", "name": "공정.csv", "parent": None},),
                         notes=tuple(u.note for u in lost), unread=lost, **more)
@@ -179,8 +182,9 @@ def test_number_that_is_not_a_four_digit_year_is_not_a_year_without_read_dates(t
                                                     ("dmy", "6/3", "2027-03-06", "2027-06-03"),
                                                     ("ymd", "27.03.10", "2027-03-10", "2027-10-03")])
 def test_numeric_dates_follow_the_table_date_order(order, text, good, bad):
-    """Minor 4 — 숫자로만 된 날짜는 Layout.date_order 의 차례(ymd·mdy 는 월이 일보다 앞, dmy 는 일이 앞)."""
-    rows = made([("finish", text)], date_order=order)
+    """Minor 4 — 숫자로만 된 날짜는 Layout.date_order 의 차례(ymd·mdy 는 월이 일보다 앞, dmy 는 일이 앞). 읽은 날짜가
+    2027-03-02 ~ 10-31 이라 뒤집힌 답(bad)도 범위 안이다 — 차례 검사로만 떨어진다."""
+    rows = made([("finish", text)], until=date(2027, 10, 31), date_order=order)
     assert row_at(apply_cells(rows, [{"line": 2, "field": "finish", "value": good}]), 2).finish == date.fromisoformat(good)
     assert row_at(apply_cells(rows, [{"line": 2, "field": "finish", "value": bad}]), 2).finish is None
 
@@ -445,10 +449,14 @@ def test_both_interpreted_dates_are_dropped_when_they_do_not_fit():
 
 
 def test_swapped_month_and_day_is_dropped_by_the_duration():
-    """dmy 표의 '3/6' → 06-03 은 차례로는 맞지만 읽은 기간 5 와 맞지 않아 버린다."""
-    rows = dated(5, date(2027, 3, 2), None, [("finish", "3/6")], date_order="dmy")
-    got = settle(apply_cells(rows, [{"line": 2, "field": "finish", "value": "2027-06-03"}]), CAL)
+    """dmy 표의 '3/6' → 06-03 은 차례로 맞고 범위(읽은 날짜 2027-03-02 ~ 10-31) 안이라 apply_cells 는 받는다 — 읽은 기간
+    5 와 맞지 않아(근무일 77 · 달력일 94) settle 의 기간 맞춤 검사가 버린다."""
+    rows = dated(5, date(2027, 3, 2), None, [("finish", "3/6")], until=date(2027, 10, 31), date_order="dmy")
+    applied = apply_cells(rows, [{"line": 2, "field": "finish", "value": "2027-06-03"}])
+    assert row_at(applied, 2).finish == date(2027, 6, 3)  # 검증(차례·범위)은 지났다
+    got = settle(applied, CAL)
     assert row_at(got, 2).finish is None and row_at(got, 2).od == 5
+    assert "2행 종료일 해석 '3/6' — 기간 칸과 맞지 않아 쓰지 않았습니다" in got.notes
 
 
 def test_interpreted_date_without_a_duration_cell_is_used_and_its_source_says_so():
