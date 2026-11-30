@@ -286,3 +286,14 @@ def test_group_title_rows_are_not_counted_as_tasks_or_blank_durations(session, a
     got = card(t, plan)
     assert got["rows"] == len(convert(t, plan).rows) == 3
     assert not any(m.startswith("기간 빈 칸") for m in got["missing"]) and got["blank_rows"] == 3  # 선행 열이 없어 셋 다 빈 칸
+
+
+def test_table_keeps_the_skipped_rows(session, admin_user):
+    t = table_from(grid_of(session, "titled.xlsx"), LAYOUTS["titled"])
+    assert t.skipped_rows == ((13, ["※ 우천 시 순연"]),) and t.skipped == (("B열이 빈 줄", len(t.skipped_rows)),)
+
+
+def test_detect_prompt_says_the_two_judgments_are_independent():
+    from app.agent.generation_steps import PROMPTS
+    text = (PROMPTS / "import_detect.md").read_text(encoding="utf-8")
+    assert "함께 쓸 수 있다" in text and "duration_basis" in text

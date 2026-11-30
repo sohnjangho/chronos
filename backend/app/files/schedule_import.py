@@ -114,6 +114,7 @@ NO_GROUPS = "묶음 제목 줄을 가려낼 수 없어 모든 줄을 작업으�
 GROUP_NAME = 60  # 묶음 제목 → WBS 이름의 글자 수
 NAME_LIMIT, ID_LIMIT = 120, 64  # 작업 이름·ID 의 글자 수 — 넘으면 자르고 알린다(검토 창은 ID 를 64자까지만 받는다)
 GROUP_LINES = 20  # 알림에 보일 묶음 제목 줄 번호 수
+SKIP_EXAMPLES = 3  # 건너뛴 줄의 까닭마다 확인 카드에 보일 글 예시 수
 MONTH_DAYS = {5: 22, 6: 26, 7: 30}  # 기간 1개월의 근무일(주 근무일 수마다)
 UNIT_WORD = {"week": "주", "month": "개월"}
 DATES_WIN = "기간 칸과 날짜가 맞지 않는 작업 {}개 — 날짜를 따랐습니다"
@@ -211,6 +212,8 @@ class Table:
     needs_anchor: bool = False  # 색은 있는데 눈금이 날짜가 아니고 anchor_date 도 없다(도구가 묻는다)
     skipped: tuple[tuple[str, int], ...] = ()  # (까닭, 줄 수)
     notes: tuple[str, ...] = ()
+    # skip_if_blank_col 로 건너뛴 줄(줄 번호, 눈금 열을 뺀 칸 글) — skipped 의 수와 같다
+    skipped_rows: tuple[tuple[int, list[str]], ...] = ()
 
     @property
     def title(self) -> str:
@@ -606,12 +609,12 @@ def table_from(grid: Grid, layout: Layout) -> Table:
         return extract._trim([c for i, c in enumerate(cells) if i not in ticks])
 
     skip = (col_number(layout.skip_if_blank_col) or 1) - 1 if layout.skip_if_blank_col else None
-    data, skipped = [], 0
+    data, skipped = [], []
     for n, cells in rows.items():
         if n < start:
             continue
         if skip is not None and not (cells[skip] if skip < len(cells) else ""):
-            skipped += 1
+            skipped.append((n, keep(cells)))
         elif any(kept := keep(cells)):
             data.append((n, kept))
     header = keep(_joined([rows.get(n, []) for n in heads]))
@@ -622,8 +625,8 @@ def table_from(grid: Grid, layout: Layout) -> Table:
     return Table(grid.file_id, grid.name, grid.sheet, grid.sheets, _header(header, width), data, layout=layout,
                  spans=spans, span_unit=t.unit if t and spans is not None else None, span_read_by=by, needs_anchor=ask,
                  coloured=coloured,
-                 skipped=((f"{layout.skip_if_blank_col}열이 빈 줄", skipped),) if skipped else (),
-                 notes=tuple(notes))
+                 skipped=((f"{layout.skip_if_blank_col}열이 빈 줄", len(skipped)),) if skipped else (),
+                 notes=tuple(notes), skipped_rows=tuple(skipped))
 
 
 def _cut(text: str) -> str:
@@ -866,6 +869,7 @@ class ImportedRows:
     span_unit: Literal["day", "week", "month"] | None = None  # 눈금 칸 하나의 단위(눈금 길이 아니면 None)
     method: str = ""  # 읽은 길(method_of)
     duration_basis: Literal["work", "calendar"] = "work"  # 기간 칸이 근무일인가 달력일(휴일 포함)인가 — day 단위일 때만 뜻이 있다
+    skip_texts: tuple[tuple[str, tuple[str, ...]], ...] = ()  # (까닭, 그 까닭 줄의 글 예시 앞 SKIP_EXAMPLES 개)
 
     @property
     def blanks(self) -> int:
@@ -882,7 +886,8 @@ class ImportedRows:
         return {"title": self.title, "rows": [row(r) for r in self.rows], "wbs": [dict(n) for n in self.wbs],
                 "snet": self.snet, "fnlt": self.fnlt, "notes": list(self.notes),
                 "skipped": [[reason, count] for reason, count in self.skipped], "duration_unit": self.duration_unit,
-                "span_unit": self.span_unit, "method": self.method, "duration_basis": self.duration_basis}
+                "span_unit": self.span_unit, "method": self.method, "duration_basis": self.duration_basis,
+                "skip_texts": [[reason, list(texts)] for reason, texts in self.skip_texts]}
 
     @classmethod
     def from_json(cls, data: dict) -> "ImportedRows":
@@ -898,7 +903,8 @@ class ImportedRows:
         return cls(data["title"], tuple(row(r) for r in data["rows"]), tuple(dict(n) for n in data["wbs"]),
                    data["snet"], data["fnlt"], tuple(data["notes"]), tuple((reason, count) for reason, count in data["skipped"]),
                    data["duration_unit"], data["span_unit"], data["method"],
-                   duration_basis=data.get("duration_basis", "work"))
+                   duration_basis=data.get("duration_basis", "work"),
+                   skip_texts=tuple((reason, tuple(texts)) for reason, texts in data.get("skip_texts", [])))
 
     def meta(self) -> dict:
         """초안에 남길 출처(검토 칸의 import): 누가 읽었나(판독 행이 하나라도 있으면 llm)·읽은 길·시작을 고정한 작업(held —
@@ -1043,31 +1049,65 @@ def method_of(table: Table) -> str:
     return f"표에서 읽음 · 머리줄 {rows}" + (" · 막대 색칠 간트" if table.spans is not None else "")
 
 
+def _only_text(table: Table, cells: list[str], p: Plan) -> str | None:
+    """줄의 글 칸이 하나뿐이고 그 칸이 기간·선행·시작·종료로 대응된 열이 아니면 그 글(GROUP_NAME 자까지), 아니면 None."""
+    texts = [(i, c) for i, c in enumerate(cells) if c]
+    if len(texts) != 1:
+        return None
+    i, text = texts[0]
+    dated = {getattr(p, c) for c in ("duration_col", "pred_col", "start_col", "finish_col")} - {None}
+    return None if i < len(table.header) and table.header[i] in dated else text[:GROUP_NAME]
+
+
 def _groups(table: Table, p: Plan, rows: list[tuple[int, dict[str, str]]], notes: list[str]):
-    """묶음 제목 줄을 가린다 → (작업 줄, 줄 번호 → WBS 코드 G{k}, 코드 → 제목). layout.group_rows 이고 WBS 열이 없고
-    기간·시작·종료 열 가운데 하나가 대응됐거나 눈금 길일 때만: 이름은 있고 기간·선행·시작·종료 칸이 비고 색칠도 없는 줄이
-    묶음 제목이다(색칠된 줄은 눈금 날짜를 못 읽었어도 작업). 제목으로 본 줄 번호는 notes 에 남긴다(앞 GROUP_LINES 개).
-    그러면 작업이 0개가 되는 표는 가리지 않고 notes 에 알린다."""
+    """묶음 제목 줄을 가린다 → (작업 줄, 줄 번호 → WBS 코드 G{k}, 코드 → 제목, 건너뛴 줄에서 올린 줄 번호). WBS 열이
+    없을 때만. 색칠된 줄은 언제나 작업(눈금 날짜를 못 읽었어도).
+    - layout.group_rows 이고 기간·시작·종료 열 가운데 하나가 대응됐거나 눈금 길이면: 기간·선행·시작·종료 칸이 빈 줄 가운데
+      이름이 있는 줄(제목 = 이름), 이름이 비었어도 글 칸이 하나뿐이고 그 칸이 기간·선행·시작·종료 열이 아닌 줄(번호 열·
+      병합 칸에 적힌 제목). 그러면 작업이 0개가 되는 표는 가리지 않고 notes 에 알린다.
+    - group_rows 와 무관하게: skip_if_blank_col 로 건너뛴 줄 가운데 글 칸이 하나뿐이고 그 칸이 기간·선행·시작·종료 열이
+      아니며 뒤에 작업 줄이 있는 줄(양식이 묶음 줄을 못 본 표의 안전망).
+    작업 줄과 제목 줄을 파일 줄 번호 차례로 섞어 G{k} 를 매긴다. 제목으로 본 줄 번호는 notes 에 남긴다(앞 GROUP_LINES 개)."""
+    if table.index(p.wbs_col) is not None:
+        return rows, {}, {}, set()
+    found: dict[int, str] = {}  # 줄 번호 → 제목
+    tasks = rows
     dated = any(table.index(getattr(p, c)) is not None for c in ("duration_col", "start_col", "finish_col"))
-    if not table.layout.group_rows or table.index(p.wbs_col) is not None or not (dated or table.spans is not None):
-        return rows, {}, {}
-    tasks, codes, titles, lines, code = [], {}, {}, [], ROOT
-    for n, got in rows:
-        if got["name_col"] and not any(got[c] for c in ("duration_col", "pred_col", "start_col", "finish_col")) \
-                and n not in table.coloured:
-            code = f"G{len(titles) + 1}"
-            titles[code] = got["name_col"][:GROUP_NAME]
-            lines.append(str(n))
-        else:
-            tasks.append((n, got))
+    if table.layout.group_rows and (dated or table.spans is not None):
+        raw, tasks = dict(table.rows), []
+        for n, got in rows:
+            title = None
+            if n not in table.coloured and not any(got[c] for c in ("duration_col", "pred_col", "start_col", "finish_col")):
+                title = got["name_col"][:GROUP_NAME] if got["name_col"] else _only_text(table, raw.get(n, []), p)
+            if title:
+                found[n] = title
+            else:
+                tasks.append((n, got))
+        if not tasks:
+            notes.append(NO_GROUPS)
+            return rows, {}, {}, set()
+    last, lifted = max((n for n, _ in tasks), default=0), set()
+    for n, cells in table.skipped_rows:
+        if n < last and (title := _only_text(table, cells, p)):
+            found[n] = title
+            lifted.add(n)
+    codes, titles, code = {}, {}, ROOT
+    for n, is_task in sorted([(n, False) for n in found] + [(n, True) for n, _ in tasks]):
+        if is_task:
             codes[n] = code
-    if not tasks:
-        notes.append(NO_GROUPS)
-        return rows, {}, {}
-    if lines:
+        else:
+            code = f"G{len(titles) + 1}"
+            titles[code] = found[n]
+    if found:
+        lines = [str(n) for n in sorted(found)]
         more = f" … 외 {len(lines) - GROUP_LINES}줄" if len(lines) > GROUP_LINES else ""
         notes.append(f"묶음 제목으로 본 줄: {', '.join(lines[:GROUP_LINES])}{more}")
-    return tasks, codes, titles
+    return tasks, codes, titles, lifted
+
+
+def _first_text(cells: list[str]) -> str | None:
+    """줄의 첫 글 칸(알림 값으로 줄인 것), 없으면 None."""
+    return next((note_value(c) for c in cells if c), None)
 
 
 def _dates(got: dict[str, str], span: tuple[date | None, date | None], n: int, notes: list[str], order) -> tuple:
@@ -1089,12 +1129,21 @@ def convert(table: Table, p: Plan) -> ImportedRows:
     if table.index(p.name_col) is None:
         raise ImportProblem("작업 이름 열을 찾지 못해 가져올 수 없습니다.")
     rows = _cells(table, p)
-    notes, skipped = list(table.notes), list(table.skipped)
-    if dropped := len(table.rows) - len(rows):
-        skipped.append((NO_NAME_SKIP, dropped))
-    rows, groups, titles = _groups(table, p, rows, notes)
+    kept = {n for n, _ in rows}
+    dropped = [cells for n, cells in table.rows if n not in kept]
+    notes = list(table.notes)
+    rows, groups, titles, lifted = _groups(table, p, rows, notes)
+    left = [cells for n, cells in table.skipped_rows if n not in lifted]  # 건너뛴 줄 가운데 묶음 제목으로 올리지 않은 줄
+    examples = {reason: left for reason, _ in table.skipped}
+    skipped = [(reason, count - len(lifted)) for reason, count in table.skipped if count > len(lifted)]
+    if dropped:
+        skipped.append((NO_NAME_SKIP, len(dropped)))
+        examples[NO_NAME_SKIP] = dropped
     if titles:
         skipped.append((GROUP_SKIP, len(titles)))
+        examples[GROUP_SKIP] = [[t] for t in titles.values()]
+    skip_texts = tuple((reason, tuple([t for c in examples.get(reason, []) if (t := _first_text(c))][:SKIP_EXAMPLES]))
+                       for reason, _ in skipped)
     if not rows or len(rows) > MAX_ACTIVITIES:
         raise ImportProblem(TOO_MANY_ROWS.format(len(rows)) if rows else "가져올 행이 없습니다.")
     has = {c: table.index(getattr(p, c)) is not None for c in COLUMNS}
@@ -1127,7 +1176,7 @@ def convert(table: Table, p: Plan) -> ImportedRows:
     return ImportedRows(table.title, tuple(out), _wbs_nodes([r.wbs for r in out], table.title, titles),
                         p.start_constraint, p.finish_constraint, notes=tuple(notes), skipped=tuple(skipped),
                         duration_unit=layout.duration_unit, span_unit=table.span_unit, method=method_of(table),
-                        duration_basis=layout.duration_basis)
+                        duration_basis=layout.duration_basis, skip_texts=skip_texts)
 
 
 def calendar_of(domain: str) -> CalendarSpec:

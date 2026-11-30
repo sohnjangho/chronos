@@ -14,6 +14,7 @@ from openpyxl.styles import PatternFill
 
 from app.core.model import Activity, CalendarSpec, Relation, Schedule
 from app.files.schedule_import import (
+    GROUP_SKIP,
     ROW_LIMIT,
     ImportProblem,
     Layout,
@@ -33,7 +34,15 @@ from app.files.schedule_import import (
 from app.store.files import raw_path
 from app.store.schedules import run
 from app.store.tables import FileRow
-from tests.import_files import LAYOUTS, PLANS, put_data, put_fixture
+from tests.import_files import (
+    LAYOUTS,
+    PLANS,
+    REAL_LAYOUT,
+    REAL_PLAN,
+    put_data,
+    put_fixture,
+    truth,
+)
 
 
 def put(session, admin_user, data: bytes, name: str, kind: str, **fields) -> int:
@@ -430,3 +439,66 @@ def test_full_width_digits_are_refused():
         duration("５")
     with pytest.raises(ValueError):
         day("２０２７-03-02")
+
+
+def real_rows(session, layout: Layout = REAL_LAYOUT):
+    """실측 양식(real_form.xlsx)을 실측에서 LLM 이 낸 양식·열 대응으로 읽는다."""
+    return convert(table_from(read_grid(session, put_fixture(session, "real_form.xlsx"), None), layout), REAL_PLAN)
+
+
+def test_skipped_title_lines_become_wbs_even_when_the_layout_missed_them(session):
+    rows = real_rows(session)
+    assert len(rows.rows) == 25 and [n["name"] for n in rows.wbs] == truth("real_form")["groups"]
+    assert [r.wbs for r in rows.rows[:7]] == ["G1"] * 6 + ["G2"]
+    assert dict(rows.skipped) == {"B열이 빈 줄": 1, GROUP_SKIP: 5}
+    texts = dict(rows.skip_texts)
+    assert texts[GROUP_SKIP] == ("1. 가설 및 토공사", "2. 기초 및 골조공사", "3. 마감공사")
+    assert texts["B열이 빈 줄"][0].startswith("※ 기간은 달력일")
+
+
+def test_trailing_single_cell_line_stays_skipped(session):
+    """Review Focus 4 — titled.xlsx 13행 「※ 우천 시 순연」 뒤에는 작업이 없다: 묶음 제목이 아니다."""
+    rows = convert(table_from(read_grid(session, put_fixture(session, "titled.xlsx"), None), LAYOUTS["titled"]),
+                   PLANS["titled"])
+    assert rows.skipped == (("B열이 빈 줄", 1),) and dict(rows.skip_texts) == {"B열이 빈 줄": ("※ 우천 시 순연",)}
+    assert len(rows.wbs) == 1
+
+
+def skip_b(session, admin_user, text: str):
+    return table_from(read_grid(session, put(session, admin_user, text.encode(), "공정.csv", "table"), None),
+                      Layout(skip_if_blank_col="B"))
+
+
+def test_skipped_lines_are_not_promoted_when_the_table_has_a_wbs_column(session, admin_user):
+    """Review Focus 4 — WBS 열이 있으면 작업 사이의 한 칸짜리 줄도 건너뛴 그대로."""
+    table = skip_b(session, admin_user, "ID,작업,WBS,기간\nA,울타리,1.1,5\n가설 공사,,,\nB,터파기,1.2,3\n")
+    rows = convert(table, Plan(id_col="ID", name_col="작업", wbs_col="WBS", duration_col="기간"))
+    assert [r.wbs for r in rows.rows] == ["1.1", "1.2"] and rows.skipped == (("B열이 빈 줄", 1),)
+    assert dict(rows.skip_texts) == {"B열이 빈 줄": ("가설 공사",)}
+
+
+def test_skipped_line_with_two_text_cells_is_not_a_title(session, admin_user):
+    table = skip_b(session, admin_user, "ID,작업,기간\nA,울타리,5\n소계,,12\nB,터파기,3\n")
+    rows = convert(table, Plan(id_col="ID", name_col="작업", duration_col="기간"))
+    assert {r.wbs for r in rows.rows} == {"0"} and rows.skipped == (("B열이 빈 줄", 1),)
+    assert dict(rows.skip_texts) == {"B열이 빈 줄": ("소계",)}
+
+
+def test_skipped_line_whose_only_cell_is_a_date_column_is_not_a_title(session, admin_user):
+    table = skip_b(session, admin_user, "ID,작업,시작\nA,울타리,2027-03-02\n,,2027-03-05\nB,터파기,2027-03-06\n")
+    rows = convert(table, Plan(id_col="ID", name_col="작업", start_col="시작"))
+    assert {r.wbs for r in rows.rows} == {"0"} and rows.skipped == (("B열이 빈 줄", 1),)
+    assert dict(rows.skip_texts) == {"B열이 빈 줄": ("2027-03-05",)}
+
+
+def test_title_in_the_number_column_is_a_group_when_group_rows_is_true(session):
+    """(나) — 양식이 묶음 줄을 보았으면 이름 칸이 빈 줄이라도 번호 열에 적힌 한 칸이 제목이다."""
+    rows = real_rows(session, REAL_LAYOUT.model_copy(update={"skip_if_blank_col": None, "group_rows": True}))
+    assert len(rows.rows) == 25 and [n["name"] for n in rows.wbs][:5] == truth("real_form")["groups"]
+
+
+def test_two_row_header_groups_are_unchanged(session, admin_user):
+    """(가) — 이름 칸에 적힌 묶음 제목은 지금 그대로."""
+    _, rows = fixture_rows(session, "two_row_header")
+    assert [r.wbs for r in rows.rows] == ["G1"] * 3 + ["G2"] * 3 and rows.skipped == ((GROUP_SKIP, 2),)
+    assert dict(rows.skip_texts) == {GROUP_SKIP: ("1. 토목", "2. 골조")}

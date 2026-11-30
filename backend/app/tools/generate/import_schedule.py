@@ -466,7 +466,9 @@ def _kept(ctx: ToolContext, row: FileRow, sheet: str | None, payload: dict, stor
 
 
 def _skipped(rows: ImportedRows) -> list[dict]:
-    return [{"reason": reason, "count": count} for reason, count in rows.skipped]
+    """건너뛴 줄: 까닭·줄 수·그 줄의 글 예시(없으면 [])."""
+    texts = dict(rows.skip_texts)
+    return [{"reason": reason, "count": count, "examples": list(texts.get(reason, ()))} for reason, count in rows.skipped]
 
 
 def _table_payload(layout: Layout, plan: Plan, fell_back: bool) -> dict:
