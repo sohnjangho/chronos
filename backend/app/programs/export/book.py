@@ -47,6 +47,7 @@ class Book:
     file_name: str
     sheets: tuple[Sheet, ...]
     notes: tuple[str, ...] = ()
+    all_sheets: tuple[str, ...] = ()  # 이 대상이 낼 수 있는 모든 시트 이름(시트 고르기 전) — 화면의 시트 고르기
 
 
 def text(v: object, **style) -> Cell:
@@ -69,10 +70,11 @@ def _cell_json(c: Cell) -> dict:
 
 
 def preview(book: Book) -> dict:
-    """미리보기 JSON: 시트마다 앞 PREVIEW_ROWS 줄(머리줄 포함)과 전체 줄 수. 날짜는 ISO 글."""
+    """미리보기 JSON: 시트마다 앞 PREVIEW_ROWS 줄(머리줄 포함)과 전체 줄 수. 날짜는 ISO 글. all_sheets 는 고르기 전의 모든 시트 이름."""
     return {
         "file_name": book.file_name,
         "notes": list(book.notes),
+        "all_sheets": list(book.all_sheets),
         "sheets": [
             {
                 "name": s.name,

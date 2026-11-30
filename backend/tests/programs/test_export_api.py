@@ -228,3 +228,13 @@ def test_two_thousand_activities(client, session, admin):  # Review Focus 4
     p = client.post(url(sid, "preview"), json={"target": "gantt", "options": {"bar_unit": "day"}}, headers=admin).json()
     assert len(p["sheets"][0]["rows"]) == 50 and p["sheets"][0]["total_rows"] >= 2001 and len(p["sheets"][0]["rows"][0]) - 11 <= 400
     assert client.post(url(sid, "file"), json={"target": "gantt"}, headers=admin).status_code == 200
+
+
+def test_preview_lists_all_sheet_names_of_the_target(client, admin, sid):  # 화면의 시트 고르기(Task 10)
+    want = {"gantt": ["일정", "선후 관계", "요약"], "table": ["일정", "선후 관계", "요약"],
+            "progress": ["공정률", "요약"], "compare": ["달라진 작업", "요약"]}
+    for target, names in want.items():
+        body = {"target": target, "other": "plan", "options": {"sheets": ["요약"]}}
+        p = client.post(url(sid, "preview"), json=body, headers=admin).json()
+        assert [s["name"] for s in p["sheets"]] == ["요약"], target  # sheets 의 뜻은 그대로(고른 시트만)
+        assert p["all_sheets"] == names, target

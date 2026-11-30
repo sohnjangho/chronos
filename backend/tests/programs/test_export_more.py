@@ -351,3 +351,10 @@ def test_unknown_sheet_names_are_422_for_the_new_books(client, admin, sid):
         body = {"target": target, "other": "plan", "options": {"sheets": ["일정"]}}
         r = client.post(book_url(sid, "preview"), json=body, headers=admin)
         assert r.status_code == 422 and r.json()["code"] == "export_sheets", (target, r.text)
+
+
+def test_draft_preview_lists_all_sheet_names(client, session, admin):  # 화면의 시트 고르기(Task 10)
+    d = make_draft(session)
+    p = client.post(draft_url(d, "preview"), json={"target": "gantt", "options": {"sheets": ["선후 관계"]}}, headers=admin).json()
+    assert [s["name"] for s in p["sheets"]] == ["선후 관계"]
+    assert p["all_sheets"] == ["일정", "선후 관계", "요약"]

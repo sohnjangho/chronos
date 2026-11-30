@@ -25,6 +25,7 @@ class BookPreviewOut(BaseModel):
     token: str
     file_name: str
     notes: list[str]
+    all_sheets: list[str]  # 이 대상이 낼 수 있는 모든 시트 이름(sheets 는 고른 것만)
     sheets: list[dict]
 
 

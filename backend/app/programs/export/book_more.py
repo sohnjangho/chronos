@@ -64,7 +64,7 @@ def progress_book(out: ProgressOut, name: str, *, today: date, opt: BookOptions)
         ("단위", text(UNIT_LABEL[out.unit])), ("가중치 방식", text(WEIGHT_MODE_LABEL.get(out.weight_mode, out.weight_mode))),
         ("계획(%)", number(out.plan_now)), ("실적(%)", number(out.actual_now)), ("차이(%p)", number(out.gap)),
     ])  # fmt: skip
-    return Book(_name(opt, name, out.version, "progress", out.data_date), _pick([rate, summary], opt))
+    return Book(_name(opt, name, out.version, "progress", out.data_date), _pick([rate, summary], opt), all_sheets=(rate.name, summary.name))
 
 
 def _iso(cell: dict | None, key: str) -> Cell:
@@ -95,7 +95,7 @@ def compare_book(out: dict, name: str, version: int, *, today: date, opt: BookOp
         ("견줄 안", text(other["label"])), ("견줄 완료일", day(date.fromisoformat(other["finish"]))),
         ("완료일 차이(근무일)", number(out["finish_delta"])),
     ])  # fmt: skip
-    return Book(_name(opt, name, version, "compare", today), _pick([rows, summary], opt))
+    return Book(_name(opt, name, version, "compare", today), _pick([rows, summary], opt), all_sheets=(rows.name, summary.name))
 
 
 def _with_newer(s: Sheet) -> Sheet:

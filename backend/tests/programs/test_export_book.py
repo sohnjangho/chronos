@@ -265,7 +265,8 @@ def test_preview_cuts_at_fifty_rows_and_counts_all(view_80):
     assert len(s["rows"]) == PREVIEW_ROWS and s["total_rows"] == 82  # 머리 + 묶음 + 80
     assert s["rows"][0][0] == {"v": "WBS", "k": "text", "fill": FILL["head"], "bold": True}
     assert s["rows"][2][4] == {"v": "2027-03-01", "k": "date", "fill": None, "bold": False}
-    assert set(p) == {"file_name", "notes", "sheets"}
+    # Task 10: 화면의 시트 고르기가 쓸 all_sheets(이 대상의 모든 시트 이름)를 더했다
+    assert set(p) == {"file_name", "notes", "all_sheets", "sheets"}
     assert set(s) == {"name", "widths", "head_rows", "total_rows", "rows"}
 
 

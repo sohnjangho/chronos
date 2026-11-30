@@ -238,7 +238,7 @@ def gantt_book(view: ScheduleView, opt: BookOptions, *, today: date, stamp: str 
     schedule, notes = _schedule_sheet(view, opt, stamp)
     sheets = [schedule, _relations_sheet(view), _summary_sheet(view, opt, stamp)]
     target: Target = "draft" if stamp else "gantt"
-    return Book(_book_name(view, opt, target, today), _pick(sheets, opt), tuple(notes))
+    return Book(_book_name(view, opt, target, today), _pick(sheets, opt), tuple(notes), tuple(s.name for s in sheets))
 
 
 # ---- 스케줄표 ----
@@ -296,4 +296,4 @@ def table_book(view: ScheduleView, opt: BookOptions, *, today: date) -> Book:
     widths = tuple(round(_SCREEN_PX[k] / 7, 1) for k in keys)
     sheets = [Sheet("일정", widths, (head, *body)), _relations_sheet(view), _summary_sheet(view, opt, None)]
     notes = (UNKNOWN_COLUMNS.format(", ".join(unknown)),) if unknown else ()
-    return Book(_book_name(view, opt, "table", today), _pick(sheets, opt), notes)
+    return Book(_book_name(view, opt, "table", today), _pick(sheets, opt), notes, tuple(s.name for s in sheets))
