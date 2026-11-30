@@ -58,6 +58,7 @@ _ISO_DAY = re.compile(r"(\d{4})-(\d{2})-(\d{2})", re.ASCII)
 
 _NULL_STR = {"type": ["string", "null"]}
 READ_SCHEMA = strict_object({
+    "duration_basis": {"type": "string", "enum": ["work", "calendar"]},
     "is_schedule": {"type": "boolean"}, "reason": {"type": "string"},
     "notes": {"type": "array", "items": {"type": "string"}},
     "rows": {"type": "array", "items": strict_object({
@@ -200,7 +201,8 @@ def rows_from_reading(title: str, method: str, parsed: object) -> ImportedRows:
     skipped = ((NO_NAME, len(items) - len(kept)),) if len(kept) < len(items) else ()
     titles = {code: group for group, code in groups.items()}
     return ImportedRows(title, tuple(out), _wbs_nodes([r.wbs for r in out], READ_ROOT, titles), snet=False, fnlt=False,
-                        notes=tuple(notes), skipped=skipped, method=method)
+                        notes=tuple(notes), skipped=skipped, method=method,
+                        duration_basis="calendar" if parsed.get("duration_basis") == "calendar" else "work")
 
 
 async def _read(llm: LlmClient, purpose: str, content: str | list[dict], row: FileRow, method: str,

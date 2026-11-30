@@ -13,7 +13,7 @@ from sqlalchemy import select
 
 import app.tools.generate as generate_tools
 import app.tools.generate.import_schedule as import_tool
-from app.files.schedule_import import ANCHOR_NOTE, FIRST_ROW, TICKS_UNREAD
+from app.files.schedule_import import ANCHOR_NOTE, DATES_WIN, FIRST_ROW, TICKS_UNREAD
 from app.llm.client import LlmClient
 from app.store.tables import Approval, LlmCall, ScheduleDraft
 from app.tools.generate.import_schedule import DETECT_SCHEMA, LAYOUT_FALLBACK
@@ -153,13 +153,14 @@ async def test_layout_on_a_sheet_that_does_not_exist_falls_back(ctx, events, llm
     assert len(llm.bodies) == 2
 
 
+# 까닭: F2 — PRED_CSV 의 A(기간 5, 3/2 화~3/6 토)는 주 5일 달력에서 근무일 4라 「맞지 않는 작업」 알림 한 줄이 생긴다
 async def test_old_answer_without_layout_reads_the_first_row_silently(ctx, events, llm, session):
     fid = put_data(session, PRED_CSV.encode(), "기초_공정.csv")
     llm.push(reply({"is_schedule": True, "reason": "공정표"}), csv_plan())
     r = await call("schedule.import", {"file_id": fid}, ctx)
     assert r.ok, r.error
     card = card_of(events)
-    assert card["notes"] == [] and card["rows"] == 6 and card["method"] == "표에서 읽음 · 머리줄 1행"
+    assert card["notes"] == [DATES_WIN.format(1)] and card["rows"] == 6 and card["method"] == "표에서 읽음 · 머리줄 1행"
 
 
 async def test_detect_sees_the_grid(ctx, llm, session):
@@ -195,6 +196,7 @@ async def test_file_text_is_delimited_as_data_and_the_answer_is_still_checked(ct
     assert session.scalars(select(ScheduleDraft)).all() == [] and session.scalars(select(Approval)).all() == []
 
 
+# 까닭: F2 — PRED_CSV 의 A(기간 5, 3/2 화~3/6 토)는 주 5일 달력에서 근무일 4라 「맞지 않는 작업」 알림 한 줄이 생긴다
 async def test_first_row_file_card_is_unchanged(ctx, events, llm, session):
     """첫 줄 머리 양식으로 판단한 보통 표의 카드 칸은 지금 값 그대로."""
     fid = put_data(session, PRED_CSV.encode(), "기초_공정.csv")
@@ -206,7 +208,7 @@ async def test_first_row_file_card_is_unchanged(ctx, events, llm, session):
         "rows": 6, "columns_found": ["ID", "작업", "기간", "선행", "시작", "종료"], "missing": ["기간 빈 칸 2개"],
         "columns": CSV_COLUMNS, "over_limit": False, "blank_rows": 2,
     }
-    assert (card["skipped"], card["notes"]) == ([], [])
+    assert (card["skipped"], card["notes"]) == ([], [DATES_WIN.format(1)])
 
 
 MERGED_ROWS = [["ID", "작업", "기간", "선행"], ["A", "터파기", 5, None], ["B", "되메우기", None, "A"]]

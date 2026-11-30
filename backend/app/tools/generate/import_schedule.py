@@ -157,6 +157,7 @@ _LAYOUT = strict_object({  # files.schedule_import.Layout 의 칸 전부
     "sheet": _NULLABLE, "header_rows": {"type": "array", "items": {"type": "integer"}}, "data_start": {"type": "integer"},
     "skip_if_blank_col": _NULLABLE, "group_rows": {"type": "boolean"},
     "timeline": {"anyOf": [_TIMELINE, {"type": "null"}]}, "duration_unit": _UNIT,
+    "duration_basis": {"type": "string", "enum": ["work", "calendar"]},
     "date_order": {"type": "string", "enum": ["ymd", "mdy", "dmy"]},
     "pred_style": {"type": "string", "enum": ["spaced", "attached"]},
 })

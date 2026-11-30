@@ -25,6 +25,7 @@ layout — 표 읽는 법(공정표가 아니어도 채운다. 줄 번호는 격
   - first_col·last_col: 눈금 열 범위(열 글자) · date_row: 눈금 날짜가 적힌 머리줄 행 번호 · unit: 눈금 칸 하나의 길이(day|week|month).
   - anchor_date: 눈금 줄이 실제 날짜면 anchor_date 는 null(코드가 읽는다). 눈금이 『3월·1주』『W1』『1월』 같은 글이면 제목·머리글에 적힌 연·월로 첫 눈금 칸의 첫날을 anchor_date(YYYY-MM-DD)에, 칸 하나의 길이를 unit 에 적는다. 연도가 파일 어디에도 없으면 짐작하지 말고 anchor_date 를 null 로 둔다.
 - duration_unit: 기간 칸 숫자의 단위(day|week|month) · date_order: 날짜 칸의 순서(ymd|mdy|dmy) · pred_style: 선행 칸 적는 법(spaced = "A1 SS+2", attached = "A1SS+2d").
+- duration_basis: 기간 칸의 수가 근무일이면 work, 휴일을 포함한 달력일(종료 − 시작 + 1 과 같음)이면 calendar. 앞 줄들의 시작·종료·기간으로 견주어 고른다 — 모르면 work.
 - 값의 꼴은 보이는 값으로 고른다 — 모르면 기본값(day · ymd · spaced).
 
 주어진 JSON 모양으로만 답한다.

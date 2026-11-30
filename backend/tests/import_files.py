@@ -1,6 +1,7 @@
 """가져오기 시험 파일(tests/fixtures/import/) 을 시험 DB 에 넣는다 — 파일 한 줄 + 원본(뒤 작업 줄 없이)."""
 
 import hashlib
+import json
 from datetime import date
 from pathlib import Path
 
@@ -28,6 +29,22 @@ PLANS = {  # 시험 파일 넷의 정답 열 대응(LAYOUTS 로 읽은 머리의
     "p6_export": Plan(id_col="Activity ID", name_col="Activity Name", duration_col="Original Duration",
                       start_col="Start", finish_col="Finish", pred_col="Predecessors", wbs_col="WBS Code"),
 }
+# 실측 시험 파일(real_form.xlsx — 실무 양식): 실측에서 LLM 이 낸 그대로(묶음 못 봄 · ymd · 근무일)
+REAL_LAYOUT = Layout(header_rows=[5, 6], data_start=7, skip_if_blank_col="B")
+REAL_PLAN = Plan(id_col="No", name_col="작업명", duration_col="기간(일)", start_col="일  정 착수",
+                 finish_col="일  정 완료")  # 「일」과 「정」 사이 빈칸 둘
+
+
+def truth(name: str) -> dict:
+    """실측 시험 파일의 정답(fixtures/import/{name}.json) — "real_form" | "real_photo"."""
+    return json.loads((FIXTURES / f"{name}.json").read_text(encoding="utf-8"))
+
+
+def real_photo_rows() -> list[dict]:
+    """정답_사진을 판독 답 rows 로: id=str(no), duration_days=정답의 달력일, start·finish ISO, wbs·preds None."""
+    return [{"id": str(t["no"]), "name": t["name"], "wbs": None, "duration_days": t["duration_days"],
+             "start": t["start"], "finish": t["end"], "preds": None, "unreadable": False}
+            for t in truth("real_photo")["tasks"]]
 
 
 def _photo_row(i: str, name: str, od: int, start: str, finish: str, preds: str | None) -> dict:

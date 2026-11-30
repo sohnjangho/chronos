@@ -3,10 +3,11 @@
 판단(공정표인가·열의 뜻·빈 칸을 물을지·파일 날짜를 제약으로 둘지)은 에이전트가 하고 부르기는 도구(schedule.import)가 한다.
 여기는 계산 쪽: 행 수·빈 칸 수·기간/선행/날짜 읽기·WBS 나무·파일 값 덮기. LLM 이 낸 숫자·날짜는 쓰지 않는다.
 - 표 읽기: 글 뽑기(app.files.extract — 칸·인코딩·압축 폭탄 검사를 같이 씀)는 앞 200행뿐이라 원본을 다시 다 읽는다.
-- 기간은 근무일 정수(「5일」), 선행은 화면 shared/schedule/predecessors.ts 꼴(「A1, A4 SS+15」), 숫자는 ASCII 만.
+- 기간은 근무일 정수(「5일」 — 기간 칸이 휴일을 포함한 달력일이면 Layout.duration_basis 가 calendar), 선행은 화면 shared/schedule/predecessors.ts 꼴(「A1, A4 SS+15」), 숫자는 ASCII 만.
 - 빈 칸: 기간 칸이 비었거나 기간 열이 없으면 기간을, 선행 열이 없으면 선행을 추정한다. 선행 열이 있으면 빈 칸은 「선행 없음」(파일 값).
-- 원본 날짜 지키기(settle, 분야 달력이 정해지는 가져오기 때): 기간이 빈 행은 시작~종료 날짜에서 근무일로 세고, 날짜가 있는
-  작업은 선행을 추정하지 않으며(선행 없음), 선행 없는 날짜 작업은 파일 시작일에 고정(SNET)한다. 계산 날짜는 원본과 대조한다.
+- 원본 날짜 지키기(settle, 분야 달력이 정해지는 가져오기 때): 날짜가 기간보다 앞선다 — 시작·종료가 모두 있으면 기간은 그
+  사이 근무일로 세고(파일 기간과 다르면 알림, 마일스톤 0 은 그대로), 달력일 기간은 근무일로 바꾸며, 날짜가 있는 작업은
+  선행을 추정하지 않고(선행 없음), 선행 없는 날짜 작업은 파일 시작일에 고정(SNET)한다. 계산 날짜는 원본과 대조한다.
 - 시작 고정은 표 파일을 코드가 읽은 행에도, 사진·PDF 를 LLM 이 판독한 행에도 같은 규칙으로 한다(원본 날짜 지키기).
 - 확인한 읽기를 두었다 그대로 쓰려고 가져온 행은 JSON 으로 오간다(to_json·from_json), 초안에는 출처(meta)를 남긴다.
 - 담당자원: 파일에 적힌 자원만 붙인다(LLM 이 자원을 짓지 않는다). 빈 칸은 추정하지 않고 「미지정」 가정(출처 「추정」)으로 남긴다.
@@ -114,6 +115,8 @@ NAME_LIMIT, ID_LIMIT = 120, 64  # 작업 이름·ID 의 글자 수 — 넘으면
 GROUP_LINES = 20  # 알림에 보일 묶음 제목 줄 번호 수
 MONTH_DAYS = {5: 22, 6: 26, 7: 30}  # 기간 1개월의 근무일(주 근무일 수마다)
 UNIT_WORD = {"week": "주", "month": "개월"}
+DATES_WIN = "기간 칸과 날짜가 맞지 않는 작업 {}개 — 날짜를 따랐습니다"
+CALENDAR_UNDATED = "기간이 달력일인데 날짜가 없어 근무일로 그대로 쓴 작업 {}개"
 NOTE_VALUE = 30  # 알림에 넣는 값의 글자 수(넘으면 「…」까지 이 수) — 알림은 도구 결과로 대화 모델에도 간다
 DATA_OPEN, DATA_CLOSE = "<file_content>", "</file_content>"  # LLM 에 주는 글에서 파일 내용(자료)을 감싸는 꼬리표
 _ANGLES = str.maketrans({"<": "‹", ">": "›"})  # 자료 안의 꺾쇠는 바꾼다 — 겹쳐 써도 꼬리표를 만들 글자가 남지 않는다
@@ -182,6 +185,7 @@ class Layout(BaseModel):
     group_rows: bool = False  # 이름만 있고 기간·날짜가 빈 줄은 묶음 제목(WBS)
     timeline: Timeline | None = None
     duration_unit: Literal["day", "week", "month"] = "day"
+    duration_basis: Literal["work", "calendar"] = "work"  # 기간 칸이 근무일인가 달력일(휴일 포함)인가 — day 단위일 때만 뜻이 있다
     date_order: Literal["ymd", "mdy", "dmy"] = "ymd"
     pred_style: Literal["spaced", "attached"] = "spaced"  # "A1 SS+2" / "A1SS+2d"
 
@@ -858,6 +862,7 @@ class ImportedRows:
     duration_unit: Literal["day", "week", "month"] = "day"  # od 의 단위(근무일로 바꾸기 전)
     span_unit: Literal["day", "week", "month"] | None = None  # 눈금 칸 하나의 단위(눈금 길이 아니면 None)
     method: str = ""  # 읽은 길(method_of)
+    duration_basis: Literal["work", "calendar"] = "work"  # 기간 칸이 근무일인가 달력일(휴일 포함)인가 — day 단위일 때만 뜻이 있다
 
     @property
     def blanks(self) -> int:
@@ -874,7 +879,7 @@ class ImportedRows:
         return {"title": self.title, "rows": [row(r) for r in self.rows], "wbs": [dict(n) for n in self.wbs],
                 "snet": self.snet, "fnlt": self.fnlt, "notes": list(self.notes),
                 "skipped": [[reason, count] for reason, count in self.skipped], "duration_unit": self.duration_unit,
-                "span_unit": self.span_unit, "method": self.method}
+                "span_unit": self.span_unit, "method": self.method, "duration_basis": self.duration_basis}
 
     @classmethod
     def from_json(cls, data: dict) -> "ImportedRows":
@@ -888,7 +893,8 @@ class ImportedRows:
                 None if r["resources"] is None else tuple(r["resources"]), r["read_by"], r["od_from"], r["hold"])
         return cls(data["title"], tuple(row(r) for r in data["rows"]), tuple(dict(n) for n in data["wbs"]),
                    data["snet"], data["fnlt"], tuple(data["notes"]), tuple((reason, count) for reason, count in data["skipped"]),
-                   data["duration_unit"], data["span_unit"], data["method"])
+                   data["duration_unit"], data["span_unit"], data["method"],
+                   duration_basis=data.get("duration_basis", "work"))
 
     def meta(self) -> dict:
         """초안에 남길 출처(검토 칸의 import): 누가 읽었나(판독 행이 하나라도 있으면 llm)·읽은 길·시작을 고정한 작업(held —
@@ -1116,7 +1122,8 @@ def convert(table: Table, p: Plan) -> ImportedRows:
         raise ImportProblem(f"선행 관계가 고리를 이룹니다: {', '.join(looped[:10])}. 표를 고쳐 다시 올려 주세요.")
     return ImportedRows(table.title, tuple(out), _wbs_nodes([r.wbs for r in out], table.title, titles),
                         p.start_constraint, p.finish_constraint, notes=tuple(notes), skipped=tuple(skipped),
-                        duration_unit=layout.duration_unit, span_unit=table.span_unit, method=method_of(table))
+                        duration_unit=layout.duration_unit, span_unit=table.span_unit, method=method_of(table),
+                        duration_basis=layout.duration_basis)
 
 
 def calendar_of(domain: str) -> CalendarSpec:
@@ -1125,7 +1132,9 @@ def calendar_of(domain: str) -> CalendarSpec:
     return CalendarSpec(cal.days_per_week, holidays_of(cal.holidays))
 
 
-def _settled(r: ImportedRow, rows: ImportedRows, cal: WorkCalendar, days_per_week: int, notes: list[str]) -> ImportedRow:
+def _settled(r: ImportedRow, rows: ImportedRows, cal: WorkCalendar, days_per_week: int, notes: list[str],
+             counts: Counter) -> ImportedRow:
+    """한 행을 달력에 맞춘다. 셀 것(counts): 기간 칸과 날짜가 맞지 않은 작업(win) · 날짜 없는 달력일 기간(undated)."""
     start, finish, od = r.start, r.finish, r.od
     if rows.span_unit in ("week", "month"):  # 눈금 칸의 첫날·끝 날을 근무일로 맞춘다
         start, finish = (start and cal.next_workday(start)), (finish and cal.prev_workday(finish))
@@ -1139,14 +1148,30 @@ def _settled(r: ImportedRow, rows: ImportedRows, cal: WorkCalendar, days_per_wee
                          "비웠습니다")
             od = None
     od_from: Literal["file", "dates"] | None = (r.od_from or "file") if od is not None else None
-    if od is None and start and finish:
+    basis = rows.duration_basis if rows.duration_unit == "day" else "work"
+    no_workday = f"{r.line}행 시작~종료에 근무일이 없어 기간을 추정합니다"
+    if od == 0:  # 마일스톤은 날짜가 있어도 0 그대로
+        pass
+    elif start and finish:  # 날짜가 기간보다 앞선다
         n = cal.workdays_between(start - timedelta(days=1), finish)
-        if n > MAX_OD:
-            notes.append(f"{r.line}행 시작~종료가 근무일 {n}일로 한도({MAX_OD}일)를 넘어 기간을 추정합니다")
-        elif n >= 1:
+        if 1 <= n <= MAX_OD:
+            if od is not None and od != ((finish - start).days + 1 if basis == "calendar" else n):
+                counts["win"] += 1
             od, od_from = n, "dates"
+        elif od is None and n > MAX_OD:
+            notes.append(f"{r.line}행 시작~종료가 근무일 {n}일로 한도({MAX_OD}일)를 넘어 기간을 추정합니다")
+        elif od is None:
+            notes.append(no_workday)
+    elif basis == "calendar" and od is not None and (start or finish):  # 달력일 기간을 날짜 하나로 근무일로 센다
+        first, last = (start, start + timedelta(days=od - 1)) if start else (finish - timedelta(days=od - 1), finish)
+        n = cal.workdays_between(first - timedelta(days=1), last)
+        if n >= 1:
+            od = n
         else:
-            notes.append(f"{r.line}행 시작~종료에 근무일이 없어 기간을 추정합니다")
+            notes.append(no_workday)
+            od = od_from = None
+    elif basis == "calendar" and od is not None:
+        counts["undated"] += 1
     preds = () if start and r.preds is None else r.preds  # 날짜가 있는 작업은 선행을 추정하지 않는다
     hold = bool(start) and preds == ()
     return replace(r, start=start, finish=finish, od=od, od_from=od_from, preds=preds, hold=hold)
@@ -1154,11 +1179,14 @@ def _settled(r: ImportedRow, rows: ImportedRows, cal: WorkCalendar, days_per_wee
 
 def settle(rows: ImportedRows, calendar: CalendarSpec) -> ImportedRows:
     """파일 날짜를 분야 달력에 맞춘다(행마다): 주·월 눈금은 근무일로 맞추고, 주·월 기간은 근무일로 바꾸고(한도를 넘으면
-    비움), 기간이 빈 행은 시작~종료의 근무일로 세고, 날짜가 있는 작업은 선행을 추정하지 않고, 선행 없는 날짜 작업은
-    시작을 고정(hold)한다(표 파일의 행도 판독한 행도). 못 맞춘 칸은 비우고 notes 에 몇 행인지 남긴다.
+    비움), 시작·종료가 모두 있으면 기간은 그 사이 근무일로 세고(날짜가 기간보다 앞선다 — 마일스톤 0 은 그대로), 달력일
+    기간은 날짜 하나로 근무일로 바꾸고, 날짜가 있는 작업은 선행을 추정하지 않고, 선행 없는 날짜 작업은 시작을 고정(hold)
+    한다(표 파일의 행도 판독한 행도). 못 맞춘 칸은 비우고 notes 에 몇 행인지 남긴다 — 끝에 DATES_WIN·CALENDAR_UNDATED.
     결과의 기간은 근무일(단위 day, 눈금 없음)."""
-    cal, notes = WorkCalendar(calendar), list(rows.notes)
-    out = tuple(_settled(r, rows, cal, calendar.days_per_week, notes) for r in rows.rows)
+    cal, notes, counts = WorkCalendar(calendar), list(rows.notes), Counter()
+    out = tuple(_settled(r, rows, cal, calendar.days_per_week, notes, counts) for r in rows.rows)
+    notes += [DATES_WIN.format(counts["win"])] if counts["win"] else []
+    notes += [CALENDAR_UNDATED.format(counts["undated"])] if counts["undated"] else []
     return replace(rows, rows=out, notes=tuple(notes), duration_unit="day", span_unit=None)
 
 

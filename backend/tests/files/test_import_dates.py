@@ -14,6 +14,8 @@ from app.core.cpm import CpmResult, CpmRow
 from app.core.model import Activity, CalendarSpec, Constraint, Relation, Schedule
 from app.files.schedule_import import (
     BLANK_LIMIT,
+    CALENDAR_UNDATED,
+    DATES_WIN,
     MAX_OD,
     ImportedRow,
     ImportedRows,
@@ -29,12 +31,20 @@ from app.files.schedule_import import (
     settle,
     table_from,
 )
+from app.files.schedule_reading import rows_from_reading
 from app.llm.client import LlmClient
 from app.store.schedules import run
 from app.store.tables import User
 from app.tools.context import ToolContext
 from tests.gen_doubles import reply
-from tests.import_files import LAYOUTS, PLANS, put_data, put_fixture
+from tests.import_files import (
+    LAYOUTS,
+    PLANS,
+    put_data,
+    put_fixture,
+    real_photo_rows,
+    truth,
+)
 from tests.llm_doubles import add_connection
 from tests.loop_doubles import ScriptedLlm
 
@@ -64,9 +74,47 @@ def test_duration_is_counted_from_dates_on_a_six_day_week_with_a_holiday():
     assert (r.od, r.od_from) == (3, "dates")
 
 
-def test_file_duration_wins_over_dates():
-    r = settled(od=5, start=date(2027, 2, 27), finish=date(2027, 3, 3))
-    assert (r.od, r.od_from) == (5, "file")
+# 까닭: F2 — 날짜가 기간보다 앞선다(옛 test_file_duration_wins_over_dates 를 고친 것)
+def test_dates_win_over_the_file_duration():
+    got = settle(rows_of(row(od=5, start=date(2027, 2, 27), finish=date(2027, 3, 3))), CAL)
+    assert (got.rows[0].od, got.rows[0].od_from) == (3, "dates") and DATES_WIN.format(1) in got.notes
+
+
+def test_matching_duration_adds_no_note():
+    assert DATES_WIN.format(1) not in settle(rows_of(row(od=3, start=date(2027, 2, 27), finish=date(2027, 3, 3))), CAL).notes
+
+
+# 2027-03-15(월)~04-09(금) 는 근무일 23일(일요일 셋을 뺌)·달력일 26일
+def test_calendar_day_duration_that_matches_the_dates_is_not_a_mismatch():
+    got = settle(rows_of(row(od=26, start=date(2027, 3, 15), finish=date(2027, 4, 9)), duration_basis="calendar"), CAL)
+    assert got.rows[0].od == 23 and not any("맞지 않는" in n for n in got.notes)
+
+
+def test_calendar_day_duration_with_only_a_start_is_counted_in_workdays():
+    r = settle(rows_of(row(od=26, start=date(2027, 3, 15)), duration_basis="calendar"), CAL).rows[0]
+    assert (r.od, r.od_from, r.finish) == (23, "file", None)
+
+
+def test_calendar_day_duration_with_only_a_finish_is_counted_backwards():
+    assert settle(rows_of(row(od=26, finish=date(2027, 4, 9)), duration_basis="calendar"), CAL).rows[0].od == 23
+
+
+def test_work_day_duration_with_only_a_start_is_unchanged():
+    assert settled(od=26, start=date(2027, 3, 15)).od == 26
+
+
+def test_milestone_with_equal_dates_stays_a_milestone():  # Review Focus 1
+    r = settled(od=0, start=date(2027, 3, 2), finish=date(2027, 3, 2))
+    assert (r.od, r.od_from) == (0, "file")
+
+
+def test_calendar_day_duration_without_dates_is_kept_and_counted():
+    assert CALENDAR_UNDATED.format(1) in settle(rows_of(row(od=7), duration_basis="calendar"), CAL).notes
+
+
+def test_calendar_basis_is_ignored_for_week_units():
+    got = settle(rows_of(row(od=2, start=date(2027, 3, 15)), duration_unit="week", duration_basis="calendar"), CAL)
+    assert got.rows[0].od == 12
 
 
 def test_week_span_snaps_to_workdays():
@@ -242,3 +290,46 @@ async def test_fixture_dates_equal_the_file(name, ctx, llm, session):
     assert r.schedule is not None, r.reason
     assert date_diffs(rows, run(r.schedule, [c.to_dict() for c in r.conditions]), CAL) == []
     assert len(llm.bodies) == (1 if name == "gantt_bars" else 0)
+
+
+async def _generated(ctx, session, llm, rows: ImportedRows):
+    """settle 한 행 → generate → (계산 결과, 일정). LLM 은 부르지 않는다(빈 칸이 없다)."""
+    add_connection(session)
+    client = LlmClient(session, transport=llm.transport)
+    assert [r.id for r in rows.rows if r.blank] == []
+    r = await generate(ctx, client, domain="construction", level="L2", request="", fixed=rows,
+                       facts=[{"label": "착공일", "value": min(x.start for x in rows.rows if x.start).isoformat(),
+                               "source": "파일"}])
+    assert r.schedule is not None, r.reason
+    return run(r.schedule, [c.to_dict() for c in r.conditions])
+
+
+def _same_as_truth(cpm, answer: dict) -> list[int]:
+    """계산 (es, ef) 가 정답의 (start, end) 와 글자 그대로 같은 줄의 no."""
+    return [t["no"] for t in answer["tasks"]
+            if (cpm.rows[str(t["no"])].es.isoformat(), cpm.rows[str(t["no"])].ef.isoformat()) == (t["start"], t["end"])]
+
+
+async def test_real_form_dates_equal_the_answer_when_the_cells_are_read(ctx, llm, session):
+    """정답 날짜를 그대로 넣은 행(칸을 다 읽었다고 치고)으로 settle → generate → 계산 날짜. 기간은 정답의 달력일, basis work."""
+    answer = truth("real_form")
+    raw = rows_of(*(ImportedRow(k, str(t["no"]), t["name"], "0", t["duration_days"], None,
+                                date.fromisoformat(t["start"]), date.fromisoformat(t["end"]))
+                    for k, t in enumerate(answer["tasks"], start=1)))
+    rows = settle(raw, CAL)
+    cpm = await _generated(ctx, session, llm, rows)
+    assert len(rows.rows) == 25 and date_diffs(rows, cpm, CAL) == []
+    assert len(_same_as_truth(cpm, answer)) == 21
+    assert [int(r.id) for r in off_day_rows(rows, CAL)] == [9, 14, 20, 24]
+    assert len([n for n in rows.notes if n.startswith(DATES_WIN.split("{")[0])]) == 1
+    assert len(llm.bodies) == 0
+
+
+async def test_real_photo_dates_equal_the_answer(ctx, llm, session):
+    """정답_사진을 판독 답으로 → rows_from_reading → settle → generate: 같은 줄 9 · 쉬는 날 줄은 6 하나 · 대조 차이 없음."""
+    answer = truth("real_photo")
+    rows = settle(rows_from_reading("real_photo.png", "사진에서 읽음", {"rows": real_photo_rows(), "notes": []}), CAL)
+    cpm = await _generated(ctx, session, llm, rows)
+    assert len(_same_as_truth(cpm, answer)) == 9
+    assert [int(r.id) for r in off_day_rows(rows, CAL)] == [6]
+    assert date_diffs(rows, cpm, CAL) == [] and len(llm.bodies) == 0

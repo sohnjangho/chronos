@@ -671,9 +671,10 @@ OFF_DAY_NOTE = ("원본 날짜가 쉬는 날인 작업이 1개 있습니다(예:
                 "원본이 다른 달력(예: 주 6일)을 쓴다면 달력 설정을 확인해 주세요.")
 
 
+# 까닭: F2 — 날짜가 기간보다 앞선다: B 의 기간 3 은 날짜(근무일 4)를 따라 차이 줄이 없어지고 「맞지 않는 작업」 알림이 붙는다
 async def test_off_day_file_dates_are_compared_on_workdays(ctx, events, llm, session):
-    """주 5일 달력: A 는 토요일 시작·일요일 종료 — 근무일로 맞추면 계산과 같아 차이 줄이 아니고 알림 한 줄. B 는 맞춘 뒤에도
-    종료가 하루 다르다 — 차이 줄."""
+    """주 5일 달력: A 는 토요일 시작·일요일 종료 — 근무일로 맞추면 계산과 같아 차이 줄이 아니고 알림 한 줄. B 는 기간 칸(3)이
+    날짜(근무일 4)와 맞지 않아 날짜를 따른다 — 차이 줄 없이 「맞지 않는 작업」 알림."""
     text = ("ID,작업,기간,선행,시작,종료\n"
             "A,가설 울타리,,,2027-03-06,2027-03-14\n"
             "B,터파기,3,A,2027-03-15,2027-03-18\n")
@@ -682,10 +683,9 @@ async def test_off_day_file_dates_are_compared_on_workdays(ctx, events, llm, ses
     r = await confirmed_import(ctx, llm, importing(fid, domain="general"))
     assert r.ok, r.error
     dates = r.output["dates"]
-    assert (dates["compared"], dates["differ"]) == (4, 1)
-    assert [(x["id"], x["side"], x["days"]) for x in dates["items"]] == [("B", "finish", -1)]
-    assert result_card_of(events)["notes"] == ["원본과 날짜가 다른 작업 1개 — 터파기 종료 -1일", OFF_DAY_NOTE]
-    assert r.output["notes"] == ["원본과 날짜가 다른 작업 1개 — 터파기 종료 -1일", OFF_DAY_NOTE, NONE_PROPOSED]
+    assert (dates["compared"], dates["differ"]) == (4, 0) and dates["items"] == []
+    assert result_card_of(events)["notes"] == ["원본 날짜와 같습니다(날짜 4개 대조)", OFF_DAY_NOTE, schedule_import.DATES_WIN.format(1)]
+    assert r.output["notes"] == ["원본 날짜와 같습니다(날짜 4개 대조)", OFF_DAY_NOTE, NONE_PROPOSED, schedule_import.DATES_WIN.format(1)]
 
 
 async def test_settle_notes_reach_the_result_card(ctx, events, llm, session):
@@ -698,6 +698,7 @@ async def test_settle_notes_reach_the_result_card(ctx, events, llm, session):
     assert "3행 시작~종료에 근무일이 없어 기간을 추정합니다" in result_card_of(events)["notes"]
 
 
+# 까닭: F2 — A(기간 5, 3/2 화~3/6 토)는 주 5일 달력에서 근무일 4라 「맞지 않는 작업」 알림이 끝에 붙는다
 async def test_check_card_shows_settle_notes(ctx, events, llm, session):
     """확인 카드의 알림은 settle 뒤 알림(기본 분야 달력) — 한 행이면 묶지 않고 그대로."""
     text = "ID,작업,기간,선행,시작,종료\nA,울타리,5,,2027-03-02,2027-03-06\nB,터파기,,A,2027-03-06,2027-03-07\n"
@@ -706,7 +707,7 @@ async def test_check_card_shows_settle_notes(ctx, events, llm, session):
     r = await call("schedule.import", {"file_id": fid}, ctx)
     assert r.ok, r.error
     card = next(e.data for e in events if e.type == "card")
-    assert card["notes"] == ["3행 시작~종료에 근무일이 없어 기간을 추정합니다"] and card["blank_rows"] == 1
+    assert card["notes"] == ["3행 시작~종료에 근무일이 없어 기간을 추정합니다", schedule_import.DATES_WIN.format(1)] and card["blank_rows"] == 1
 
 
 async def test_unrunnable_draft_says_dates_were_not_compared(ctx, events, llm, session, monkeypatch):

@@ -71,6 +71,11 @@ def test_valid_rows_become_imported_rows():
     assert rows.wbs == ({"code": ROOT, "name": "판독한 일정", "parent": None},)  # 묶음 이름은 파일 이름이 아니다
 
 
+def test_reading_carries_the_duration_basis():
+    assert rows_from_reading("t", "사진에서 읽음", {"rows": PHOTO_ROWS, "duration_basis": "calendar"}).duration_basis == "calendar"
+    assert rows_from_reading("t", "사진에서 읽음", {"rows": PHOTO_ROWS}).duration_basis == "work"
+
+
 @pytest.mark.parametrize("field, value", [("start", "2027-13-40"), ("start", "3/2"), ("finish", "1800-01-01"),
                                           ("duration_days", 99999), ("duration_days", -1), ("start", "2027-03-02 오전")])
 def test_bad_cell_is_blanked_and_noted(field, value):

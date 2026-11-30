@@ -1,6 +1,7 @@
 """확인한 읽기(import_readings): 만든 사용자·대화·파일(그때의 내용)에 묶이고, 한 번 쓰거나 오래되면 못 찾는다.
 가져온 행(ImportedRows)은 JSON 으로 왕복하면 같다. 초안의 검토 칸에는 가져온 출처(import)를 둔다."""
 
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 
 from app.files.schedule_import import ImportedRow, ImportedRows, calendar_of, settle
@@ -116,6 +117,13 @@ def test_imported_rows_round_trip():
     assert ImportedRows.from_json(settled.to_json()) == settled
     read = rows_from_reading("공정.png", "사진에서 읽음", {"rows": PHOTO_ROWS, "notes": []})
     assert ImportedRows.from_json(read.to_json()) == read
+
+
+def test_duration_basis_survives_the_round_trip_and_old_json_reads_as_work():
+    rows = replace(_rows(), duration_basis="calendar")
+    assert ImportedRows.from_json(rows.to_json()).duration_basis == "calendar"
+    old = {k: v for k, v in _rows().to_json().items() if k != "duration_basis"}  # 그 칸이 없던 때 저장한 읽기
+    assert ImportedRows.from_json(old) == _rows() and ImportedRows.from_json(old).duration_basis == "work"
 
 
 def test_json_of_rows_is_plain(session):
