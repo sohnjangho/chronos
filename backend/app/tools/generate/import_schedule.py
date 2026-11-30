@@ -13,7 +13,8 @@
   카드에 보인 적 없는 행으로는 가져오지 않는다. 가져올 때 양식·열 대응을 정하는 LLM 호출은 없다.
   하나 남긴 예전 길: 읽기가 없는 표에 호출이 columns 를 넘겼으면 첫 줄 머리 + 그 열 대응으로 가져온다(빈 칸은 묻지 않고 추정).
   대화에서는 확인한 읽기가 없던 예전 카드의 단추 턴에만 columns 가 온다 — 그 밖의 모델 호출에서는 루프가 뺀다(agent.loop).
-  카드를 낸 적 없는 읽기(시작 연·월만 물었다 — shown 이 아니다)는 reading_id 로 와도 쓰지 않고 확인 단계로 간다.
+  카드를 낸 적 없는 읽기(시작 연·월만 물었다 — shown 이 아니다)는 reading_id 로 와도 쓰지 않고 확인 단계로 간다 — 시작
+  연·월 답(timeline_start·timeline_unknown)이 함께 왔으면 그 답으로 카드를 낸다(가져오지는 않는다).
   물을 것이 있으면 기존 질문지 도구(ask.questionnaire)로 묻고 멈춘다. 아니면(또는 답을 받았으면) 생성 루프가 빈 칸만 추정해
   (같은 점검·고침, 가정 출처 「추정」) 초안을 만들고 결과 카드에서 멈춘다 — 승인함에 내지 않는다(저장 요청은 사용자가
   결과 카드·초안 검토에서 한다, agent.gates). 초안·읽기를 저장하므로 mutates.
@@ -813,13 +814,15 @@ async def _run(ctx: ToolContext, llm: LlmClient, row: FileRow, args: ImportIn, c
     """확인이냐 가져오기냐. 가져오라고 왔는데 쓸 읽기가 없으면(넘긴 reading_id 가 낡았거나, 빼고 왔는데 이 대화에 카드를 낸
     안 쓴 읽기가 없음) 오류로 끝내지 않고 확인 단계로 넘어가 새 카드를 띄운다 — 표도 그림·PDF 도. 읽기 없이 가져오는 것은
     호출이 columns 를 넘긴 표(예전 길)뿐이다."""
+    answered = args.timeline_start is not None or args.timeline_unknown
     if not confirmed:
-        answered = args.timeline_start is not None or args.timeline_unknown
         if args.reading_id is not None and answered and PATHS[row.kind] == "table":
             return await _check_answered(ctx, row, args)
         return await _check(ctx, llm, row, args)
     stored = _found(ctx, row, args)
     if stored is not None and (stored.payload_json or {}).get("shown") is not True:  # 카드를 낸 적 없는 읽기(질문만 띄웠다)
+        if answered and PATHS[row.kind] == "table":  # 시작 연·월 답을 가져오기 꼴(confirmed·answers)로 넘겼다 — 그 답으로 카드를 낸다
+            return await _check_answered(ctx, row, args)
         raise _Unusable
     legacy = args.reading_id is None and args.columns is not None and PATHS[row.kind] == "table"
     if stored is None and not legacy:

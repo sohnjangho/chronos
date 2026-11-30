@@ -716,6 +716,21 @@ async def test_start_answer_out_of_range_says_why(ctx, events, llm, session):
     assert ok.ok and ok.output["step"] == "checked"  # 읽기는 그대로 — 바로 답하면 된다
 
 
+@pytest.mark.parametrize("answer", [{"timeline_start": "2027-03-01"}, {"timeline_unknown": True}])
+async def test_start_answer_sent_as_an_import_call_still_shows_the_card(ctx, events, llm, session, answer):
+    """시작 연·월 질문 뒤 모델이 confirmed=true·answers 로 불러도(빈 칸 질문지처럼) 되묻지 않는다: 카드를 낸 적 없는 읽기에
+    시작 연·월 답이 왔으면 그 답으로 확인 카드를 낸다 — LLM 을 다시 부르지 않고, 아직 가져오지 않는다."""
+    fid, out = await asked_start(ctx, llm, session)
+    said = [{"question": "이 일정의 시작 연·월은 언제인가요?", "answer": "2027년 3월"}]
+    r = await call("schedule.import", {**importing(fid, reading_id=out["reading_id"]), "answers": said, **answer}, ctx)
+    assert r.ok, r.error
+    assert (r.output["step"], r.output["reading_id"], len(llm.bodies)) == ("checked", out["reading_id"], 2)
+    [card] = cards(events, "schedule_file")
+    assert (ANCHOR_NOTE.format("2027-03-01") in card["notes"]) is ("timeline_start" in answer)
+    assert RECHECKED not in card["notes"] and len(cards(events, "mini_questions")) == 1  # 다시 묻지 않았다
+    assert session.scalars(select(ScheduleDraft)).all() == []
+
+
 # ---- 알림은 두 단계 모두 · 읽기에 남긴다 ----
 
 WEEKEND_CSV = "ID,작업,기간,선행,시작,종료\nA,울타리,5,,2027-03-02,2027-03-06\nB,터파기,,A,2027-03-06,2027-03-07\n"

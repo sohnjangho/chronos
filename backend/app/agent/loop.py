@@ -76,6 +76,7 @@ _MAX_SQL_INT = 2**63 - 1
 IMPORT_BUTTON = re.compile(r"네, 확인했으니 이 파일\(#(\d+)\)을 일정 초안으로 가져와 줘\.?")
 IMPORT_FILLED = ("sheet", "domain", "level", "reading_id")  # 단추 턴에 확인 카드에서 채우는 칸
 _TRUTHY = TypeAdapter(bool)  # 도구 입력(pydantic)이 confirmed 를 읽는 것과 같게 읽는다
+_FILE_ID = TypeAdapter(int)  # 도구 입력(pydantic)이 file_id 를 읽는 것과 같게 읽는다(7.0·"07"·" 7 " 은 모두 7)
 # 한 턴에 같은 도구를 같은 인자로 불러 같은 까닭으로 FAILS_BEFORE_STOP 번 실패했으면 그 호출은 더 실행하지 않는다(I1 재확인).
 FAILS_BEFORE_STOP = 2
 # 현장 관리자에게 막힌 도구(ctx.require_editor, F4)가 실패했을 때 모델에게 주는 글 — 「인자를 고치라」 대신
@@ -92,6 +93,9 @@ ROLE_STOPPED = "「{}」 — 이 계정으로는 할 수 없는 요청이라 거
 IMPORT_AGAIN = "이번 턴에 이 파일(#{})은 이미 가져왔습니다. 다시 부르지 말고 받은 결과를 사용자에게 알리세요."
 ASKED_AGAIN = ("이번 턴에 이 파일(#{})은 빈 칸을 물을 질문지를 열었습니다(아직 가져오지 않았습니다). 다시 부르지 말고 "
                "질문지에 답해 달라고 말한 뒤 턴을 끝내세요 — 제출되면 answers·assumed 를 넣어 다시 부릅니다.")
+ASKED_START_AGAIN = ("이번 턴에 이 파일(#{})은 시작 연·월을 묻는 질문을 열었습니다(아직 확인 카드를 띄우지 않았습니다). 다시 부르지 "
+                     "말고 답해 달라고 말한 뒤 턴을 끝내세요 — 답이 오면 confirmed=false 와 그 reading_id, timeline_start"
+                     "(답하지 않았으면 timeline_unknown=true)를 넣어 다시 부릅니다.")
 ONE_PICTURE = "사진은 한 번에 한 장만 가져옵니다. 첫 장(#{})만 확인했습니다 — 나머지는 한 장씩 따로 올려 달라고 알리세요."
 NO_DRAFT_AGAIN = "이번 턴에 이 파일(#{})은 초안을 만들지 못했습니다. 다시 부르지 말고 그 까닭을 사용자에게 알리세요."
 CHECK_AGAIN = (
@@ -228,7 +232,8 @@ class _Turn:
         # 이 턴이 맞춰 달라고 하기 단추로 온 초안 id(gates.FIT_BUTTON) — 이 턴의 generate.run 은 그 초안을 바탕으로 부른다
         self.fit_draft: str | None = None
         self.retry_turn = False  # 승인 거부 뒤 다시 짜기 턴(approval_id 로 시작) — 두 질문을 다시 묻지 않는다
-        # 이 턴에 성공한 schedule.import: ("checked", 파일, 시트) | ("imported"·"asked"·"no_draft", 파일)
+        # 이 턴에 성공한 schedule.import: ("checked", 파일, 시트) | ("imported"·"asked"·"asked_start"·"no_draft", 파일)
+        # — 파일은 _file_key(도구가 읽는 정수의 글)
         self.import_seen: set[tuple] = set()
         self.picture_checked: str | None = None  # 이 턴에 확인(판독)이 끝난 그림 파일 id — 사진은 한 턴에 한 장
         # 지금 도구를 실행하지 않은 까닭(같은 가져오기·확인 되풀이, 문 — 저장 단추·두 질문, 같은 실패 되풀이)
@@ -550,7 +555,7 @@ class _Turn:
     def _button_import(self, name: str, arguments: object) -> bool:
         """가져오기 단추로 온 턴의 그 파일 schedule.import 다(I1)."""
         return (self.import_file is not None and name == "schedule.import" and isinstance(arguments, dict)
-                and str(arguments.get("file_id")) == self.import_file)
+                and _file_key(arguments.get("file_id")) == _file_key(self.import_file))
 
     def _button_fit(self, name: str, arguments: object) -> bool:
         """맞춰 달라고 하기 단추로 온 턴의 generate.run 이다 — 모델이 base_draft_id 를 빼거나 다른 값을 넣어도 그 글의 초안
@@ -616,13 +621,14 @@ class _Turn:
             return
         if not isinstance(result.output, dict):
             return
-        fid, step = str(call.arguments.get("file_id")), result.output.get("step")
+        fid, step = _file_key(call.arguments.get("file_id")), result.output.get("step")
         if step == "checked":
             self.import_seen.add(("checked", fid, call.arguments.get("sheet")))
             if result.output.get("read_by") == "llm" and self._is_picture(fid):  # 그림 한 장의 확인(판독)이 끝났다
                 self.picture_checked = self.picture_checked or fid
-        elif step == "asked":
-            self.import_seen.add(("asked", fid))
+        elif step == "asked":  # 시작 연·월을 물었는지 빈 칸을 물었는지는 결과의 next(다음 할 일)로 가른다
+            start = "timeline_start" in str(result.output.get("next") or "")
+            self.import_seen.add(("asked_start" if start else "asked", fid))
         else:
             draft = result.output.get("draft") or {}
             self.import_seen.add(("imported" if draft.get("draft_id") is not None else "no_draft", fid))
@@ -638,13 +644,15 @@ class _Turn:
         (사진은 한 번에 한 장). 아니면 None."""
         if call.name != "schedule.import" or not isinstance(call.arguments, dict):
             return None
-        fid = str(call.arguments.get("file_id"))
+        fid = _file_key(call.arguments.get("file_id"))
         if self.picture_checked not in (None, fid) and self._is_picture(fid):
             return ONE_PICTURE.format(self.picture_checked)
         if ("imported", fid) in self.import_seen:
             return IMPORT_AGAIN.format(fid)
         if ("asked", fid) in self.import_seen:
             return ASKED_AGAIN.format(fid)
+        if ("asked_start", fid) in self.import_seen:
+            return ASKED_START_AGAIN.format(fid)
         if ("no_draft", fid) in self.import_seen:
             return NO_DRAFT_AGAIN.format(fid)
         importing = _is_import(call.arguments)
@@ -748,6 +756,15 @@ def _close_generate_questions(session: Session, chat_id: int) -> None:
         card = content.get("type") == "card" and data.get("kind") == "mini_questions" and data.get("title") in titles
         if card or (content.get("type") == "questionnaire" and data.get("id") in ids):
             message.content_json = {**content, "data": {**data, "closed": FIELD_READ_ONLY_MESSAGE}}
+
+
+def _file_key(value: object) -> str:
+    """file_id 를 견줄 글: 도구(pydantic ImportIn.file_id)가 읽는 정수의 글 — 표기만 다른 값(7.0·"07"·" 7 "·"+7")은 같은
+    파일이다. 정수로 읽지 못하는 값은 그대로 글로(도구가 인자 오류로 거절한다)."""
+    try:
+        return str(_FILE_ID.validate_python(value))
+    except ValidationError:
+        return str(value)
 
 
 def _is_import(arguments: dict) -> bool:

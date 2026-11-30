@@ -1383,6 +1383,57 @@ def test_import_in_the_turn_of_its_check_is_judged_like_the_tool_does(session, a
     assert (why == loop.CHECK_AGAIN.format(5)) is refused and (why is None) is not refused
 
 
+VARIANT_IDS = (7, 7.0, "7", " 7 ", "7.0", "+7", "07")  # 도구(pydantic)가 모두 파일 7 로 읽는 표기
+
+
+@pytest.mark.parametrize("file_id", VARIANT_IDS)
+@pytest.mark.parametrize(("seen", "refusal"), [
+    ({"step": "checked"}, loop.CHECK_AGAIN),  # 이 턴에 확인한 파일은 이 턴에 가져오지 않는다
+    ({"step": "drafted", "draft": {"draft_id": 3}}, loop.IMPORT_AGAIN),  # 한 턴에 한 번만 가져온다
+])
+def test_import_gates_read_the_file_id_like_the_tool_does(session, admin_user, chat_id, file_id, seen, refusal):
+    """같은 턴 문은 file_id 를 도구와 같게(정수로) 읽는다 — 표기만 바꾼 호출(7.0·"07"·" 7 ")이 문을 지나가지 않는다."""
+    assert import_tool.ImportIn(file_id=file_id, confirmed=True).file_id == 7
+    turn = loop._Turn(session, admin_user, chat_id, NO_UI, None)
+    first = {"file_id": 7, "confirmed": seen["step"] != "checked", "domain": "construction", "level": "L2"}
+    turn.note_import(loop._Call("c1", "schedule.import", first, json.dumps(first)),
+                     registry.ToolResult(ok=True, output=seen, error=None, ms=1))
+    args = {"file_id": file_id, "confirmed": True, "domain": "construction", "level": "L2"}
+    assert turn._import_again(loop._Call("c2", "schedule.import", args, json.dumps(args))) == refusal.format("7")
+
+
+@pytest.mark.parametrize("file_id", VARIANT_IDS)
+def test_a_check_noted_under_any_spelling_blocks_the_plain_import(session, admin_user, chat_id, file_id):
+    turn = loop._Turn(session, admin_user, chat_id, NO_UI, None)
+    check = {"file_id": file_id}
+    turn.note_import(loop._Call("c1", "schedule.import", check, json.dumps(check)),
+                     registry.ToolResult(ok=True, output={"step": "checked"}, error=None, ms=1))
+    assert ("checked", "7", None) in turn.import_seen
+    args = {"file_id": 7, "confirmed": True, "domain": "construction", "level": "L2"}
+    assert turn._import_again(loop._Call("c2", "schedule.import", args, json.dumps(args))) == loop.CHECK_AGAIN.format("7")
+
+
+@pytest.mark.parametrize("file_id", VARIANT_IDS)
+def test_button_turn_knows_its_file_under_any_spelling(session, admin_user, chat_id, file_id):
+    turn = loop._Turn(session, admin_user, chat_id, NO_UI, None)
+    turn.import_file = "7"
+    assert turn._button_import("schedule.import", {"file_id": file_id}) is True
+    assert turn._button_import("schedule.import", {"file_id": 8}) is False
+    assert turn._button_import("schedule.import", {"file_id": "일곱"}) is False
+
+
+def test_repeat_after_the_start_month_question_says_how_to_answer_it(session, admin_user, chat_id):
+    """시작 연·월을 물은 턴에 또 부르면: 빈 칸 질문지의 글(answers·assumed)이 아니라 시작 연·월 답을 넣는 법을 말한다."""
+    turn = loop._Turn(session, admin_user, chat_id, NO_UI, None)
+    args = {"file_id": 5}
+    asked = {"step": "asked", "draft": None, "questionnaire": {"id": 3}, "next": import_tool.NEXT_AFTER_ANCHOR}
+    call = loop._Call("c1", "schedule.import", args, json.dumps(args))
+    turn.note_import(call, registry.ToolResult(ok=True, output=asked, error=None, ms=1))
+    why = turn._import_again(call)
+    assert why == loop.ASKED_START_AGAIN.format("5")
+    assert "timeline_start" in why and "confirmed=false" in why and "answers" not in why
+
+
 # ── 같은 호출이 같은 까닭으로 되풀이해 실패하면 세 번째는 실행하지 않는다(I1 재확인) ──
 
 
