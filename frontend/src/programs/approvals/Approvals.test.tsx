@@ -420,6 +420,20 @@ describe('승인 요약의 검토 고침', () => {
     render(detail({}));
     expect(screen.queryByText(/검토에서 고침/)).toBeNull();
   });
+
+  test('승인 상세에 「제안한 선후 관계 2개 포함 · 빠진 작업 제안 1개 포함」이 보인다', () => {
+    const note = '제안한 선후 관계 2개 포함 · 빠진 작업 제안 1개 포함';
+    render(detail({ summary: { ...SUMMARY, review_note: '검토에서 고침: 뺌 1 · 못 박음 1', proposal_note: note } }));
+    const review = screen.getByText('검토에서 고침: 뺌 1 · 못 박음 1');
+    const proposal = screen.getByText(note);
+    expect(proposal).toBeVisible();
+    expect(review.compareDocumentPosition(proposal) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy(); // 검토 고침 줄 아래
+  });
+
+  test('without proposal_note no proposal line is shown', () => {
+    render(detail({}));
+    expect(screen.queryByText(/제안한 선후 관계|빠진 작업 제안/)).toBeNull();
+  });
 });
 
 // 재확인 #14: 예전 방식(판독 없이 지어낸 숫자)의 사진 항목에서 나온 건 — 서버가 blocked 로 알린다. 승인은 막고 거부는 된다.

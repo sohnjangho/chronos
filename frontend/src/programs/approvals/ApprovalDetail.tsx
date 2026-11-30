@@ -76,6 +76,12 @@ function ReviewNote({ item }: { item: Detail }) {
   return note ? <p className="apv-muted apv-wrap">{note}</p> : null;
 }
 
+/** 가져온 초안의 제안을 넣은 것 한 줄(summary.proposal_note) — 검토 고침 줄 아래. */
+function ProposalNote({ item }: { item: Detail }) {
+  const note = asText(asObj(item.summary).proposal_note);
+  return note ? <p className="apv-muted apv-wrap">{note}</p> : null;
+}
+
 function Numbers({ item, scheduleName }: { item: Detail; scheduleName: string | null }) {
   const s = asObj(item.summary);
   const count = asNum(s.changed_count);
@@ -253,6 +259,7 @@ export default function ApprovalDetail({ item, scheduleName }: Props) {
           <>
             <Numbers item={item} scheduleName={scheduleName} />
             <ReviewNote item={item} />
+            <ProposalNote item={item} />
             <DiffTable item={item} />
           </>
         )}

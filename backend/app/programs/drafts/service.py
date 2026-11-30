@@ -3,9 +3,13 @@
 날짜는 store.schedules.run(화면 날짜), 위반 글·늦은 근무일은 harness.checks.check 의 것을 쓴다
 (위반 글 맨 앞의 작업 id 만 「이름」(id) 로 바꾼다).
 조건이 아니라서 점검에 없는 것 둘도 알린다: 생성이 끝내 넣지 못한 요청 작업(위반 띠), 작업에 묶지 못한 못 박을 날짜(알림 띠).
+가져온 초안은 제안(review_json.proposals)도 넣는다: 선후 관계 제안은 끄지 않은 것, 빠진 작업 제안은 켠 것(agent.review).
+「고치기 전」(base)은 저장된 초안 그대로의 계산이다 — 표 파일은 제안 관계를 넣어도 날짜가 같고, 판독한 초안은 고정이 없어
+받아들인 관계가 작업을 원본 날짜 쪽으로 옮긴다(그 밀림을 그대로 보이고 알림 한 줄을 단다). 고친 결과를 계산할 수 없으면
+(고리 등) ReviewError 라 저장하지 않는다. 제안의 글(까닭·새 작업 이름)은 LLM 이 쓴 것이라 자료로만 내보낸다.
 """
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import date
 
 from sqlalchemy.orm import Session
@@ -17,15 +21,36 @@ from app.agent.generation import (
     UNBOUND_PIN,
     unmatched_required,
 )
-from app.agent.review import Edits, ReviewError, apply_review, draft_pins
+from app.agent.review import (
+    ActivityProposal,
+    Edits,
+    Proposals,
+    ReviewError,
+    accepted,
+    apply_review,
+    draft_pins,
+    read_proposals,
+    turned_on,
+)
 from app.core.calendar import WorkCalendar
-from app.core.cpm import CpmResult
+from app.core.cpm import CpmResult, ScheduleError
 from app.core.model import Activity, Schedule
 from app.errors import ApiError
 from app.harness.checks import CheckReport, check
 from app.harness.conditions import Condition, read_conditions
-from app.programs.drafts.schemas import DraftStatus, ReviewOut, RowOut, SummaryOut
+from app.programs.drafts.schemas import (
+    ActivityOut,
+    DraftStatus,
+    LinkOut,
+    ProposalsOut,
+    ReadOut,
+    RelationOut,
+    ReviewOut,
+    RowOut,
+    SummaryOut,
+)
 from app.store import approvals, chats, drafts
+from app.store.messages import schedule_error_message
 from app.store.schedules import NotFound, from_json, run
 from app.store.tables import ScheduleDraft, ScheduleRecord, User
 
@@ -33,6 +58,8 @@ NOT_FOUND_MESSAGE = "초안을 찾을 수 없습니다."
 CLOSED_MESSAGE = "이미 저장을 요청한 초안입니다."
 FNLT_NOTE = "이 작업은 파일의 종료 기한이 있어 시작 못 박기가 계산에 들어가지 않습니다"
 UNBOUND_PIN_NOTE = "{}은 작업에 묶지 못했습니다 — 해당 작업에 직접 못 박아 주세요."  # {} = 가정 줄의 이름(못 박을 날짜 「…」)
+MOVED_NOTE = "제안한 선후 관계를 넣어 날짜가 원본 일정을 따라 옮겨졌습니다."
+BROKEN_PROPOSALS_NOTE = "저장된 제안을 읽지 못해 제안 없이 보입니다."
 
 
 def _owner(session: Session, row: ScheduleDraft) -> int | None:
@@ -105,47 +132,121 @@ def _start_note(cal: WorkCalendar, a: Activity, pin: date | None, start: date | 
     return None
 
 
+def _reads(source: dict | None) -> dict[str, ReadOut]:
+    """판독한 초안의 작업별 판독 값(검토 칸 import.cells). 저장된 값이라 읽지 못하는 칸은 뺀다."""
+    cells = source.get("cells") if isinstance(source, dict) else None
+    out = {}
+    for aid, cell in (cells.items() if isinstance(cells, dict) else ()):
+        try:
+            out[aid] = ReadOut.model_validate(cell)
+        except ValueError:
+            continue
+    return out
+
+
 def _rows(schedule: Schedule, edits: Edits, required: set[str], base: CpmResult, after: CpmResult,
-          pins: tuple[dict[str, date], dict[str, date]], late: dict[tuple[str, str], int]) -> list[RowOut]:
+          pins: tuple[dict[str, date], dict[str, date]], late: dict[tuple[str, str], int], *,
+          proposed: Sequence[Activity] = (), reads: dict[str, ReadOut] | None = None) -> list[RowOut]:
+    """초안의 작업 + 켠 제안 작업(proposed — 그 WBS 의 끝, 고치기 전 날짜 = 계산한 날짜)."""
     cal = WorkCalendar(schedule.calendar)
-    removed = set(edits.removed)
+    removed, added, reads = set(edits.removed), {a.id for a in proposed}, reads or {}
     left = sum(a.kind == "task" and a.id not in removed for a in schedule.activities)
     order = {w.code: i for i, w in enumerate(schedule.wbs)}
     out = []
-    for a in sorted(schedule.activities, key=lambda a: order.get(a.wbs, len(order))):  # 같은 WBS 안은 초안 순서
-        b, r = base.rows[a.id], after.rows.get(a.id)
+    for a in sorted([*schedule.activities, *proposed], key=lambda a: order.get(a.wbs, len(order))):  # 같은 WBS 안은 초안 순서
+        new, r = a.id in added, after.rows.get(a.id)
+        b = r if new else base.rows[a.id]
         start_pin, finish_pin = pins[0].get(a.id), pins[1].get(a.id)
         out.append(RowOut(
             id=a.id, name=a.name, wbs=a.wbs, kind=a.kind, removed=r is None,
-            removable=a.kind == "task" and (a.id in removed or left > 1), required=a.id in required,
+            removable=not new and a.kind == "task" and (a.id in removed or left > 1), required=a.id in required,
             critical=r is not None and r.critical, base_start=b.es, base_finish=b.ef,
             start=r and r.es, finish=r and r.ef, shift=0 if r is None else cal.workdays_between(b.ef, r.ef),
             start_pin=start_pin, finish_pin=finish_pin,
             start_late=late.get(("start_on", a.id)), finish_late=late.get(("milestone_by", a.id)),
-            start_note=_start_note(cal, a, start_pin, r and r.es),
+            start_note=_start_note(cal, a, start_pin, r and r.es), read=reads.get(a.id), proposed=new,
         ))
     return out
 
 
-def _computed(session: Session, row: ScheduleDraft, edits: Edits) -> ReviewOut:
-    """초안 + edits 의 화면 모양. 고침을 넣을 수 없으면 ReviewError."""
+def _proposals_of(review: dict, schedule: Schedule) -> tuple[Proposals | None, bool]:
+    """(가져온 초안의 제안 — 생성 초안은 None, 저장된 제안을 읽지 못했나). 읽지 못하면 제안이 없는 것으로 본다."""
+    if not review["import"]:
+        return None, False
+    got = read_proposals(review["proposals"], schedule)
+    return got or Proposals(), got is None
+
+
+def _proposals_out(schedule: Schedule, edits: Edits, proposals: Proposals,
+                   effect: Callable[[ActivityProposal], int | None]) -> ProposalsOut:
+    names = {a.id: a.name for a in schedule.activities}
+    removed, off, on = set(edits.removed), set(edits.relations_off), set(edits.activities_on)
+    relations = [RelationOut(id=x.id, pred=x.pred, succ=x.succ, pred_name=names[x.pred], succ_name=names[x.succ],
+                             type=x.type, lag=x.lag, reason=x.reason, on=x.id not in off,
+                             usable=not {x.pred, x.succ} & removed) for x in proposals.relations]
+    activities = [ActivityOut(id=x.id, name=x.name, wbs=x.wbs, od=x.od, anchor="after" if x.after is not None else "before",
+                              where=f"{names[x.after]} 뒤" if x.after is not None else f"{names[x.before]} 앞", reason=x.reason,
+                              on=x.id in on, effect=None if x.id in on else effect(x)) for x in proposals.activities]
+    return ProposalsOut(relations=relations, activities=activities, discarded=proposals.discarded)
+
+
+def _after(applied_schedule: Schedule, conditions: Sequence[Condition]) -> CpmResult:
+    """고친 뒤의 계산. 계산할 수 없으면(제안과 파일 관계가 고리를 이루는 등) ReviewError."""
+    try:
+        return run(applied_schedule, [c.to_dict() for c in conditions])
+    except ScheduleError as e:
+        raise ReviewError(schedule_error_message(e)) from None
+
+
+def _effect(schedule: Schedule, conditions: Sequence[Condition], edits: Edits, proposals: Proposals,
+            finish: date) -> Callable[[ActivityProposal], int | None]:
+    """꺼진 빠진 작업 제안 하나를 지금 고침 위에 켰을 때 완료가 밀리는 근무일. 켤 수 없으면 None."""
+    cal = WorkCalendar(schedule.calendar)
+
+    def one(x: ActivityProposal) -> int | None:
+        trial = edits.model_copy(update={"activities_on": [*edits.activities_on, x.id]})
+        try:
+            applied = apply_review(schedule, conditions, trial, proposals)
+            return cal.workdays_between(finish, _after(applied.schedule, applied.conditions).finish)
+        except ReviewError:
+            return None
+    return one
+
+
+def _moved(source: dict | None, links: Sequence, base: CpmResult, after: CpmResult) -> bool:
+    """판독한 초안에서 받아들인 제안 관계가 고정하지 않은 작업(import.unpinned)을 옮겼나."""
+    unpinned = source.get("unpinned") if isinstance(source, dict) else None
+    unpinned = unpinned if isinstance(unpinned, dict) else {}
+    return any(x.succ in unpinned and after.rows[x.succ].es != base.rows[x.succ].es for x in links)
+
+
+def _computed(session: Session, row: ScheduleDraft, edits: Edits, *, stored: bool = False) -> ReviewOut:
+    """초안 + edits 의 화면 모양. 고침을 넣을 수 없으면 ReviewError. stored 는 초안에 저장된 고침(view) — 저장된 제안을
+    읽지 못했으면 그 고침의 제안 칸은 버리고 계산한다(검토 창은 늘 열린다)."""
     schedule = from_json(row.schedule_json)
     conditions = read_conditions(row.conditions_json)[0]
-    applied = apply_review(schedule, conditions, edits)
+    review = drafts.review_of(row)
+    proposals, broken = _proposals_of(review, schedule)
+    if broken and stored:
+        edits = edits.model_copy(update={"relations_off": [], "activities_on": []})
+    applied = apply_review(schedule, conditions, edits, proposals)
     base = run(schedule, list(row.conditions_json))
-    after = run(applied.schedule, [c.to_dict() for c in applied.conditions])
+    after = _after(applied.schedule, applied.conditions)
     report = check(applied.schedule, applied.conditions)
     pins = draft_pins(applied.conditions)
-    review = drafts.review_of(row)
     required = {aid for item in review["required"] for aid in item.get("activity_ids", ())}
-    rows = _rows(schedule, edits, required, base, after, pins, _late(applied.conditions, report))
+    added = {x.id for x in turned_on(proposals, edits)}
+    links = accepted(proposals, edits)
+    rows = _rows(schedule, edits, required, base, after, pins, _late(applied.conditions, report),
+                 proposed=[a for a in applied.schedule.activities if a.id in added], reads=_reads(review["import"]))
     names = {a.id: a.name for a in applied.schedule.activities}  # 위반 글에는 고친 뒤 일정의 작업 이름
     violations = [_named(v.message, v.activity_ids, names) for v in report.violations]
     chat_id = row.chat_session_id
     summary = SummaryOut(
         base_finish=base.finish, finish=after.finish,
         finish_shift=WorkCalendar(schedule.calendar).workdays_between(base.finish, after.finish),
-        base_count=len(rows), count=sum(not r.removed for r in rows), pinned=len(pins[0]) + len(pins[1]),
+        base_count=sum(not r.proposed for r in rows), count=sum(not r.removed for r in rows),
+        pinned=len(pins[0]) + len(pins[1]),
         unmet=sum((r.start_late is not None) + (r.finish_late is not None) for r in rows),
         critical=sum(r.critical for r in rows),
     )
@@ -154,15 +255,20 @@ def _computed(session: Session, row: ScheduleDraft, edits: Edits) -> ReviewOut:
         chat_session_id=row.chat_session_id, domain=row.domain, level=row.level, title=_title(session, row),
         wbs=list(row.schedule_json["wbs"]), rows=rows, summary=summary,
         violations=[*violations, *_missing_required(review["required"], edits.removed, set(names))],
-        notes=[*_unbound_pins(row.assumptions_json or ()), *applied.notes],
+        notes=[*_unbound_pins(row.assumptions_json or ()), *([BROKEN_PROPOSALS_NOTE] if broken else []),
+               *applied.notes, *([MOVED_NOTE] if _moved(review["import"], links, base, after) else [])],
         edits=edits,
         newer_draft_id=drafts.newer_draft_id(session, row),
         chat_running=chat_id is not None and turns.is_running(chat_id),
+        imported=bool(review["import"]),
+        proposals=None if proposals is None else _proposals_out(
+            schedule, edits, proposals, _effect(schedule, conditions, edits, proposals, after.finish)),
+        links=[LinkOut(id=x.id, pred=x.pred, succ=x.succ, type=x.type, lag=x.lag) for x in links],
     )
 
 
 def view(session: Session, row: ScheduleDraft) -> ReviewOut:
-    return _computed(session, row, Edits.model_validate(drafts.review_of(row)["edits"]))
+    return _computed(session, row, Edits.model_validate(drafts.review_of(row)["edits"]), stored=True)
 
 
 def save(session: Session, row: ScheduleDraft, edits: Edits) -> ReviewOut:

@@ -66,6 +66,8 @@ class Proposal:
     requested_role: str | None = None
     # 초안 검토에서 고친 것을 알리는 한 줄(승인 요약 summary.review_note). 고침이 없으면 None.
     review_note: str | None = None
+    # 가져온 초안의 제안을 넣은 것을 알리는 한 줄(승인 요약 summary.proposal_note). 넣은 제안이 없으면 None.
+    proposal_note: str | None = None
 
 
 @dataclass(frozen=True)
@@ -182,7 +184,8 @@ def _assess(session: Session, p: Proposal) -> tuple[Assessment, list[dict], str]
 
 
 def _with_note(summary: dict, p: Proposal) -> dict:
-    return {**summary, "review_note": p.review_note} if p.review_note else summary
+    notes = {"review_note": p.review_note, "proposal_note": p.proposal_note}
+    return {**summary, **{k: v for k, v in notes.items() if v}}
 
 
 def propose(session: Session, p: Proposal, *, chat_session_id: int | None, requested_by: str,

@@ -5,15 +5,21 @@ from itertools import pairwise
 
 import pytest
 
+from app.agent.import_proposals import settle_proposals
 from app.agent.review import (
+    ActivityProposal,
     Applied,
     Edits,
+    Proposals,
     ReviewError,
     apply_review,
     draft_pins,
     edit_counts,
+    proposal_counts,
+    read_proposals,
 )
-from app.core.model import Activity, Relation
+from app.core.calendar import WorkCalendar
+from app.core.model import Activity, Constraint, Relation
 from app.harness.conditions import DATE_RANGE_MESSAGE, Condition
 from app.store.schedules import run
 from tests.schedules import make, task
@@ -171,3 +177,157 @@ def test_edit_counts_compares_with_draft_pin(day, changed):
 def test_edit_counts_skips_none_on_unpinned_and_pins_on_removed():
     assert edit_counts([], Edits(finish_pins={"C": None})) == (0, 0)
     assert edit_counts([], Edits(removed=["X"], start_pins={"X": date(2027, 3, 15)})) == (1, 0)
+
+
+# ── 제안(가져온 초안): 선후 관계는 켜진 채, 빠진 작업은 꺼진 채 ─────────────────────────────────────
+
+P1 = ActivityProposal(id="P1", name="사용승인 검사", wbs="1", od=5, after="B", before="C", reason="법정 절차")
+
+
+def imported():
+    """표 파일에서 가져온 꼴: A(3) 3/1~3/3 · B(2) 3/8 시작 고정 → C(2) · D(2) 3/15 시작 고정. 선행 없는 B·D 가 후보."""
+    acts = [task("A", 3), task("B", 2, constraint=Constraint("SNET", date(2027, 3, 8))), task("C", 2),
+            task("D", 2, constraint=Constraint("SNET", date(2027, 3, 15)))]
+    return make(acts, [Relation("B", "C")])
+
+
+def link(pred: str, succ: str) -> dict:
+    return {"pred": pred, "succ": succ, "type": "FS", "reason": "앞 작업 뒤"}
+
+
+def proposals_of(s, promised: bool = False) -> Proposals:
+    got = settle_proposals(s, [], ["B", "D"], promised, {"relations": [link("A", "B"), link("C", "D")], "activities": []})
+    return got.model_copy(update={"activities": [P1]})
+
+
+def dates(out: Applied) -> dict[str, tuple[date, date]]:
+    cpm = run(out.schedule, [c.to_dict() for c in out.conditions])
+    return {i: (r.es, r.ef) for i, r in cpm.rows.items()}
+
+
+def constraint_of(out: Applied, aid: str):
+    return next(a.constraint for a in out.schedule.activities if a.id == aid)
+
+
+@pytest.fixture
+def imp():
+    return imported()
+
+
+@pytest.fixture
+def p(imp):
+    got = proposals_of(imp)
+    assert [(x.id, x.pred, x.succ) for x in got.relations] == [("r1", "A", "B"), ("r2", "C", "D")]
+    return got
+
+
+def test_relations_are_on_by_default_and_dates_stay(imp, p):
+    out = apply_review(imp, [], Edits(), p)
+    assert {(r.pred, r.succ) for r in out.schedule.relations} == {("B", "C"), ("A", "B"), ("C", "D")}
+    assert constraint_of(out, "B") is None and constraint_of(out, "D") is None
+    assert dates(out) == dates(Applied(imp, [], []))
+
+
+def test_relation_turned_off_keeps_the_start_hold(imp, p):
+    out = apply_review(imp, [], Edits(relations_off=["r1"]), p)
+    assert ("A", "B") not in {(r.pred, r.succ) for r in out.schedule.relations}
+    assert constraint_of(out, "B") == Constraint("SNET", date(2027, 3, 8)) and constraint_of(out, "D") is None
+    assert dates(out) == dates(Applied(imp, [], []))
+
+
+def test_promised_snet_is_not_released(imp):
+    p = proposals_of(imp, promised=True)
+    out = apply_review(imp, [], Edits(), p)
+    assert ("A", "B") in {(r.pred, r.succ) for r in out.schedule.relations}
+    assert constraint_of(out, "B") == Constraint("SNET", date(2027, 3, 8))
+    assert dates(out) == dates(Applied(imp, [], []))
+
+
+def test_activity_turned_on_is_inserted_between(imp, p):
+    before = dates(apply_review(imp, [], Edits(), p))
+    out = apply_review(imp, [], Edits(activities_on=["P1"]), p)
+    p1 = next(a for a in out.schedule.activities if a.id == "P1")
+    assert (p1.name, p1.kind, p1.wbs, p1.od) == ("사용승인 검사", "task", "1", 5)
+    assert {("B", "P1", "FS", 0), ("P1", "C", "FS", 0)} <= set(pairs(out))
+    assert out.notes == ["제안한 작업 「사용승인 검사」을 넣었습니다."]
+    after = dates(out)
+    cal = WorkCalendar(imp.calendar)
+    assert cal.workdays_between(before["D"][1], after["D"][1]) == 5  # 완료가 od 만큼 밀린다
+
+
+def test_activity_off_again_is_the_original(imp, p):
+    assert apply_review(imp, [], Edits(), p).schedule == apply_review(imp, [], Edits(activities_on=[]), p).schedule
+
+
+def test_activity_next_to_a_removed_one_is_not_linked_on_that_side(imp, p):
+    out = apply_review(imp, [], Edits(removed=["B"], activities_on=["P1"]), p)
+    assert [(x, y) for x, y, *_ in pairs(out) if "P1" in (x, y)] == [("P1", "C")]
+
+
+def test_activity_that_closes_a_cycle_is_refused(imp, p):
+    back = P1.model_copy(update={"id": "P2", "name": "되돌이 작업", "after": "C", "before": "B"})
+    with pytest.raises(ReviewError) as e:
+        apply_review(imp, [], Edits(activities_on=["P2"]), p.model_copy(update={"activities": [P1, back]}))
+    assert e.value.message == "제안한 작업 「되돌이 작업」을 넣으면 선후 관계가 고리가 되어 넣을 수 없습니다."
+
+
+def test_relation_to_a_removed_activity_is_not_applied(imp, p):
+    out = apply_review(imp, [], Edits(removed=["A"]), p)
+    assert ("A", "B") not in {(r.pred, r.succ) for r in out.schedule.relations}
+    assert constraint_of(out, "B") == Constraint("SNET", date(2027, 3, 8))
+    kept = dates(Applied(imp, [], []))
+    assert {i: d for i, d in dates(out).items()} == {i: d for i, d in kept.items() if i != "A"}
+
+
+@pytest.mark.parametrize("edits, text", [
+    (Edits(relations_off=["r9"]), "없는 제안입니다: r9"),
+    (Edits(activities_on=["P9"]), "없는 제안입니다: P9"),
+    (Edits(relations_off=["P1"]), "없는 제안입니다: P1"),  # 관계 칸에 작업 제안 id
+])
+def test_unknown_proposal_id(imp, p, edits, text):
+    with pytest.raises(ReviewError) as e:
+        apply_review(imp, [], edits, p)
+    assert e.value.message == text
+
+
+def test_proposal_ids_without_proposals_are_unknown(imp):
+    with pytest.raises(ReviewError) as e:
+        apply_review(imp, [], Edits(activities_on=["P1"]))
+    assert e.value.message == "없는 제안입니다: P1"
+
+
+def test_without_proposals_nothing_changes(s):
+    cs = [pin("start_on", "B", date(2027, 3, 15))]
+    assert apply_review(s, cs, Edits()) == Applied(s, list(cs), [])
+
+
+def test_proposal_counts(imp, p):
+    assert proposal_counts(p, Edits(relations_off=["r1"], activities_on=["P1"])) == (len(p.relations) - 1, 1)
+    assert proposal_counts(p, Edits()) == (2, 0)
+    assert proposal_counts(p, Edits(removed=["C"])) == (1, 0)  # 끝이 빠진 관계는 일정에 들어가지 않는다
+    assert proposal_counts(None, Edits(activities_on=["P1"])) == (0, 0)
+
+
+def test_stored_proposals_are_read(imp, p):
+    assert read_proposals(p.model_dump(exclude={"failed", "partial"}), imp) == p
+
+
+@pytest.mark.parametrize("broken", [
+    None,
+    "제안",
+    {"relations": [{"id": "r1"}]},  # 칸이 빠졌다
+    {"relations": [{"id": "r1", "pred": "A", "succ": "ZZ", "type": "FS", "lag": 0, "reason": ""}]},  # 없는 작업
+    {"relations": [{"id": "r1", "pred": "A", "succ": "A", "type": "FS", "lag": 0, "reason": ""}]},
+    {"relations": [{"id": "r1", "pred": "A", "succ": "B", "type": "FS", "lag": -1, "reason": ""}]},
+    {"relations": [{"id": "r1", "pred": "A", "succ": "B", "type": "FS", "lag": 0, "reason": ""},
+                   {"id": "r1", "pred": "C", "succ": "D", "type": "FS", "lag": 0, "reason": ""}]},  # 같은 id
+    {"activities": [{**P1.model_dump(), "id": "A"}]},  # 초안 작업과 같은 id
+    {"activities": [{**P1.model_dump(), "after": "ZZ"}]},
+    {"activities": [{**P1.model_dump(), "after": None, "before": None}]},
+    {"activities": [{**P1.model_dump(), "wbs": "9"}]},
+    {"activities": [{**P1.model_dump(), "od": 0}]},
+    {"relations": [{"id": "P1", "pred": "A", "succ": "B", "type": "FS", "lag": 0, "reason": ""}],
+     "activities": [P1.model_dump()]},  # 관계·작업 제안의 id 가 겹친다
+])
+def test_malformed_stored_proposals_read_as_none(imp, broken):
+    assert read_proposals(broken, imp) is None

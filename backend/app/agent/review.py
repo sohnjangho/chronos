@@ -4,9 +4,14 @@
   그 작업을 가리키던 start_on·milestone_by 조건(겹과 상관없이)도 뺀다.
 - 못 박기: 시작 = start_on, 종료 = milestone_by(입력 겹). edits 의 못 박기 두 칸은 고친 뒤의 전체 상태다
   (날짜 = 못 박음, None = 풂, 없음 = 초안 그대로). 초안과 달라진 작업만 조건을 바꾼다.
-- 작업의 제약 칸(constraint)은 건드리지 않는다. SNET 은 조립(harness.assemble)이 넣는다.
+- 작업의 제약 칸(constraint)은 건드리지 않는다. SNET 은 조립(harness.assemble)이 넣는다. 하나뿐인 예외: 받아들인 선후 관계
+  제안 가운데 release 인 것의 후행 SNET(선행이 없어 가져오기가 건 「이 날 시작」)은 푼다 — 약속으로 건 SNET 은 그대로.
 - 제안(Proposals): 가져온 초안에 붙는 선후 관계·빠진 작업 제안의 모양(agent.import_proposals 가 만든다). 간격(lag)은 코드가
   센 값이다. accept_relations 는 관계 제안을 일정에 넣은 결과를 준다(받아들인 것만 넘긴다).
+- 제안 넣기(apply_review 의 proposals): 차례는 ① 선후 관계 — relations_off 에 없고 양 끝을 빼지 않은 것(기본은 모두 켜짐)
+  ② 빠진 작업 — activities_on 의 것(기본은 모두 꺼짐)을 after → 작업 → before (FS 0) 로 잇는다(뺀 쪽은 잇지 않는다)
+  ③ 빼기 ④ 못 박기. 빠진 작업이 선후 관계를 고리로 만들면 넣지 않고 ReviewError.
+- 저장된 제안(review_json.proposals)은 read_proposals 로 읽는다 — 꼴이나 짝이 맞지 않으면 제안이 없는 것으로 본다.
 """
 
 from collections.abc import Sequence
@@ -14,9 +19,9 @@ from dataclasses import dataclass, replace
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, ValidationError
 
-from app.core.model import Relation, Schedule
+from app.core.model import Activity, Relation, Schedule
 from app.harness.conditions import Condition, validate_params
 
 REVIEW_SOURCE = "초안 검토"
@@ -29,6 +34,8 @@ class Edits(BaseModel):
     removed: list[str] = []
     start_pins: dict[str, date | None] = {}
     finish_pins: dict[str, date | None] = {}
+    relations_off: list[str] = []  # 끈 선후 관계 제안 id(기본은 모두 켜짐)
+    activities_on: list[str] = []  # 켠 빠진 작업 제안 id(기본은 모두 꺼짐)
 
 
 class RelationProposal(BaseModel):
@@ -105,8 +112,14 @@ def edit_counts(conditions: Sequence[Condition], edits: Edits) -> tuple[int, int
     return len(set(edits.removed)), len(_changed_pins(conditions, edits))
 
 
-def _check(schedule: Schedule, edits: Edits) -> None:
+def _check(schedule: Schedule, edits: Edits, proposals: Proposals | None) -> None:
     kinds = {a.id: a.kind for a in schedule.activities}
+    for ids, known in ((edits.relations_off, proposals.relations if proposals is not None else ()),
+                       (edits.activities_on, proposals.activities if proposals is not None else ())):
+        have = {x.id for x in known}
+        for pid in ids:
+            if pid not in have:
+                raise ReviewError(f"없는 제안입니다: {pid}")
     for aid in [*edits.removed, *edits.start_pins, *edits.finish_pins]:
         if aid not in kinds:
             raise ReviewError(f"없는 작업입니다: {aid}")
@@ -162,11 +175,61 @@ def _pin(conditions: list[Condition], kind: str, aid: str, name: str, day: date 
     return out
 
 
-def apply_review(schedule: Schedule, conditions: Sequence[Condition], edits: Edits) -> Applied:
-    """초안 일정·조건에 검토 고침을 넣은 결과. 넣을 수 없으면 ReviewError."""
-    _check(schedule, edits)
+def accepted(proposals: Proposals | None, edits: Edits) -> list[RelationProposal]:
+    """일정에 들어가는 선후 관계 제안: 끄지 않았고 양 끝 작업을 빼지 않은 것."""
+    removed, off = set(edits.removed), set(edits.relations_off)
+    return [x for x in (proposals.relations if proposals is not None else ()) if x.id not in off and not {x.pred, x.succ} & removed]
+
+
+def turned_on(proposals: Proposals | None, edits: Edits) -> list[ActivityProposal]:
+    """켠 빠진 작업 제안(제안의 차례)."""
+    on = set(edits.activities_on)
+    return [x for x in (proposals.activities if proposals is not None else ()) if x.id in on]
+
+
+def proposal_counts(proposals: Proposals | None, edits: Edits) -> tuple[int, int]:
+    """(일정에 들어간 제안 관계 수, 넣은 제안 작업 수). 승인 요약 줄에 쓴다."""
+    return len(accepted(proposals, edits)), len(turned_on(proposals, edits))
+
+
+def _reaches(relations: Sequence[Relation], start: str, goal: str) -> bool:
+    """start 에서 관계를 따라 goal 에 닿는가."""
+    nexts: dict[str, list[str]] = {}
+    for r in relations:
+        nexts.setdefault(r.pred, []).append(r.succ)
+    seen, stack = set(), [start]
+    while stack:
+        i = stack.pop()
+        if i == goal:
+            return True
+        if i not in seen:
+            seen.add(i)
+            stack.extend(nexts.get(i, ()))
+    return False
+
+
+def _insert(schedule: Schedule, x: ActivityProposal, removed: set[str], notes: list[str]) -> Schedule:
+    """빠진 작업 제안 하나를 넣고 after → 작업 → before 를 FS 0 으로 잇는다(뺀 쪽·없는 쪽은 잇지 않는다)."""
+    after, before = (i if i is not None and i not in removed else None for i in (x.after, x.before))
+    if after is not None and before is not None and _reaches(schedule.relations, before, after):
+        raise ReviewError(f"제안한 작업 「{x.name}」을 넣으면 선후 관계가 고리가 되어 넣을 수 없습니다.")
+    links = [*([Relation(after, x.id, "FS", 0)] if after is not None else []),
+             *([Relation(x.id, before, "FS", 0)] if before is not None else [])]
+    notes.append(f"제안한 작업 「{x.name}」을 넣었습니다.")
+    return replace(schedule, activities=(*schedule.activities, Activity(x.id, x.name, "task", x.wbs, x.od)),
+                   relations=(*schedule.relations, *links))
+
+
+def apply_review(schedule: Schedule, conditions: Sequence[Condition], edits: Edits,
+                 proposals: Proposals | None = None) -> Applied:
+    """초안 일정·조건에 검토 고침(과 가져온 초안의 제안)을 넣은 결과. 넣을 수 없으면 ReviewError."""
+    _check(schedule, edits, proposals)
     out, notes = list(conditions), []
     changed = _changed_pins(conditions, edits)
+    if relations := accepted(proposals, edits):
+        schedule = accept_relations(schedule, relations)
+    for x in turned_on(proposals, edits):
+        schedule = _insert(schedule, x, set(edits.removed), notes)
     for aid in dict.fromkeys(edits.removed):
         schedule, out = _remove(schedule, out, aid, notes)
     names = {a.id: a.name for a in schedule.activities}
@@ -183,3 +246,24 @@ def accept_relations(schedule: Schedule, relations: Sequence[RelationProposal]) 
                        for a in schedule.activities)
     added = tuple(Relation(x.pred, x.succ, x.type, x.lag) for x in relations)
     return replace(schedule, activities=activities, relations=(*schedule.relations, *added))
+
+
+def _fits(p: Proposals, schedule: Schedule) -> bool:
+    """저장된 제안이 이 초안과 맞는가: id 가 겹치지 않고, 관계의 양 끝·작업의 앞뒤가 초안의 작업이고, WBS·기간·간격이 쓸 수 있는 값."""
+    acts, codes = {a.id for a in schedule.activities}, {n.code for n in schedule.wbs}
+    ids = [x.id for x in (*p.relations, *p.activities)]
+    if len(set(ids)) != len(ids) or acts & {x.id for x in p.activities}:
+        return False
+    if any(x.pred not in acts or x.succ not in acts or x.pred == x.succ or x.lag < 0 for x in p.relations):
+        return False
+    return all(x.wbs in codes and x.od >= 1 and (x.after, x.before) != (None, None) and x.after != x.before
+               and all(i is None or i in acts for i in (x.after, x.before)) for x in p.activities)
+
+
+def read_proposals(raw: object, schedule: Schedule) -> Proposals | None:
+    """초안에 저장된 제안(review_json.proposals)을 읽는다. 저장된 값이라 꼴과 짝을 다시 본다 — 맞지 않으면 None(제안 없음)."""
+    try:
+        p = Proposals.model_validate(raw)
+    except ValidationError:
+        return None
+    return p if _fits(p, schedule) else None

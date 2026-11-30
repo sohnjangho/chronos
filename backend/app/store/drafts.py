@@ -93,7 +93,9 @@ def review_of(row: ScheduleDraft) -> dict:
 
 
 def set_edits(session: Session, row: ScheduleDraft, edits: dict) -> None:
-    """검토 고침(edits)을 바꾸고 commit 한다. 요청한 작업(required)은 그대로."""
+    """검토 고침(edits)을 바꾸고 commit 한다. 요청한 작업(required)·출처·제안은 그대로 — 쓰기 직전에 줄을 새로 읽어 그때의
+    검토 칸에 고침만 얹는다(그 사이 저장된 제안을 덮지 않게, set_proposals 와 같은 방식)."""
+    session.refresh(row)
     row.review_json = {**review_of(row), "edits": edits}
     session.commit()
 

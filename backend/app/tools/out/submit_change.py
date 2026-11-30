@@ -12,7 +12,14 @@ from pydantic import BaseModel, Field, model_validator
 
 from app.agent.ops import Op, OpError, Strict, apply_ops, with_inputs
 from app.agent.proposals import Proposal, ProposalError, propose
-from app.agent.review import Edits, ReviewError, apply_review, edit_counts
+from app.agent.review import (
+    Edits,
+    ReviewError,
+    apply_review,
+    edit_counts,
+    proposal_counts,
+    read_proposals,
+)
 from app.harness.conditions import Condition
 from app.store import approvals
 from app.store.drafts import get_draft, review_of
@@ -74,20 +81,35 @@ def open_draft(ctx: ToolContext, draft_id: int) -> ScheduleDraft:
     return draft
 
 
+def _proposal_note(relations: int, activities: int) -> str | None:
+    """승인 요약의 「제안 포함」 줄. 넣은 제안이 없으면 None."""
+    parts = [*([f"제안한 선후 관계 {relations}개 포함"] if relations else []),
+             *([f"빠진 작업 제안 {activities}개 포함"] if activities else [])]
+    return " · ".join(parts) or None
+
+
 def _from_draft(ctx: ToolContext, args: SubmitIn) -> Proposal:
+    """초안 + 검토 고침 + 가져온 초안의 제안(검토 창을 열지 않았어도 켜진 선후 관계 제안은 들어간다)."""
     draft = open_draft(ctx, args.draft_id)
     after, conditions = from_json(draft.schedule_json), list(draft.conditions_json)
-    edits = Edits(**review_of(draft)["edits"])
+    review = review_of(draft)
+    edits = Edits(**review["edits"])
+    proposals = read_proposals(review["proposals"], after) if review["import"] else None
+    if proposals is None:  # 생성 초안이거나 저장된 제안을 읽지 못했다 — 제안 칸은 쓰지 않는다
+        edits = edits.model_copy(update={"relations_off": [], "activities_on": []})
     drafted = [Condition.from_dict(c) for c in conditions]
     note = None
-    if (counts := edit_counts(drafted, edits)) != (0, 0):
+    counts, used = edit_counts(drafted, edits), proposal_counts(proposals, edits)
+    if counts != (0, 0) or used != (0, 0):
         try:
-            applied = apply_review(after, drafted, edits)
+            applied = apply_review(after, drafted, edits, proposals)
         except ReviewError as e:
             raise ToolError(e.message) from None
         after, conditions = applied.schedule, [c.to_dict() for c in applied.conditions]
+    if counts != (0, 0):
         note = f"검토에서 고침: 뺌 {counts[0]} · 못 박음 {counts[1]}"
-    return Proposal("first_save", args.title, None, [], after, conditions, None, args.draft_id, 0, review_note=note)
+    return Proposal("first_save", args.title, None, [], after, conditions, None, args.draft_id, 0, review_note=note,
+                    proposal_note=_proposal_note(*used))
 
 
 def _from_changes(ctx: ToolContext, args: SubmitIn) -> Proposal:

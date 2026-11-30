@@ -19,11 +19,12 @@ from app.store.activity import feature_name
 from app.store.messages import FIELD_READ_ONLY_MESSAGE
 from app.store.tables import User
 from tests import schedules
-from tests.approval_doubles import assembled, finish_by
+from tests.approval_doubles import NEW_TASK, assembled, finish_by, imported_draft
 from tests.helpers import auth
 from tests.schedules import make, task
 
 REQUIRED = [{"item": "인허가", "activity_ids": ["B"]}]
+NO_EDITS = {"removed": [], "start_pins": {}, "finish_pins": {}, "relations_off": [], "activities_on": []}
 
 
 def ms(i: str, kind: str, wbs: str) -> Activity:
@@ -81,7 +82,7 @@ def test_old_draft_without_review_json_opens(client, session, admin):
     res = client.get(url(d), headers=admin)
     assert res.status_code == 200
     body = res.json()
-    assert body["edits"] == {"removed": [], "start_pins": {}, "finish_pins": {}}
+    assert body["edits"] == NO_EDITS
     assert len(body["rows"]) == len(net().activities)
     assert [r["id"] for r in body["rows"]] == ["START", "A", "X", "B", "FINISH"]  # WBS 순, 그 안은 초안 순서
     assert body["status"] == "open" and body["schedule_id"] is None
@@ -185,7 +186,7 @@ def test_reset_with_empty_edits(client, session, admin):
     client.put(url(d), json={"removed": ["X"], "finish_pins": {"B": "2027-03-05"}}, headers=admin)
     body = client.put(url(d), json={}, headers=admin).json()
     assert body["rows"] == first["rows"] and body["summary"] == first["summary"]
-    assert body["edits"] == {"removed": [], "start_pins": {}, "finish_pins": {}}
+    assert body["edits"] == NO_EDITS
 
 
 def test_other_users_draft_is_404(client, session, user, admin):
@@ -381,3 +382,156 @@ def test_draft_without_a_chat_is_never_chat_running(client, session, admin):
 def test_activity_log_names():
     assert feature_name("PUT", "/api/drafts/{draft_id}/review") == "초안 검토"
     assert feature_name("GET", "/api/drafts/{draft_id}/review") == "초안 검토 보기"
+
+
+# ── 가져온 초안의 제안: 선후 관계는 켜진 채 · 빠진 작업은 꺼진 채 · 판독 값 ─────────────────────────────
+
+MOVED_NOTE = "제안한 선후 관계를 넣어 날짜가 원본 일정을 따라 옮겨졌습니다."
+BROKEN_NOTE = "저장된 제안을 읽지 못해 제안 없이 보입니다."
+
+
+def imported(session, owner_id: int = 1, **k) -> int:
+    chat_id = chats.create_chat(session, user_id=owner_id, schedule_id=None).id
+    return imported_draft(session, chat_session_id=chat_id, domain="rnd", **k)
+
+
+def dates_of(body: dict) -> dict[str, tuple]:
+    return {r["id"]: (r["start"], r["finish"]) for r in body["rows"]}
+
+
+def test_imported_draft_shows_proposals(client, session, admin):
+    body = client.get(url(imported(session)), headers=admin).json()
+    assert body["imported"] and body["proposals"]["relations"][0]["on"] and len(body["links"]) == 1
+    assert body["proposals"]["activities"][0]["on"] is False and body["proposals"]["activities"][0]["effect"] == 5
+    [r1] = body["proposals"]["relations"]
+    assert {k: r1[k] for k in ("id", "pred", "succ", "pred_name", "succ_name", "type", "usable")} == {
+        "id": "r1", "pred": "A", "succ": "B", "pred_name": "작업 A", "succ_name": "작업 B", "type": "FS", "usable": True}
+    assert r1["reason"] == "앞 작업 뒤"
+    assert body["links"] == [{"id": "r1", "pred": "A", "succ": "B", "type": "FS", "lag": r1["lag"]}]
+    [p1] = body["proposals"]["activities"]
+    assert {k: p1[k] for k in ("id", "name", "wbs", "od", "anchor", "where", "reason")} == {
+        "id": "P1", "name": "사용승인 검사", "wbs": "1", "od": 5, "anchor": "after", "where": "작업 B 뒤",
+        "reason": "준공 전 법정 절차"}
+    assert body["proposals"]["discarded"] == 0
+    assert rows(body)["B"]["start"] == rows(body)["B"]["base_start"] == "2027-03-08"  # 표 파일: 날짜 그대로
+    assert body["summary"]["finish_shift"] == 0 and body["notes"] == []
+    assert not any(r["proposed"] for r in body["rows"])
+
+
+def test_put_relation_off_keeps_dates(client, session, admin):
+    d = imported(session)
+    first = client.get(url(d), headers=admin).json()
+    body = client.put(url(d), json={"relations_off": ["r1"]}, headers=admin).json()
+    assert dates_of(body) == dates_of(first) and body["links"] == []
+    assert body["proposals"]["relations"][0]["on"] is False and body["edits"]["relations_off"] == ["r1"]
+    assert client.get(url(d), headers=admin).json()["edits"]["relations_off"] == ["r1"]  # 저장됨
+
+
+def test_put_activity_on_recomputes(client, session, admin):
+    d = imported(session)
+    body = client.put(url(d), json={"activities_on": ["P1"]}, headers=admin).json()
+    p1 = rows(body)["P1"]
+    assert p1["proposed"] and not p1["removable"] and not p1["removed"] and p1["shift"] == 0
+    assert (p1["base_start"], p1["base_finish"]) == (p1["start"], p1["finish"]) == ("2027-03-10", "2027-03-16")
+    assert [r["id"] for r in body["rows"]][-1] == "P1"  # 그 WBS 의 끝
+    assert body["summary"]["finish_shift"] == 5
+    assert (body["summary"]["base_count"], body["summary"]["count"]) == (3, 4)
+    assert body["proposals"]["activities"][0]["on"] is True and body["proposals"]["activities"][0]["effect"] is None
+    assert "제안한 작업 「사용승인 검사」을 넣었습니다." in body["notes"]
+
+
+def test_read_values_ride_on_rows(client, session, admin):
+    cells = {"A": {"od": 5, "start": "2027-03-02", "finish": "2027-03-08"}}
+    meta = {"read_by": "llm", "method": "photo", "held": ["B"], "promised": False, "unpinned": {}, "cells": cells}
+    body = client.get(url(imported(session, meta=meta)), headers=admin).json()
+    assert rows(body)["A"]["read"] == {"od": 5, "start": "2027-03-02", "finish": "2027-03-08"}
+    assert rows(body)["B"]["read"] is None
+    table = client.get(url(imported(session)), headers=admin).json()
+    assert all(r["read"] is None for r in table["rows"])
+
+
+def test_generated_and_old_drafts_have_no_proposals(client, session, admin):
+    d, old = make_draft(session), make_draft(session)
+    row = drafts.get_draft(session, old)
+    row.review_json = None
+    session.commit()
+    for draft_id in (d, old):
+        body = client.get(url(draft_id), headers=admin).json()
+        assert (body["proposals"], body["imported"], body["links"]) == (None, False, [])
+        assert not any(r["proposed"] or r["read"] for r in body["rows"])
+    res = client.put(url(d), json={"activities_on": ["P1"]}, headers=admin)
+    assert res.status_code == 422 and res.json()["message"] == "없는 제안입니다: P1"
+
+
+@pytest.mark.parametrize(("body", "message"), [
+    ({"relations_off": ["r9"]}, "없는 제안입니다: r9"),
+    ({"activities_on": ["r1"]}, "없는 제안입니다: r1"),
+])
+def test_bad_proposal_id_422(client, session, admin, body, message):
+    d = imported(session)
+    res = client.put(url(d), json=body, headers=admin)
+    assert res.status_code == 422
+    assert res.json()["code"] == "invalid_review" and res.json()["message"] == message
+    assert client.get(url(d), headers=admin).json()["edits"]["relations_off"] == []  # 저장하지 않았다
+
+
+def test_relation_to_a_removed_activity_is_not_usable(client, session, admin):
+    body = client.put(url(imported(session)), json={"removed": ["A"]}, headers=admin).json()
+    r1 = body["proposals"]["relations"][0]
+    assert r1["on"] is True and r1["usable"] is False and body["links"] == []
+    assert rows(body)["B"]["start"] == "2027-03-08"  # 시작 고정이 남는다
+
+
+def test_proposed_activity_closing_a_cycle_is_422_and_the_review_still_opens(client, session, admin):
+    back = {**NEW_TASK, "name": "되돌이 작업", "after": "C", "before": "B"}
+    d = imported(session, raw={"relations": [], "activities": [back]})
+    first = client.get(url(d), headers=admin).json()
+    assert first["proposals"]["activities"][0]["effect"] is None  # 켤 수 없어 셀 수 없다
+    res = client.put(url(d), json={"activities_on": ["P1"], "removed": ["A"]}, headers=admin)
+    assert res.status_code == 422
+    assert res.json()["message"] == "제안한 작업 「되돌이 작업」을 넣으면 선후 관계가 고리가 되어 넣을 수 없습니다."
+    again = client.get(url(d), headers=admin)
+    assert again.status_code == 200 and again.json()["edits"]["activities_on"] == []
+
+
+def test_llm_read_chain_follows_the_original_with_only_the_later_relation(client, session, admin):
+    """판독한 초안은 고정이 없다 — 받아들인 관계가 작업을 원본 쪽으로 옮긴다. A→B 를 끄고 B→C 만 켜면 C 는 원본보다 앞에
+    머문다(B 가 원본 자리에 없으므로). 오류가 아니다 — 계산한 그대로, 밀림도 저장된 초안과 견준 실제 값."""
+    acts = [task("A", 3), task("B", 2), task("C", 2)]
+    starts = {"A": "2027-03-01", "B": "2027-03-08", "C": "2027-03-15"}
+    meta = {"read_by": "llm", "method": "photo", "held": [], "promised": False, "unpinned": starts, "cells": {}}
+    raw = {"relations": [{"pred": "A", "succ": "B", "type": "FS", "reason": "앞"},
+                         {"pred": "B", "succ": "C", "type": "FS", "reason": "앞"}], "activities": []}
+    d = imported(session, schedule=make(acts), meta=meta, raw=raw)
+    both = client.get(url(d), headers=admin).json()
+    assert [x["id"] for x in both["proposals"]["relations"]] == ["r1", "r2"]
+    assert dates_of(both) == {"A": ("2027-03-01", "2027-03-03"), "B": ("2027-03-08", "2027-03-09"),
+                              "C": ("2027-03-15", "2027-03-16")}  # 원본 날짜
+    assert both["summary"]["finish_shift"] == 9 and MOVED_NOTE in both["notes"]
+    body = client.put(url(d), json={"relations_off": ["r1"]}, headers=admin).json()
+    b, c = rows(body)["B"], rows(body)["C"]
+    assert (b["start"], b["finish"]) == (b["base_start"], b["base_finish"]) == ("2027-03-01", "2027-03-02")
+    assert c["base_start"] == "2027-03-01" and "2027-03-01" < c["start"] < "2027-03-15"
+    assert c["shift"] > 0 and body["summary"]["finish_shift"] == c["shift"] - 1  # 고치기 전 준공은 A(3/3)
+    assert body["violations"] == [] and body["notes"] == [MOVED_NOTE]
+    off = client.put(url(d), json={"relations_off": ["r1", "r2"]}, headers=admin).json()
+    assert off["summary"]["finish_shift"] == 0 and off["notes"] == []
+
+
+def test_malformed_stored_proposals_read_as_none_with_a_note(client, session, admin):
+    d = imported(session)
+    row = drafts.get_draft(session, d)
+    broken = {"relations": [{"id": "r1", "pred": "ZZ", "succ": "B", "type": "FS", "lag": 0, "reason": ""}]}
+    row.review_json = {**drafts.review_of(row), "proposals": broken, "edits": {"activities_on": ["P1"]}}
+    session.commit()
+    res = client.get(url(d), headers=admin)
+    assert res.status_code == 200
+    body = res.json()
+    assert body["proposals"] == {"relations": [], "activities": [], "discarded": 0} and body["links"] == []
+    assert BROKEN_NOTE in body["notes"] and "P1" not in rows(body)
+
+
+def test_other_users_imported_draft_is_404(client, session, user, admin):
+    d = imported(session, owner_id=_user_id(session, "admin"))
+    for res in (client.get(url(d), headers=user), client.put(url(d), json={"relations_off": ["r1"]}, headers=user)):
+        assert res.status_code == 404

@@ -1,7 +1,9 @@
 """초안의 검토 칸(schedule_drafts.review_json): 요청한 작업·검토 고침을 둔다. 옛 줄(NULL)도 읽는다."""
 
+import pytest
+
 from app.harness.checks import CheckReport
-from app.store import drafts
+from app.store import approvals, drafts
 from tests.schedules import sample
 
 REQUIRED = [{"item": "인허가", "activity_ids": ["B"]}]
@@ -45,3 +47,34 @@ def test_set_edits_on_old_row(session):
     session.expire_all()
     assert drafts.get_draft(session, draft_id).review_json == {"required": [], "edits": {"removed": ["A"]}, "import": None,
                                                                "proposals": NO_PROPOSALS}
+
+
+def test_set_edits_keeps_proposals_saved_meanwhile(session):
+    """검토 고침을 쓰기 직전에 줄을 새로 읽는다 — 그 사이 다른 세션이 저장한 제안을 덮지 않는다."""
+    from sqlalchemy.orm import Session
+
+    draft_id = _draft(session)
+    row = drafts.get_draft(session, draft_id)
+    assert drafts.review_of(row)["proposals"] == NO_PROPOSALS  # 먼저 읽어 둔 줄
+    saved = {"relations": [], "activities": [], "discarded": 3}
+    with Session(session.get_bind()) as other:
+        assert drafts.set_proposals(other, drafts.get_draft(other, draft_id), saved) is True
+    drafts.set_edits(session, row, {"removed": ["A"]})
+    session.expire_all()
+    review = drafts.review_of(drafts.get_draft(session, draft_id))
+    assert review["proposals"] == saved and review["edits"] == {"removed": ["A"]}
+
+
+@pytest.mark.parametrize("status", [None, "pending", "approved", "rejected", "conflict", "auto"])
+def test_waiting_check_matches_the_approvals_store(session, status):
+    """set_proposals 가 쓰지 않는 「승인을 기다림」은 승인 표의 판단(approvals.pending_for_draft)과 같아야 한다."""
+    draft_id = _draft(session)
+    if status is not None:
+        approvals.create(session, kind="first_save", title="t", reasons_json=[], schedule_id=None, draft_id=draft_id,
+                         base_version=0, summary_json={}, diff_json=[], snapshot_json={}, conditions_json=[],
+                         changes_json=[], status=status, request="", chat_session_id=None, requested_by="에이전트",
+                         requested_kind="agent")
+        session.commit()
+    waiting = approvals.pending_for_draft(session, draft_id)
+    assert waiting == (status == "pending")
+    assert drafts.set_proposals(session, drafts.get_draft(session, draft_id), NO_PROPOSALS) is (not waiting)
