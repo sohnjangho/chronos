@@ -4,7 +4,14 @@
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 
-from app.files.schedule_import import ImportedRow, ImportedRows, calendar_of, settle
+from app.files.schedule_import import (
+    ImportedRow,
+    ImportedRows,
+    Solved,
+    Unread,
+    calendar_of,
+    settle,
+)
 from app.files.schedule_reading import rows_from_reading
 from app.harness.checks import CheckReport
 from app.store import drafts
@@ -206,3 +213,18 @@ def test_latest_reading_skips_one_that_never_showed_a_card(session):
     asked = _saved(session, payload={"layout": {}, "columns": {}})
     assert latest_reading(session, **MINE, kind="table").id == shown
     assert find_reading(session, asked, **MINE) is not None
+
+
+def test_interpreted_cells_survive_the_round_trip_and_old_json_reads_as_none():
+    """LLM 해석(F1): 못 읽은 칸(unread)·해석한 칸(solved)·줄의 interpreted 가 JSON 왕복에 남고, 그 칸들이 없던 옛 JSON 도 읽힌다."""
+    base = _rows()
+    rows = replace(base, rows=(replace(base.rows[0], interpreted=("start", "finish")), *base.rows[1:]),
+                   unread=(Unread(3, "od", "2주", "3행 기간 '2주' — 읽지 못해 비웠습니다"),),
+                   solved=(Solved(2, "start", "3/2", "2027-03-02"), Solved(2, "finish", "3/6", "2027-03-06")))
+    assert ImportedRows.from_json(rows.to_json()) == rows
+    old = base.to_json()
+    for key in ("unread", "solved"):
+        del old[key]
+    for r in old["rows"]:
+        del r["interpreted"]
+    assert ImportedRows.from_json(old) == base

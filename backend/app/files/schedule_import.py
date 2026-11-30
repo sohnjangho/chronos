@@ -817,6 +817,29 @@ def pred_text(items: list[dict]) -> str:
                      else f"{p['pred']} {p['type']}" + (f"{p['lag']:+d}" if p["lag"] else "") for p in items)
 
 
+Field3 = Literal["start", "finish", "od"]  # LLM 이 해석할 수 있는 칸(시작일·종료일·기간)
+
+
+@dataclass(frozen=True)
+class Unread:
+    """못 읽어 비운 칸. note = convert(판독 길은 rows_from_reading)가 notes 에 넣은 바로 그 줄."""
+
+    line: int
+    field: Field3
+    text: str  # 칸 글 그대로
+    note: str
+
+
+@dataclass(frozen=True)
+class Solved:
+    """LLM 해석이 검증을 통과한 칸. value = 「YYYY-MM-DD」 또는 기간 숫자 글."""
+
+    line: int
+    field: Field3
+    text: str
+    value: str
+
+
 @dataclass(frozen=True)
 class ImportedRow:
     line: int  # 파일 행 번호
@@ -833,6 +856,7 @@ class ImportedRow:
     hold: bool = False  # 파일 시작일을 「이 날 시작」(SNET)으로 건다(settle 뒤: 시작일이 있고 선행 없음)
     span_dates: bool = False  # 시작·종료(하나라도)가 날짜 칸이 아니라 막대 눈금에서 왔다 — 기간 칸을 덮지 않는다
     cell_od: int | None = None  # settle 이 날짜·달력일로 바꾸기 전 기간(바꿨을 때만) — 검토 칩은 읽은 값을 보인다
+    interpreted: tuple[str, ...] = ()  # 이 줄에서 LLM 이 해석한 칸(Field3 이름 — 검증을 통과한 것만)
 
     @property
     def blank(self) -> bool:
@@ -870,6 +894,8 @@ class ImportedRows:
     method: str = ""  # 읽은 길(method_of)
     duration_basis: Literal["work", "calendar"] = "work"  # 기간 칸이 근무일인가 달력일(휴일 포함)인가 — day 단위일 때만 뜻이 있다
     skip_texts: tuple[tuple[str, tuple[str, ...]], ...] = ()  # (까닭, 그 까닭 줄의 글 예시 앞 SKIP_EXAMPLES 개)
+    unread: tuple[Unread, ...] = ()  # 못 읽어 비운 시작·종료·기간 칸(파일 차례) — LLM 해석의 대상
+    solved: tuple[Solved, ...] = ()  # LLM 해석이 검증을 통과해 채운 칸(파일 차례)
 
     @property
     def blanks(self) -> int:
@@ -882,12 +908,15 @@ class ImportedRows:
                     "preds": None if r.preds is None else [dict(p) for p in r.preds],
                     "start": r.start.isoformat() if r.start else None, "finish": r.finish.isoformat() if r.finish else None,
                     "resources": None if r.resources is None else list(r.resources), "read_by": r.read_by,
-                    "od_from": r.od_from, "hold": r.hold, "span_dates": r.span_dates, "cell_od": r.cell_od}
+                    "od_from": r.od_from, "hold": r.hold, "span_dates": r.span_dates, "cell_od": r.cell_od,
+                    "interpreted": list(r.interpreted)}
         return {"title": self.title, "rows": [row(r) for r in self.rows], "wbs": [dict(n) for n in self.wbs],
                 "snet": self.snet, "fnlt": self.fnlt, "notes": list(self.notes),
                 "skipped": [[reason, count] for reason, count in self.skipped], "duration_unit": self.duration_unit,
                 "span_unit": self.span_unit, "method": self.method, "duration_basis": self.duration_basis,
-                "skip_texts": [[reason, list(texts)] for reason, texts in self.skip_texts]}
+                "skip_texts": [[reason, list(texts)] for reason, texts in self.skip_texts],
+                "unread": [[u.line, u.field, u.text, u.note] for u in self.unread],
+                "solved": [[c.line, c.field, c.text, c.value] for c in self.solved]}
 
     @classmethod
     def from_json(cls, data: dict) -> "ImportedRows":
@@ -899,30 +928,47 @@ class ImportedRows:
                 date.fromisoformat(r["start"]) if r["start"] else None,
                 date.fromisoformat(r["finish"]) if r["finish"] else None,
                 None if r["resources"] is None else tuple(r["resources"]), r["read_by"], r["od_from"], r["hold"],
-                span_dates=r.get("span_dates", False), cell_od=r.get("cell_od"))
+                span_dates=r.get("span_dates", False), cell_od=r.get("cell_od"),
+                interpreted=tuple(r.get("interpreted", [])))
         return cls(data["title"], tuple(row(r) for r in data["rows"]), tuple(dict(n) for n in data["wbs"]),
                    data["snet"], data["fnlt"], tuple(data["notes"]), tuple((reason, count) for reason, count in data["skipped"]),
                    data["duration_unit"], data["span_unit"], data["method"],
                    duration_basis=data.get("duration_basis", "work"),
-                   skip_texts=tuple((reason, tuple(texts)) for reason, texts in data.get("skip_texts", [])))
+                   skip_texts=tuple((reason, tuple(texts)) for reason, texts in data.get("skip_texts", [])),
+                   unread=tuple(Unread(*u) for u in data.get("unread", [])),
+                   solved=tuple(Solved(*c) for c in data.get("solved", [])))
 
     def meta(self) -> dict:
         """초안에 남길 출처(검토 칸의 import): 누가 읽었나(판독 행이 하나라도 있으면 llm)·읽은 길·시작을 고정한 작업(held —
         선후 관계 제안의 후보)·에이전트가 시작일을 약속으로 판단했나(promised — 그 SNET 은 제안이 풀지 않는다)·판독 행의 읽은
-        값(cells — 날짜·달력일로 바꾼 기간은 바꾸기 전 읽은 값, 기간 칸이 비어 날짜에서 센 기간은 None)."""
+        값(cells — 날짜·달력일로 바꾼 기간은 바꾸기 전 읽은 값, 기간 칸이 비어 날짜에서 센 기간은 None). LLM 이 해석한 칸이
+        있으면 interpreted({id: [칸 이름]})를 더하고, 그 줄도 cells 에 해석한 칸의 값만 싣는다(나머지는 None — read_by 는 그대로)."""
         read = [r for r in self.rows if r.read_by == "llm"]
-        return {"read_by": "llm" if read else "file", "method": self.method, "held": [r.id for r in self.rows if r.hold],
-                "promised": self.snet,
-                "cells": {r.id: {"od": r.cell_od if r.cell_od is not None else None if r.od_from == "dates" else r.od,
-                                 "start": r.start.isoformat() if r.start else None,
-                                 "finish": r.finish.isoformat() if r.finish else None} for r in read}}
+
+        def cell(r: ImportedRow, fields: tuple[str, ...]) -> dict:
+            od = r.cell_od if r.cell_od is not None else None if r.od_from == "dates" else r.od
+            return {"od": od if "od" in fields else None,
+                    "start": r.start.isoformat() if r.start and "start" in fields else None,
+                    "finish": r.finish.isoformat() if r.finish and "finish" in fields else None}
+        cells = {r.id: cell(r, ("od", "start", "finish")) for r in read}
+        cells |= {r.id: cell(r, r.interpreted) for r in self.rows if r.interpreted and r.read_by != "llm"}
+        out = {"read_by": "llm" if read else "file", "method": self.method, "held": [r.id for r in self.rows if r.hold],
+               "promised": self.snet, "cells": cells}
+        if interpreted := {r.id: list(r.interpreted) for r in self.rows if r.interpreted}:
+            out["interpreted"] = interpreted
+        return out
 
     def source_notes(self) -> list[dict]:
-        """가정 줄(묶어서 한 줄씩): 시작~종료 날짜에서 기간을 센 작업 수."""
+        """가정 줄(묶어서 한 줄씩): 시작~종료 날짜에서 기간을 센 작업 수 · LLM 이 해석한 칸 수(작업 수)."""
+        out = []
         if n := sum(r.od_from == "dates" for r in self.rows):
-            return [{"label": "기간", "value": f"작업 {n}개의 기간은 파일의 시작~종료 날짜에서 근무일로 셌습니다",
-                     "source": "파일 날짜"}]
-        return []
+            out.append({"label": "기간", "value": f"작업 {n}개의 기간은 파일의 시작~종료 날짜에서 근무일로 셌습니다",
+                        "source": "파일 날짜"})
+        if n := sum(len(r.interpreted) for r in self.rows):
+            m = sum(bool(r.interpreted) for r in self.rows)
+            out.append({"label": "LLM 해석", "value": f"날짜·기간 칸 {n}개(작업 {m}개)는 LLM 이 해석한 값입니다 — 초안 검토에서 확인하세요",
+                        "source": "LLM 해석"})
+        return out
 
     def merge(self, reply: LlmReply | None) -> LlmReply:
         """LLM 답에 파일 값을 덮는다(파일 행만·파일 차례, None 이면 파일 값만). 읽을 수 없는 답(JSON 아님·잘림)은 그대로
@@ -1117,10 +1163,20 @@ def _first_text(cells: list[str]) -> str | None:
     return next((note_value(c) for c in cells if c), None)
 
 
-def _dates(got: dict[str, str], span: tuple[date | None, date | None], n: int, notes: list[str], order) -> tuple:
-    """(시작, 종료, 눈금에서 얻었나). 대응한 열의 칸이 있으면 그 값(못 읽으면 비움), 빈 칸이면 눈금(span)의 값.
-    종료 < 시작이면 종료만 비운다."""
-    start, finish = (_parse(got[c], LABELS[c], n, notes, lambda t: day(t, order)) for c in ("start_col", "finish_col"))
+def _kept(text: str, label: str, line: int, notes: list[str], read, field: Field3, unread: list[Unread]):
+    """_parse 와 같고, 못 읽어 비운 칸은 unread 에 Unread(그 알림 줄)로도 남긴다 — LLM 해석의 대상."""
+    got = _parse(text, label, line, notes, read)
+    if text and got is None:
+        unread.append(Unread(line, field, text, notes[-1]))
+    return got
+
+
+def _dates(got: dict[str, str], span: tuple[date | None, date | None], n: int, notes: list[str], order,
+           unread: list[Unread]) -> tuple:
+    """(시작, 종료, 눈금에서 얻었나). 대응한 열의 칸이 있으면 그 값(못 읽으면 비우고 unread 에), 빈 칸이면 눈금(span)의 값.
+    종료 < 시작이면 종료만 비운다(못 읽은 칸이 아니다)."""
+    start, finish = (_kept(got[c], LABELS[c], n, notes, lambda t: day(t, order), f, unread)
+                     for c, f in (("start_col", "start"), ("finish_col", "finish")))
     from_span = (not got["start_col"] and span[0] is not None) or (not got["finish_col"] and span[1] is not None)
     start, finish = (start if got["start_col"] else span[0]), (finish if got["finish_col"] else span[1])
     if start and finish and finish < start:
@@ -1131,7 +1187,7 @@ def _dates(got: dict[str, str], span: tuple[date | None, date | None], n: int, n
 
 def convert(table: Table, p: Plan) -> ImportedRows:
     """행 → 액티비티(파일 값 그대로, 값의 꼴은 table.layout). 못 읽는 칸은 그 칸만 비우고 notes 에 남긴다(기간 → 추정할
-    빈 칸, 선행 → 없음, 날짜 → 없음). 작업 이름은 NAME_LIMIT 자, ID 는 ID_LIMIT 자에서 자르고 notes 에 남긴다. 이름 열 없음·행 0·한도 초과·겹치는 ID·고리는 ImportProblem. 기간은 아직 파일의
+    빈 칸, 선행 → 없음, 날짜 → 없음) — 기간·시작·종료 칸은 unread 에도(LLM 해석의 대상, schedule_cells). 작업 이름은 NAME_LIMIT 자, ID 는 ID_LIMIT 자에서 자르고 notes 에 남긴다. 이름 열 없음·행 0·한도 초과·겹치는 ID·고리는 ImportProblem. 기간은 아직 파일의
     단위(duration_unit)다 — 근무일로 바꾸기와 빈 칸 한도(check_blanks)는 settle 뒤."""
     if table.index(p.name_col) is None:
         raise ImportProblem("작업 이름 열을 찾지 못해 가져올 수 없습니다.")
@@ -1170,11 +1226,11 @@ def convert(table: Table, p: Plan) -> ImportedRows:
     if doubled:
         more = f" 외 {len(doubled) - 8}개" if len(doubled) > 8 else ""
         raise ImportProblem(f"ID 가 겹치는 행이 있습니다: {'; '.join(doubled[:8])}{more}. 표를 고쳐 다시 올려 주세요.")
-    layout, spans, out = table.layout, table.spans or {}, []
+    layout, spans, out, unread = table.layout, table.spans or {}, [], []
     for (n, got), i in zip(rows, ids, strict=True):
-        od = _parse(got["duration_col"], "기간", n, notes, lambda t: duration(t, layout.duration_unit))
+        od = _kept(got["duration_col"], "기간", n, notes, lambda t: duration(t, layout.duration_unit), "od", unread)
         preds = _parse(got["pred_col"], "선행", n, notes, lambda t: predecessors(t, seen, layout.pred_style))
-        start, finish, from_span = _dates(got, spans.get(n, (None, None)), n, notes, layout.date_order)
+        start, finish, from_span = _dates(got, spans.get(n, (None, None)), n, notes, layout.date_order, unread)
         named = (resources(got["resource_col"]) or None) if has["resource_col"] else ()
         if len(name := got["name_col"] or i) > NAME_LIMIT:
             name = name[:NAME_LIMIT]
@@ -1187,7 +1243,7 @@ def convert(table: Table, p: Plan) -> ImportedRows:
     return ImportedRows(table.title, tuple(out), _wbs_nodes([r.wbs for r in out], table.title, titles),
                         p.start_constraint, p.finish_constraint, notes=tuple(notes), skipped=tuple(skipped),
                         duration_unit=layout.duration_unit, span_unit=table.span_unit, method=method_of(table),
-                        duration_basis=layout.duration_basis, skip_texts=tuple(skip_texts))
+                        duration_basis=layout.duration_basis, skip_texts=tuple(skip_texts), unread=tuple(unread))
 
 
 def calendar_of(domain: str) -> CalendarSpec:

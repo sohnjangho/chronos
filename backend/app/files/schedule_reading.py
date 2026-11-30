@@ -6,6 +6,7 @@
   감싼다). 스캔본(글 없음)은 부르지 않고 사진으로 안내한다 — 쪽을 그림으로 바꾸려면 새 라이브러리가 든다.
 - 답은 믿지 않는다(파일 내용이자 모델 출력): 날짜 꼴·범위, 종료 ≥ 시작, 기간 범위, 선행이 가리키는 id, 고리, 이름 빈 줄,
   READ_LIMIT 줄을 코드가 본다. 어긴 칸만 비우고 notes 에 「k번째 줄」로 남긴다(k = 답의 차례 = ImportedRow.line).
+  못 읽은 시작·종료·기간 답은 unread 에도 남긴다(해석은 부르지 않는다 — 대조 수에만 쓴다).
 - 모든 행은 출처 「판독」(read_by "llm")이다. 날짜를 약속(제약)으로 보지는 않지만(snet·fnlt false), 선행 없는 날짜 작업의
   시작은 표 파일과 같은 규칙으로 고정한다(settle — 가져온 직후의 날짜가 판독한 날짜와 같게).
 - LLM 이 쓴 글(까닭·메모·알림에 넣는 값)은 한 줄로 접고 길이를 줄인다. 파일의 종류(그림인가 PDF 인가)는 부르는 도구가 가른다.
@@ -26,9 +27,11 @@ from app.files.schedule_import import (
     NAME_LIMIT,
     ROOT,
     UNREAD,
+    Field3,
     ImportedRow,
     ImportedRows,
     ImportProblem,
+    Unread,
     _cycle,
     _wbs_nodes,
     data_block,
@@ -116,6 +119,15 @@ def _od(value: object, k: int, notes: list[str]) -> int | None:
     return None
 
 
+def _noted(read, value: object, k: int, label: str, notes: list[str], field: Field3, unread: list[Unread]):
+    """read(_day·_od)로 칸 하나를 읽는다 — 읽지 못해 알림을 남겼으면 Unread(line=k, 칸 글, 그 알림 줄)도 남긴다."""
+    before = len(notes)
+    got = read(value, k, label, notes)
+    if len(notes) > before:
+        unread.append(Unread(k, field, str(value), notes[-1]))
+    return got
+
+
 def _preds(value: object, k: int, ids: set[str], notes: list[str]) -> tuple[dict, ...] | None:
     """선행 칸: null 이면 None(모름 — 추정 길), 읽으면 그 목록, 읽지 못하면 ()(선행 없음)과 알림."""
     if value is None:
@@ -176,6 +188,7 @@ def rows_from_reading(title: str, method: str, parsed: object) -> ImportedRows:
     if len(kept) > READ_LIMIT:
         raise ImportProblem(TOO_MANY_READ)
     notes: list[str] = []
+    unread: list[Unread] = []
     ids = _ids(kept, notes)
     known, groups, out = set(ids), {}, []
     for (k, item), i in zip(kept, ids, strict=True):
@@ -183,11 +196,13 @@ def rows_from_reading(title: str, method: str, parsed: object) -> ImportedRows:
         if len(name) > NAME_LIMIT:
             name = name[:NAME_LIMIT]
             notes.append(f"{k}번째 줄 작업 이름이 {NAME_LIMIT}자를 넘어 줄였습니다")
-        start, finish = _day(item.get("start"), k, "시작일", notes), _day(item.get("finish"), k, "종료일", notes)
+        start = _noted(_day, item.get("start"), k, "시작일", notes, "start", unread)
+        finish = _noted(_day, item.get("finish"), k, "종료일", notes, "finish", unread)
         if start and finish and finish < start:
             notes.append(f"{k}번째 줄 종료일이 시작일보다 앞서 종료일을 비웠습니다")
             finish = None
-        od, preds = _od(item.get("duration_days"), k, notes), _preds(item.get("preds"), k, known, notes)
+        od = _noted(lambda v, k, _, notes: _od(v, k, notes), item.get("duration_days"), k, "기간", notes, "od", unread)
+        preds = _preds(item.get("preds"), k, known, notes)
         group = _one_line(item["wbs"])[:GROUP_NAME] if isinstance(item.get("wbs"), str) else ""
         wbs = groups.setdefault(group, f"G{len(groups) + 1}") if group else ROOT
         if item.get("unreadable") is True:
@@ -202,7 +217,8 @@ def rows_from_reading(title: str, method: str, parsed: object) -> ImportedRows:
     titles = {code: group for group, code in groups.items()}
     return ImportedRows(title, tuple(out), _wbs_nodes([r.wbs for r in out], READ_ROOT, titles), snet=False, fnlt=False,
                         notes=tuple(notes), skipped=skipped, method=method,
-                        duration_basis="calendar" if parsed.get("duration_basis") == "calendar" else "work")
+                        duration_basis="calendar" if parsed.get("duration_basis") == "calendar" else "work",
+                        unread=tuple(unread))
 
 
 async def _read(llm: LlmClient, purpose: str, content: str | list[dict], row: FileRow, method: str,

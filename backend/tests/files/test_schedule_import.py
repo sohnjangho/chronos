@@ -21,6 +21,7 @@ from app.files.schedule_import import (
     Layout,
     Plan,
     Timeline,
+    Unread,
     card,
     convert,
     day,
@@ -221,6 +222,8 @@ def test_unreadable_cell_blanks_only_that_cell(session, admin_user):
     assert rows.notes == ("5행 기간 '2주' — 읽지 못해 비웠습니다", "6행 선행: 없는 액티비티입니다: ZZ — 비웠습니다",
                           "7행 시작일 '3월 2일' — 읽지 못해 비웠습니다")
     assert rows.blanks == 1
+    # 못 읽은 기간·날짜 칸은 그 알림 줄과 함께 Unread 로(선행 칸은 남기지 않는다 — LLM 해석의 대상이 아니다)
+    assert rows.unread == (Unread(5, "od", "2주", rows.notes[0]), Unread(7, "start", "3월 2일", rows.notes[2]))
 
 
 def test_finish_before_start_blanks_the_finish(session, admin_user):
@@ -230,6 +233,7 @@ def test_finish_before_start_blanks_the_finish(session, admin_user):
     assert [(r.start, r.finish) for r in rows.rows] == [(date(2027, 3, 10), None),
                                                         (date(2027, 3, 2), date(2027, 3, 4))]
     assert rows.notes == ("2행 종료일이 시작일보다 앞서 종료일을 비웠습니다",)
+    assert rows.unread == ()  # 읽은 뒤 「종료 < 시작」으로 비운 칸은 못 읽은 칸이 아니다
 
 
 def test_duplicate_ids_and_cycles_still_refuse(session, admin_user):
