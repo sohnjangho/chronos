@@ -8,21 +8,28 @@ from datetime import date
 
 import pytest
 
+from app.files import schedule_import
 from app.files.original_edits import (
     BARS_KEPT,
+    DURATION_KEPT,
     FORMULA,
     FORMULA_HINT,
     ISO_NOTE,
     KEPT,
+    MERGES_UNREAD,
     NOT_APPENDED,
     OriginalOptions,
     RawCell,
     build_edits,
+    date_shape,
     edits_token,
     read_source,
 )
-from app.files.schedule_import import ImportProblem
+from app.files.schedule_import import ImportProblem, convert, read_grid, table_from
+from app.programs.schedule.service import get_view
+from tests import schedules
 from tests.export_kit import EXPORT, linked, moved, with_added, without
+from tests.import_files import FIXTURES, REAL_LAYOUT, REAL_PLAN, put_fixture, truth
 
 SHEET = "전체공정"
 
@@ -84,7 +91,7 @@ def test_date_cell_gets_a_date_and_text_cell_keeps_its_shape(session, admin_user
 
 @pytest.mark.parametrize("old, new_day, shown", [("03/02/2027", date(2027, 3, 9), "03/09/2027"),
                                                   ("2027년 3월 2일", date(2027, 11, 5), "2027년 11월 5일"),
-                                                  ("27-3-2", date(2027, 3, 9), "2027-03-09")])  # 마지막: 꼴을 못 읽음 → ISO + ISO_NOTE
+                                                  ("27-3-2", date(2027, 3, 9), "2027-03-09")])  # 마지막: mdy 인데 끝이 두 자리 연도가 아님 → 꼴을 못 읽음 → ISO + ISO_NOTE
 def test_text_date_shapes(old, new_day, shown, session, admin_user):
     view, origin, path = linked(session)
     s = _src(path)
@@ -252,3 +259,93 @@ def test_token_changes_with_the_list_and_the_file_name(session, admin_user):
 
 def test_fixtures_exist():
     assert {p.name for p in EXPORT.iterdir()} >= {"form.xlsx", "form_footer.xlsx", "form_1904.xlsx", "form.csv"}
+
+
+# ── 고침 1회차: 흔한 글 날짜 꼴 · 못 읽는 기간 글 · 병합을 못 읽은 원본 ──
+
+@pytest.mark.parametrize("text, order, ymd", [
+    ("3/6", "ymd", (None, 3, 6)), ("3-6", "ymd", (None, 3, 6)), ("3.6", "ymd", (None, 3, 6)),
+    ("06/03", "dmy", (None, 3, 6)), ("3월 6일", "ymd", (None, 3, 6)),
+    ("27.03.10", "ymd", (2027, 3, 10)), ("27/03/10", "ymd", (2027, 3, 10)), ("27-03-10", "ymd", (2027, 3, 10)),
+    ("10/03/27", "dmy", (2027, 3, 10)), ("03/10/27", "mdy", (2027, 3, 10)),
+    ("2027. 3. 2.", "ymd", (2027, 3, 2)), ("2027년 3월 2일", "ymd", (2027, 3, 2)), ("2027년3월2일", "ymd", (2027, 3, 2)),
+    ("2027.03.22", "ymd", (2027, 3, 22)), ("2027/03/22", "ymd", (2027, 3, 22)), ("2027-3-2", "ymd", (2027, 3, 2)),
+    ("2027-03-2", "ymd", (2027, 3, 2)), ("03/02/2027", "mdy", (2027, 3, 2)), ("02/03/2027", "dmy", (2027, 3, 2)),
+])
+def test_date_shapes_round_trip(text, order, ymd):
+    """꼴마다 왕복: 읽은 날짜를 그 꼴로 다시 그리면 원래 글 그대로."""
+    s = date_shape(text, order)
+    assert (s.year, s.month, s.day) == ymd
+    assert s.render(date(ymd[0] or 2027, ymd[1], ymd[2])) == text
+
+
+@pytest.mark.parametrize("text, order, new, shown", [
+    ("3/6", "ymd", date(2027, 3, 9), "3/9"), ("27.03.10", "ymd", date(2027, 3, 13), "27.03.13"),
+    ("3월 6일", "ymd", date(2027, 11, 5), "11월 5일"), ("2027. 3. 2.", "ymd", date(2027, 12, 25), "2027. 12. 25."),
+    ("06/03", "dmy", date(2027, 4, 1), "01/04"), ("2027-03-2", "ymd", date(2027, 3, 15), "2027-03-15"),
+])
+def test_date_shapes_render_a_new_day_in_the_same_shape(text, order, new, shown):
+    assert date_shape(text, order).render(new) == shown
+
+
+@pytest.mark.parametrize("text, order", [("27-3-2", "mdy"), ("03/02/2027", "ymd"), ("2027-03-02 08:00", "ymd"),
+                                         ("D+5", "ymd"), ("13/45", "ymd"), ("3/6일", "ymd"), ("2027년 3/2", "ymd"),
+                                         ("2027.13.01", "ymd"), ("", "ymd")])
+def test_unknown_date_shapes(text, order):
+    assert date_shape(text, order) is None
+
+
+def _real(session):
+    """실측 양식(real_form.xlsx)을 REAL_LAYOUT·REAL_PLAN 으로 가져온 연결 · 정답과 같은 날짜의 일정 보기 자료 · 원본."""
+    fid = put_fixture(session, "real_form.xlsx")
+    got = convert(table_from(read_grid(session, fid, None), REAL_LAYOUT), REAL_PLAN)
+    answer = {str(t["no"]): t for t in truth("real_form")["tasks"]}
+    view = get_view(session, schedules.store(session, schedules.make([schedules.task(r.id, 1) for r in got.rows])))
+    view = moved(view, **{r.id: {"es": date.fromisoformat(answer[r.id]["start"]),
+                                 "ef": date.fromisoformat(answer[r.id]["end"]),
+                                 "od": answer[r.id]["duration_days"] if r.od is None else r.od} for r in got.rows})
+    return view, got.origin, read_source(FIXTURES / "real_form.xlsx", "sheet", got.origin.sheet)
+
+
+def test_real_form_with_the_same_schedule_changes_nothing(session, admin_user):
+    """실측 양식 — 날짜 칸 · M/D · YY.MM.DD · YYYY-MM-DD 가 섞여도 일정이 파일과 같으면 바뀌는 칸 0 · 알림 0."""
+    view, origin, s = _real(session)
+    e = build_edits(view, origin, s, OriginalOptions())
+    assert e.counts()["changed"] == 0 and e.edits == () and e.notes == ()
+
+
+def test_real_form_moving_finishes_changes_only_those_cells_in_their_shape(session, admin_user):
+    view, origin, s = _real(session)
+    later = moved(view, **{"1": {"ef": date(2027, 3, 9)}, "2": {"ef": date(2027, 3, 13)}})
+    e = build_edits(later, origin, s, OriginalOptions())
+    assert [(x.activity_id, x.field, x.old, x.new, x.write) for x in e.edits] == [
+        ("1", "finish", "3/6", "3/9", "text"), ("2", "finish", "27.03.10", "27.03.13", "text")]
+    assert e.notes == ()
+
+
+@pytest.mark.parametrize("text, unit", [("1.5주", "week"), ("5~6일", "day"), ("D+5", "day")])
+def test_unreadable_duration_text_is_kept(text, unit, session, admin_user):
+    view, origin, path = linked(session, "form.csv")
+    s = _src(path, "form.csv")
+    s = replace(s, cells={**s.cells, (4, 6): RawCell("text", text)})
+    e = build_edits(view, replace(origin, duration_unit=unit), s, OriginalOptions())
+    cell = _at(e, 4, 6)
+    assert (cell.kind, cell.old, cell.new, cell.value, cell.write) == ("kept", text, "", None, None)
+    assert cell.note == DURATION_KEPT.format(text)
+
+
+def test_nothing_is_appended_when_the_merges_were_not_read(session, admin_user):
+    view, origin, path = linked(session)
+    s = replace(_src(path), merges_read=False)
+    e = build_edits(with_added(with_added(view, "N1", "가"), "N2", "나"), origin, s, OriginalOptions())
+    assert e.appended == () and e.not_appended == ("N1", "N2") and MERGES_UNREAD.format(2) in e.notes
+    assert not any(x.kind == "append" for x in e.edits)
+
+
+def test_read_source_records_that_the_merges_were_not_read(session, admin_user, monkeypatch):
+    _, _, path = linked(session)
+    assert _src(path).merges_read
+    monkeypatch.setattr(schedule_import, "_read_styles", lambda *_: None)  # 차례 대기 초과·자식 실패와 같다
+    s = _src(path)
+    assert (s.merges_read, s.merges) == (False, ())
+    assert read_source(EXPORT / "form.csv", "table", None).merges_read

@@ -41,12 +41,14 @@ ISO_NOTE = "{}행 {}: 날짜 꼴을 알 수 없어 YYYY-MM-DD 로 적었습니�
 MISSING = "일정에서 찾지 못함 — 그대로 둠"
 NOT_APPENDED = "표 아래에 다른 내용이 있어 덧붙이지 못한 작업 {}개"
 BARS_KEPT = "색칠 막대는 원본 그대로입니다 — 날짜 칸만 고칩니다."
+DURATION_KEPT = "그대로 둠 — 기간 글 '{}'을 읽을 수 없습니다"  # 원본 칸 글
+MERGES_UNREAD = "병합 칸을 읽지 못해 덧붙이지 않았습니다 — 작업 {}개"
 
 Field = Literal["id", "name", "start", "finish", "duration"]
 DATE_LABEL = {"start": "시작", "finish": "종료"}
 UNIT_LABEL = {"week": "주", "month": "월"}
-_YEAR_FIRST = re.compile(r"(\d{4})(\s*)([-./]|년)(\s*)(\d{1,2})(\s*)([-./]|월)(\s*)(\d{1,2})(\s*일)?", re.ASCII)
-_YEAR_LAST = re.compile(r"(\d{1,2})([-./])(\d{1,2})([-./])(\d{4})", re.ASCII)
+# 글 날짜의 뼈대: 수 둘·셋과 그 사이 구분 글자(- . / 년 월, 앞뒤 빈칸), 끝 글자(. 일). 뜻(연·월·일)은 date_shape 가 정한다.
+_SHAPE = re.compile(r"(\d{1,4})(\s*(?:[-./]|년|월)\s*)(\d{1,2})(?:(\s*(?:[-./]|월)\s*)(\d{1,4}))?(\s*(?:\.|일))?", re.ASCII)
 _NUMBER = re.compile(r"\d+(?:\.0+)?", re.ASCII)  # 기간 글의 수(뒷말은 그대로 둔다)
 
 
@@ -62,6 +64,7 @@ class SourceSheet:
     merges: tuple[tuple[int, int, int, int], ...]  # (첫 행, 첫 열, 끝 행, 끝 열) 1부터
     width: int
     last_row: int
+    merges_read: bool = True  # 병합을 읽었는가(큰 파일·차례 대기 초과·자식 실패면 False — 덧붙이지 않는다)
 
 
 def _kind(cell) -> str:
@@ -90,10 +93,10 @@ def read_source(path: Path, kind: Literal["sheet", "table"], sheet: str | None) 
     read_grid 와 같은 검사·병합 읽기), 칸의 종류는 수식이 보이게 따로. CSV 는 모든 칸이 글. 못 읽으면 ImportProblem."""
     try:
         if kind == "table":
-            lines, merges, kinds = _csv(path), (), {}
+            lines, merges, read, kinds = _csv(path), (), True, {}
         else:
             _, _, lines, styles = _xlsx(path, sheet)
-            merges, kinds = tuple(styles.get("merges", ())), _kinds(path, sheet)
+            merges, read, kinds = tuple(styles.get("merges", ())), "merges" in styles, _kinds(path, sheet)
     except extract.ExtractError as e:
         raise ImportProblem(e.reason) from None
     except ImportProblem:
@@ -105,7 +108,7 @@ def read_source(path: Path, kind: Literal["sheet", "table"], sheet: str | None) 
     cells = {k: RawCell(kinds.get(k, "text"), t) for k, t in texts.items()}
     cells.update({k: RawCell("formula", texts.get(k, "")) for k, v in kinds.items() if v == "formula"})
     cells = dict(sorted(cells.items()))
-    return SourceSheet(cells, merges, max((c for _, c in cells), default=0), max((n for n, _ in cells), default=0))
+    return SourceSheet(cells, merges, max((c for _, c in cells), default=0), max((n for n, _ in cells), default=0), read)
 
 
 @dataclass(frozen=True)
@@ -193,43 +196,92 @@ def _read(text: str, field: str, order: str, unit: str) -> date | int | None:
         return None
 
 
-def _pad(a: str, b: str, korean: bool):
-    """월·일 자릿수 채움: 0 으로 채운 칸이 있으면 채운다, 한 자리 칸이 있으면 채우지 않는다, 모르면 「년 월 일」만 채우지 않는다."""
-    if any(len(p) == 2 and p.startswith("0") for p in (a, b)):
-        return lambda n: f"{n:02d}"
-    if any(len(p) == 1 for p in (a, b)) or korean:
-        return str
-    return lambda n: f"{n:02d}"
+def _padded(parts: list[str], korean: bool) -> list[bool]:
+    """월·일 칸마다 0 채움: 「03」이면 채움, 「3」이면 안 채움, 두 자리 10 이상(모름)은 다른 칸을 따르고
+    둘 다 모르면 구분 글자 꼴은 채움·「년 월 일」은 안 채움 — 같은 날짜를 그리면 원래 글 그대로다."""
+    known = [True if len(p) == 2 and p[0] == "0" else False if len(p) == 1 else None for p in parts]
+    default = next((k for k in known if k is not None), not korean)
+    return [default if k is None else k for k in known]
 
 
-def _shaped(old: str, new: date, order: str) -> str | None:
-    """원본 날짜 글의 꼴(구분 글자 · 자릿수 채움 · 연월일 순서 · 「년 월 일」)대로 새 날짜를 쓴 글. 꼴을 못 읽으면 None."""
-    text = old.strip()
-    if _read(text, "start", order, "day") is None:
+@dataclass(frozen=True)
+class DateShape:
+    """글 날짜의 꼴: 수 칸의 뜻(Y4·Y2·M·D)과 0 채움, 그 사이 글자. year 가 None 이면 연도 없는 꼴(M/D · M월 D일)."""
+
+    roles: tuple[str, ...]
+    pads: tuple[bool, ...]  # 칸마다 0 채움(연도 칸은 늘 자릿수대로)
+    seps: tuple[str, ...]  # 칸 사이 글자(칸 수 - 1)와 끝 글자
+    year: int | None
+    month: int
+    day: int
+
+    def render(self, d: date) -> str:
+        """d 를 이 꼴로 그린 글(연도 없는 꼴은 연도를 적지 않는다)."""
+        nums = {"Y4": f"{d.year:04d}", "Y2": f"{d.year % 100:02d}",
+                "M": f"{d.month:02d}" if self.pads[self.roles.index("M")] else str(d.month),
+                "D": f"{d.day:02d}" if self.pads[self.roles.index("D")] else str(d.day)}
+        return "".join(nums[r] + sep for r, sep in zip(self.roles, self.seps, strict=True))
+
+
+def _roles(nums: list[str], seps: list[str], order: str) -> tuple[str, ...] | None:
+    """수 칸의 뜻. 「년 월」 글자가 있으면 그것을, 네 자리 수가 있으면 그 자리를, 없으면 표의 날짜 차례(order)를 따른다."""
+    korean = any("월" in p or "년" in p for p in seps)
+    if korean:
+        if len(nums) == 2 and "월" in seps[0] and "일" in seps[1]:
+            return ("M", "D")
+        if len(nums) == 3 and "년" in seps[0] and "월" in seps[1] and "일" in seps[2]:
+            return ("Y4" if len(nums[0]) == 4 else "Y2", "M", "D")
         return None
-    if m := _YEAR_FIRST.fullmatch(text):
-        pad = _pad(m[5], m[9], m[3] == "년")
-        return f"{new.year}{m[2]}{m[3]}{m[4]}{pad(new.month)}{m[6]}{m[7]}{m[8]}{pad(new.day)}{m[10] or ''}"
-    if order != "ymd" and (m := _YEAR_LAST.fullmatch(text)):
-        pad = _pad(m[1], m[3], False)
-        a, b = (new.month, new.day) if order == "mdy" else (new.day, new.month)
-        return f"{pad(a)}{m[2]}{pad(b)}{m[4]}{new.year}"
-    return None
+    if "일" in seps[-1]:
+        return None
+    if len(nums) == 2:
+        return ("D", "M") if order == "dmy" else ("M", "D")
+    if len(nums[0]) == 4:
+        return ("Y4", "M", "D")
+    if len(nums[2]) == 4:
+        return {"mdy": ("M", "D", "Y4"), "dmy": ("D", "M", "Y4")}.get(order)
+    return {"ymd": ("Y2", "M", "D"), "mdy": ("M", "D", "Y2"), "dmy": ("D", "M", "Y2")}[order]
 
 
-def _written(row: int, field: str, template: RawCell | None, new: object, order: str) -> tuple[str, str, object, str]:
+def date_shape(text: str, order: str = "ymd") -> DateShape | None:
+    """글 날짜 → 꼴과 값(「3/6」 · 「27.03.10」 · 「2027. 3. 2.」 · 「3월 6일」 · 「2027년 3월 2일」 · 「03/02/2027」 …).
+    숫자만으로 순서가 갈리는 꼴은 표의 날짜 차례(order)를 따른다. 꼴을 모르거나 없는 날짜면 None."""
+    m = _SHAPE.fullmatch(text.strip())
+    if m is None:
+        return None
+    nums = [g for g in (m[1], m[3], m[5]) if g is not None]
+    seps = [g for g in (m[2], m[4]) if g is not None] + [m[6] or ""]
+    roles = _roles(nums, seps, order)
+    if roles is None or any(len(n) != {"Y4": 4, "Y2": 2}.get(r, len(n)) or (r in "MD" and len(n) > 2)
+                            for r, n in zip(roles, nums, strict=True)):
+        return None
+    got = dict(zip(roles, (int(n) for n in nums), strict=True))
+    year = got["Y4"] if "Y4" in got else 2000 + got["Y2"] if "Y2" in got else None
+    try:
+        date(year or 2000, got["M"], got["D"])  # 연도 없는 꼴은 윤년(2000)으로 2월 29일까지 받는다
+    except ValueError:
+        return None
+    pads = _padded([nums[roles.index("M")], nums[roles.index("D")]], "월" in "".join(seps))
+    return DateShape(roles, tuple(pads[0] if r == "M" else pads[1] if r == "D" else True for r in roles),
+                     tuple(seps), year, got["M"], got["D"])
+
+
+def _written(row: int, field: str, template: RawCell | None, new: object, order: str,
+             unit: str) -> tuple[str, str, object, str]:
     """(쓰는 꼴, 새 글, 파일에 쓸 값, 알림) — 꼴은 template(바꿀 칸, 덧붙이면 마지막 자료 줄의 같은 열)을 따른다."""
     kind = template.kind if template else None
     if field in DATE_LABEL:
         if kind in ("date", "formula"):
             return "date", new.isoformat(), new, ""
-        shaped = _shaped(template.text, new, order) if kind == "text" else None
-        if shaped is not None:
+        shape = date_shape(template.text, order) if kind == "text" else None
+        if shape is not None:
+            shaped = shape.render(new)
             return "text", shaped, shaped, ""
         iso = new.isoformat()
         return "text", iso, iso, ISO_NOTE.format(row, DATE_LABEL[field])
     if field == "duration":
-        if kind == "text" and (m := _NUMBER.search(template.text)):
+        if kind == "text" and _read(template.text, field, order, unit) is not None:  # 읽히는 글일 때만 수를 바꾼다
+            m = _NUMBER.search(template.text)
             got = f"{template.text[:m.start()]}{new}{template.text[m.end():]}"
             return "text", got, got, ""
         return "number", str(new), new, ""
@@ -237,6 +289,15 @@ def _written(row: int, field: str, template: RawCell | None, new: object, order:
         return "number", str(new), int(str(new)), ""
     clean = ILLEGAL_CHARACTERS_RE.sub("", str(new))  # xlsx 에 쓸 수 없는 제어 글자는 뺀다(미리보기와 파일이 같은 값)
     return "text", clean, clean, ""
+
+
+def _unchanged(raw: RawCell | None, field: str, new: object, order: str, unit: str) -> bool:
+    """원본 칸이 이미 새 값인가. 꼴을 읽은 글 날짜는 「새 날짜를 그 꼴로 그린 글 == 원래 글」(연도 없는 꼴도 정확하다)."""
+    if raw is None:
+        return False
+    if field in DATE_LABEL and raw.kind == "text" and (shape := date_shape(raw.text, order)) is not None:
+        return shape.render(new) == raw.text.strip()
+    return _read(raw.text, field, order, unit) == new
 
 
 def _row_edits(row: int, a: ActivityView, values: dict, origin: Origin, source: SourceSheet) -> list[Edit]:
@@ -253,10 +314,12 @@ def _row_edits(row: int, a: ActivityView, values: dict, origin: Origin, source: 
         if raw and raw.kind == "formula":
             got = None if isinstance(new, _Kept) else _read(old, field, order, unit)
             formulas.append((Edit(row, col, field, "formula", old, "", None, None, a.id, FORMULA), got not in (None, new)))
+        elif field == "duration" and raw and raw.kind == "text" and _read(old, field, order, unit) is None:
+            out.append(Edit(row, col, field, "kept", old, "", None, None, a.id, DURATION_KEPT.format(old)))
         elif isinstance(new, _Kept):
             out.append(Edit(row, col, field, "kept", old, "", None, None, a.id, new.note))
-        elif _read(old, field, order, unit) != new:
-            write, text, value, note = _written(row, field, raw, new, order)
+        elif not _unchanged(raw, field, new, order, unit):
+            write, text, value, note = _written(row, field, raw, new, order, unit)
             out.append(Edit(row, col, field, "change", old, text, value, write, a.id, note))
     return out + [f for f, differs in formulas if out or differs]
 
@@ -278,7 +341,8 @@ def _appended(row: int, a: ActivityView, values: dict, origin: Origin, source: S
         if isinstance(new, _Kept):
             out.append(Edit(row, col, field, "kept", "", "", None, None, a.id, new.note))
             continue
-        write, text, value, note = _written(row, field, source.cells.get((origin.last_line, col)), new, order)
+        write, text, value, note = _written(row, field, source.cells.get((origin.last_line, col)), new, order,
+                                            origin.duration_unit)
         out.append(Edit(row, col, field, "append", "", text, value, write, a.id, note))
     return out
 
@@ -294,9 +358,10 @@ def build_edits(view: ScheduleView, origin: Origin, source: SourceSheet, opt: Or
     added = [a for a in view.activities if a.id not in origin.lines]
     appended: list[tuple[int, str]] = []
     not_appended: tuple[str, ...] = ()
+    merges_unread = bool(added) and opt.append and not source.merges_read
     if added and opt.append:
         rows = range(origin.last_line + 1, origin.last_line + 1 + len(added))
-        if _free(source, rows):
+        if source.merges_read and _free(source, rows):
             for r, a in zip(rows, added, strict=True):
                 appended.append((r, a.id))
                 edits += _appended(r, a, _wanted(a, opt, origin, per_week), origin, source)
@@ -307,7 +372,7 @@ def build_edits(view: ScheduleView, origin: Origin, source: SourceSheet, opt: Or
     if any(e.kind == "formula" for e in edits):
         notes.append(FORMULA_HINT)
     if not_appended:
-        notes.append(NOT_APPENDED.format(len(not_appended)))
+        notes.append((MERGES_UNREAD if merges_unread else NOT_APPENDED).format(len(not_appended)))
     if origin.layout.get("timeline"):
         notes.append(BARS_KEPT)
     missing = tuple(sorted(row for aid, row in origin.lines.items() if aid not in acts))
