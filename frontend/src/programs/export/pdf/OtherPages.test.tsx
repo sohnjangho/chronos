@@ -4,12 +4,14 @@ import { useCurrentSchedule } from '../../../os/currentSchedule';
 import type { ExportOpen, Target } from '../../../shared/export/open';
 import type { Activity, ScheduleView } from '../../../shared/schedule/scheduleApi';
 import { layoutNetwork } from '../../../shared/cpm/layout';
+import { P } from '../../../shared/progress/testKit';
 import { activity, makeView } from '../../../shared/schedule/testKit';
 import { initial, type Options, type State } from '../exportState';
 import { capsOf, NOT_IMPORTED, setup } from '../testKit';
 import type { PageSet } from './PdfPreview';
 import { cpmPages } from './CpmPages';
-import { tiles } from './paginate';
+import { progressPages } from './OtherPages';
+import { pageBox, tiles } from './paginate';
 import { SMALL_TEXT, tablePages } from './TablePages';
 import { exportRows } from './ganttModel';
 
@@ -135,3 +137,24 @@ describe('스케줄표', () => {
   });
 });
 
+describe('공정률', () => {
+  it('공정률은 첫 쪽이 S-커브, 다음부터 표', () => {
+    const set = progressPages(P, '5층 사무동 신축', stateOf('progress'));
+    expect(set.total).toBe(2);
+    const { container } = render(<All set={set} />);
+    const [first, second] = pagesIn(container);
+    expect(first.querySelector('svg.pg-curve')).not.toBeNull();
+    expect(first.querySelector('table')).toBeNull();
+    expect(second.querySelector('svg.pg-curve')).toBeNull();
+    expect([...second.querySelectorAll('thead th')].map((t) => t.textContent)).toEqual(['기간', '계획 누계(%)', '실적 누계(%)', '차이(%p)']);
+    const rows = [...second.querySelectorAll('tbody tr')].map((r) => [...r.querySelectorAll('td')].map((td) => td.textContent));
+    expect(rows).toHaveLength(P.curve.length);
+    expect(rows[1]).toEqual(['2027.03.03', '20.0', '10.0', '−10.0']);
+    expect(rows[2]).toEqual(['2027.03.08', '50.0', '', '']);
+  });
+});
+
+it('쪽 틀 크기는 고른 용지 그대로(대상마다 같은 쪽 틀)', () => {
+  const s = stateOf('progress', { paper: 'A4', landscape: false });
+  expect(progressPages(P, 'x', s).box.w).toBeCloseTo(pageBox('A4', false, 10, true).w);
+});

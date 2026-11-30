@@ -7,8 +7,8 @@ import { FORMAT_NAME, type Options, type State } from './exportState';
 
 type Patch = (patch: Partial<Options>) => void;
 
-/** 기간 범위를 고르는 대상(가로가 날짜인 그림) · 쪽 폭 맞춤 · 묶음 펼침 · 왼쪽 표 칸을 고르는 대상. */
-export const RANGED: readonly Target[] = ['gantt', 'draft', 'compare', 'progress'];
+/** 기간 범위를 고르는 대상(간트 쪽을 기간으로 자르는 것만 — 설계 5절) · 쪽 폭 맞춤 · 묶음 펼침 · 왼쪽 표 칸을 고르는 대상. */
+export const RANGED: readonly Target[] = ['gantt', 'draft', 'compare'];
 const FIT: readonly Target[] = ['gantt', 'draft', 'compare'];
 export const TREE: readonly Target[] = ['gantt', 'draft'];
 const LEFT: readonly Target[] = ['gantt', 'table', 'draft'];
