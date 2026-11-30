@@ -92,3 +92,10 @@ def test_input_bytes_are_not_touched():
     before = hashlib.sha256(SRC).hexdigest()
     patch_csv(SRC, [Write(5, 4, "2027-03-09", "text")])
     assert hashlib.sha256(SRC).hexdigest() == before == hashlib.sha256((EXPORT / "form.csv").read_bytes()).hexdigest()
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "cp949"])
+def test_a_lone_surrogate_is_dropped(encoding):
+    """짝 없는 대리 글자(JSON 으로 들어올 수 있다)는 지우고 쓴다 — 500 이 나지 않는다."""
+    src = "번호,이름\r\n1,2\r\n".encode(encoding)  # 한글이 있어야 CP949 로 알아본다
+    assert patch_csv(src, [Write(2, 2, "가\ud800나", "text")]).decode(encoding) == "번호,이름\r\n1,가나\r\n"

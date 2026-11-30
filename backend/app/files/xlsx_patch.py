@@ -15,14 +15,13 @@ import posixpath
 import re
 import shutil
 import zipfile
+import zlib
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import Literal
 from xml.etree import ElementTree
 from xml.sax.saxutils import escape
-
-from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 
 from app.files import extract
 from app.files.original_edits import EditList
@@ -40,6 +39,13 @@ _ATTR_LIST = r"((?:\s+[\w:.-]+\s*=\s*(?:\"[^\"]*\"|'[^']*'))*)"  # 꼬리표의 
 _ATTRS = _ATTR_LIST + r"\s*(/?)>"  # 속성들 · 스스로 닫힘
 _ATTR = re.compile(r"\s+([\w:.-]+)\s*=\s*(?:\"([^\"]*)\"|'([^']*)')")
 _REF = re.compile(r"([A-Z]{1,3})([1-9]\d*)")
+# XML 1.0 의 Char 밖 글자(제어 글자 · U+FFFE·U+FFFF · 짝 없는 대리 글자) — 새 글에서 지운다(깨진 시트를 내지 않게)
+_NOT_XML = re.compile("[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
+
+
+# 받은 꾸러미에서 날 수 있는 라이브러리 오류(없는 부분 · 깨진 XML · 못 푸는 압축 · 암호 항목의 RuntimeError) — UNREADABLE
+_BROKEN = (KeyError, ElementTree.ParseError, UnicodeDecodeError, zipfile.BadZipFile, NotImplementedError, OSError,
+           RuntimeError, EOFError, zlib.error)
 
 
 class PatchProblem(Exception):
@@ -107,6 +113,7 @@ class _Row:
     start: int
     end: int
     attrs: str
+    attrs_at: tuple[int, int]  # 속성 글의 구간
     body_start: int  # 여는 꼬리표 뒤(스스로 닫힌 줄은 -1)
     cells: list[_Cell]
 
@@ -176,11 +183,12 @@ def _parse(xml: bytes) -> _Sheet:
         if not r.isascii() or not r.isdigit() or int(r) < 1 or (rows and int(r) <= rows[-1].num):
             raise PatchProblem(UNREADABLE)  # 줄 번호가 빠졌거나 차례가 어긋났다
         if m.group(2):
-            rows.append(_Row(int(r), m.start(), m.end(), m.group(1), -1, []))
+            rows.append(_Row(int(r), m.start(), m.end(), m.group(1), m.span(1), -1, []))
             pos = m.end()
             continue
         row_close, end = _closing(text, p, "row", m.end(), close)
-        rows.append(_Row(int(r), m.start(), end, m.group(1), m.end(), _cells(text, p, int(r), m.end(), row_close)))
+        rows.append(_Row(int(r), m.start(), end, m.group(1), m.span(1), m.end(),
+                         _cells(text, p, int(r), m.end(), row_close)))
         pos = end
     return _Sheet(text, p, opened, close, rows)
 
@@ -193,6 +201,8 @@ def _open(data: bytes, sheet: str | None) -> tuple[zipfile.ZipFile, str, bool, _
         raise PatchProblem(UNREADABLE) from None
     try:
         infos = z.infolist()
+        if any(i.flag_bits & 0x1 for i in infos):
+            raise PatchProblem(extract.ENCRYPTED)  # 항목 암호(zip) — 풀 수 없다
         whole = sum(i.file_size for i in infos if not extract._SHEET_MEMBER.fullmatch(i.filename))
         if whole > extract.MAX_XML_BYTES or sum(i.file_size for i in infos) > extract.MAX_SHEET_XML_BYTES:
             raise PatchProblem(TOO_BIG)  # 가져오기(_check_sheet_size)와 같은 압축 폭탄 막기
@@ -205,7 +215,7 @@ def _open(data: bytes, sheet: str | None) -> tuple[zipfile.ZipFile, str, bool, _
     except PatchProblem:
         z.close()
         raise
-    except (KeyError, ElementTree.ParseError, UnicodeDecodeError, zipfile.BadZipFile, NotImplementedError, OSError):
+    except _BROKEN:
         z.close()  # 없는 부분 · 깨진 XML · 못 푸는 압축
         raise PatchProblem(UNREADABLE) from None
 
@@ -221,7 +231,7 @@ def check_xlsx(data: bytes, sheet: str) -> None:
 def _inner(w: Write, p: str, date1904: bool) -> tuple[str, str]:
     """(t 속성 글, 안쪽 XML)."""
     if w.write == "text":
-        text = escape(ILLEGAL_CHARACTERS_RE.sub("", str(w.value)))
+        text = escape(_NOT_XML.sub("", str(w.value)))
         return ' t="inlineStr"', f'<{p}is><{p}t xml:space="preserve">{text}</{p}t></{p}is>'
     if w.write == "date":
         if not isinstance(w.value, date):
@@ -233,10 +243,10 @@ def _inner(w: Write, p: str, date1904: bool) -> tuple[str, str]:
 
 
 def _rewritten(cell: _Cell, w: Write, p: str, date1904: bool, ref: str) -> str:
-    """있는 칸: r·s 등 속성은 그대로 두고 t 와 안쪽만 바꾼다. 수식 칸이면 PatchProblem."""
+    """있는 칸: r·s 등 속성은 그대로 두고 t 와 안쪽만 바꾼다(값 메타 vm 은 새 값과 맞지 않아 뺀다). 수식 칸이면 PatchProblem."""
     if re.search(rf"<{re.escape(p)}f\b", cell.inner):
         raise PatchProblem(FORMULA_CELL.format(ref))
-    kept = "".join(m.group(0) for m in _ATTR.finditer(cell.attrs) if m.group(1) != "t")
+    kept = "".join(m.group(0) for m in _ATTR.finditer(cell.attrs) if m.group(1) not in ("t", "vm"))
     t, inner = _inner(w, p, date1904)
     return f"<{p}c{kept}{t}>{inner}</{p}c>"
 
@@ -247,15 +257,30 @@ def _new_cell(w: Write, p: str, date1904: bool, style: str | None) -> str:
     return f'<{p}c r="{col_letter(w.col)}{w.row}"{s}{t}>{inner}</{p}c>'
 
 
-def _row_body(sh: _Sheet, row: _Row, writes: dict[int, Write], date1904: bool, style) -> tuple[int, int, str]:
-    """있는 줄 하나의 (바꿀 구간 시작, 끝, 새 글): 칸 사이 글은 그대로, 바꾸는 칸만 새로, 없는 칸은 열 차례 자리에."""
+def _in_spans(spans: str, cols: list[int]) -> bool:
+    """cols 가 모두 줄의 spans(「1:5」 · 「1:3 5:8」) 안인가. 읽을 수 없으면 False."""
+    ranges = [re.fullmatch(r"(\d+):(\d+)", x) for x in spans.split()]
+    if not ranges or any(r is None for r in ranges):
+        return False
+    return all(any(int(r.group(1)) <= c <= int(r.group(2)) for r in ranges if r) for c in cols)
+
+
+def _row_body(sh: _Sheet, row: _Row, writes: dict[int, Write], date1904: bool, style) -> list[tuple[int, int, str]]:
+    """있는 줄 하나의 [(바꿀 구간 시작, 끝, 새 글)]: 칸 사이 글은 그대로, 바꾸는 칸만 새로, 없는 칸은 열 차례 자리에.
+    새 칸이 줄의 spans(최적화용 힌트) 밖이면 그 속성을 지운다(빠진 spans 는 늘 맞다)."""
     p, text = sh.p, sh.text
+    added = [c for c in writes if c not in {cell.col for cell in row.cells}]
+    spans = _attrs(row.attrs).get("spans")
+    attrs = row.attrs
+    if added and spans is not None and not _in_spans(spans, added):
+        attrs = "".join(m.group(0) for m in _ATTR.finditer(row.attrs) if m.group(1) != "spans")
+    head = [(*row.attrs_at, attrs)] if attrs != row.attrs else []
     if row.body_start < 0:  # 스스로 닫힌 줄 <row r="5"/> → 여닫는 꼬리표로
         cells = "".join(_new_cell(w, p, date1904, style(w)) for _, w in sorted(writes.items()))
-        return row.start, row.end, f"<{p}row{row.attrs}>{cells}</{p}row>"
+        return [(row.start, row.end, f"<{p}row{attrs}>{cells}</{p}row>")]
     if not row.cells:
         cells = "".join(_new_cell(w, p, date1904, style(w)) for _, w in sorted(writes.items()))
-        return row.body_start, row.body_start, cells
+        return [*head, (row.body_start, row.body_start, cells)]
     out, pos = [], row.cells[0].start
     pending = [w for _, w in sorted(writes.items())]
     for cell in row.cells:
@@ -269,7 +294,7 @@ def _row_body(sh: _Sheet, row: _Row, writes: dict[int, Write], date1904: bool, s
             out.append(text[cell.start:cell.end])
         pos = cell.end
     out += [_new_cell(w, p, date1904, style(w)) for w in pending]  # 마지막 칸 뒤(extLst 앞)
-    return row.cells[0].start, row.cells[-1].end, "".join(out)
+    return [*head, (row.cells[0].start, row.cells[-1].end, "".join(out))]
 
 
 def _new_row(num: int, writes: dict[int, Write], sh: _Sheet, date1904: bool, style, height_from: _Row | None) -> str:
@@ -300,6 +325,19 @@ def _dimension(sh: _Sheet, writes: Sequence[Write]) -> tuple[int, int, str] | No
     return m.start(1), m.end(1), attrs  # 속성 글만 바꾼다(꼬리표의 나머지 글자는 그대로)
 
 
+def _formula_ranges(sh: _Sheet) -> list[tuple[int, int, int, int]]:
+    """시트의 배열 수식(t="array")·데이터 표(t="dataTable")가 덮는 범위 (첫 행, 첫 열, 끝 행, 끝 열)."""
+    out = []
+    end = sh.data_close if sh.data_close >= 0 else sh.data_open.end()
+    for m in re.compile(rf"<{re.escape(sh.p)}f\b{_ATTRS}").finditer(sh.text, sh.data_open.end(), end):
+        a = _attrs(m.group(1))
+        ends = [_REF.fullmatch(x) for x in a.get("ref", "").split(":")]
+        if a.get("t") in ("array", "dataTable") and 1 <= len(ends) <= 2 and all(ends):
+            cols, rows = [col_number(e.group(1)) or 0 for e in ends if e], [int(e.group(2)) for e in ends if e]
+            out.append((min(rows), min(cols), max(rows), max(cols)))
+    return out
+
+
 def _patched_sheet(sh: _Sheet, writes: Sequence[Write], date1904: bool) -> str:
     """시트 XML 에 writes 를 적은 글 — 바뀌는 구간(칸·줄·dimension)만 갈아 끼운다."""
     by_row: dict[int, dict[int, Write]] = {}
@@ -311,11 +349,16 @@ def _patched_sheet(sh: _Sheet, writes: Sequence[Write], date1904: bool) -> str:
     def style(w: Write) -> str | None:
         return styles.get(w.style_from) if w.style_from else None
 
+    ranges = _formula_ranges(sh)
+    for w in writes:  # 배열 수식·데이터 표가 덮는 칸(딸린 칸엔 <f> 가 없다)도 수식 칸처럼 적지 않는다
+        if any(r1 <= w.row <= r2 and c1 <= w.col <= c2 for r1, c1, r2, c2 in ranges):
+            raise PatchProblem(FORMULA_CELL.format(f"{col_letter(w.col)}{w.row}"))
+
     cuts: list[tuple[int, int, str]] = []
     new_rows: dict[int, list[str]] = {}  # 끼울 자리 → 새 줄들
     for num, cells in sorted(by_row.items()):
         if num in rows:
-            cuts.append(_row_body(sh, rows[num], cells, date1904, style))
+            cuts += _row_body(sh, rows[num], cells, date1904, style)
             continue
         frm = next((w.style_from for _, w in sorted(cells.items()) if w.style_from), None)
         row = _new_row(num, cells, sh, date1904, style, rows.get(frm[0]) if frm else None)
@@ -335,8 +378,9 @@ def _patched_sheet(sh: _Sheet, writes: Sequence[Write], date1904: bool) -> str:
 
 
 def _recalc(book: str) -> str:
-    """workbook.xml 에 「열 때 다시 계산」: <calcPr> 가 있으면 fullCalcOnLoad="1"(있으면 값만), 없으면
-    </definedNames>(없으면 </externalReferences>, 그것도 없으면 </sheets>) 뒤에 <calcPr fullCalcOnLoad="1"/>."""
+    """workbook.xml 에 「열 때 다시 계산」: <calcPr> 가 있으면 그 원소에 fullCalcOnLoad="1" 만(있으면 값만, 다른 속성은
+    그대로), 없으면 스키마(CT_Workbook: sheets · functionGroups · externalReferences · definedNames · calcPr …) 차례에 맞게
+    definedNames → externalReferences → functionGroups → sheets 가운데 있는 첫 원소 뒤에 <calcPr fullCalcOnLoad="1"/>."""
     root = re.search(r"<(?:([A-Za-z_][\w.-]*):)?workbook\b", book)
     if root is None:
         raise PatchProblem(UNREADABLE)
@@ -349,7 +393,7 @@ def _recalc(book: str) -> str:
         else:
             attrs += ' fullCalcOnLoad="1"'
         return book[:calc.start(1)] + attrs + book[calc.end(1):]
-    for name in ("definedNames", "externalReferences", "sheets"):
+    for name in ("definedNames", "externalReferences", "functionGroups", "sheets"):
         m = re.compile(rf"</{p}{name}\s*>|<{p}{name}\b{_ATTR_LIST}\s*/>").search(book)
         if m is not None:
             new = f'<{root.group(1) + ":" if root.group(1) else ""}calcPr fullCalcOnLoad="1"/>'
@@ -363,15 +407,17 @@ def patch_xlsx(data: bytes, sheet: str, writes: Sequence[Write]) -> bytes:
     z, part, date1904, sh = _open(data, sheet)
     with z:
         sheet_xml = _patched_sheet(sh, writes, date1904).encode("utf-8")
-        book = z.read(_WORKBOOK)
-        book_xml = _recalc(book.decode("utf-8")).encode("utf-8")
+        book_xml = _recalc(z.read(_WORKBOOK).decode("utf-8")).encode("utf-8")
         out = io.BytesIO()
-        with zipfile.ZipFile(out, "w") as w:
-            for info in z.infolist():
-                new = copy.copy(info)
-                if info.filename in (part, _WORKBOOK):
-                    w.writestr(new, sheet_xml if info.filename == part else book_xml)
-                    continue
-                with z.open(info) as src, w.open(new, "w") as dst:
-                    shutil.copyfileobj(src, dst)
+        try:
+            with zipfile.ZipFile(out, "w") as w:
+                for info in z.infolist():
+                    new = copy.copy(info)
+                    if info.filename in (part, _WORKBOOK):
+                        w.writestr(new, sheet_xml if info.filename == part else book_xml)
+                        continue
+                    with z.open(info) as src, w.open(new, "w") as dst:
+                        shutil.copyfileobj(src, dst)
+        except _BROKEN:  # 옮기다 못 푸는 항목(깨진 압축 등) — 반쯤 쓴 꾸러미를 내지 않는다
+            raise PatchProblem(UNREADABLE) from None
     return out.getvalue()

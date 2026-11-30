@@ -18,6 +18,7 @@ CANNOT_ENCODE = "원본 파일의 글자 인코딩({})으로 적을 수 없는 �
 
 _NUMBER = re.compile(r"-?\d+(\.\d+)?")
 _FORMULA_LIKE = re.compile(r"[=+\-@\t\r]")
+_SURROGATE = re.compile("[\ud800-\udfff]")  # 짝 없는 대리 글자 — 어떤 인코딩으로도 적을 수 없어 지운다
 
 
 def _encoding(data: bytes) -> tuple[str, bool, str]:
@@ -66,7 +67,7 @@ def _records(text: str, delimiter: str) -> list[tuple[int, int, int, list[tuple[
 
 
 def _field(w: Write, delimiter: str, was_quoted: bool) -> str:
-    text = w.value.isoformat() if isinstance(w.value, date) else str(w.value)
+    text = _SURROGATE.sub("", w.value.isoformat() if isinstance(w.value, date) else str(w.value))
     if _FORMULA_LIKE.match(text) and not _NUMBER.fullmatch(text):
         text = f"'{text}"
     if was_quoted or any(ch in text for ch in (delimiter, '"', "\r", "\n")):
