@@ -12,7 +12,7 @@ import './cards2.css';
 const NOTES_SHOWN = 6; // 서버가 묶어 보내는 줄 수(5줄 + 「외 n개」) 이상 — 다시 접지 않는다
 const GROUP_ROWS = '묶음 제목 줄'; // 서버(files/schedule_import.GROUP_SKIP)의 까닭 — 건너뛴 것이 아니라 WBS 이름으로 쓴 줄
 const PREVIEW_ROWS = 10;
-const READ_HINT = '판독한 값입니다 — 가져온 뒤 초안 검토에서 확인하세요';
+const READ_HINT = '판독한 값입니다 — 가져오기 전에 아래 값을 확인하세요';
 const DASH = '–';
 
 /** 작업으로 읽지 않은 줄 한 줄: 「B열이 빈 줄 2개 건너뜀 · 묶음 제목 줄 3개는 WBS 이름으로 씀」. 없으면 null. */

@@ -528,7 +528,7 @@ describe('schedule file card (표·판독)', () => {
     expect(first[0]).toHaveAttribute('title', LONG);
     expect(first[0]).toHaveClass('ch-ellipsis');
     expect(within(lines[1]).getAllByRole('cell').map((td) => td.textContent)).toEqual(['작업 2', '5일', '2027.03.02', '–']);
-    expect(within(card()).getByText('판독한 값입니다 — 가져온 뒤 초안 검토에서 확인하세요')).toBeVisible();
+    expect(within(card()).getByText('판독한 값입니다 — 가져오기 전에 아래 값을 확인하세요')).toBeVisible();
   });
 
   test('미리 보기가 작업 수보다 적으면 표 아래에 「외 n줄」(흐린 글), 다 보이면 없다', () => {
