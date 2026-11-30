@@ -154,6 +154,7 @@ function Margin({ o, set }: { o: Options; set: Patch }) {
 }
 
 function PdfOptions({ target, o, set, onRange }: { target: Target; o: Options; set: Patch; onRange(): void }) {
+  if (target === 'report') return <p className="xp-muted">보고서는 보고서 화면의 [인쇄]와 같은 본문을 인쇄합니다 — 용지·쪽 나눔은 인쇄 창에서 정해집니다.</p>;
   return (
     <>
       <Row k="용지">

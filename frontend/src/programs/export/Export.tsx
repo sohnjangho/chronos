@@ -13,6 +13,7 @@ import { BreakView } from './pdf/BreakView';
 import { useGanttPages, useGanttSetOf, useGanttView } from './pdf/GanttPages';
 import { OTHER, useOtherSet } from './pdf/OtherPdf';
 import { PdfPreview } from './pdf/PdfPreview';
+import { ReportFrame } from './pdf/ReportFrame';
 import StepOptions, { TREE } from './StepOptions';
 import StepPreview, { PreviewBar } from './StepPreview';
 import StepTargets from './StepTargets';
@@ -136,6 +137,8 @@ function Wizard({ caps, open, src, windowId }: { caps: OptionsOut; open: ExportO
   // 그 밖의 대상(스케줄표 · CPM · 공정률 · 비교): 대상마다의 자료로 쪽 묶음을
   const other = useOtherSet(src, s, picks, caps.name, s.step === 3 && s.format === 'pdf' && OTHER.includes(s.target) && ready);
   const pdfNote = s.step === 3 && s.format === 'pdf' && TREE.includes(s.target) ? (pdf.error ?? '미리보기 불러오는 중…') : other.note;
+  // 보고서(인쇄용 PDF · Word): 서버 본문을 쪽 틀 안에 — 인쇄·내려받기는 지금의 보고서 방식
+  const report = s.step === 3 && s.target === 'report' && (s.format === 'pdf' || s.format === 'docx') && ready ? picks.report : null;
   return (
     <div className="xp-root">
       <Steps step={s.step} ready={ready} onStep={onStep} />
@@ -144,6 +147,8 @@ function Wizard({ caps, open, src, windowId }: { caps: OptionsOut; open: ExportO
         <GanttPdf view={pdf.view} s={s} src={src} label={label} onBack={() => onStep(2)} patch={set} onUndoCuts={() => act({ type: 'undoCuts' })} />
       ) : other.set ? (
         <PdfPreview set={other.set} state={s} src={src} label={label} onBack={() => onStep(2)} />
+      ) : report !== null && scheduleId !== null ? (
+        <ReportFrame scheduleId={scheduleId} reportId={report} state={s} onBack={() => onStep(2)} />
       ) : (
         <>
           <div className={`xp-body xp-body-${s.step}`}>

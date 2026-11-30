@@ -21,7 +21,7 @@ export const PICK_OTHER = '견줄 안을 ① 에서 고르세요';
 export const LOADING = '미리보기 불러오는 중…';
 
 /** key 가 있을 때만 load 로 읽는다(key 가 바뀌면 다시). 못 읽으면 서버 글. */
-function useLoad<T>(key: string | null, load: () => Promise<T>): { data: T | null; error: string | null } {
+export function useLoad<T>(key: string | null, load: () => Promise<T>): { data: T | null; error: string | null } {
   const [st, setSt] = useState<{ key: string | null; data: T | null; error: string | null }>({ key: null, data: null, error: null });
   useEffect(() => {
     if (!key) return;

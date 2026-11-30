@@ -421,6 +421,9 @@
 .xp-page .cmp-pane { overflow: hidden; }
 .xp-page .cmp-pane-title { box-sizing: border-box; height: 28px; line-height: 16px; }
 
+/* 보고서 본문(서버 html)은 쪽 틀 안의 iframe — 본문은 틀 안에서 굴러간다. */
+.xp-report-frame { display: block; border: 0; background: #fff; }
+
 /* ── 아래 줄(스크롤 상자 밖) ── */
 .xp-foot { flex: none; display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px 16px; border-top: 1px solid var(--border); background: var(--bg-panel); }
 .xp-foot-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-muted); }

@@ -1,5 +1,5 @@
 // 내보내기 API — 서버(app/programs/export/schemas.py) 모양 그대로. 일정의 길과 초안의 길은 앞 주소만 다르다.
-import { api } from '../../shared/api';
+import { api, failure, networkError, requestHeaders } from '../../shared/api';
 import { reviewApi } from '../../shared/draftReview';
 import { getSchedule, type ScheduleView } from '../../shared/schedule/scheduleApi';
 import type { Format, Target } from '../../shared/export/open';
@@ -65,3 +65,13 @@ export const getDraftView = (id: number): Promise<ScheduleView> => api<ScheduleV
 /** [인쇄]를 눌렀다는 기록(접속 기록 한 줄). 초안 길은 target 을 보지 않는다. */
 export const postPrinted = (src: Source, target: Target): Promise<void> =>
   api<void>(`${base(src)}/printed`, { method: 'POST', body: JSON.stringify({ target, format: 'pdf' }) });
+
+/** 보고서 본문(서버가 지금 인쇄에 쓰는 html 그대로 — 보고서 화면의 [인쇄]와 같은 GET). 미리보기의 쪽 틀 안에 놓는다. */
+export async function getReportHtml(scheduleId: number, reportId: number): Promise<string> {
+  const { headers, token } = requestHeaders({ method: 'GET' }, true);
+  const res = await fetch(`/api/schedules/${scheduleId}/reports/${reportId}/export?format=html`, { headers }).catch(() => {
+    throw networkError();
+  });
+  if (!res.ok) throw await failure(res, token);
+  return res.text();
+}

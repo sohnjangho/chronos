@@ -1,5 +1,6 @@
 // ③ 미리보기·내보내기. 위 줄(PreviewBar): 고른 것 한 줄 + 형식 바꾸기(대상은 그대로) + 자주 바꾸는 옵션 + [①·② 바꾸기].
-// 가운데(StepPreview): 형식에 따라 엑셀 표(BookPreview) · 원본 양식 미리보기 — 간트·초안의 PDF 쪽은 Export 가 pdf/PdfPreview 로 놓는다(그 밖은 아직 「미리보기 준비 중」).
+// 가운데(StepPreview): 형식에 따라 엑셀 표(BookPreview) · 원본 양식 미리보기 — 인쇄용 PDF 쪽은 Export 가 pdf/PdfPreview 로, 보고서는 pdf/ReportFrame 으로 놓는다
+// (여기는 그 자료를 읽는 동안 · 못 읽음의 글, 아직 놓이지 않은 형식은 「미리보기 준비 중」).
 import type { ReactNode } from 'react';
 import type { Format } from '../../shared/export/open';
 import { FORMATS } from '../../shared/export/open';
@@ -24,7 +25,7 @@ function Quick({ state, set, onRange }: { state: State; set: Patch; onRange(): v
   const { format, target, options: o } = state;
   return (
     <div className="xp-quick" role="group" aria-label="자주 바꾸는 옵션">
-      {format === 'pdf' && (
+      {format === 'pdf' && target !== 'report' && (
         <>
           <K k="용지">
             <Paper o={o} set={set} />

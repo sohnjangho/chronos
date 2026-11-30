@@ -1,4 +1,5 @@
-import { render, renderHook } from '@testing-library/react';
+import { render, renderHook, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useCurrentSchedule } from '../../../os/currentSchedule';
 import { C } from '../../../shared/compare/testKit';
@@ -8,8 +9,9 @@ import type { Activity, ScheduleView } from '../../../shared/schedule/scheduleAp
 import { layoutNetwork } from '../../../shared/cpm/layout';
 import { P } from '../../../shared/progress/testKit';
 import { activity, makeView } from '../../../shared/schedule/testKit';
+import Export from '../Export';
 import { initial, type Options, type State } from '../exportState';
-import { capsOf, NOT_IMPORTED, setup } from '../testKit';
+import { capsOf, fetchMock, NOT_IMPORTED, setup } from '../testKit';
 import type { PageSet } from './PdfPreview';
 import { cpmPages } from './CpmPages';
 import { comparePages, progressPages } from './OtherPages';
@@ -191,6 +193,46 @@ describe('비교', () => {
     const { result } = renderHook(() => useOtherSet({ kind: 'schedule', id: 3 }, s, { report: null, base: 'current', other: null }, '5층 사무동 신축', true));
     expect(result.current.set).toBeNull();
     expect(result.current.note).toBe('견줄 안을 ① 에서 고르세요');
+  });
+});
+
+describe('보고서 · 초안(창에서)', () => {
+  const BODY = '<html><body><h1>6월 월간 공정 보고</h1><p>본문</p></body></html>';
+  const html = () => new Response(BODY, { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+
+  it('보고서는 쪽 틀 안에 본문을 보이고 [인쇄]는 지금의 보고서 인쇄를 부른다', async () => {
+    setup(undefined, { '/api/schedules/3/reports/12/export?format=html': html, 'POST /api/schedules/3/export/printed': () => new Response(null, { status: 204 }) });
+    const win = { document: { open: vi.fn(), write: vi.fn(), close: vi.fn() }, focus: vi.fn(), print: vi.fn() };
+    vi.stubGlobal('open', vi.fn(() => win));
+    render(<Export windowId="w1" params={{ id: '3', target: 'report', format: 'pdf', report: '12' }} />);
+    const frame = await screen.findByTitle('보고서 본문');
+    await waitFor(() => expect(frame.getAttribute('srcdoc')).toContain('6월 월간 공정 보고'));
+    expect(frame.closest('.xp-page')).not.toBeNull();
+    const foot = screen.getByRole('group', { name: '내보내기 단추' });
+    expect(foot).toHaveTextContent('쪽 수는 인쇄 창에서 정해집니다');
+    await userEvent.click(within(foot).getByRole('button', { name: '인쇄…' }));
+    await waitFor(() => expect(win.print).toHaveBeenCalled());
+    expect(win.document.write).toHaveBeenCalledWith(BODY);
+    const printed = fetchMock.mock.calls.find(([u, i]) => u === '/api/schedules/3/export/printed' && i?.method === 'POST');
+    expect(JSON.parse(String(printed![1]!.body))).toEqual({ target: 'report', format: 'pdf' });
+  });
+
+  it('목록에 없는 보고서로 열리면 ① 에서 다시 고르라고 말한다', async () => {
+    render(<Export windowId="w1" params={{ id: '3', target: 'report', format: 'pdf', report: '99' }} />);
+    expect(await screen.findByText('보고서를 찾을 수 없습니다 — ① 에서 다시 고르세요')).toBeInTheDocument();
+    expect(within(screen.getByRole('group', { name: '내보내기 단추' })).getByRole('button', { name: '인쇄…' })).toBeDisabled();
+  });
+
+  it('보고서 Word 는 지금의 내려받기를 부르고 인쇄 기록을 보내지 않는다', async () => {
+    const docx = vi.fn(() => new Response(new Blob(['x']), { status: 200 }));
+    setup(undefined, { '/api/schedules/3/reports/12/export?format=html': html, '/api/schedules/3/reports/12/export?format=docx': docx });
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:x'), revokeObjectURL: vi.fn() }));
+    render(<Export windowId="w1" params={{ id: '3', target: 'report', format: 'docx', report: '12' }} />);
+    await screen.findByTitle('보고서 본문');
+    const foot = screen.getByRole('group', { name: '내보내기 단추' });
+    await userEvent.click(await within(foot).findByRole('button', { name: '내려받기 (.docx)' }));
+    await waitFor(() => expect(docx).toHaveBeenCalled());
+    expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith('/printed'))).toBe(false);
   });
 });
 
