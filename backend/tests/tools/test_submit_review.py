@@ -120,3 +120,15 @@ async def test_submit_with_malformed_stored_proposals_ignores_them(cx, session, 
     assert r.ok, r.error
     row = session.get(Approval, r.output["approval_id"])
     assert row.snapshot_json == draft.schedule_json and "proposal_note" not in row.summary_json
+
+
+async def test_submit_skips_stale_proposal_ids_like_the_review(cx, session, chat):
+    """저장된 고침에 지금 제안에 없는 id 가 남아 있어도(제안을 다시 만든 뒤 등) 검토 GET 처럼 빼고 저장 요청한다."""
+    did = imported_draft(session, chat_session_id=chat)
+    set_edits(session, session.get(ScheduleDraft, did), {"relations_off": ["r9"], "activities_on": ["P1", "P9"]})
+    r = await call("out.submit_change", {"draft_id": did, "title": "t"}, cx)
+    assert r.ok, r.error
+    row = session.get(Approval, r.output["approval_id"])
+    assert ("A", "B") in relations_of(row.snapshot_json)  # r1 은 켜진 그대로
+    assert "P1" in {a["id"] for a in row.snapshot_json["activities"]} and "P9" not in str(row.snapshot_json)
+    assert row.summary_json["proposal_note"] == "제안한 선후 관계 1개 포함 · 빠진 작업 제안 1개 포함"

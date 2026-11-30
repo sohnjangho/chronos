@@ -17,6 +17,7 @@ from app.agent.review import (
     ReviewError,
     apply_review,
     edit_counts,
+    known_picks,
     proposal_counts,
     read_proposals,
 )
@@ -95,8 +96,7 @@ def _from_draft(ctx: ToolContext, args: SubmitIn) -> Proposal:
     review = review_of(draft)
     edits = Edits(**review["edits"])
     proposals = read_proposals(review["proposals"], after) if review["import"] else None
-    if proposals is None:  # 생성 초안이거나 저장된 제안을 읽지 못했다 — 제안 칸은 쓰지 않는다
-        edits = edits.model_copy(update={"relations_off": [], "activities_on": []})
+    edits = known_picks(edits, proposals)[0]  # 검토 GET 과 같이: 지금 제안에 없는 id 는 뺀다(제안이 없으면 제안 칸을 모두)
     drafted = [Condition.from_dict(c) for c in conditions]
     note = None
     counts, used = edit_counts(drafted, edits), proposal_counts(proposals, edits)

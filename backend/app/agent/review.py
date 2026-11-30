@@ -212,6 +212,16 @@ def turned_on(proposals: Proposals | None, edits: Edits) -> list[ActivityProposa
     return [x for x in (proposals.activities if proposals is not None else ()) if x.id in on]
 
 
+def known_picks(edits: Edits, proposals: Proposals | None) -> tuple[Edits, bool]:
+    """저장된 고침의 제안 칸에서 지금 제안에 없는 id 를 뺀 것과, 뺀 것이 있었나(검토 GET 과 저장 요청이 같이 쓴다)."""
+    relations = {x.id for x in proposals.relations} if proposals is not None else set()
+    activities = {x.id for x in proposals.activities} if proposals is not None else set()
+    off = [i for i in edits.relations_off if i in relations]
+    on = [i for i in edits.activities_on if i in activities]
+    stale = (len(off), len(on)) != (len(edits.relations_off), len(edits.activities_on))
+    return edits.model_copy(update={"relations_off": off, "activities_on": on}), stale
+
+
 def proposal_counts(proposals: Proposals | None, edits: Edits) -> tuple[int, int]:
     """(일정에 들어간 제안 관계 수, 넣은 제안 작업 수). 승인 요약 줄에 쓴다."""
     return len(accepted(proposals, edits)), len(turned_on(proposals, edits))

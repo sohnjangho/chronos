@@ -29,6 +29,7 @@ from app.agent.review import (
     accepted,
     apply_review,
     draft_pins,
+    known_picks,
     read_proposals,
     turned_on,
 )
@@ -191,16 +192,6 @@ def _proposals_out(schedule: Schedule, edits: Edits, proposals: Proposals,
     return ProposalsOut(relations=relations, activities=activities, discarded=proposals.discarded)
 
 
-def _known_picks(edits: Edits, proposals: Proposals | None) -> tuple[Edits, bool]:
-    """저장된 고침의 제안 칸에서 지금 제안에 없는 id 를 뺀 것과, 뺀 것이 있었나."""
-    relations = {x.id for x in proposals.relations} if proposals is not None else set()
-    activities = {x.id for x in proposals.activities} if proposals is not None else set()
-    off = [i for i in edits.relations_off if i in relations]
-    on = [i for i in edits.activities_on if i in activities]
-    stale = (len(off), len(on)) != (len(edits.relations_off), len(edits.activities_on))
-    return edits.model_copy(update={"relations_off": off, "activities_on": on}), stale
-
-
 def _after(applied_schedule: Schedule, conditions: Sequence[Condition]) -> CpmResult:
     """고친 뒤의 계산. 계산할 수 없으면(제안과 파일 관계가 고리를 이루는 등) ReviewError."""
     try:
@@ -240,7 +231,7 @@ def _computed(session: Session, row: ScheduleDraft, edits: Edits, *, stored: boo
     proposals, broken = _proposals_of(review, schedule)
     stale = False
     if stored:
-        edits, stale = _known_picks(edits, proposals)
+        edits, stale = known_picks(edits, proposals)
         stale = stale and not broken  # 읽지 못한 제안은 BROKEN_PROPOSALS_NOTE 가 알린다
     applied = apply_review(schedule, conditions, edits, proposals)
     base = run(schedule, list(row.conditions_json))
