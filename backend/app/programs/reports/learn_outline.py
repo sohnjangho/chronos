@@ -277,13 +277,14 @@ def _order_kept(items: list[LearnOutlineItem], sections: list[TemplateSection]) 
 
 
 def coverage_of(outline: Outline, sections: list[TemplateSection], source: str, llm: str) -> LearnCoverage:
-    """outline 의 수. headings_total = 초안이 항목으로 삼은 단계의 제목 줄(표시 `heading` · 단계 `outline.levels`) — 까닭 글이
-    아니라 칸으로 센다. captured = 그 가운데 sections 에 든 것."""
+    """outline 의 수 — 까닭 글이나 제목 글이 아니라 칸(mark · level · status)으로 센다.
+    headings_total = 초안이 항목 단계로 본 제목 줄(mark heading · level ∈ outline.levels), captured = 그 가운데 항목이 된 것
+    (늘 headings_total 이하). 에이전트가 다른 단계 · 표시에서 올린 항목은 두 수에 들지 않고 bound · manual 에만 든다."""
     items = outline.items
     level_heads = [i for i in items if i.mark == "heading" and i.level in outline.levels]
-    top = {i.heading[:HEADING_MAX] for i in level_heads}
     return LearnCoverage.model_validate({
-        "source": source, "headings_total": len(level_heads), "captured": sum(s.heading in top for s in sections),
+        "source": source, "headings_total": len(level_heads),
+        "captured": sum(i.status != "dropped" for i in level_heads),
         "bound": sum(i.status == "bound" for i in items), "manual": sum(i.status == "manual" for i in items),
         "dropped": sum(i.status == "dropped" for i in items), "tables_total": outline.tables_total,
         "tables_with_columns": outline.tables_with_columns, "order_kept": _order_kept(items, sections), "llm": llm,
@@ -294,7 +295,10 @@ def coverage_of(outline: Outline, sections: list[TemplateSection], source: str, 
 # 에이전트는 후보를 글이 아니라 번호로 가리킨다(R-V1): 후보 번호 = 「c」 + order(원본 차례 = Outline.items 차례).
 AGENT_UP = "에이전트가 항목으로 올렸습니다"
 AGENT_DOWN = "에이전트가 항목에서 뺐습니다"
+AGENT_SKIP = "에이전트가 항목으로 삼지 않았습니다"  # 초안도 싣지 않았지만 그 까닭(같은 제목 · 상한)이 에이전트 판단 뒤 맞지 않게 된 후보
 AGENT_REASON_MAX = 80
+_STALE = (DUP_REASON, CAP_REASON)  # 다른 항목의 운명에 따라 달라지는 초안의 까닭
+_NUMBER = re.compile(r"\[?[cC]?(\d{1,6})\]?")
 
 
 def candidate_id(item: LearnOutlineItem) -> str:
@@ -302,11 +306,22 @@ def candidate_id(item: LearnOutlineItem) -> str:
     return f"c{item.order}"
 
 
+def candidate_number(raw: object) -> int | None:
+    """답의 후보 번호를 너그럽게 읽는다(판정 R-V1a): 「[c5]」·「c5」·「C5」·「c05」·「5」·정수 5 → 5. 그 밖(글 · 음수 · 0 ·
+    참거짓 · 소수)은 None. 범위(프롬프트에 있던 번호인가)는 부르는 쪽이 본다."""
+    if isinstance(raw, bool):
+        return None
+    if isinstance(raw, int):
+        return raw if raw > 0 else None
+    m = _NUMBER.fullmatch(str(raw).strip()) if isinstance(raw, str) else None
+    return int(m.group(1)) or None if m else None
+
+
 @dataclass(frozen=True)
 class Pick:
     """에이전트가 절로 고른 것 하나 — 종류 · 연결 자료는 값 목록 안의 값(picks_of)."""
 
-    candidate: str  # 후보 번호(앞뒤 빈칸만 뗀 글). 빈 글 = 후보가 아닌 에이전트 자기 절(글 · 그림 길만)
+    candidate: int | None  # 후보 번호(candidate_number). None = 번호를 내지 않은 자기 절(글 · 그림 길만), 0 = 읽을 수 없는 번호
     heading: str  # 자기 절의 제목(후보를 가리키면 쓰지 않는다 — 제목은 늘 후보의 글)
     block_kind: BlockKind
     data_binding: DataBinding
@@ -321,6 +336,9 @@ class Agreed:
     outline: Outline | None  # 검증한 결과. 받아들인 절이 없으면 None(초안으로)
     unknown: int  # 없는 후보 번호(프롬프트에 없던 번호 · 꼴이 틀린 번호)를 낸 수
     bad_bindings: list[str]  # 등록부에 없는 연결 자료를 골라 쓰지 않은 절의 제목
+    raised: int = 0  # 초안이 싣지 않았는데 에이전트가 올려 실린 후보
+    lowered: int = 0  # 초안이 실었는데 에이전트가 뺀 후보
+    capped: int = 0  # 상한을 넘어 싣지 않은 후보(에이전트가 골랐거나 초안이 실을 것이던 것)
 
 
 # LLM 답의 값 목록(등록부) — 응답 스키마(learner.LEARN_SCHEMA)와 검증이 함께 쓴다
@@ -377,9 +395,11 @@ def picks_of(raw: list, fallback: list[TemplateSection], docx: bool) -> list[Pic
     for item in raw:
         if not isinstance(item, dict):
             continue
-        cid, heading = str(item.get("candidate") or "").strip(), str(item.get("heading") or "").strip()
-        if not cid and not heading:
+        raw_id, heading = item.get("candidate"), str(item.get("heading") or "").strip()
+        given = raw_id is not None and str(raw_id).strip() != ""
+        if not given and not heading:
             continue
+        cid = (candidate_number(raw_id) or 0) if given else None
         kind = str(item.get("block_kind") or "manual")
         binding = str(item.get("data_binding") or "manual_input")
         bad = binding not in VALID_BINDINGS
@@ -394,11 +414,11 @@ def picks_of(raw: list, fallback: list[TemplateSection], docx: bool) -> list[Pic
     return picks
 
 
-def removed_of(raw: object) -> dict[str, str]:
-    """not_sections → {후보 번호(앞뒤 빈칸 뺌): 까닭}."""
-    out: dict[str, str] = {}
+def removed_of(raw: object) -> dict[int, str]:
+    """not_sections → {후보 번호(candidate_number — sections 와 같은 읽기): 까닭}. 읽을 수 없는 번호는 버린다."""
+    out: dict[int, str] = {}
     for item in raw if isinstance(raw, list) else []:
-        if isinstance(item, dict) and (cid := str(item.get("candidate") or "").strip()):
+        if isinstance(item, dict) and (cid := candidate_number(item.get("candidate"))):
             out.setdefault(cid, str(item.get("reason") or ""))
     return out
 
@@ -436,8 +456,9 @@ def _dropped(item: LearnOutlineItem, reason: str, by: str = "rule") -> LearnOutl
 class _Builder:
     """원본 차례로 항목을 쌓는다 — 바로 앞 항목과 같은 제목은 한 번만, 상한 `MAX_SECTIONS`(넘으면 「싣지 않음」, 코드의 판정)."""
 
-    def __init__(self, draft: Outline, removed: dict[str, str]) -> None:
+    def __init__(self, draft: Outline, removed: dict[int, str]) -> None:
         self.draft, self.removed = draft, removed
+        self.raised = self.lowered = self.capped = 0
         self.sections: list[TemplateSection] = []
         self.items: list[LearnOutlineItem] = []
         self.bad: list[str] = []
@@ -451,10 +472,16 @@ class _Builder:
             return
         if len(self.sections) >= MAX_SECTIONS:
             self.items.append(_dropped(item, CAP_REASON))
+            self.capped += 1
             return
         sid = f"s{len(self.sections) + 1}"
-        sec = (_picked_section(sid, item.heading, pick, cols) if pick is not None
-               else self.by_id[item.section_id or ""].model_copy(update={"id": sid}))
+        if pick is not None:
+            sec = _picked_section(sid, item.heading, pick, cols)
+        elif item.section_id in self.by_id:
+            sec = self.by_id[item.section_id or ""].model_copy(update={"id": sid})
+        else:  # 초안이 같은 제목 · 상한으로만 뺀 뒤쪽 후보 — 초안의 규칙을 다시 적용한다
+            sec = _section(sid, item.heading, cols if item.order in self.draft.table_orders else None)
+        self.raised += promoted
         self.sections.append(sec)
         self.last = norm_title(item.heading)
         self.tables[0] += table
@@ -463,10 +490,14 @@ class _Builder:
         self.items.append(_carried(item, sec, promoted, pick.reason if pick else ""))
 
     def keep(self, item: LearnOutlineItem, shown: bool) -> None:
-        """에이전트가 고르지 않은 후보: 초안이 실었고 에이전트에게 번호를 보인 것이면 「에이전트가 뺌」, 그 밖은 초안 그대로."""
+        """에이전트가 고르지 않은 후보(에이전트에게 번호를 보인 것 shown): 초안이 실었으면 「에이전트가 뺌」, 초안이 같은 제목 · 상한으로
+        뺐으면 그 까닭이 이제 맞지 않으므로 「에이전트가 삼지 않음」, 그 밖은 초안 그대로."""
+        why = _agent_reason(AGENT_DOWN, self.removed.get(item.order, ""))
         if shown and item.status != "dropped":
-            why = self.removed.get(candidate_id(item), "")
-            self.items.append(_dropped(item, _agent_reason(AGENT_DOWN, why), "agent"))
+            self.items.append(_dropped(item, why, "agent"))
+            self.lowered += 1
+        elif shown and item.reason in _STALE:
+            self.items.append(_dropped(item, _agent_reason(AGENT_SKIP, self.removed.get(item.order, "")), "agent"))
         else:
             self.items.append(item)
 
@@ -474,16 +505,16 @@ class _Builder:
         d = self.draft
         out = Outline(d.title, self.sections, items or self.items, self.tables[0], self.tables[1], d.levels,
                       d.table_orders)
-        return Agreed(out, unknown, self.bad)
+        return Agreed(out, unknown, self.bad, self.raised, self.lowered, self.capped)
 
 
 def _by_id(draft: Outline, picks: list[Pick], seen: int) -> tuple[dict[int, Pick], int]:
     """번호가 있는 Pick → {후보 자리: Pick}(같은 번호는 앞의 것 하나) · 없는 번호 수. 프롬프트에 번호가 있던 앞 `seen` 개만 안다."""
-    ids = {candidate_id(item): n for n, item in enumerate(draft.items[:seen])}
+    ids = {item.order: n for n, item in enumerate(draft.items[:seen])}
     chosen: dict[int, Pick] = {}
     unknown = 0
     for p in picks:
-        if not p.candidate:
+        if p.candidate is None:
             continue
         n = ids.get(p.candidate)
         if n is None:
@@ -493,7 +524,12 @@ def _by_id(draft: Outline, picks: list[Pick], seen: int) -> tuple[dict[int, Pick
     return chosen, unknown
 
 
-def agree(draft: Outline, picks: list[Pick], removed: dict[str, str], seen: int) -> Agreed:
+def _follows_draft(item: LearnOutlineItem) -> bool:
+    """번호가 없던 뒤쪽 후보 가운데 초안의 규칙을 다시 적용할 것 — 초안이 실었거나, 같은 제목 · 상한으로만 뺀 것."""
+    return item.status != "dropped" or item.reason in _STALE
+
+
+def agree(draft: Outline, picks: list[Pick], removed: dict[int, str], seen: int) -> Agreed:
     """Word 길: 에이전트가 번호로 고른 후보를 검증해 넣는다(판정 R-V1). 받아들인 것이 없으면 outline None(초안으로).
 
     번호는 프롬프트에 있던 것(앞 `seen` 개 후보)만 — 그 밖 · 꼴이 틀린 번호 · 번호 없는 것은 버리고 수를 센다. 같은 번호는 한 번,
@@ -501,19 +537,20 @@ def agree(draft: Outline, picks: list[Pick], removed: dict[str, str], seen: int)
     (removed: 뺀 후보 번호 → 에이전트의 까닭).
     """
     chosen, unknown = _by_id(draft, picks, seen)
-    unknown += sum(not p.candidate for p in picks)  # Word 길에는 자기 절이 없다
+    unknown += sum(p.candidate is None for p in picks)  # Word 길에는 자기 절이 없다
     if not chosen:
         return Agreed(None, unknown, [])
     out = _Builder(draft, removed)
     for n, item in enumerate(draft.items):
-        if n in chosen or (n >= seen and item.status != "dropped"):
-            out.add(item, chosen.get(n), item.status == "dropped", item.table_columns, item.order in draft.table_orders)
+        if n in chosen or (n >= seen and _follows_draft(item)):
+            out.add(item, chosen.get(n), n in chosen and item.status == "dropped", item.table_columns,
+                    item.order in draft.table_orders)
         else:
             out.keep(item, n < seen)
     return out.result(unknown)
 
 
-def listed(draft: Outline, picks: list[Pick], removed: dict[str, str], seen: int) -> Agreed:
+def listed(draft: Outline, picks: list[Pick], removed: dict[int, str], seen: int) -> Agreed:
     """글 · 그림 길: 에이전트의 목록을 그 차례로 쓴다. 번호로 가리킨 후보는 Word 길과 같이 검증하고, 번호 없는 자기 절은 지금처럼
     받는다(제목이 초안 후보와 `norm_title` 로 같으면 그 후보로 본다). 목록에 없는 초안 항목은 「에이전트가 뺌」으로 원본 차례에
     끼우고, 번호가 없던 뒤쪽은 초안대로 뒤에 잇는다. order 는 이 목록의 차례로 다시 매긴다(원본에 없는 제목이 끼기 때문)."""
@@ -526,7 +563,7 @@ def listed(draft: Outline, picks: list[Pick], removed: dict[str, str], seen: int
     slot = {id(p): n for n, p in chosen.items()}
     rows: list[tuple[int | None, Pick | None]] = []
     for p in picks:
-        if p.candidate:
+        if p.candidate is not None:
             if id(p) in slot:
                 rows.append((slot[id(p)], p))
         else:
@@ -534,7 +571,7 @@ def listed(draft: Outline, picks: list[Pick], removed: dict[str, str], seen: int
             rows.append((free[key].pop(0) if free.get(key) else None, p))
     if not rows:
         return Agreed(None, unknown, [])
-    rows += [(n, None) for n in range(seen, len(items)) if items[n].status != "dropped"]
+    rows += [(n, None) for n in range(seen, len(items)) if _follows_draft(items[n])]
     matched = {n for n, _ in rows if n is not None}
     out, nxt = _Builder(draft, removed), 0
 

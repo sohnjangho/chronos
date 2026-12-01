@@ -32,7 +32,7 @@ class TemplateSection(BaseModel):
 class LearnOutlineItem(BaseModel):
     """원본의 제목 후보 한 줄(양식 항목이 된 것 · 싣지 않은 것) — 원본 차례."""
 
-    order: int  # 원본에서의 차례(1부터)
+    order: int  # 원본에서의 차례(1부터) = 프롬프트의 후보 번호 c{order}. 글 · 그림 길의 에이전트 결과에서는 그 목록의 차례
     level: int = Field(ge=1, le=9)  # 제목 단계(목록 줄은 바로 위 제목 + 1, 목차 · 표지 줄은 1)
     heading: str  # 원본 제목(뼈대 글의 번호 포함, 표시는 뺌)
     status: Literal["bound", "manual", "dropped"]
@@ -46,15 +46,15 @@ class LearnOutlineItem(BaseModel):
 
 class LearnCoverage(BaseModel):
     source: Literal["docx", "text", "image", "builtin"]  # 무엇으로 초안을 만들었나(builtin = 제목을 못 찾아 기본 양식)
-    headings_total: int  # 원본에서 찾은 「항목이 될 단계」의 제목 수
-    captured: int  # 그 가운데 초안 항목이 된 수
+    headings_total: int  # 초안이 항목 단계로 본 제목 줄 수(mark heading · level ∈ 초안의 항목 단계)
+    captured: int  # 그 가운데 (에이전트 판단 뒤) 항목이 된 수 — 늘 headings_total 이하. 다른 단계 · 표시에서 올린 항목은 bound · manual 에만
     bound: int  # outline 의 상태별 수
     manual: int
     dropped: int
     tables_total: int  # 항목 아래의 표 수
     tables_with_columns: int  # 그 가운데 열 이름을 읽은 표 수
     order_kept: bool  # 초안 항목의 차례가 원본 차례와 같은가
-    llm: Literal["used", "skipped", "failed"]  # AI 분석을 썼나 / 쓰지 않았나(가짜) / 실패해 규칙만 썼나
+    llm: Literal["used", "skipped", "failed"]  # AI 분석을 썼나 / 부르지 않았나(가짜 LLM · Word 뼈대에 후보 없음) / 실패해 규칙만 썼나
 
 
 class StyleMemory(BaseModel):
