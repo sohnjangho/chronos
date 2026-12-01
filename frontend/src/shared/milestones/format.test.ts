@@ -36,6 +36,11 @@ test('second label line for every kind of row', () => {
   expect(subLabel({ ...row('M3'), promise: '2027-03-31', delta: 0 })).toBe('◇◆ 3/31 그날');
 });
 
+test('"그날" follows the server delta, not the date text', () => { // 약속일이 쉬는 날(토 4/3) · 예상 금 4/2 → 근무일 대비 0
+  expect(subLabel({ ...row('M3'), promise: '2027-04-03', forecast: '2027-04-02', delta: 0 })).toBe('◆4/2 · ◇4/3 · 그날');
+  expect(deltaText(0)).toBe('그날'); // 표의 약속 대비 칸과 같은 말
+});
+
 test('every status has a tone class', () => {
   expect(TONE).toEqual({ late: 'is-late', tight: 'is-tight', ok: 'is-ok', done: 'is-done', planned: 'is-planned' });
   expect(M.rows.map((r) => TONE[r.status])).toEqual(['is-late', 'is-late', 'is-tight']);

@@ -32,7 +32,7 @@ export function subLabel(row: MilestoneRow): string {
   if (row.promise === null) return `◆${f}`;
   const p = md(row.promise);
   if (row.status === 'late') return `◇${p} → ◆${f} · ${row.delta}일 늦음`;
-  if (row.promise === row.forecast) return `◇◆ ${f} 그날`;
+  if (row.delta === 0) return row.promise === row.forecast ? `◇◆ ${f} 그날` : `◆${f} · ◇${p} · 그날`; // 서버 약속 대비(근무일)로 — 표와 같은 말
   return `◆${f} · ◇${p} · 여유 ${-(row.delta ?? 0)}일`;
 }
 

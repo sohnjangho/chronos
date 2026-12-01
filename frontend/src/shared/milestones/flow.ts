@@ -7,6 +7,8 @@ export const PAD = 14, AXIS_Y = 262, TOP = 46, MAX_TIERS = 4, FLOW_H = AXIS_Y + 
 export const GROUP_ROW = 44, GROUP_NAME_W = 200; // 많을 때: 묶음 한 줄의 높이 · 왼쪽 이름 칸
 /** 이름표 글 크기(px) — 한 줄 흐름의 이름 · 둘째 줄 · 묶음 줄의 이름. 그리는 쪽도 이 값으로 쓴다(폭을 이 값으로 쟀다). */
 export const NAME_PX = 13, SUB_PX = 12, LANE_PX = 11;
+/** 묶음 줄 이름표의 둘째 단까지의 거리(px) — 둘째 단을 쓴 묶음은 그쪽으로 이만큼 높아진다. */
+export const LANE_STEP = LANE_PX + 3;
 
 export interface Span { start: string; end: string }
 
@@ -54,42 +56,63 @@ const HANGUL = /[ᄀ-ᇿ㄰-㆏가-힣]/;
 export const labelW = (text: string, size: number) =>
   [...text].reduce((sum, ch) => sum + (HANGUL.test(ch) ? size : size * 0.6), 0);
 
-export interface Mark { row: MilestoneRow; xp: number | null; xf: number; tier: number | null; side: 'right' | 'left'; name: string; sub: string }
-
-/** 이름표 상자 [L, R](표식 포함). 오른쪽에 들어가면 오른쪽, 아니면 왼쪽. */
-interface Placed { mark: Mark; L: number; R: number }
+export interface Mark {
+  row: MilestoneRow;
+  /** ◇ 약속일(없으면 null) · ◆ 예상일. 기간 밖이면 끝(left + PAD 또는 w − PAD)으로 자르고 xpCut·xfCut 를 켠다. */
+  xp: number | null;
+  xf: number;
+  xpCut: boolean;
+  xfCut: boolean;
+  tier: number | null;
+  side: 'right' | 'left';
+  name: string;
+  sub: string;
+  /** 이름표 글의 x(side right 면 text-anchor start, left 면 end). */
+  tx: number;
+  /** 이름표 상자(표식 포함)의 가로 범위 — 겹침 셈에 쓴 값. */
+  L: number;
+  R: number;
+  /** 이름표 자리가 없는 위험한 줄(늦을 전망·빠듯함): 점 대신 모양 글자(▲/◐)만 남긴다(이름은 올리면). */
+  glyphOnly: boolean;
+}
 
 const inside = (span: Span, d: string) => dayNo(d) >= dayNo(span.start) && dayNo(d) <= dayNo(span.end);
+const risky = (r: MilestoneRow) => r.status === 'late' || r.status === 'tight';
 
 /**
- * 기간 안의 줄(◆ 예상일이 기간 안)을 min(◇, ◆) 차례로 놓는다. ◇ 는 약속일이 없거나 기간 밖이면 null —
- * 그래서 좌표는 늘 [left + PAD, w − PAD] 안이다(Review Focus 5).
+ * ◇·◆ 가운데 하나라도 기간 안인 줄을 min(◇, ◆) 차례로 놓는다. 기간 밖 표식은 끝으로 자르고 표시한다 —
+ * 그래서 좌표는 늘 [left + PAD, w − PAD] 안이다(Review Focus 5). 이름표는 오른쪽에 들어가면 오른쪽, 아니면 왼쪽.
  */
-function place(rows: MilestoneRow[], span: Span, w: number, left: number, width: (name: string, sub: string) => number): Placed[] {
-  const placed = rows.filter((r) => inside(span, r.forecast)).map((row) => {
-    const xf = xOf(span, w, row.forecast, left);
-    const xp = row.promise !== null && inside(span, row.promise) ? xOf(span, w, row.promise, left) : null;
+function place(rows: MilestoneRow[], span: Span, w: number, left: number, width: (name: string, sub: string) => number): Mark[] {
+  const clip = (x: number) => Math.min(w - PAD, Math.max(left + PAD, x));
+  const shown = rows.filter((r) => inside(span, r.forecast) || (r.promise !== null && inside(span, r.promise)));
+  const marks = shown.map((row): Mark => {
+    const rf = xOf(span, w, row.forecast, left);
+    const rp = row.promise === null ? null : xOf(span, w, row.promise, left);
+    const xf = clip(rf), xp = rp === null ? null : clip(rp);
     const name = `${row.glyph} ${row.name}`, sub = subLabel(row);
     const lw = width(name, sub) + 4;
     const lo = Math.min(xp ?? xf, xf) - 8, hi = Math.max(xp ?? xf, xf) + 8;
     const right = hi + 4 + lw < w - 4;
-    const mark: Mark = { row, xp, xf, tier: null, side: right ? 'right' : 'left', name, sub };
-    return { mark, L: right ? lo : lo - 4 - lw, R: right ? hi + 4 + lw : hi };
+    return {
+      row, xp, xf, xpCut: rp !== null && xp !== rp, xfCut: xf !== rf, tier: null, side: right ? 'right' : 'left', name, sub,
+      tx: right ? hi + 4 : lo - 4, L: right ? lo : lo - 4 - lw, R: right ? hi + 4 + lw : hi, glyphOnly: false,
+    };
   });
-  return placed.sort((a, b) => Math.min(a.mark.xp ?? a.mark.xf, a.mark.xf) - Math.min(b.mark.xp ?? b.mark.xf, b.mark.xf));
+  return marks.sort((a, b) => Math.min(a.xp ?? a.xf, a.xf) - Math.min(b.xp ?? b.xf, b.xf));
 }
 
 /**
- * 한 줄 흐름: 이름표는 「그 단의 마지막 R < L − 12」인 첫 단에, MAX_TIERS 를 넘으면 tier = null(이름표 없이 점만).
- * tierGap 은 축 높이에 맞춘 단 간격(0 이상).
+ * 한 줄 흐름: 이름표는 「그 단의 마지막 R < L − 12」인 첫 단에, MAX_TIERS 를 넘으면 tier = null —
+ * 위험한 줄은 모양 글자만(glyphOnly), 나머지는 점만. tierGap 은 축 높이에 맞춘 단 간격(0 이상).
  */
 export function layoutOne(rows: MilestoneRow[], span: Span, w: number, axisY = AXIS_Y): { marks: Mark[]; tiers: number; tierGap: number } {
   const ends: number[] = [];
-  const marks = place(rows, span, w, 0, (name, sub) => Math.max(labelW(name, NAME_PX), labelW(sub, SUB_PX))).map(({ mark, L, R }) => {
-    let k = ends.findIndex((r) => r < L - 12);
+  const marks = place(rows, span, w, 0, (name, sub) => Math.max(labelW(name, NAME_PX), labelW(sub, SUB_PX))).map((mark) => {
+    let k = ends.findIndex((r) => r < mark.L - 12);
     if (k < 0 && ends.length < MAX_TIERS) k = ends.length;
-    if (k >= 0) ends[k] = R;
-    return { ...mark, tier: k < 0 ? null : k };
+    if (k >= 0) ends[k] = mark.R;
+    return { ...mark, tier: k < 0 ? null : k, glyphOnly: k < 0 && risky(mark.row) };
   });
   const tierGap = Math.max(0, Math.min(60, (axisY - TOP - 36) / Math.max(1, ends.length - 1)));
   return { marks, tiers: ends.length, tierGap };
@@ -97,27 +120,31 @@ export function layoutOne(rows: MilestoneRow[], span: Span, w: number, axisY = A
 
 export interface GroupLane { group: MilestoneGroup; y: number; marks: (Mark & { below: boolean })[] }
 
+/** 묶음 줄의 이름표 자리: 위 0 · 아래 0 · 위 1 · 아래 1 차례(시안처럼 위·아래로 번갈아). [below, tier]. */
+const LANE_SLOTS = [[false, 0], [true, 0], [false, 1], [true, 1]] as const;
+
 /**
- * 많을 때: 묶음마다 한 줄(y = 20 + i × row). 이름표(한 줄, name)는 늦을 전망·빠듯함 줄만 — 같은 줄의 앞 이름표와
- * 겹치면(앞 R + 8 > L) 줄 아래(below), 그래도 겹치면 tier = null. 나머지 줄은 점만(tier = null).
+ * 많을 때: 묶음마다 한 줄. 이름표(한 줄, name)는 늦을 전망·빠듯함 줄만 — 위·아래 단을 둘씩까지, 앞 이름표와
+ * 겹치지 않는(앞 R + 8 ≤ L) 첫 자리에. 네 자리 모두 차면 모양 글자만(glyphOnly). 나머지 줄은 점만(tier = null).
+ * 둘째 단(tier 1)을 쓴 묶음만 그쪽으로 LANE_STEP 만큼 줄이 높아진다 — 줄마다의 y 와 전체 높이를 돌려준다.
+ * 늘어난 단이 없으면 y = 20 + i × row, height = 20 + n × row + 28.
  */
 export function layoutGroups(d: MilestonesData, rows: MilestoneRow[], span: Span, w: number, row = GROUP_ROW): { lanes: GroupLane[]; height: number } {
-  const lanes = d.groups.map((group, i) => {
-    let above = -Infinity, below = -Infinity;
+  let cursor = 20;
+  const lanes = d.groups.map((group) => {
+    const ends = LANE_SLOTS.map(() => -Infinity);
     const placed = place(rows.filter((r) => r.group === group.code), span, w, GROUP_NAME_W, (name) => labelW(name, LANE_PX));
-    const marks = placed.map(({ mark, L, R }) => {
-      const risky = mark.row.status === 'late' || mark.row.status === 'tight';
-      if (risky && above + 8 <= L) {
-        above = R;
-        return { ...mark, tier: 0, below: false };
-      }
-      if (risky && below + 8 <= L) {
-        below = R;
-        return { ...mark, tier: 0, below: true };
-      }
-      return { ...mark, tier: null, below: false };
+    const marks = placed.map((mark) => {
+      const s = risky(mark.row) ? ends.findIndex((r) => r + 8 <= mark.L) : -1;
+      if (s < 0) return { ...mark, below: false, glyphOnly: risky(mark.row) };
+      ends[s] = mark.R;
+      const [below, tier] = LANE_SLOTS[s];
+      return { ...mark, below, tier };
     });
-    return { group, y: 20 + i * row, marks };
+    const deep = (below: boolean) => (marks.some((m) => m.below === below && m.tier === 1) ? LANE_STEP : 0);
+    const y = cursor + deep(false);
+    cursor = y + row + deep(true);
+    return { group, y, marks };
   });
-  return { lanes, height: 20 + d.groups.length * row + 28 };
+  return { lanes, height: cursor + 28 };
 }
