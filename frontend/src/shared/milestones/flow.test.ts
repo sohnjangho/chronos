@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import {
-  AXIS_Y, flowSpan, GROUP_NAME_W, GROUP_ROW, labelW, LANE_STEP, layoutGroups, layoutOne, MAX_TIERS, monthTicks, PAD, TOP, xOf,
+  AXIS_Y, flowSpan, GROUP_NAME_W, GROUP_ROW, labelW, LANE_PX, LANE_STEP, laneLabelY, layoutGroups, layoutOne, MAX_TIERS, monthTicks, NAME_PX,
+  PAD, TOP, xOf,
   type GroupLane, type Mark, type Span,
 } from './flow';
 import type { MilestoneRow } from './milestonesApi';
@@ -66,9 +67,12 @@ test('month ticks', () => {
   expect(monthTicks({ start: '2027-11-01', end: '2028-01-31' }).map((t) => t.date)).toEqual(['2027-11-01', '2027-12-01', '2028-01-01']);
 });
 
-test('label width counts hangul as one em and the rest as 0.6', () => {
+test('label width counts hangul and symbols as one em and ascii as 0.6', () => {
   expect(labelW('골조 완료', 10)).toBeCloseTo(4 * 10 + 6, 6);
   expect(labelW('3/22', 12)).toBeCloseTo(4 * 12 * 0.6, 6);
+  // 후속 고침: ▲◐◇◆→· 는 한글 글꼴에서 거의 한 글자 폭 — 0.6 으로 재면 상자가 실제 글보다 좁다(넉넉하게 잰다)
+  expect(labelW('▲ ◐', 10)).toBeCloseTo(10 + 6 + 10, 6);
+  expect(labelW('◇3/22 → ◆3/24', 10)).toBeCloseTo(3 * 10 + 10 * 6, 6); // ◇ → ◆ 셋 + ASCII 열
 });
 
 test('overlapping labels step down and from the fifth only the glyph is left', () => { // Review Focus 5 · fix 1
@@ -201,7 +205,7 @@ function noLaneOverlap(lane: GroupLane) {
   }
 }
 
-test.each([1028, 1500, 1806])('group lanes: every risky row keeps its name or glyph (width %i)', (w) => { // fix 1
+test.each([1028, 1500, 1806, 1836])('group lanes: every risky row keeps its name or glyph (width %i)', (w) => { // fix 1
   const { lanes } = layoutGroups(MANY, MANY.rows, flowSpan(MANY, 'all'), w);
   expect(lanes.map((l) => l.group.name)).toEqual(['토공', '기초', '지하', '골조', '외장']);
   expect(lanes.map((l) => l.marks.length)).toEqual([4, 4, 4, 4, 3]);
@@ -217,11 +221,48 @@ test.each([1028, 1500, 1806])('group lanes: every risky row keeps its name or gl
   for (const l of lanes) inRange(l.marks, GROUP_NAME_W, w);
 });
 
+/** 묶음 줄 이름표 글 상자(x 범위 × y 범위) — 글 높이는 NAME_PX 기준(글 기준선 위 NAME_PX − 3 · 아래 3), 폭은 labelW(LANE_PX). */
+function textBoxes(lanes: GroupLane[]) {
+  return lanes.flatMap((l) => l.marks.filter((m) => m.tier !== null).map((m) => {
+    const ly = laneLabelY(l.y, m.below, m.tier!), lw = labelW(m.name, LANE_PX);
+    const [x0, x1] = m.side === 'right' ? [m.tx, m.tx + lw] : [m.tx - lw, m.tx];
+    return { id: m.row.id, lane: l.group.code, x0, x1, y0: ly - (NAME_PX - 3), y1: ly + 3 };
+  }));
+}
+
+test.each([1028, 1500, 1806, 1836])('no two lane labels overlap anywhere, and groups are apart (width %i)', (w) => { // 후속 고침 1·2
+  const { lanes, dividers } = layoutGroups(MANY, MANY.rows, flowSpan(MANY, 'all'), w);
+  const boxes = textBoxes(lanes);
+  expect(boxes).toHaveLength(6);
+  for (const a of boxes) {
+    for (const b of boxes) {
+      if (a === b) continue;
+      const hit = a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+      expect(hit ? `${a.id}×${b.id}` : '').toBe(''); // 묶음을 가리지 않고 모든 쌍
+    }
+  }
+  // 묶음마다 [가장 위 글 윗끝, 가장 아래 글 아랫끝](이름표 없으면 줄 자체) — 이웃 묶음과 겹치지 않고 사이 ≥ 14, 구분선은 그 사이
+  const bands = lanes.map((l) => {
+    const mine = boxes.filter((b) => b.lane === l.group.code);
+    return [Math.min(l.y, ...mine.map((b) => b.y0)), Math.max(l.y, ...mine.map((b) => b.y1))];
+  });
+  expect(dividers).toHaveLength(lanes.length - 1);
+  bands.slice(1).forEach(([top], i) => {
+    expect(top - bands[i][1]).toBeGreaterThanOrEqual(14);
+    expect(top - bands[i][1]).toBeGreaterThanOrEqual(LANE_STEP);
+    expect(dividers[i]).toBeGreaterThan(bands[i][1]);
+    expect(dividers[i]).toBeLessThan(top);
+  });
+});
+
 /** MANY · 폭 1028: 골조의 위험 넷 K13 ▲ 6/2 · K14 ▲ 6/9 · K15 ◐ 6/16 · K16 ▲ 6/23 → 위0 · 아래0 · 위1 · 아래1. */
 const LANE_1028 = [['K13', false, 0], ['K14', true, 0], ['K15', false, 1], ['K16', true, 1]];
-/** 골조가 위·아래로 한 단씩 늘어 그 아래 줄이 LANE_STEP 씩 내려간다. */
-const Y_1028 = [20, 64, 108, 152 + LANE_STEP, 196 + 2 * LANE_STEP];
-const H_1028 = 20 + 5 * GROUP_ROW + 28 + 2 * LANE_STEP; // 296
+/**
+ * 후속 고침 2 로 바뀜: 줄 사이 = max(row, 위 줄의 아래 글 깊이 + LANE_STEP + 아래 줄의 위 글 높이).
+ * LANE_STEP 17: 지하 → 골조 = 0 + 17 + (19 + 17) = 53 · 골조 → 외장 = (22 + 17) + 17 + 19 = 75 · 끝 = 외장 + 44 + 28.
+ */
+const Y_1028 = [20, 64, 108, 161, 236];
+const H_1028 = 236 + GROUP_ROW + 28; // 308
 
 test('group lanes alternate above and below, two deep, and the busy lane grows', () => { // fix 1
   const { lanes, height } = layoutGroups(MANY, MANY.rows, flowSpan(MANY, 'all'), 1028);
@@ -247,12 +288,12 @@ test('the lane height is a parameter', () => { // P5 — PDF 는 묶음 줄을 �
   expect(flat.lanes.map((l) => l.y)).toEqual([20, 48, 76, 104, 132]); // 늘어난 단이 없으면 20 + i × row
   expect(flat.height).toBe(20 + 5 * 28 + 28);
   const low = layoutGroups(MANY, MANY.rows, flowSpan(MANY, 'all'), 1028, 28);
-  expect(low.height).toBe(H_1028 - 5 * (GROUP_ROW - 28));
+  expect(low.height).toBe(262); // 20 · 48 · 76 · 129 · 204 → 204 + max(28, 22 + 8) + 28 — 후속 고침 2 로 글 깊이가 줄 높이보다 앞선다
   for (const l of flat.lanes) inRange(l.marks, GROUP_NAME_W, 1200);
   for (const l of low.lanes) inRange(l.marks, GROUP_NAME_W, 1028);
 });
 
 test('no milestones lays out nothing', () => {
   expect(layoutOne(NONE.rows, flowSpan(NONE, 'all'), 1028).marks).toEqual([]);
-  expect(layoutGroups(NONE, NONE.rows, flowSpan(NONE, 'all'), 1028)).toEqual({ lanes: [], height: 48 });
+  expect(layoutGroups(NONE, NONE.rows, flowSpan(NONE, 'all'), 1028)).toEqual({ lanes: [], height: 48, dividers: [] });
 });

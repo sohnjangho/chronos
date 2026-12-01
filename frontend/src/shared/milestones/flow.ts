@@ -7,8 +7,13 @@ export const PAD = 14, AXIS_Y = 262, TOP = 46, MAX_TIERS = 4, FLOW_H = AXIS_Y + 
 export const GROUP_ROW = 44, GROUP_NAME_W = 200; // 많을 때: 묶음 한 줄의 높이 · 왼쪽 이름 칸
 /** 이름표 글 크기(px) — 한 줄 흐름의 이름 · 둘째 줄 · 묶음 줄의 이름. 그리는 쪽도 이 값으로 쓴다(폭을 이 값으로 쟀다). */
 export const NAME_PX = 13, SUB_PX = 12, LANE_PX = 11;
-/** 묶음 줄 이름표의 둘째 단까지의 거리(px) — 둘째 단을 쓴 묶음은 그쪽으로 이만큼 높아진다. */
-export const LANE_STEP = LANE_PX + 3;
+/**
+ * 묶음 줄 이름표 단 사이(px)이자 이웃 묶음의 글 사이 빈 띠의 최소. 11px 글(Noto Sans KR)의 줄 상자는 약 16px —
+ * 14 로는 위·아래 단의 글이 맞닿아 겹쳐 보였다(후속 고침). 글 상자 높이 NAME_PX(13) + 사이 4.
+ */
+export const LANE_STEP = NAME_PX + 4;
+/** 묶음 줄 이름표 글 상자의 세로: 기준선 위 NAME_PX − 3 · 아래 3(높이 NAME_PX). */
+const TEXT_UP = NAME_PX - 3, TEXT_DOWN = 3;
 
 export interface Span { start: string; end: string }
 
@@ -51,10 +56,12 @@ export function xOf(span: Span, w: number, day: string, left = 0): number {
   return left + PAD + ((dayNo(day) - a) / Math.max(1, dayNo(span.end) - a)) * (w - left - 2 * PAD);
 }
 
-const HANGUL = /[ᄀ-ᇿ㄰-㆏가-힣]/;
-/** 글 폭 어림: 한글은 size, 그 밖은 size × 0.6. */
+/**
+ * 글 폭 어림(넉넉하게): ASCII 는 size × 0.6, 그 밖(한글 · ▲◐◇◆→· 같은 기호)은 size.
+ * 기호를 0.6 으로 재면 상자가 실제 글보다 좁아 이름표가 닿았다(후속 고침).
+ */
 export const labelW = (text: string, size: number) =>
-  [...text].reduce((sum, ch) => sum + (HANGUL.test(ch) ? size : size * 0.6), 0);
+  [...text].reduce((sum, ch) => sum + (ch.charCodeAt(0) < 0x80 ? size * 0.6 : size), 0);
 
 export interface Mark {
   row: MilestoneRow;
@@ -139,31 +146,57 @@ export function layoutOne(rows: MilestoneRow[], span: Span, w: number, axisY = A
 
 export interface GroupLane { group: MilestoneGroup; y: number; marks: (Mark & { below: boolean })[] }
 
+/** 묶음 줄 이름표 글의 기준선 y: 위면 줄 위로, 아래면 줄 아래로 — 둘째 단(tier 1)은 LANE_STEP 더 떨어진다. 그리는 쪽도 이 함수로. */
+export const laneLabelY = (y: number, below: boolean, tier: number) =>
+  below ? y + 8 + LANE_PX + tier * LANE_STEP : y - 9 - tier * LANE_STEP;
+
 /** 묶음 줄의 이름표 자리: 위 0 · 아래 0 · 위 1 · 아래 1 차례(시안처럼 위·아래로 번갈아). [below, tier]. */
 const LANE_SLOTS = [[false, 0], [true, 0], [false, 1], [true, 1]] as const;
 
-/**
- * 많을 때: 묶음마다 한 줄. 이름표(한 줄, name)는 늦을 전망·빠듯함 줄만 — 위·아래 단을 둘씩까지, 앞 이름표와
- * 겹치지 않는(앞 R + 8 ≤ L) 첫 자리에. 네 자리 모두 차면 모양 글자만(glyphOnly). 나머지 줄은 점만(tier = null).
- * 둘째 단(tier 1)을 쓴 묶음만 그쪽으로 LANE_STEP 만큼 줄이 높아진다 — 줄마다의 y 와 전체 높이를 돌려준다.
- * 늘어난 단이 없으면 y = 20 + i × row, height = 20 + n × row + 28.
- */
-export function layoutGroups(d: MilestonesData, rows: MilestoneRow[], span: Span, w: number, row = GROUP_ROW): { lanes: GroupLane[]; height: number } {
-  let cursor = 20;
-  const lanes = d.groups.map((group) => {
-    const ends = LANE_SLOTS.map(() => -Infinity);
-    const placed = place(rows.filter((r) => r.group === group.code), span, w, GROUP_NAME_W, (name) => labelW(name, LANE_PX));
-    const marks = placed.map((mark) => {
-      const s = risky(mark.row) ? ends.findIndex((r) => r + 8 <= mark.L) : -1;
-      if (s < 0) return { ...mark, below: false, glyphOnly: risky(mark.row) };
-      ends[s] = mark.R;
-      const [below, tier] = LANE_SLOTS[s];
-      return { ...mark, below, tier };
-    });
-    const deep = (below: boolean) => (marks.some((m) => m.below === below && m.tier === 1) ? LANE_STEP : 0);
-    const y = cursor + deep(false);
-    cursor = y + row + deep(true);
-    return { group, y, marks };
+interface Box { x0: number; x1: number; y0: number; y1: number }
+/** 줄 y = 0 기준의 이름표 상자: 가로 [L, R](표식 + 글), 세로는 글 상자. */
+const slotBox = (m: Mark, below: boolean, tier: number): Box => {
+  const ly = laneLabelY(0, below, tier);
+  return { x0: m.L, x1: m.R, y0: ly - TEXT_UP, y1: ly + TEXT_DOWN };
+};
+/** 가로로 8 넘게 떨어져 있지 않고 세로로 겹치면 닿는다. */
+const hits = (a: Box, b: Box) => a.x0 < b.x1 + 8 && b.x0 < a.x1 + 8 && a.y0 < b.y1 && b.y0 < a.y1;
+
+/** 한 묶음 줄의 표식 · 이름표 자리 · 줄 위·아래로 글이 차지하는 깊이(up · down, 글이 없으면 0). */
+function laneMarks(rows: MilestoneRow[], span: Span, w: number) {
+  const boxes: Box[] = [];
+  const marks = place(rows, span, w, GROUP_NAME_W, (name) => labelW(name, LANE_PX)).map((mark) => {
+    if (!risky(mark.row)) return { ...mark, below: false };
+    const s = LANE_SLOTS.findIndex(([below, tier]) => !boxes.some((b) => hits(b, slotBox(mark, below, tier))));
+    if (s < 0) return { ...mark, below: false, glyphOnly: true };
+    const [below, tier] = LANE_SLOTS[s];
+    boxes.push(slotBox(mark, below, tier));
+    return { ...mark, below, tier };
   });
-  return { lanes, height: cursor + 28 };
+  const glyphTop = marks.some((m) => m.glyphOnly) ? TEXT_UP - laneLabelY(0, false, 0) : 0; // 모양 글자는 위 0 자리에
+  return { marks, up: Math.max(0, glyphTop, ...boxes.map((b) => -b.y0)), down: Math.max(0, ...boxes.map((b) => b.y1)) };
+}
+
+/**
+ * 많을 때: 묶음마다 한 줄. 이름표(한 줄, name)는 늦을 전망·빠듯함 줄만 — 위·아래 단을 둘씩까지, 그 묶음 줄에 이미 놓인
+ * 어느 이름표 글 상자와도 닿지 않는 첫 자리에. 네 자리 모두 닿으면 모양 글자만(glyphOnly). 나머지 줄은 점만(tier = null).
+ * 줄 사이 = max(row, 위 줄 아래 글 깊이 + LANE_STEP + 아래 줄 위 글 높이) — 이웃 묶음의 글 사이에 LANE_STEP 이상 빈 띠.
+ * 줄마다의 y · 전체 높이 · 묶음 사이 구분선 y(dividers, 그 빈 띠의 가운데)를 돌려준다.
+ * 이름표가 없으면 예전 그대로 y = 20 + i × row, height = 20 + n × row + 28.
+ */
+export function layoutGroups(d: MilestonesData, rows: MilestoneRow[], span: Span, w: number, row = GROUP_ROW): { lanes: GroupLane[]; height: number; dividers: number[] } {
+  const laid = d.groups.map((group) => ({ group, ...laneMarks(rows.filter((r) => r.group === group.code), span, w) }));
+  const lanes: GroupLane[] = [], dividers: number[] = [];
+  let y = 0;
+  laid.forEach((l, i) => {
+    if (i === 0) y = Math.max(20, l.up + 1);
+    else {
+      const prev = laid[i - 1], bottom = y + prev.down;
+      y += Math.max(row, prev.down + LANE_STEP + l.up);
+      dividers.push((bottom + y - l.up) / 2);
+    }
+    lanes.push({ group: l.group, y, marks: l.marks });
+  });
+  const last = laid.at(-1);
+  return { lanes, height: last ? y + Math.max(row, last.down + 8) + 28 : 48, dividers };
 }

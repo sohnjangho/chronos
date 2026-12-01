@@ -3,7 +3,7 @@
 // 글 크기는 flow.ts 의 NAME_PX·SUB_PX·LANE_PX(이름표 폭을 그 크기로 쟀다) — CSS 에서 font-size 를 주지 않는다.
 import type { KeyboardEvent, ReactNode } from 'react';
 import {
-  AXIS_Y, FLOW_H, flowSpan, GROUP_NAME_W, GROUP_ROW, labelW, LANE_PX, LANE_STEP, layoutGroups, layoutOne, monthTicks, NAME_PX, PAD,
+  AXIS_Y, FLOW_H, flowSpan, GROUP_NAME_W, GROUP_ROW, labelW, LANE_PX, laneLabelY, layoutGroups, layoutOne, monthTicks, NAME_PX, PAD,
   SUB_PX, TOP, xOf, type GroupLane, type Mark, type Span,
 } from './flow';
 import { md } from './format';
@@ -147,8 +147,6 @@ function OneMark({ m, y, axisY, w, focus, onPick }: PickProps & { m: Mark; y: nu
   );
 }
 
-/** 묶음 줄 이름표의 글 y: 위면 줄 위로, 아래면 줄 아래로 — 둘째 단(tier 1)은 LANE_STEP 더 떨어진다. */
-const laneLabelY = (y: number, below: boolean, tier: number) => (below ? y + 8 + LANE_PX + tier * LANE_STEP : y - 9 - tier * LANE_STEP);
 
 /** 묶음 이름 뒤 「{n}개」 「▲{late}」 「◐{tight}」 글의 폭(어림). */
 const tailW = (g: MilestoneGroup) =>
@@ -219,10 +217,11 @@ export interface FlowSvgProps {
 export function FlowSvg({ data, rows, mode, width, height, laneH = GROUP_ROW, focus = null, onPick }: FlowSvgProps): ReactNode {
   const span = flowSpan(data, mode);
   if (data.many) {
-    const { lanes, height: h } = layoutGroups(data, rows, span, width, laneH);
+    const { lanes, height: h, dividers } = layoutGroups(data, rows, span, width, laneH);
     return (
       <svg className="ms-svg is-lanes" width={width} height={h} aria-label="마일스톤 흐름(묶음마다 한 줄)">
         <Frame span={span} w={width} left={GROUP_NAME_W} base={h - FOOT} dataDate={data.data_date} lanes avoid={firstLaneSpans(lanes[0])} />
+        {dividers.map((y) => <line key={y} className="ms-grid ms-lane-divider" x1={0} x2={width - PAD} y1={y} y2={y} />)}
         {lanes.map((l) => <Lane key={l.group.code} lane={l} w={width} focus={focus} onPick={onPick} />)}
       </svg>
     );

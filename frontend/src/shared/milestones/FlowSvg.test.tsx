@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
-import { flowSpan, labelW, LANE_PX, layoutOne } from './flow';
+import { flowSpan, labelW, LANE_PX, layoutGroups, layoutOne } from './flow';
 import { FlowSvg, Legend } from './FlowSvg';
 import type { MilestoneRow } from './milestonesApi';
 import { M, MANY, row } from './testKit';
@@ -59,7 +59,9 @@ test('one line: a risky row with no room left keeps its glyph, never a bare dot'
 
 test('the group lane height is a parameter and the picture takes the layout height', () => {
   const { container } = render(<FlowSvg data={MANY} rows={MANY.rows} mode="all" width={1500} laneH={28} />);
-  expect(container.querySelector('svg')).toHaveAttribute('height', '216'); // layoutGroups(…, 28).height — task-6 보고
+  // task-6 후속 고침: 높이가 바뀌어 고정 수 216 을 함수 값으로
+  const h = layoutGroups(MANY, MANY.rows, flowSpan(MANY, 'all'), 1500, 28).height;
+  expect(container.querySelector('svg')).toHaveAttribute('height', String(h));
 });
 
 test('a given height lowers the one-line axis', () => {
@@ -173,4 +175,12 @@ test('labels of the first lane, second tier included, stay inside the top of the
     expect(Math.min(...ys) - LANE_PX).toBeGreaterThanOrEqual(0); // 글 윗끝(글 크기만큼 위) ≥ 0
     unmount();
   }
+});
+
+// task-6 후속 고침 2: 묶음 사이에 옅은 구분선 — flow.ts 가 준 dividers 그대로(이웃 묶음 글 사이 빈 띠의 가운데).
+test('group lanes draw a faint divider between groups where the layout says', () => {
+  const { container } = render(<FlowSvg data={MANY} rows={MANY.rows} mode="all" width={1500} />);
+  const ys = [...container.querySelectorAll('.ms-lane-divider')].map((l) => Number(l.getAttribute('y1')));
+  expect(ys).toEqual(layoutGroups(MANY, MANY.rows, flowSpan(MANY, 'all'), 1500).dividers);
+  expect(ys).toHaveLength(4);
 });
