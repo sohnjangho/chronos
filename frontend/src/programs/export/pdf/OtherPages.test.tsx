@@ -335,6 +335,25 @@ describe('보고서 · 초안(창에서)', () => {
     expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith('/printed'))).toBe(false);
   });
 
+  // 최종 검토 뒤 고침(M-7): 보고서 [내려받기]·[인쇄] 연타 막기 — 누른 일이 끝날 때까지 단추가 꺼진다
+  it('보고서 [내려받기 (.docx)] 는 받는 동안 꺼져 연타해도 한 번만 부른다', async () => {
+    let finish: (r: Response) => void = () => {};
+    const docx = vi.fn(() => new Promise<Response>((res) => (finish = res)));
+    setup(undefined, { '/api/schedules/3/reports/12/export?format=html': html, '/api/schedules/3/reports/12/export?format=docx': docx });
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:x'), revokeObjectURL: vi.fn() }));
+    render(<Export windowId="w1" params={{ id: '3', target: 'report', format: 'docx', report: '12' }} />);
+    await screen.findByTitle('보고서 본문');
+    const button = await within(screen.getByRole('group', { name: '내보내기 단추' })).findByRole('button', { name: '내려받기 (.docx)' });
+    await waitFor(() => expect(button).toBeEnabled());
+    await userEvent.click(button);
+    await waitFor(() => expect(docx).toHaveBeenCalledTimes(1));
+    expect(button).toBeDisabled();
+    await userEvent.click(button);
+    finish(new Response(new Blob(['x']), { status: 200 }));
+    await waitFor(() => expect(button).toBeEnabled());
+    expect(docx).toHaveBeenCalledTimes(1);
+  });
+
   it('초안은 쪽마다 「초안 · 저장 전」이고 초안의 길로 알린다', async () => {
     setup(undefined, {
       'POST /api/drafts/7/export/printed': () => new Response(null, { status: 204 }),

@@ -43,18 +43,22 @@ export function ReportFrame({ scheduleId, reportId, state, onBack }: { scheduleI
   const report = list.data?.items.find((r) => r.id === reportId) ?? null;
   const body = useLoad(report ? `${scheduleId}:${reportId}` : null, () => getReportHtml(scheduleId, reportId));
   const [message, setMessage] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false); // 누른 일(다시 확인 · 인쇄 창 · 내려받기)이 끝날 때까지 단추를 끈다
   const missing = list.data !== null && !report;
   const docx = state.format === 'docx';
   // 누르면 먼저 본문을 다시 읽어 미리보기와 견준다 — 창을 연 뒤 보고서가 바뀌었으면 내지 않고(새 본문으로 다시 그려진다) STALE_LINE
   const run = async () => {
-    if (!report) return;
+    if (!report || busy) return;
     setMessage(null);
+    setBusy(true);
     try {
       if (!(await body.recheck())) return setMessage(STALE_LINE);
       if (!docx) void postPrinted({ kind: 'schedule', id: scheduleId }, 'report').catch(() => undefined); // 기록을 남기지 못해도 인쇄는 한다
       await exportReportFile(scheduleId, reportId, docx ? 'docx' : 'html', report.title);
     } catch (e) {
       setMessage(messageOf(e));
+    } finally {
+      setBusy(false);
     }
   };
   const note = missing ? NO_REPORT : (list.error ?? body.error ?? LOADING);
@@ -81,7 +85,7 @@ export function ReportFrame({ scheduleId, reportId, state, onBack }: { scheduleI
         </span>
         <span className="xp-gap" />
         <Button onClick={onBack}>← 이전</Button>
-        <Button variant="primary" disabled={!report || body.data === null} onClick={() => void run()}>
+        <Button variant="primary" disabled={!report || body.data === null || busy} onClick={() => void run()}>
           {docx ? '내려받기 (.docx)' : '인쇄…'}
         </Button>
       </footer>
