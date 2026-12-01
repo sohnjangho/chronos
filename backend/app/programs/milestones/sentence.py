@@ -11,7 +11,8 @@ from app.programs.milestones.rows import Line
 
 MANY = 11
 EMPTY = "이 일정에는 마일스톤이 없습니다 — 기간 0 인 작업이 마일스톤입니다"
-PLAN_HEADLINE = "약속한 날(기한 조건)이 없습니다 — 마일스톤 {}개를 기준 계획과 견줍니다"  # controller 판정 R2
+PLAN_WORD = "기준 계획"  # 약속이 없을 때(basis "plan") 「약속」 대신 쓰는 낱말 — 엑셀 「요약」 이름표도 쓴다
+PLAN_HEADLINE = "약속한 날(기한 조건)이 없습니다 — 마일스톤 {}개를 " + PLAN_WORD + "과 견줍니다"  # controller 판정 R2
 
 
 def josa(name: str) -> str:
@@ -68,7 +69,7 @@ def summary(lines: list[Line], names: dict[str, str], reasons: dict[str, str]) -
     n, remaining = len(counted), len(counted) - len(finished)
     done_late = sum(l.delta is not None and l.delta > 0 for l in finished)
     focus = _focus(late, tight)
-    word = "약속" if basis == "promise" else "기준 계획"
+    word = "약속" if basis == "promise" else PLAN_WORD
     if basis == "none":
         headline = EMPTY
     elif basis == "plan":

@@ -92,6 +92,19 @@ def test_book_cells_are_the_api_values(client, session, admin):
         "빠듯함": s["tight"], "끝남": s["done"],
     }
     assert "_chain_ids" not in str(p)
+    # 최종 검토 B-Minor: 크리티컬 칸 ● 는 모든 줄에서 API 의 critical 값과 같다
+    assert [r[8]["v"] for r in p["sheets"][0]["rows"][1:]] == ["●" if r["critical"] else "" for r in api["rows"]]
+
+
+# 최종 검토 B-(2): 약속이 없는 일정(basis "plan")의 「요약」 이름표는 한 문장과 같은 낱말 「기준 계획」
+def test_plan_basis_summary_says_plan_not_promise(client, session, admin):
+    sid = kit.store(session, kit.base(), [])
+    p = preview(client, admin, sid, {"target": "milestones"})
+    s = milestones(client, admin, sid)["summary"]
+    assert s["basis"] == "plan"
+    f = facts(p)
+    assert (f["기준 계획"], f["남은 기준 계획"]) == (s["total"], s["remaining"]) == (3, 3)
+    assert "약속" not in f and "남은 약속" not in f
 
 
 def test_plan_row_and_a_quiet_summary(client, session, admin):
