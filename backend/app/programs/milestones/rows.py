@@ -3,6 +3,8 @@
 상태: 끝났으면 done · 약속일이 없으면 planned · 약속 대비 > 0 이면 late · 약속(기준 계획이 아닌 것)이고
 여유(= −약속 대비) ≤ 7근무일이면 tight · 그 밖 ok. 「빠듯함」은 약속(날짜 조건)에만 쓴다(controller 판정 R1).
 끝난 기준 계획 줄의 약속 대비 0 은 「계획대로」, 「약속대로」는 약속 줄에만(R3).
+시작 못 박기(start_on)는 SNET 이라 예상일이 약속보다 이를 수 없다 — 「빠듯함」을 쓰지 않고, 못 박은 날이 쉬는 날이면
+점검(harness.checks._start_on)처럼 다음 근무일과 견준다(약속일 글은 조건의 날짜 그대로, 최종 검토 판정 B-I2).
 """
 
 from dataclasses import dataclass
@@ -24,7 +26,7 @@ _RANK = {"late": 0, "tight": 1, "ok": 2, "planned": 3, "done": 4}
 class Line:
     bar: Bar
     promise: Promise
-    delta: int | None  # forecast_delta(cal, bar, promise.date)
+    delta: int | None  # forecast_delta(cal, bar, promise.date) — start_on 은 promise.date 의 다음 근무일과
     status: Status
     days_left: int | None  # (promise.date − data_date).days. 끝났거나 약속일이 없으면 None
 
@@ -40,13 +42,14 @@ def _status(b: Bar, p: Promise, delta: int | None) -> Status:
         return "planned"
     if delta > 0:
         return "late"
-    if p.kind != "plan" and -delta <= TIGHT_DAYS:
+    if p.kind not in ("plan", "start_on") and -delta <= TIGHT_DAYS:
         return "tight"
     return "ok"
 
 
 def line(b: Bar, p: Promise, cal: WorkCalendar, data_date: date) -> Line:
-    delta = forecast_delta(cal, b, p.date)
+    base = cal.next_workday(p.date) if p.kind == "start_on" and p.date is not None else p.date
+    delta = forecast_delta(cal, b, base)
     done = b.actual_finish is not None
     days_left = None if done or p.date is None else (p.date - data_date).days
     return Line(b, p, delta, _status(b, p, delta), days_left)

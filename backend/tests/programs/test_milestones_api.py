@@ -7,7 +7,7 @@ from dataclasses import replace
 from datetime import date
 
 from app.core.calendar import WorkCalendar
-from app.core.model import CalendarSpec, Relation
+from app.core.model import Activity, CalendarSpec, Relation, Schedule
 from app.core.progress import Bar
 from app.programs.milestones.promises import Promise
 from app.programs.milestones.rows import line
@@ -232,3 +232,38 @@ def test_rows_without_a_group_go_last(client, session, admin):
     got = get(client, admin, kit.store(session, replace(plan, activities=acts), []))
     assert [(g["code"], g["name"], g["total"]) for g in got["groups"]] == [("2", "골조", 1), ("3", "마감", 1), ("", "묶음 없음", 1)]
     assert by_id(got)["M1"]["group"] == ""
+
+
+def _with_groundbreaking() -> Schedule:
+    """kit.base() 앞에 착공 마일스톤 S0(start_ms, 기초 묶음) → A."""
+    plan = kit.base()
+    return replace(plan, activities=(Activity("S0", "착공", "start_ms", "1", 0), *plan.activities),
+                   relations=(Relation("S0", "A"), *plan.relations))
+
+
+# 최종 검토 B-I2 판정: 시작 못 박기(start_on)는 SNET 이라 예상일이 약속보다 이를 수 없다 — 「빠듯함」을 쓰지 않는다
+def test_start_on_alone_is_not_tight(client, session, admin):
+    sid = kit.store(session, _with_groundbreaking(), [kit.cond("start_on", "2027-03-01", "S0")], slip=False)
+    got = get(client, admin, sid)
+    s0 = by_id(got)["S0"]
+    assert (s0["kind"], s0["delta"], s0["status"], s0["status_text"], s0["violated"]) == (
+        "start_on", 0, "ok", "지킬 전망", False)
+    s = got["summary"]
+    assert (s["basis"], s["total"], s["tight"], s["late"], s["tone"], s["focus_id"]) == ("promise", 1, 0, 0, "ok", None)
+    assert s["headline"] == "남은 약속 1개 모두 지킬 전망"
+
+
+# 최종 검토 B-I2 판정: 못 박은 날이 쉬는 날이면 점검처럼 다음 근무일과 견준다 — 약속일 글은 조건의 날짜 그대로
+def test_start_on_a_saturday_counts_from_the_next_workday(client, session, admin):
+    sid = kit.store(session, _with_groundbreaking(), [kit.cond("start_on", "2027-03-06", "S0")], slip=False)
+    s0 = by_id(get(client, admin, sid))["S0"]
+    assert (s0["promise"], s0["forecast"], s0["delta"], s0["status"], s0["violated"]) == (
+        "2027-03-06", "2027-03-08", 0, "ok", False)
+
+
+# 최종 검토 B-Minor: 준공 기한(finish_by) 위반은 후행 없는 종료 마일스톤(M3)에만 켜진다
+def test_finish_by_violation_marks_only_the_terminal_milestone(client, session, admin):
+    got = get(client, admin, kit.store(session, kit.base(), [kit.cond("finish_by", "2027-03-26")]))
+    rows = by_id(got)
+    assert (rows["M3"]["kind"], rows["M3"]["status"], rows["M3"]["violated"]) == ("finish_by", "late", True)
+    assert (rows["M1"]["violated"], rows["M2"]["violated"]) == (False, False)
