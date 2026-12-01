@@ -1,0 +1,436 @@
+{
+ "title": "한빛 물류센터 신축공사 월간 공정 보고서",
+ "title_rule": "스타일 「Title」 문단(설계 4.1)",
+ "cadence": "monthly",
+ "sections": [
+  {
+   "heading": "1. 금월 공정 총평",
+   "source": "style",
+   "level": 1,
+   "form": "N.",
+   "bold": "style",
+   "rule": "R-H1(가) 제목 스타일 「heading 1」(자동 번호 「N.」) → 1단계(R-H3) → 항목",
+   "binding": "summary_prose",
+   "binding_later": "summary_prose",
+   "order": 1,
+   "columns": []
+  },
+  {
+   "heading": "2. 주요 공정 지표",
+   "source": "style",
+   "level": 1,
+   "form": "N.",
+   "bold": "style",
+   "rule": "R-H1(가) 제목 스타일 「heading 1」(자동 번호 「N.」) → 1단계(R-H3) → 항목",
+   "binding": "kpi_summary",
+   "binding_later": "kpi_summary",
+   "order": 2,
+   "columns": []
+  },
+  {
+   "heading": "3. 공종별 진도 현황",
+   "source": "style",
+   "level": 1,
+   "form": "N.",
+   "bold": "style",
+   "rule": "R-H1(가) 제목 스타일 「heading 1」(자동 번호 「N.」) → 1단계(R-H3) → 항목",
+   "binding": "wbs_table",
+   "binding_later": "wbs_table",
+   "order": 3,
+   "columns": [
+    "공종",
+    "비중",
+    "계획(%) · 금월",
+    "계획(%) · 누계",
+    "실적(%) · 금월",
+    "실적(%) · 누계",
+    "편차"
+   ]
+  },
+  {
+   "heading": "4. 금월 추진 실적",
+   "source": "style",
+   "level": 1,
+   "form": "N.",
+   "bold": "style",
+   "rule": "R-H1(가) 제목 스타일 「heading 1」(자동 번호 「N.」) → 1단계(R-H3) → 항목",
+   "binding": "manual_input",
+   "binding_later": "period_actuals",
+   "order": 6,
+   "columns": [
+    "구분",
+    "작업",
+    "착수일",
+    "완료일",
+    "비고"
+   ]
+  },
+  {
+   "heading": "5. 전월 대비 변경 사항",
+   "source": "style",
+   "level": 1,
+   "form": "N.",
+   "bold": "style",
+   "rule": "R-H1(가) 제목 스타일 「heading 1」(자동 번호 「N.」) → 1단계(R-H3) → 항목",
+   "binding": "manual_input",
+   "binding_later": "changes_since",
+   "order": 7,
+   "columns": []
+  },
+  {
+   "heading": "6. 주요 이정표 및 준공 전망",
+   "source": "style",
+   "level": 1,
+   "form": "N.",
+   "bold": "style",
+   "rule": "R-H1(가) 제목 스타일 「heading 1」(자동 번호 「N.」) → 1단계(R-H3) → 항목",
+   "binding": "milestone_table",
+   "binding_later": "milestone_table",
+   "order": 12,
+   "columns": [
+    "마일스톤",
+    "계획일",
+    "전망",
+    "비고"
+   ]
+  },
+  {
+   "heading": "7. 주공정 현황",
+   "source": "style",
+   "level": 1,
+   "form": "N.",
+   "bold": "style",
+   "rule": "R-H1(가) 제목 스타일 「heading 1」(자동 번호 「N.」) → 1단계(R-H3) → 항목",
+   "binding": "manual_input",
+   "binding_later": "critical_path",
+   "order": 13,
+   "columns": []
+  },
+  {
+   "heading": "8. 월간 공정률 S-커브",
+   "source": "style",
+   "level": 1,
+   "form": "N.",
+   "bold": "style",
+   "rule": "R-H1(가) 제목 스타일 「heading 1」(자동 번호 「N.」) → 1단계(R-H3) → 항목",
+   "binding": "s_curve_month",
+   "binding_later": "s_curve_month",
+   "order": 16,
+   "columns": []
+  },
+  {
+   "heading": "9. 지연 분석 및 만회 대책",
+   "source": "style",
+   "level": 1,
+   "form": "N.",
+   "bold": "style",
+   "rule": "R-H1(가) 제목 스타일 「heading 1」(자동 번호 「N.」) → 1단계(R-H3) → 항목",
+   "binding": "delay_table",
+   "binding_later": "delay_analysis",
+   "order": 17,
+   "columns": [
+    "작업",
+    "귀책",
+    "준공 영향",
+    "조치"
+   ]
+  },
+  {
+   "heading": "10. 계약 조건 준수",
+   "source": "style",
+   "level": 1,
+   "form": "N.",
+   "bold": "style",
+   "rule": "R-H1(가) 제목 스타일 「heading 1」(자동 번호 「N.」) → 1단계(R-H3) → 항목",
+   "binding": "manual_input",
+   "binding_later": "condition_check",
+   "order": 18,
+   "columns": []
+  },
+  {
+   "heading": "11. 자원 투입 현황",
+   "source": "style",
+   "level": 1,
+   "form": "N.",
+   "bold": "style",
+   "rule": "R-H1(가) 제목 스타일 「heading 1」(자동 번호 「N.」) → 1단계(R-H3) → 항목",
+   "binding": "manual_input",
+   "binding_later": "resource_load",
+   "order": 23,
+   "columns": [
+    "자원",
+    "계획",
+    "투입",
+    "과부족"
+   ]
+  },
+  {
+   "heading": "12. 기상 현황",
+   "source": "style",
+   "level": 1,
+   "form": "N.",
+   "bold": "style",
+   "rule": "R-H1(가) 제목 스타일 「heading 1」(자동 번호 「N.」) → 1단계(R-H3) → 항목",
+   "binding": "manual_input",
+   "binding_later": "weather_notes",
+   "order": 24,
+   "columns": []
+  },
+  {
+   "heading": "13. 익월 주요 예정 작업",
+   "source": "style",
+   "level": 1,
+   "form": "N.",
+   "bold": "style",
+   "rule": "R-H1(가) 제목 스타일 「heading 1」(자동 번호 「N.」) → 1단계(R-H3) → 항목",
+   "binding": "lookahead_3w",
+   "binding_later": "lookahead_3w",
+   "order": 27,
+   "columns": [
+    "작업",
+    "착수 예정",
+    "완료 예정",
+    "선행 조건"
+   ]
+  },
+  {
+   "heading": "14. 안전·품질 특기사항",
+   "source": "hand",
+   "level": 1,
+   "form": "N.",
+   "bold": "run",
+   "rule": "R-H1(나)② 「N.」 꼴 · 문단 전체 굵음(글 조각) → 1단계 꼴(R-H3: 「heading 1」 자동 번호와 같은 「N.」 꼴) → 항목",
+   "binding": "manual_input",
+   "binding_later": "manual_input",
+   "order": 28,
+   "columns": []
+  },
+  {
+   "heading": "15. 발주처 요청사항",
+   "source": "hand",
+   "level": 1,
+   "form": "N.",
+   "bold": "run",
+   "rule": "R-H1(나)② 「N.」 꼴 · 문단 전체 굵음(글 조각) → 1단계 꼴(R-H3: 「heading 1」 자동 번호와 같은 「N.」 꼴) → 항목",
+   "binding": "manual_input",
+   "binding_later": "manual_input",
+   "order": 29,
+   "columns": []
+  },
+  {
+   "heading": "붙임 현장 사진 대지",
+   "source": "bold",
+   "level": 1,
+   "form": null,
+   "bold": "style",
+   "rule": "R-H1(나)① 번호 없는 짧은 줄 · 문단 전체 굵음(스타일 「강조 문단」에서 물려받음 — 글 조각에 w:b 없음) → 제목 후보 → 번호 없는 굵은 줄은 1단계로 본다(T1 정한 것) → 항목",
+   "binding": "manual_input",
+   "binding_later": "manual_input",
+   "order": 30,
+   "columns": []
+  }
+ ],
+ "dropped": [
+  {
+   "heading": "3.1 토목 공사",
+   "source": "style",
+   "level": 2,
+   "form": "N.N",
+   "bold": "style",
+   "rule": "R-H1(가) 제목 스타일 「heading 2」(자동 번호 「N.N」) → 2단계 — 1단계가 넷 이상이라 접음(R-H3)",
+   "why": "sub",
+   "order": 4
+  },
+  {
+   "heading": "3.2 건축 공사",
+   "source": "style",
+   "level": 2,
+   "form": "N.N",
+   "bold": "style",
+   "rule": "R-H1(가) 제목 스타일 「heading 2」(자동 번호 「N.N」) → 2단계 — 1단계가 넷 이상이라 접음(R-H3)",
+   "why": "sub",
+   "order": 5
+  },
+  {
+   "heading": "1. 기초 타설 완료함",
+   "source": "hand",
+   "level": null,
+   "form": "N.",
+   "bold": "none",
+   "rule": "R-H1(나)② 「N.」 꼴 · 굵지 않음 · 같은 꼴 4줄이 본문·표 없이 잇달아 나옴 → 목록(R-H2) — 싣지 않음",
+   "why": "list",
+   "order": 8
+  },
+  {
+   "heading": "2. 골조 착수함",
+   "source": "hand",
+   "level": null,
+   "form": "N.",
+   "bold": "none",
+   "rule": "R-H1(나)② 「N.」 꼴 · 굵지 않음 · 같은 꼴 4줄이 본문·표 없이 잇달아 나옴 → 목록(R-H2) — 싣지 않음",
+   "why": "list",
+   "order": 9
+  },
+  {
+   "heading": "3. 지하 외벽 방수 완료함",
+   "source": "hand",
+   "level": null,
+   "form": "N.",
+   "bold": "none",
+   "rule": "R-H1(나)② 「N.」 꼴 · 굵지 않음 · 같은 꼴 4줄이 본문·표 없이 잇달아 나옴 → 목록(R-H2) — 싣지 않음",
+   "why": "list",
+   "order": 10
+  },
+  {
+   "heading": "4. 가설 울타리 동측 이설함",
+   "source": "hand",
+   "level": null,
+   "form": "N.",
+   "bold": "none",
+   "rule": "R-H1(나)② 「N.」 꼴 · 굵지 않음 · 같은 꼴 4줄이 본문·표 없이 잇달아 나옴 → 목록(R-H2) — 싣지 않음",
+   "why": "list",
+   "order": 11
+  },
+  {
+   "heading": "가. 골조 주공정",
+   "source": "hand",
+   "level": 3,
+   "form": "가.",
+   "bold": "none",
+   "rule": "R-H1(나)② 「가.」 꼴 · 굵지 않음 · 뒤에 본문이 딸림(R-H2: 목록 아님) → 제목 후보 → 3단계(R-H3: 꼴이 처음 나온 차례) — 1단계만 항목이라 접음",
+   "why": "sub",
+   "order": 14
+  },
+  {
+   "heading": "나. 마감 주공정",
+   "source": "hand",
+   "level": 3,
+   "form": "가.",
+   "bold": "none",
+   "rule": "R-H1(나)② 「가.」 꼴 · 굵지 않음 · 뒤에 본문이 딸림(R-H2: 목록 아님) → 제목 후보 → 3단계(R-H3: 꼴이 처음 나온 차례) — 1단계만 항목이라 접음",
+   "why": "sub",
+   "order": 15
+  },
+  {
+   "heading": "10.1 공기",
+   "source": "style",
+   "level": 2,
+   "form": "N.N",
+   "bold": "style",
+   "rule": "R-H1(가) 제목 스타일 「heading 2」(자동 번호 「N.N」) → 2단계 — 1단계가 넷 이상이라 접음(R-H3)",
+   "why": "sub",
+   "order": 19
+  },
+  {
+   "heading": "제3장 공사 기간",
+   "source": "hand",
+   "level": 4,
+   "form": "제N장",
+   "bold": "none",
+   "rule": "R-H1(나)② 「제N장」 꼴 · 굵지 않음 · 뒤에 본문이 딸림(R-H2: 목록 아님) → 제목 후보 → 4단계(R-H3: 꼴이 처음 나온 차례) — 1단계만 항목이라 접음",
+   "why": "sub",
+   "order": 20
+  },
+  {
+   "heading": "10.2 품질",
+   "source": "style",
+   "level": 2,
+   "form": "N.N",
+   "bold": "style",
+   "rule": "R-H1(가) 제목 스타일 「heading 2」(자동 번호 「N.N」) → 2단계 — 1단계가 넷 이상이라 접음(R-H3)",
+   "why": "sub",
+   "order": 21
+  },
+  {
+   "heading": "제5장 품질 관리",
+   "source": "hand",
+   "level": 4,
+   "form": "제N장",
+   "bold": "none",
+   "rule": "R-H1(나)② 「제N장」 꼴 · 굵지 않음 · 뒤에 본문이 딸림(R-H2: 목록 아님) → 제목 후보 → 4단계(R-H3: 꼴이 처음 나온 차례) — 1단계만 항목이라 접음",
+   "why": "sub",
+   "order": 22
+  },
+  {
+   "heading": "□ 강우 및 작업불능일",
+   "source": "hand",
+   "level": 5,
+   "form": "□",
+   "bold": "run",
+   "rule": "R-H1(나)② 「□」 꼴 · 굵음(R-H2 목록 가르기 대상 아님) → 제목 후보 → 5단계(R-H3: 꼴이 처음 나온 차례) — 1단계만 항목이라 접음",
+   "why": "sub",
+   "order": 25
+  },
+  {
+   "heading": "□ 한파 대응",
+   "source": "hand",
+   "level": 5,
+   "form": "□",
+   "bold": "run",
+   "rule": "R-H1(나)② 「□」 꼴 · 굵음(R-H2 목록 가르기 대상 아님) → 제목 후보 → 5단계(R-H3: 꼴이 처음 나온 차례) — 1단계만 항목이라 접음",
+   "why": "sub",
+   "order": 26
+  }
+ ],
+ "not_candidates": [
+  {
+   "text": "프로젝트명",
+   "why": "in_table",
+   "rule": "표 안(R-H1 나)"
+  },
+  {
+   "text": "※ 준공 예정일 2027.11.30 준수 가능함.",
+   "why": "period",
+   "rule": "마침표로 끝남(R-H1 나)"
+  },
+  {
+   "text": "1) 공정률은 계약 내역 금액 가중치로 산정한다",
+   "why": "da",
+   "rule": "「다」로 끝남(R-H1 나)"
+  },
+  {
+   "text": "주요 지표의 세부 산출 근거는 공무팀 공정 관리 대장(2027년 3월분)과 출역 일보 묶음에 따로 정리되어 있음",
+   "why": "too_long",
+   "rule": "40자 넘음(R-H1 나)"
+  },
+  {
+   "text": "- 한파 특보 발령 없음",
+   "why": "dash_not_bold",
+   "rule": "「-」 꼴은 굵을 때만 후보(R-H1 나②)"
+  },
+  {
+   "text": "특기사항 글상자의 글 — 3월 누계 무재해 31일 달성, 동절기 보온 양생 점검 결과 지적 0건",
+   "why": "textbox",
+   "rule": "글상자 글은 본문 줄(설계 4.3)"
+  }
+ ],
+ "counts": {
+  "tables": 8,
+  "cover_tables": 2,
+  "nested_tables": 1,
+  "textboxes": 1,
+  "images": 1
+ },
+ "coverage": {
+  "source": "docx",
+  "headings_total": 16,
+  "captured": 16,
+  "bound": 7,
+  "manual": 9,
+  "dropped": 14,
+  "tables_total": 6,
+  "tables_with_columns": 6,
+  "order_kept": true
+ },
+ "summary": "절 16/16 · 표 열 6/6 · 순서 일치 · 싣지 않음 14",
+ "tone": "개조식 (~함 · ~완료)",
+ "date_format": "YYYY.MM.DD",
+ "strings": {
+  "deleted": "지운 글: 레미콘 수급 차질로 기초 타설을 1주 순연할 예정임(보고 철회)",
+  "textbox": "특기사항 글상자의 글 — 3월 누계 무재해 31일 달성, 동절기 보온 양생 점검 결과 지적 0건",
+  "header_only": "문서번호 GR-HB-2703",
+  "footer_only": "대외비 — 발주처 보고용",
+  "company": "㈜가람건설",
+  "fiction": "모두 가상입니다"
+ }
+}

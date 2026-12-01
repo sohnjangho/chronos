@@ -1,0 +1,168 @@
+{
+ "title": "한빛 물류센터 신축공사 분기 공정 보고서",
+ "title_rule": "첫 제목 줄 · 번호 없음 · 「보고서」로 끝남(설계 4.1)",
+ "cadence": "quarterly",
+ "sections": [
+  {
+   "heading": "Ⅰ. 분기 경영 요약",
+   "source": "hand",
+   "level": 1,
+   "form": "Ⅰ.",
+   "bold": "run",
+   "rule": "R-H1(나)② 「Ⅰ.」 꼴 · 문단 전체 굵음(글 조각) → 1단계 꼴(R-H3: 「Ⅰ.」 꼴이 문서에서 처음 나온 꼴) → 항목",
+   "binding": "summary_prose",
+   "binding_later": "summary_prose",
+   "order": 1,
+   "columns": []
+  },
+  {
+   "heading": "Ⅱ. 분기 핵심 성과",
+   "source": "hand",
+   "level": 1,
+   "form": "Ⅰ.",
+   "bold": "run",
+   "rule": "R-H1(나)② 「Ⅰ.」 꼴 · 문단 전체 굵음(글 조각) → 1단계 꼴(R-H3: 「Ⅰ.」 꼴이 문서에서 처음 나온 꼴) → 항목",
+   "binding": "kpi_summary",
+   "binding_later": "kpi_summary",
+   "order": 2,
+   "columns": []
+  },
+  {
+   "heading": "Ⅲ. SPI 추이",
+   "source": "hand",
+   "level": 1,
+   "form": "Ⅰ.",
+   "bold": "run",
+   "rule": "R-H1(나)② 「Ⅰ.」 꼴 · 문단 전체 굵음(글 조각) → 1단계 꼴(R-H3: 「Ⅰ.」 꼴이 문서에서 처음 나온 꼴) → 항목",
+   "binding": "spi_trend",
+   "binding_later": "spi_trend",
+   "order": 6,
+   "columns": []
+  },
+  {
+   "heading": "Ⅳ. 주요 이정표",
+   "source": "hand",
+   "level": 1,
+   "form": "Ⅰ.",
+   "bold": "run",
+   "rule": "R-H1(나)② 「Ⅰ.」 꼴 · 문단 전체 굵음(글 조각) → 1단계 꼴(R-H3: 「Ⅰ.」 꼴이 문서에서 처음 나온 꼴) → 항목",
+   "binding": "milestone_table",
+   "binding_later": "milestone_table",
+   "order": 7,
+   "columns": []
+  },
+  {
+   "heading": "Ⅴ. 만회 시나리오 비교",
+   "source": "hand",
+   "level": 1,
+   "form": "Ⅰ.",
+   "bold": "run",
+   "rule": "R-H1(나)② 「Ⅰ.」 꼴 · 문단 전체 굵음(글 조각) → 1단계 꼴(R-H3: 「Ⅰ.」 꼴이 문서에서 처음 나온 꼴) → 항목",
+   "binding": "scenario_compare",
+   "binding_later": "scenario_compare",
+   "order": 10,
+   "columns": [
+    "안",
+    "예상 준공",
+    "차이",
+    "상태"
+   ]
+  },
+  {
+   "heading": "특기사항",
+   "source": "bold",
+   "level": 1,
+   "form": null,
+   "bold": "run",
+   "rule": "R-H1(나)① 번호 없는 짧은 줄 · 문단 전체 굵음(글 조각) → 제목 후보 → 번호 없는 굵은 줄은 1단계로 본다(T1 정한 것) → 항목",
+   "binding": "manual_input",
+   "binding_later": "manual_input",
+   "order": 11,
+   "columns": []
+  }
+ ],
+ "dropped": [
+  {
+   "heading": "1. 지하 골조 완료함",
+   "source": "hand",
+   "level": null,
+   "form": "N.",
+   "bold": "none",
+   "rule": "R-H1(나)② 「N.」 꼴 · 굵지 않음 · 같은 꼴 3줄이 본문·표 없이 잇달아 나옴 → 목록(R-H2) — 싣지 않음",
+   "why": "list",
+   "order": 3
+  },
+  {
+   "heading": "2. 지하 외벽 방수 완료함",
+   "source": "hand",
+   "level": null,
+   "form": "N.",
+   "bold": "none",
+   "rule": "R-H1(나)② 「N.」 꼴 · 굵지 않음 · 같은 꼴 3줄이 본문·표 없이 잇달아 나옴 → 목록(R-H2) — 싣지 않음",
+   "why": "list",
+   "order": 4
+  },
+  {
+   "heading": "3. 지상 1층 골조 완료함",
+   "source": "hand",
+   "level": null,
+   "form": "N.",
+   "bold": "none",
+   "rule": "R-H1(나)② 「N.」 꼴 · 굵지 않음 · 같은 꼴 3줄이 본문·표 없이 잇달아 나옴 → 목록(R-H2) — 싣지 않음",
+   "why": "list",
+   "order": 5
+  },
+  {
+   "heading": "1. 상반기",
+   "source": "hand",
+   "level": 2,
+   "form": "N.",
+   "bold": "run",
+   "rule": "R-H1(나)② 「N.」 꼴 · 굵음(R-H2 목록 가르기 대상 아님) → 제목 후보 → 2단계(R-H3: 꼴이 처음 나온 차례) — 1단계만 항목이라 접음",
+   "why": "sub",
+   "order": 8
+  },
+  {
+   "heading": "2. 하반기",
+   "source": "hand",
+   "level": 2,
+   "form": "N.",
+   "bold": "run",
+   "rule": "R-H1(나)② 「N.」 꼴 · 굵음(R-H2 목록 가르기 대상 아님) → 제목 후보 → 2단계(R-H3: 꼴이 처음 나온 차례) — 1단계만 항목이라 접음",
+   "why": "sub",
+   "order": 9
+  }
+ ],
+ "not_candidates": [
+  {
+   "text": "※ 수치는 2027.03.31 기준임.",
+   "why": "period",
+   "rule": "마침표로 끝남(R-H1 나)"
+  }
+ ],
+ "counts": {
+  "tables": 1,
+  "cover_tables": 0,
+  "nested_tables": 0,
+  "textboxes": 0,
+  "images": 0
+ },
+ "coverage": {
+  "source": "docx",
+  "headings_total": 6,
+  "captured": 6,
+  "bound": 5,
+  "manual": 1,
+  "dropped": 5,
+  "tables_total": 1,
+  "tables_with_columns": 1,
+  "order_kept": true
+ },
+ "summary": "절 6/6 · 표 열 1/1 · 순서 일치 · 싣지 않음 5",
+ "tone": "개조식 (~함 · ~완료)",
+ "date_format": "YYYY.MM.DD",
+ "strings": {
+  "company": "㈜가람건설",
+  "fiction": "모두 가상입니다"
+ }
+}
