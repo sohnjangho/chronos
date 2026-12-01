@@ -13,47 +13,56 @@ function Toolbar({ c }: { c: ReportsCtl }) {
     <div className="rp-toolbar">
       {activeReport ? (
         <>
-          <b className="rp-tb-title">{activeReport.title}</b>
-          <Badge tone="info">{CADENCE_TEXT[activeReport.cadence]}</Badge>
-          <span className="rp-tb-tpl">{activeReport.template_name}</span>
-          <span className="rp-gap" />
-          <Button onClick={() => void c.handleSaveReportContent()} disabled={busy !== null}>
-            내용 저장
-          </Button>
-          <Button onClick={() => void c.handleRegenerate()} disabled={busy !== null}>
-            다시 만들기
-          </Button>
-          <span className="rp-tb-group">
-            <Button
-              onClick={() => void exportReportFile(scheduleId, activeReport.id, 'html', activeReport.title)}
-              disabled={busy !== null}
-            >
-              PDF 인쇄
+          <span className="rp-tb-info">
+            <b className="rp-tb-title" title={activeReport.title}>
+              {activeReport.title}
+            </b>
+            <Badge tone="info">{CADENCE_TEXT[activeReport.cadence]}</Badge>
+            <span className="rp-tb-tpl" title={activeReport.template_name}>
+              {activeReport.template_name}
+            </span>
+          </span>
+          <span className="rp-tb-actions">
+            <Button onClick={() => void c.handleSaveReportContent()} disabled={busy !== null}>
+              내용 저장
             </Button>
+            <Button onClick={() => void c.handleRegenerate()} disabled={busy !== null}>
+              다시 만들기
+            </Button>
+            <span className="rp-tb-group">
+              <Button
+                onClick={() => void exportReportFile(scheduleId, activeReport.id, 'html', activeReport.title)}
+                disabled={busy !== null}
+              >
+                PDF 인쇄
+              </Button>
+              <Button
+                variant="primary"
+                onClick={() => void exportReportFile(scheduleId, activeReport.id, 'docx', activeReport.title)}
+                disabled={busy !== null}
+              >
+                Word (.docx)
+              </Button>
+            </span>
             <Button
-              variant="primary"
-              onClick={() => void exportReportFile(scheduleId, activeReport.id, 'docx', activeReport.title)}
+              onClick={() => openExport({ scheduleId, target: 'report', format: 'docx', report: activeReport.id, from: '보고서' })}
               disabled={busy !== null}
             >
-              Word (.docx)
+              내보내기…
             </Button>
           </span>
-          <Button
-            onClick={() => openExport({ scheduleId, target: 'report', format: 'docx', report: activeReport.id, from: '보고서' })}
-            disabled={busy !== null}
-          >
-            내보내기…
+          <Button className="rp-tb-panel" aria-pressed={c.inspectorOpen} onClick={() => c.setInspectorOpen((v) => !v)}>
+            양식·말투 패널
           </Button>
         </>
       ) : (
         <>
-          <b>월간 · 분기별 공정 보고서</b>
-          <span className="rp-gap" />
+          <b className="rp-tb-info">월간 · 분기별 공정 보고서</b>
+          <Button className="rp-tb-panel" aria-pressed={c.inspectorOpen} onClick={() => c.setInspectorOpen((v) => !v)}>
+            양식·말투 패널
+          </Button>
         </>
       )}
-      <Button aria-pressed={c.inspectorOpen} onClick={() => c.setInspectorOpen((v) => !v)}>
-        양식·말투 패널
-      </Button>
     </div>
   );
 }

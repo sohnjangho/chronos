@@ -70,7 +70,7 @@ function ReportHistory({ c }: { c: ReportsCtl }) {
         c.filteredReports.map((r) => (
           <div key={r.id} className={`rp-list-row${activeReport?.id === r.id ? ' is-on' : ''}`}>
             <button type="button" className="rp-li" onClick={() => void c.openReport(r.id)}>
-              <b>{r.title}</b>
+              <b title={r.title}>{r.title}</b>
               <small>{`${CADENCE_TEXT[r.cadence]} · ${r.template_name} · v${r.schedule_version}`}</small>
             </button>
             <button
@@ -109,7 +109,7 @@ function TemplateLists({ c }: { c: ReportsCtl }) {
             className={`rp-list-row${inspected?.templateId === t.id && inspected.mode === 'edit' ? ' is-on' : ''}`}
           >
             <button type="button" className="rp-li" onClick={() => pick(t)}>
-              <b>{t.name}</b>
+              <b title={t.name}>{t.name}</b>
               <small>{`${CADENCE_TEXT[t.cadence]}${t.is_default ? ' · 기본 적용' : ''} · 항목 ${t.sections.length}개`}</small>
             </button>
             <button
@@ -131,7 +131,7 @@ function TemplateLists({ c }: { c: ReportsCtl }) {
         filterTpls(templates.other_projects).map((t) => (
           <div key={`oth-${t.id}`} className={`rp-list-row${inspected?.templateId === t.id ? ' is-on' : ''}`}>
             <button type="button" className="rp-li" onClick={() => pick(t)}>
-              <b>{t.name}</b>
+              <b title={t.name}>{t.name}</b>
               <small>{`${t.project_name ?? `프로젝트 #${t.schedule_id}`} · ${CADENCE_TEXT[t.cadence]} · 항목 ${t.sections.length}개`}</small>
             </button>
           </div>
@@ -142,7 +142,7 @@ function TemplateLists({ c }: { c: ReportsCtl }) {
       {filterTpls(templates.builtins).map((t) => (
         <div key={t.builtin_key} className={`rp-list-row${inspected?.isBuiltin && inspected.cadence === t.cadence ? ' is-on' : ''}`}>
           <button type="button" className="rp-li" onClick={() => pick(t)}>
-            <b>{t.name}</b>
+            <b title={t.name}>{t.name}</b>
             <small>{`${CADENCE_TEXT[t.cadence]} · 기본 제공 · 항목 ${t.sections.length}개`}</small>
           </button>
         </div>

@@ -10,6 +10,8 @@
 }
 
 .rp-sidebar {
+  /* 목록 제목 길이에 따라 너비가 변하지 않게 고정(library.css .lib-facets 와 같은 방식) */
+  width: 264px;
   flex: 0 0 264px;
   min-height: 0;
   display: flex;
@@ -30,7 +32,8 @@
 }
 .rp-seg {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(44px, 1fr);
 }
 .rp-seg button {
   font: inherit;
@@ -190,14 +193,56 @@
 }
 .rp-tb-title {
   font-size: var(--fs-13);
-  max-width: 340px;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* 제목·주기·양식 이름: 남는 자리를 차지하고 모자라면 「…」로 줄어든다 */
+.rp-tb-info {
+  flex: 1 1 200px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.rp-tb-info .ui-badge {
+  flex: none;
+}
+/* 단추 무리: 좁으면 통째로 다음 줄로 내려가 오른쪽 정렬로 한두 줄에 모인다 */
+.rp-tb-actions {
+  flex: 0 1 auto;
+  margin-left: auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.rp-tb-actions .ui-btn,
+.rp-tb-panel {
+  white-space: nowrap;
+}
+.rp-tb-panel {
+  flex: none;
+}
+/* 창이 좁으면 둘째 줄은 단추 무리만: 첫 줄은 [제목 … 패널 단추], 둘째 줄은 오른쪽 정렬 단추 5개(최대 두 줄) */
+@container (max-width: 1320px) {
+  .rp-tb-panel {
+    order: 1;
+  }
+  .rp-tb-actions {
+    order: 2;
+    flex: 1 0 100%;
+    margin-left: 0;
+  }
+}
 .rp-tb-tpl {
   font-size: var(--fs-12);
   color: var(--fg-muted);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .rp-gap {
   flex: 1;
@@ -499,6 +544,7 @@
 
 /* 우측 양식 매핑 · 말투 기억 패널 */
 .rp-inspector {
+  width: 330px;
   flex: 0 0 330px;
   min-height: 0;
   display: flex;
@@ -565,8 +611,12 @@
 }
 .rp-cross-btns {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   gap: 6px;
+}
+.rp-cross-btns > .ui-btn {
+  width: 100%;
+  justify-content: center;
 }
 
 .rp-sec-list {
@@ -615,25 +665,15 @@
   justify-content: flex-end;
   gap: 4px;
 }
-.rp-sec-ctrls button {
-  font: inherit;
-  font-size: var(--fs-11);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-2);
-  background: var(--bg-panel);
-  color: var(--fg);
-  padding: 2px 7px;
-  cursor: pointer;
-}
-.rp-sec-ctrls button:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
 .rp-ins-foot {
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 8px;
   padding-top: 4px;
+}
+/* 단추가 둘이면 [+ 항목 추가]는 왼쪽, 주 단추는 두 탭 모두 오른쪽 끝 */
+.rp-ins-foot > :first-child:not(:only-child) {
+  margin-right: auto;
 }
 
 .rp-rules-box {

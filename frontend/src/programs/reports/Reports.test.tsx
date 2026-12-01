@@ -282,3 +282,12 @@ test('[내보내기…] is off while busy, and [PDF 인쇄]·[Word] stay in one 
   await userEvent.click(within(bar).getByRole('button', { name: '다시 만들기' }));
   await waitFor(() => expect(within(bar).getByRole('button', { name: '내보내기…' })).toBeDisabled());
 });
+
+// 목록 제목이 길어도 왼쪽 칸 너비는 CSS 로 고정이고, 잘린 제목은 title 로 전체를 보여 준다.
+test('long report titles in the list carry the full text in a title attribute', async () => {
+  const longTitle = '아주 긴 보고서 제목 '.repeat(8).trim();
+  stubReportsFetch({ ...SAMPLE_REPORT, title: longTitle });
+  render(<Reports windowId="w1" params={{ id: '1' }} />);
+  const sidebar = await screen.findByRole('complementary', { name: '보고서와 양식 목록' });
+  expect((await within(sidebar).findAllByTitle(longTitle)).length).toBeGreaterThan(0);
+});

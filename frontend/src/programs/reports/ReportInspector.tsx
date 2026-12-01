@@ -47,20 +47,22 @@ function Banners({ c, inspected }: PaneProps) {
       {inspected.isBuiltin && (
         <div className="rp-cross-banner">
           <p>기본 제공 양식입니다. 양식을 올려 학습하거나 새 양식으로 저장해 프로젝트별로 기억할 수 있습니다.</p>
-          <Button
-            onClick={() =>
-              c.setInspected({
-                ...inspected,
-                mode: 'new',
-                templateId: null,
-                isBuiltin: false,
-                isDefault: true,
-                name: `${c.projectName || '현재 프로젝트'} ${CADENCE_TEXT[inspected.cadence]} 맞춤 양식`,
-              })
-            }
-          >
-            현재 프로젝트 양식으로 복제·편집
-          </Button>
+          <div className="rp-cross-btns">
+            <Button
+              onClick={() =>
+                c.setInspected({
+                  ...inspected,
+                  mode: 'new',
+                  templateId: null,
+                  isBuiltin: false,
+                  isDefault: true,
+                  name: `${c.projectName || '현재 프로젝트'} ${CADENCE_TEXT[inspected.cadence]} 맞춤 양식`,
+                })
+              }
+            >
+              현재 프로젝트 양식으로 복제·편집
+            </Button>
+          </div>
         </div>
       )}
     </>
@@ -100,15 +102,15 @@ function SectionCard({ c, inspected, sec, idx }: PaneProps & { sec: TemplateSect
       </select>
       {!readOnlyTpl && (
         <div className="rp-sec-ctrls">
-          <button type="button" onClick={() => c.moveSection(idx, -1)} disabled={idx === 0}>
+          <Button onClick={() => c.moveSection(idx, -1)} disabled={idx === 0}>
             ↑
-          </button>
-          <button type="button" onClick={() => c.moveSection(idx, 1)} disabled={idx === inspected.sections.length - 1}>
+          </Button>
+          <Button onClick={() => c.moveSection(idx, 1)} disabled={idx === inspected.sections.length - 1}>
             ↓
-          </button>
-          <button type="button" onClick={() => c.removeSection(idx)} disabled={inspected.sections.length <= 1}>
+          </Button>
+          <Button onClick={() => c.removeSection(idx)} disabled={inspected.sections.length <= 1}>
             삭제
-          </button>
+          </Button>
         </div>
       )}
     </div>
