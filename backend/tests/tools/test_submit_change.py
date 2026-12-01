@@ -246,6 +246,43 @@ async def test_conditions_must_be_readable_input_conditions(cx, net_id):
     assert (r.ok, r.error) == (False, "조건을 읽을 수 없습니다: in.resource_cap.crane: 'resource_id' 칸이 없습니다.")
 
 
+def milestone_by(aid: str, day: str) -> dict:
+    return {"id": f"in.milestone_by.{aid}", "layer": "input", "kind": "milestone_by",
+            "params": {"activity_id": aid, "date": day}, "text": f"{aid} {day}까지", "source": "프롬프트"}
+
+
+async def test_a_finish_by_with_an_activity_is_refused_and_points_to_milestone_by(cx, net_id):
+    """전체 흐름 r1 결함 3: 「골조 완료는 10월 1일까지」가 finish_by{date, activity_id} 로 들어가 준공 기한을 덮었다."""
+    frame = {**finish_by("2027-03-09"), "id": "in.frame_done_by", "params": {"date": "2027-03-09", "activity_id": "B"}}
+    r = await call("out.submit_change", change(net_id, conditions=[finish_by("2027-03-19"), frame]), cx)
+    assert r.ok is False
+    assert r.error == ("조건을 받을 수 없습니다: in.frame_done_by: finish_by 는 일정 전체의 준공 기한이라 activity_id 를 "
+                       "받지 않습니다 — 특정 작업·마일스톤의 기한은 milestone_by {activity_id, date} 로 보내세요")
+    odd = {**milestone_by("B", "2027-03-09"), "params": {"activity_id": "B", "date": "2027-03-09", "note": "골조"}}
+    r = await call("out.submit_change", change(net_id, conditions=[odd]), cx)
+    assert r.ok is False
+    assert r.error == "조건을 받을 수 없습니다: in.milestone_by.B: milestone_by 는 activity_id·date 칸만 받습니다(모르는 칸: note)"
+
+
+async def test_milestone_by_and_start_on_need_an_activity_of_the_schedule(cx, net_id):
+    r = await call("out.submit_change", change(net_id, conditions=[finish_by("2027-03-19"),
+                                                                   milestone_by("B", "2027-03-09")]), cx)
+    assert r.ok, r.error
+    r = await call("out.submit_change", change(net_id, conditions=[milestone_by("Z", "2027-03-09")]), cx)
+    assert (r.ok, r.error) == (False, "조건을 받을 수 없습니다: in.milestone_by.Z: 일정에 없는 작업입니다(activity_id Z)")
+    start_on = {**milestone_by("Q", "2027-03-04"), "id": "in.start_on.Q", "kind": "start_on"}
+    r = await call("out.submit_change", change(net_id, conditions=[start_on]), cx)
+    assert (r.ok, r.error) == (False, "조건을 받을 수 없습니다: in.start_on.Q: 일정에 없는 작업입니다(activity_id Q)")
+
+
+def test_the_tool_tells_the_four_date_condition_shapes():
+    text = {t.name: t for t in list_tools()}["out.submit_change"].description
+    for shape in ("finish_by{date}", "start_after{date}", "milestone_by{activity_id, date}",
+                  "start_on{activity_id, date}"):
+        assert shape in text
+    assert "빼면 지워진다" in text
+
+
 # ── R4·R5: 요약 ─────────────────────────────────────────────────────
 
 

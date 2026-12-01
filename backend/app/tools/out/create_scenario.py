@@ -50,7 +50,7 @@ def create_scenario(args: CreateScenarioIn, ctx: ToolContext) -> CreateScenarioO
         raise ToolError(STALE_MESSAGE)
     try:
         after = apply_ops(before, args.changes)
-        conditions = stored if args.conditions is None else with_inputs(stored, args.conditions)
+        conditions = stored if args.conditions is None else with_inputs(stored, args.conditions, {a.id for a in after.activities})
     except OpError as e:
         raise ToolError(e.message) from None
     with explained_schedule_errors():

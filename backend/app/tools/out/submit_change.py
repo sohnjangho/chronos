@@ -119,7 +119,7 @@ def _from_changes(ctx: ToolContext, args: SubmitIn) -> Proposal:
         raise ToolError(STALE_MESSAGE)
     try:
         after = apply_ops(before, args.changes)
-        conditions = stored if args.conditions is None else with_inputs(stored, args.conditions)
+        conditions = stored if args.conditions is None else with_inputs(stored, args.conditions, {a.id for a in after.activities})
     except OpError as e:
         raise ToolError(e.message) from None
     return Proposal("change", args.title, before, stored, after, conditions, args.schedule_id, None, n)
@@ -135,7 +135,10 @@ def _out(row: Approval, applied: bool) -> SubmitOut:
     "일정을 저장하거나 고친다. 새 일정 저장: {draft_id, title} (generate__run 의 draft_id). "
     "일정 고침: {schedule_id, base_version(읽은 지금 버전), changes, title} — changes 는 "
     "update_activity{id, od?, name?, preds?} · add_activity{activity:{id, name, od, preds, wbs?, resources?, tags?}} · "
-    "delete_activity{id}. 조건을 바꿀 때만 conditions(입력 조건 전체)를 함께 보낸다. "
+    "delete_activity{id}. 조건을 바꿀 때만 conditions(입력 조건 전체)를 함께 보낸다 — 전체이므로 기존 입력 조건을 "
+    "빼면 지워진다. 날짜 조건 꼴: finish_by{date} 일정 전체의 준공 기한 · start_after{date} 일정 전체의 시작 하한 · "
+    "milestone_by{activity_id, date} 그 작업·마일스톤의 종료 기한 · start_on{activity_id, date} 그 작업의 시작일 "
+    "못 박기(정한 칸 밖의 칸은 받지 않는다). "
     "승인이 필요한지는 코드가 정한다(준공·마일스톤·크리티컬 패스 변경, 조건 위반·변경, 삭제 등). "
     "applied=false 면 승인함에서 사람이 결정할 때까지 반영되지 않았으니 저장했다고 말하지 않는다.",
     program="approvals",
