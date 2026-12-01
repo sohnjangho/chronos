@@ -44,6 +44,7 @@ PROPOSE_TIMEOUT_S = 90  # 묶음 하나의 답을 기다리는 시간 — 넘으
 PROPOSE_TOTAL_S = 150  # 제안 단계 전체(모든 묶음)의 시간 — 남은 시간이 없으면 남은 묶음은 부르지 않는다
 _clock = time.monotonic  # 지금(초) — 시험이 바꾼다
 TYPES = ("FS", "SS", "FF")
+END_REASON = "끝 마일스톤을 마지막 작업들에 이음"  # 코드가 더한 제안의 까닭(제안에 출처 칸이 없다)
 _STR = {"type": "string"}
 _NULLABLE = {"type": ["string", "null"]}
 PROPOSE_SCHEMA = strict_object({  # 간격·날짜 칸이 없다 — 코드가 센다
@@ -133,6 +134,27 @@ def _relations(schedule: Schedule, cal: WorkCalendar, base: CpmResult, candidate
     return kept
 
 
+def _ending(schedule: Schedule, cal: WorkCalendar, base: CpmResult, candidates: Collection[str], promised: bool,
+            kept: list[RelationProposal]) -> list[RelationProposal]:
+    """끝 마일스톤(가장 늦은 날짜의 기간 0 줄 — 시작을 고정한 finish_ms)에 남은 제안(kept)이 선행을 하나도 주지 않았으면
+    후행이 없는 작업마다 「→ 끝 마일스톤」 FS 제안(간격은 lag_for — 날짜 그대로). 시작 마일스톤·고리·범위 밖 간격은 빼고."""
+    zeros = [a for a in schedule.activities if a.od == 0 and a.id in base.rows]
+    end = max(zeros, key=lambda a: base.rows[a.id].ef, default=None)
+    if end is None or end.kind != "finish_ms" or end.id not in candidates or any(x.succ == end.id for x in kept):
+        return []
+    pairs = [*((r.pred, r.succ) for r in schedule.relations), *((x.pred, x.succ) for x in kept)]
+    busy = {p for p, _ in pairs}
+    out = []
+    for a in schedule.activities:
+        if a.id == end.id or a.id in busy or a.kind == "start_ms" or a.id not in base.rows or _cycle(pairs, a.id, end.id):
+            continue
+        lag = lag_for(cal, "FS", a, end, base.rows[a.id], base.rows[end.id])
+        if 0 <= lag <= MAX_LAG:
+            out.append(RelationProposal(id="", pred=a.id, succ=end.id, type="FS", lag=lag, reason=END_REASON,
+                                        release=not promised))
+    return out
+
+
 def _moved(schedule: Schedule, conditions: Sequence[dict], kept: list[RelationProposal], base: CpmResult) -> set[str]:
     """kept 를 모두 받아들여 다시 계산했을 때 처음 계산(base)과 시작·종료가 달라진 작업. 계산하지 못하면 후행 모두."""
     if not kept:
@@ -174,7 +196,8 @@ def _activities(schedule: Schedule, items: list) -> tuple[list[ActivityProposal]
 def settle_proposals(schedule: Schedule, conditions: Sequence[dict], held: Collection[str], promised: bool,
                      raw: Mapping) -> Proposals:
     """LLM 답(raw)을 검사한 제안. held(시작을 고정한 작업)가 후보다. promised(에이전트가 시작일을 약속으로 판단)면 모든
-    관계 제안이 release=False 다. 버린 것은 discarded 에 센다."""
+    관계 제안이 release=False 다. 버린 것은 discarded 에 센다(LLM 답만). 끝 마일스톤에 선행을 준 제안이 없으면 코드가
+    「후행 없는 작업 → 끝 마일스톤」 제안을 더한다(_ending — 다른 제안과 같이 검사하고 같이 보인다)."""
     activities, dropped = _activities(schedule, _items(raw, "activities"))
     items = _items(raw, "relations")
     try:
@@ -183,13 +206,16 @@ def settle_proposals(schedule: Schedule, conditions: Sequence[dict], held: Colle
         return Proposals(activities=activities, discarded=dropped + len(items))
     cal = WorkCalendar(prepare_stored(schedule, list(conditions)).calendar)
     kept = _relations(schedule, cal, base, set(held), promised, items)
+    ours = _ending(schedule, cal, base, set(held), promised, kept)
+    kept += ours
     moved = _moved(schedule, conditions, kept, base)
     if moved:  # 날짜가 달라진 작업을 후행으로 둔 제안을 버리고 한 번 더 확인한다 — 그래도 달라지면 모두 버린다
         kept = [x for x in kept if x.succ not in moved]
         if _moved(schedule, conditions, kept, base):
             kept = []
     relations = [x.model_copy(update={"id": f"r{k}"}) for k, x in enumerate(kept, start=1)]
-    return Proposals(relations=relations, activities=activities, discarded=dropped + len(items) - len(relations))
+    answered = sum(all(x is not y for y in ours) for x in kept)  # 남은 것 가운데 LLM 답에서 온 것
+    return Proposals(relations=relations, activities=activities, discarded=dropped + len(items) - answered)
 
 
 def _user(domain: str, schedule: Schedule, chunk: list[Activity], base: CpmResult, candidates: Collection[str]) -> str:

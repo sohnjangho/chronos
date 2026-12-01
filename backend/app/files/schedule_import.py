@@ -911,13 +911,16 @@ class ImportedRow:
     span_dates: bool = False  # 시작·종료(하나라도)가 날짜 칸이 아니라 막대 눈금에서 왔다 — 기간 칸을 덮지 않는다
     cell_od: int | None = None  # settle 이 날짜·달력일로 바꾸기 전 기간(바꿨을 때만) — 검토 칩은 읽은 값을 보인다
     interpreted: tuple[str, ...] = ()  # 이 줄에서 LLM 이 해석한 칸(Field3 이름 — 검증을 통과한 것만)
+    preds_unread: bool = False  # settle 이 선행 칸 없는 줄(None)을 「선행 없음」(())으로 채웠다 — 기간 0 줄의 종류를 정한다
 
     @property
     def blank(self) -> bool:
         return self.od is None or self.preds is None
 
-    def merged(self, a: dict, ids: set[str]) -> dict:
-        """LLM 이 낸 한 줄 a 에 파일 값을 덮는다. 추정한 선행은 이 표의 다른 id 만 둔다."""
+    def merged(self, a: dict, ids: set[str], first: date | None = None) -> dict:
+        """LLM 이 낸 한 줄 a 에 파일 값을 덮는다. 추정한 선행은 이 표의 다른 id 만 둔다. 기간 0 줄은 선행이 있으면
+        finish_ms, 없으면 start_ms — 다만 선행 칸이 없던 줄(preds_unread)은 시작일이 일정의 가장 이른 시작일(first)일
+        때만 start_ms 이고 그 밖은 finish_ms(끝 마일스톤이 「선행 없음」으로 시작 마일스톤이 되지 않게)."""
         if self.preds is not None:
             preds = list(self.preds)
         else:
@@ -926,7 +929,8 @@ class ImportedRow:
         if self.od is None:
             od, kind = a.get("od"), a.get("kind")
         else:
-            od, kind = self.od, "task" if self.od else ("finish_ms" if preds else "start_ms")
+            ends = bool(preds) or (self.preds_unread and self.start != first)
+            od, kind = self.od, "task" if self.od else ("finish_ms" if ends else "start_ms")
         tags = a.get("tags") if isinstance(a.get("tags"), list) else []
         return {"id": self.id, "name": self.name, "kind": kind, "wbs": self.wbs, "od": od, "tags": tags,
                 "predecessors": preds}
@@ -965,7 +969,7 @@ class ImportedRows:
                     "start": r.start.isoformat() if r.start else None, "finish": r.finish.isoformat() if r.finish else None,
                     "resources": None if r.resources is None else list(r.resources), "read_by": r.read_by,
                     "od_from": r.od_from, "hold": r.hold, "span_dates": r.span_dates, "cell_od": r.cell_od,
-                    "interpreted": list(r.interpreted)}
+                    "interpreted": list(r.interpreted), "preds_unread": r.preds_unread}
         return {"title": self.title, "rows": [row(r) for r in self.rows], "wbs": [dict(n) for n in self.wbs],
                 "snet": self.snet, "fnlt": self.fnlt, "notes": list(self.notes),
                 "skipped": [[reason, count] for reason, count in self.skipped], "duration_unit": self.duration_unit,
@@ -986,7 +990,7 @@ class ImportedRows:
                 date.fromisoformat(r["finish"]) if r["finish"] else None,
                 None if r["resources"] is None else tuple(r["resources"]), r["read_by"], r["od_from"], r["hold"],
                 span_dates=r.get("span_dates", False), cell_od=r.get("cell_od"),
-                interpreted=tuple(r.get("interpreted", [])))
+                interpreted=tuple(r.get("interpreted", [])), preds_unread=r.get("preds_unread", False))
         return cls(data["title"], tuple(row(r) for r in data["rows"]), tuple(dict(n) for n in data["wbs"]),
                    data["snet"], data["fnlt"], tuple(data["notes"]), tuple((reason, count) for reason, count in data["skipped"]),
                    data["duration_unit"], data["span_unit"], data["method"],
@@ -1057,8 +1061,9 @@ class ImportedRows:
         if missing:
             more = f" 외 {len(missing) - 10}개" if len(missing) > 10 else ""
             raise DraftProblem(f"빈 칸('?')을 채울 액티비티가 답에 없습니다: {', '.join(missing[:10])}{more}", len(got))
-        ids = {r.id for r in self.rows}
-        return replace(reply, parsed={"wbs": None, "activities": [r.merged(got.get(r.id, {}), ids) for r in self.rows]})
+        ids, first = {r.id for r in self.rows}, min((r.start for r in self.rows if r.start), default=None)
+        return replace(reply, parsed={"wbs": None,
+                                      "activities": [r.merged(got.get(r.id, {}), ids, first) for r in self.rows]})
 
     def constrain(self, schedule: Schedule) -> Schedule:
         """파일 값을 일정에: 제약(날짜는 파일 값, 작업마다 하나 — 이 차례로 먼저 맞는 것)과 담당자원 열의 자원.
@@ -1396,7 +1401,8 @@ def _settled(r: ImportedRow, rows: ImportedRows, cal: WorkCalendar, days_per_wee
     preds = () if start and r.preds is None else r.preds  # 날짜가 있는 작업은 선행을 추정하지 않는다
     hold = bool(start) and preds == ()
     cell_od = before if r.cell_od is None and before is not None and od != before else r.cell_od
-    return replace(r, start=start, finish=finish, od=od, od_from=od_from, preds=preds, hold=hold, cell_od=cell_od)
+    return replace(r, start=start, finish=finish, od=od, od_from=od_from, preds=preds, hold=hold, cell_od=cell_od,
+                   preds_unread=r.preds_unread or (bool(start) and r.preds is None))
 
 
 def settle(rows: ImportedRows, calendar: CalendarSpec) -> ImportedRows:
