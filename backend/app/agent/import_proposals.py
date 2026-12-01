@@ -45,7 +45,7 @@ PROPOSE_TOTAL_S = 150  # 제안 단계 전체(모든 묶음)의 시간 — 남�
 _clock = time.monotonic  # 지금(초) — 시험이 바꾼다
 TYPES = ("FS", "SS", "FF")
 END_REASON = "끝 마일스톤을 마지막 작업들에 이음"  # 코드가 더한 제안의 까닭(제안에 출처 칸이 없다)
-END_MOVED = "원본에서는 준공이 {}였으나 마지막 작업이 {}에 끝나 그 뒤로 놓입니다"  # 끝 마일스톤이 마지막 작업보다 앞일 때
+END_MOVED = "원본에서는 「{}」 날짜가 {}였으나 마지막 작업이 {}에 끝나 그 뒤로 놓입니다"  # 끝 마일스톤이 마지막 작업보다 앞일 때
 _STR = {"type": "string"}
 _NULLABLE = {"type": ["string", "null"]}
 PROPOSE_SCHEMA = strict_object({  # 간격·날짜 칸이 없다 — 코드가 센다
@@ -140,7 +140,8 @@ def _ending(schedule: Schedule, cal: WorkCalendar, base: CpmResult, candidates: 
     """끝 마일스톤(가장 늦은 날짜의 기간 0 줄 — 시작을 고정한 finish_ms)에 남은 제안(kept)이 선행을 하나도 주지 않았으면
     후행이 없는 작업마다 「→ 끝 마일스톤」 FS 제안. 간격은 가장 늦게 끝나는 작업(같으면 모두)에만 lag_for(날짜 그대로),
     나머지는 0(여유가 남는다). 시작 마일스톤·고리는 빼고. 끝 마일스톤이 가장 늦게 끝나는 작업보다 앞이면 간격 0 에 까닭
-    글(END_MOVED) — 그때만 끝 마일스톤의 날짜가 달라진다. (제안, 날짜가 달라져도 되는 작업 id)."""
+    글(END_MOVED) — 그때만 끝 마일스톤의 날짜가 달라진다. 그 작업의 시작일보다도 앞이면 중간 마일스톤이다 — 더하지 않는다.
+    (제안, 날짜가 달라져도 되는 작업 id)."""
     zeros = [a for a in schedule.activities if a.od == 0 and a.id in base.rows]
     end = max(zeros, key=lambda a: base.rows[a.id].ef, default=None)
     if end is None or end.kind != "finish_ms" or end.id not in candidates or any(x.succ == end.id for x in kept):
@@ -150,13 +151,15 @@ def _ending(schedule: Schedule, cal: WorkCalendar, base: CpmResult, candidates: 
     tails = [a for a in schedule.activities if a.id != end.id and a.id not in busy and a.kind != "start_ms"
              and a.id in base.rows and not _cycle(pairs, a.id, end.id)]
     last = max((base.rows[a.id].ef for a in tails), default=None)
+    if any(base.rows[a.id].ef == last and base.rows[end.id].ef < base.rows[a.id].es for a in tails):
+        return [], set()
     out, moves = [], set()
     for a in tails:
         lag, reason = 0, END_REASON
         if base.rows[a.id].ef == last:
             lag = lag_for(cal, "FS", a, end, base.rows[a.id], base.rows[end.id])
             if lag < 0:
-                lag, reason = 0, END_MOVED.format(base.rows[end.id].ef.isoformat(), last.isoformat())
+                lag, reason = 0, END_MOVED.format(end.name, base.rows[end.id].ef.isoformat(), last.isoformat())
                 moves = {end.id}
         if lag <= MAX_LAG:
             out.append(RelationProposal(id="", pred=a.id, succ=end.id, type="FS", lag=lag, reason=reason,

@@ -10,8 +10,9 @@ from datetime import date
 
 from app.agent.generation import generate
 from app.agent.import_proposals import settle_proposals
-from app.agent.review import accept_relations
+from app.agent.review import Edits, accept_relations, apply_review
 from app.files.schedule_import import ImportedRow, ImportedRows, calendar_of, settle
+from app.harness.conditions import Condition
 from app.programs.milestones import service
 from app.store.schedules import run
 from tests import milestone_kit as kit
@@ -59,10 +60,10 @@ R1 = [("2", "3", "SS"), ("1", "4", "FS"), ("4", "5", "SS"), ("5", "6", "SS"), ("
       ("19", "25", "SS"), ("20", "26", "FS"), ("13", "14", "FF")]
 
 
-def figure(*extra: ImportedRow, end: str = "2027-11-12") -> ImportedRows:
-    """그림을 판독한 행(선행 칸 없음 = preds None). 줄은 파일 차례. end 는 27 「준공」의 날짜."""
+def figure(*extra: ImportedRow, end: str = "2027-11-12", drop: tuple[int, ...] = ()) -> ImportedRows:
+    """그림을 판독한 행(선행 칸 없음 = preds None). 줄은 파일 차례. end 는 27 「준공」의 날짜, drop 은 뺄 줄 no."""
     rows = tuple(ImportedRow(no, str(no), name, wbs, od, None, D(end if no == 27 else s), D(end if no == 27 else f),
-                             read_by="llm") for no, name, wbs, od, s, f in FIGURE)
+                             read_by="llm") for no, name, wbs, od, s, f in FIGURE if no not in drop)
     return ImportedRows("공정표_그림.png", (*rows, *extra),
                         tuple({"code": c, "name": n, "parent": None} for c, n in GROUPS))
 
@@ -149,9 +150,35 @@ async def test_an_end_milestone_drawn_before_the_last_task_moves_after_it_and_sa
     out = settle_proposals(schedule, conditions, held, False, _raw(R1))
     net = {x.pred: x for x in out.relations if x.succ == "27"}
     assert {(x.type, x.lag) for x in net.values()} == {("FS", 0)} and len(net) == 9
-    assert net["26"].reason == "원본에서는 준공이 2027-11-10였으나 마지막 작업이 2027-11-12에 끝나 그 뒤로 놓입니다"
+    assert net["26"].reason == "원본에서는 「준공」 날짜가 2027-11-10였으나 마지막 작업이 2027-11-12에 끝나 그 뒤로 놓입니다"
     assert {x.reason for p, x in net.items() if p != "26"} == {"끝 마일스톤을 마지막 작업들에 이음"}
     base = run(schedule, conditions)
     after = run(accept_relations(schedule, out.relations), conditions)
     assert after.rows["27"].ef == D("2027-11-12")
     assert {i for i, r in after.rows.items() if (r.es, r.ef) != (base.rows[i].es, base.rows[i].ef)} == {"27"}
+
+
+async def test_a_middle_milestone_is_not_taken_for_the_end_one(ctx, llm):
+    """검토 I1: 준공 줄이 없고 중간 마일스톤(14 골조 완료, 09-10)만 있는데 LLM 이 그 줄에 앞뒤를 주지 않았다 — 원본 날짜가
+    가장 늦게 끝나는 작업(26, 11-08~11-12)의 시작일보다 앞이니 끝 마일스톤이 아니다: 안전망을 더하지 않는다."""
+    schedule, conditions, held = await _draft(ctx, llm, figure(drop=(27,)))
+    out = settle_proposals(schedule, conditions, held, False,
+                           _raw([x for x in R1 if "14" not in x[:2]]))
+    assert [x for x in out.relations if x.succ == "14"] == []
+
+
+async def test_no_safety_net_when_the_llm_already_linked_the_end_milestone(ctx, llm):
+    schedule, conditions, held = await _draft(ctx, llm, figure())
+    out = settle_proposals(schedule, conditions, held, False, _raw([*R1, ("26", "27", "FS")]))
+    assert [(x.pred, x.type, x.lag, x.reason) for x in out.relations if x.succ == "27"] == [("26", "FS", 0, "앞 공정 뒤")]
+
+
+async def test_turning_every_proposal_off_keeps_the_milestone_start_pins(ctx, llm):
+    schedule, conditions, held = await _draft(ctx, llm, figure())
+    out = settle_proposals(schedule, conditions, held, False, _raw(R1))
+    off = Edits(relations_off=[x.id for x in out.relations])
+    got = apply_review(schedule, [Condition.from_dict(c) for c in conditions], off, out).schedule
+    pins = {a.id: a.constraint for a in got.activities}
+    assert (pins["14"].type, pins["14"].date, pins["27"].type, pins["27"].date) == (
+        "SNET", D("2027-09-10"), "SNET", D("2027-11-12"))
+    assert got.relations == schedule.relations
