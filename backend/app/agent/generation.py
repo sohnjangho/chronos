@@ -77,7 +77,7 @@ from app.agent.generation_steps import (
 )
 from app.agent.review import Edits, apply_review
 from app.core.cpm import CpmResult, ScheduleError
-from app.core.model import Schedule
+from app.core.model import CalendarSpec, Schedule
 from app.domains.loader import DomainPack, is_specialty_domain, resolve_pack
 from app.files.schedule_import import REPAIR_NOTE, ImportedRows, data_block
 from app.harness.assemble import assemble
@@ -655,6 +655,7 @@ async def generate(
     required: Sequence[str] = (),
     pins: Sequence[dict] = (),
     base: ScheduleDraft | None = None,
+    calendar: CalendarSpec | None = None,
 ) -> GenResult:
     """요청·알고 있는 것·입력 조건·가정으로 일정 초안을 만든다(모듈 설명글 참고).
 
@@ -662,7 +663,8 @@ async def generate(
     점검한 초안이 있으면 가장 나은 것을 저장한다(없으면 schedule=None). 결과 초안은 schedule_drafts 에만
     넣는다(일정 저장은 승인 뒤). ctx.stop_requested() 가 참이면 다음 LLM 호출 전에 멈추고 같은 식으로
     끝낸다(가장 나은 초안이 있으면 저장, 없으면 reason "중단했습니다.").
-    fixed(파일에서 가져온 행)를 주면 그 행으로 초안을 만든다(모듈 설명글 참고).
+    fixed(파일에서 가져온 행)를 주면 그 행으로 초안을 만든다(모듈 설명글 참고). calendar 는 그때의 일정 달력(가져오기가
+    정한 주 근무일 — 없으면 분야 기본 달력).
     required(꼭 넣을 작업 이름)는 초안에 없으면 위반(in.required.n)이 되고, 짝지은 액티비티는 초안의 검토 칸에 남는다
     (가져오기에는 주지 않는다).
     pins(꼭 지킬 날짜 [{text, side: "start"|"finish", date}])는 LLM 이 짚은 액티비티의 못 박기 조건이 되어 계산·점검에 들어가고
@@ -699,7 +701,8 @@ async def generate(
         strict_tags=is_specialty_domain(pack.id),
     )
     if fixed is not None:
-        s = replace(s, resources=(), allow_resources=False)  # 가져오기: 자원 자동 붙이기 끄기(모든 정밀도)
+        s = replace(s, resources=(), allow_resources=False,  # 가져오기: 자원 자동 붙이기 끄기(모든 정밀도)
+                    calendar=calendar or s.calendar)
     effective = [c for c in conditions if c.layer not in ("base", "domain") and c.enabled]
     brief = Brief(level, request, [dict(f) for f in facts], noted, effective, list(s.known_tags), list(required),
                   list(pins))

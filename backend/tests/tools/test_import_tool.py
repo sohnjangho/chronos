@@ -36,7 +36,7 @@ from app.store.tables import (
 from app.tools.generate import import_schedule as import_tool
 from app.tools.registry import call, list_tools
 from tests.gen_doubles import reply, user_text
-from tests.import_files import no_proposals
+from tests.import_files import answer_domain_week, no_proposals
 from tests.llm_doubles import add_connection
 from tests.loop_doubles import ScriptedLlm
 
@@ -81,6 +81,12 @@ def fake_llm(session, llm, monkeypatch):
     """도구가 쓰는 LLM 을 대본 LLM 으로 바꾼다(기본 연결 하나)."""
     add_connection(session)
     monkeypatch.setattr(generate_tools, "client_for", lambda ctx: LlmClient(ctx.session, transport=llm.transport))
+
+@pytest.fixture(autouse=True)
+def week_answered_as_domain_default(monkeypatch):
+    """까닭: 고침 D′ — 가져오기가 주 근무일을 묻는다(질문 카드 · 답 없으면 추천값 + 알림). 이 파일의 시험은 주 근무일을 보지
+    않으므로 사용자가 분야 기본값으로 답한 것으로 둔다 — 원래 기대(분야 기본 달력) 그대로. 묻는 길은 test_import_week."""
+    answer_domain_week(monkeypatch)
 
 
 def put(session, data: bytes, name: str, kind: str) -> int:

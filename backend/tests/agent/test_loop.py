@@ -1046,9 +1046,11 @@ def test_repeat_import_refusal_says_what_really_happened(session, admin_user, ch
         assert never not in why
 
 
+# 까닭: 고침 D′ — 확인 단계가 주 근무일 질문 카드를 더 낸다. 이 시험은 카드 수를 세므로 분야 기본값으로 답한 것으로 둔다
 async def test_repeated_check_in_a_turn_shows_one_card_and_never_imports(run, session, monkeypatch):
     """I2: 단추 글이 아닌 턴에서 확인을 되풀이하면 두 번째부터는 실행하지 않는다 — 카드 하나, 판단 LLM 두 번(첫 확인)뿐,
     가져오지 않는다(confirmed 를 채우지 않는다). 되돌려 주는 글은 「다시 부르지 말라」이고 「인자를 고치라」가 아니다."""
+    import_files.answer_domain_week(monkeypatch)
     gen = FakeLiner()
     gen.push(chat_body(json.dumps({"is_schedule": True, "reason": "공정표"})),
              chat_body(json.dumps({**IMPORT_COLUMNS, "blanks": "estimate", "questions": [], "reason": "빈 칸 없음"})))
@@ -1165,9 +1167,11 @@ async def test_import_in_the_turn_of_its_check_is_refused(run, session, monkeypa
     assert session.scalars(select(ImportReading)).one().used_at is None
 
 
+# 까닭: 고침 D′ — 확인 단계가 주 근무일 질문 카드를 더 낸다. 이 시험은 카드 수를 세므로 분야 기본값으로 답한 것으로 둔다
 async def test_a_recheck_is_not_followed_by_an_import_in_the_same_turn(run, session, monkeypatch):
     """단추 턴이 아닌 턴: 낡은 읽기로 가져오라고 해 도구가 다시 확인했으면(그림 — 판독 한 번), 같은 인자로 또 불러도 그 턴에는
     가져오지 않고 다시 읽지도 않는다."""
+    import_files.answer_domain_week(monkeypatch)
     read = chat_body(json.dumps({"is_schedule": True, "reason": "공정표", "notes": [], "rows": import_files.PHOTO_ROWS}))
     gen = FakeLiner()
     gen.push(read, read)
@@ -1317,7 +1321,8 @@ async def test_columns_from_the_model_are_dropped_outside_an_old_card_button_tur
     importing = {"file_id": fid, "confirmed": True, "domain": "construction", "level": "L2", "columns": IMPORT_COLUMNS}
     ev = await run(ScriptedLlm([calls("schedule.import", importing), reply("카드를 확인해 주세요.")]), "이 공정표를 가져와 줘")
     assert _tool_ends(ev) == [("schedule.import", True)]
-    assert [e.data["kind"] for e in ev if e.type == "card"] == ["schedule_file"]
+    # 까닭: 고침 D′ — 확인 단계는 파일 카드 뒤에 주 근무일 질문 카드를 낸다
+    assert [e.data["kind"] for e in ev if e.type == "card"] == ["schedule_file", "mini_questions"]
     assert session.scalars(select(ScheduleDraft)).all() == [] and len(gen.requests) == 2
     step = session.scalars(select(WorkflowStep).order_by(WorkflowStep.id.desc())).first()
     assert "columns" not in json.loads(step.input_json)  # 기록에도 실제로 부른 인자

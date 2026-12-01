@@ -48,6 +48,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 
 import app.tools.generate as package
+from app.agent import must_ask
 from app.agent.events import AgentEvent
 from app.agent.generation import GenResult, generate
 from app.agent.generation_steps import PROMPTS, strict_object
@@ -77,6 +78,7 @@ from app.files.schedule_import import data_block as _data
 from app.llm.client import LlmClient, LlmFailed, LlmNotReady
 from app.store import import_readings
 from app.store.drafts import get_draft, set_proposals
+from app.store.questionnaires import Question, QuestionOption
 from app.store.schedules import run as run_schedule
 from app.store.tables import FileRow, ImportReading, ScheduleDraft
 from app.tools.context import ToolContext, ToolError
@@ -110,6 +112,10 @@ ANCHOR_QUESTION = {
 }
 NEXT_AFTER_ANCHOR = ("답을 받으면 confirmed=false 와 이 reading_id, `timeline_start`(답한 달의 1일, YYYY-MM-DD)를 넣어 다시 부른다. "
                      "답하지 않았으면 `timeline_unknown=true` 로 다시 부른다.")
+WEEK_TITLE = "공정표 가져오기 — 주 근무일 확인"
+WEEK_ID = "import_week_days"
+WEEK_QUESTION = "이 공정표(#{})는 한 주에 며칠 일하나요?"  # 파일 id — 답 글의 줄을 코드가 이 글로 찾는다(week_answered)
+WEEK_UNANSWERED = "달력: 주 {}일(추천값 — 답하지 않음)"
 READ_NOTE = "작업 {}개의 이름·기간·날짜는 {}에서 읽은 값입니다 — 초안 검토에서 확인하세요"
 TICKS_NOTE = "작업 {}개의 날짜는 눈금 머리글에서 판단한 시작일({}) 기준으로 정한 값입니다 — 초안 검토에서 확인하세요"
 READ_DATES_NOTE = "{}에서 읽은 날짜입니다 — 가져오기 전에 아래 값을 확인하세요(가져온 뒤 초안 검토에서는 시작을 늦추기만 할 수 있습니다)"
@@ -538,17 +544,21 @@ def _table_card(ctx: ToolContext, row: FileRow, table: Table, plan: Plan, rows: 
     card = imports.card(table, plan)
     card |= imports.defaults(ctx.session, ctx.schedule_id, card["rows"])  # 카드 단추가 쓸 기본 분야·정밀도(I1)
     # 빈 칸 수·알림은 기본 분야 달력으로 맞춘 뒤의 것(날짜에서 기간을 센 행은 빈 칸이 아니다) — 행 수·열은 읽은 그대로
-    settled = imports.settle(rows, _calendar(card["domain"]))
+    cal, why, answered = _week(ctx, row, rows, card["domain"])  # 주 근무일: 답 → 추천값(파일 날짜의 요일)
+    settled = imports.settle(rows, cal)
     imports.check_blanks(settled)  # 추정을 부르기 전에 멈춘다(빈 칸 수는 열 대응에 달려 있다)
     told = [*_lead(payload["fell_back"]), *_cells_first(settled.notes)]
     notes = [*first, *told]
-    rid = _kept(ctx, row, table.sheet, payload | {"notes": notes, "domain": card["domain"], "shown": True}, stored)
+    rid = _kept(ctx, row, table.sheet, payload | {"notes": notes, "domain": card["domain"], "shown": True,
+                                                  "days_per_week": cal.days_per_week}, stored)
     card |= {"blank_rows": settled.blanks, "read_by": settled.meta()["read_by"], "method": rows.method,
              "notes": _shown(notes), "skipped": _skipped(rows), "reading_id": rid}
     used = replace(rows, solved=settled.solved)  # settle 뒤 실제로 쓴 해석(기간과 맞지 않아 버린 칸 빼고) · 단위 낱말은 표의 것
     if used.solved:
         card["interpreted"] = _interpreted(used)
     ctx.emit(AgentEvent("card", {"kind": "schedule_file", **card}))
+    if not answered:
+        _ask_week(ctx, row, cal.days_per_week, why)
     return _out("checked", table, True, reason, card, notes=[*first, *_solved_note(used), *told], next=NEXT_AFTER_CHECK,
                 reading_id=rid)
 
@@ -648,16 +658,19 @@ async def _check_read(ctx: ToolContext, llm: LlmClient, row: FileRow, first: tup
     rows = read.rows
     card = {"file_id": row.id, "sheet": None, **_read_card(rows)}
     card |= imports.defaults(ctx.session, ctx.schedule_id, card["rows"])
-    settled = imports.settle(rows, _calendar(card["domain"]))  # 빈 칸 수·알림은 기본 분야 달력으로 맞춘 뒤의 것
+    cal, why, answered = _week(ctx, row, rows, card["domain"])  # 빈 칸 수·알림은 이 달력(답 → 추천값)으로 맞춘 뒤의 것
+    settled = imports.settle(rows, cal)
     imports.check_blanks(settled)
     notes = [*first, *_read_lead(rows, path), *settled.notes]
     rid = _kept(ctx, row, None, {"rows": rows.to_json(), "reason": read.reason, "notes": notes, "domain": card["domain"],
-                                 "shown": True})
+                                 "shown": True, "days_per_week": cal.days_per_week})
     card |= {"read_by": "llm", "method": rows.method, "skipped": _skipped(rows), "notes": _shown(notes),
              "preview": [{"name": r.name, "od": r.od, "start": r.start.isoformat() if r.start else None,
                           "finish": r.finish.isoformat() if r.finish else None} for r in rows.rows[:PREVIEW_SHOWN]],
              "reading_id": rid, "over_limit": False, "blank_rows": settled.blanks, "blank_limit": imports.BLANK_LIMIT}
     ctx.emit(AgentEvent("card", {"kind": "schedule_file", **card}))
+    if not answered:
+        _ask_week(ctx, row, cal.days_per_week, why)
     return _out("checked", row, True, read.reason, card, notes=notes, next=NEXT_AFTER_CHECK, reading_id=rid)
 
 
@@ -677,6 +690,40 @@ def _calendar(domain: str) -> CalendarSpec:
         return imports.calendar_of(domain)
     except UnknownDomain:
         raise ToolError(f"올바르지 않은 분야입니다: {domain}") from None
+
+
+def week_answered(ctx: ToolContext, file_id: int) -> int | None:
+    """이 대화에서 그 파일의 주 근무일 질문에 가장 나중에 답한 값(코드가 답 글에서 읽는다). 없거나 「답하지 않음」이면 None."""
+    return must_ask.week_answer(ctx.session, ctx.chat_session_id, WEEK_ID, WEEK_QUESTION.format(file_id))
+
+
+def _week(ctx: ToolContext, row: FileRow, rows: ImportedRows, domain: str) -> tuple[CalendarSpec, str, bool]:
+    """확인 단계의 달력(분야 달력의 주 근무일을 답 → 추천값으로)·추천의 까닭·답했는가."""
+    base = _calendar(domain)
+    recommended, why = imports.calendar_from(rows, base)
+    got = week_answered(ctx, row.id)
+    return (recommended if got is None else replace(base, days_per_week=got)), why, got is not None
+
+
+def _ask_week(ctx: ToolContext, row: FileRow, days: int, why: str) -> None:
+    """파일 카드 뒤에 주 근무일 질문 카드(주 5·6·7일, 추천에 recommended, 까닭 = why). 답 없이 가져오면 추천값."""
+    options = [QuestionOption(value=str(n), label=f"주 {n}일", recommended=n == days) for n in must_ask.WEEK_DAYS]
+    q = Question(id=WEEK_ID, group="달력", question=WEEK_QUESTION.format(row.id), why=why, options=options,
+                 allow_free=False, assumption=f"추천값 주 {days}일로 가져옵니다")
+    ctx.emit(AgentEvent("card", {"kind": "mini_questions", "title": WEEK_TITLE, "questions": [q.model_dump(mode="json")]}))
+
+
+def _import_calendar(ctx: ToolContext, row: FileRow, rows: ImportedRows, domain: str,
+                     stored: ImportReading | None) -> tuple[CalendarSpec, list[str]]:
+    """가져오기의 달력과 알림: 답한 값, 아니면 확인 때 읽기에 실은 추천값(읽기에 없거나 확인 카드와 분야가 다르면 같은 함수로
+    다시 셈 — 날짜 없는 파일의 추천은 분야 기본값이다) + WEEK_UNANSWERED."""
+    base = _calendar(domain)
+    if (got := week_answered(ctx, row.id)) is not None:
+        return replace(base, days_per_week=got), []
+    shown = (stored.payload_json or {}) if stored is not None else {}
+    kept = shown.get("days_per_week") if shown.get("domain") == domain else None  # 분야가 바뀌었으면 그 분야로 다시 센다
+    n = kept if kept in must_ask.WEEK_DAYS else imports.calendar_from(rows, base)[0].days_per_week
+    return replace(base, days_per_week=n), [WEEK_UNANSWERED.format(n)]
 
 
 def _compared(rows: ImportedRows, schedule: Schedule, conditions: list) -> tuple[dict | None, list[str]]:
@@ -783,7 +830,7 @@ def _last_draft(ctx: ToolContext) -> int | None:
 
 
 async def _generated(ctx: ToolContext, llm: LlmClient, args: ImportIn, rows: ImportedRows, said: list[dict],
-                     stored: ImportReading | None) -> GenResult:
+                     stored: ImportReading | None, calendar: CalendarSpec) -> GenResult:
     """settle 한 행으로 초안을 만든다. 읽기(stored)는 만들기 전에 한 번만 잡고(그 사이 쓰였으면 _Unusable), 초안이 하나도
     안 나왔거나 초안 줄이 생기기 전에 예외가 나면 풀어 준다 — 초안이 나온 뒤에는 무슨 일이 있어도 쓰인 것이다. 초안 줄이 생긴
     뒤에 난 예외로는 풀지 않는다(같은 읽기로 초안이 하나 더 생기지 않게) — 생겼는지 알 수 없을 때도 풀지 않는다."""
@@ -795,7 +842,7 @@ async def _generated(ctx: ToolContext, llm: LlmClient, args: ImportIn, rows: Imp
     try:
         result = await generate(ctx, llm, domain=args.domain, level=args.level, request=_request(rows), facts=facts,
                                 assumptions=[*assumed, *rows.source_notes(), *said], fixed=rows,
-                                max_rounds=2)  # 파일 값이 많아 고칠 것이 적다
+                                max_rounds=2, calendar=calendar)  # 파일 값이 많아 고칠 것이 적다
     except BaseException as exc:
         after = _last_draft(ctx)
         if before is not None and after == before:  # 초안 줄이 생기지 않았다
@@ -844,18 +891,19 @@ async def _import(ctx: ToolContext, llm: LlmClient, row: FileRow, args: ImportIn
     같다)와 원본 대조 줄 + 읽기·settle 알림을 싣고, 제안 호출보다 먼저 화면에 나간다(대화에 저장되는 것은 다른 도구
     사건처럼 도구가 끝날 때다 — agent.loop).
     도구 결과의 알림은 원본 대조 줄 · 제안 줄 뒤에 읽기·settle 알림을 잇는다."""
-    calendar = _calendar(args.domain)
+    _calendar(args.domain)  # 없는 분야면 읽기 전에 멈춘다
     got = await _table_source(ctx, args, stored) if PATHS[row.kind] == "table" else _read_source(row, stored)
+    calendar, week = _import_calendar(ctx, row, got.read, args.domain, stored)
     rows = imports.settle(got.read, calendar)  # 실제로 쓰는 분야 달력으로 원본 날짜를 맞춘 뒤의 빈 칸으로 묻고 추정한다
     imports.check_blanks(rows)  # 빈 칸 150 한도 — 추정 LLM 전
     plan, card = got.plan, got.card | {"read_by": rows.meta()["read_by"]}
     rid = stored.id if stored is not None else None
     # 이 달력으로 다시 계산한 알림(확인 카드의 것은 기본 분야 달력 기준) — 맨 앞은 settle 뒤 실제로 쓴 해석 수
-    notes = [*_solved_note(rows), *got.lead, *_cells_first(rows.notes)]
+    notes = [*week, *_solved_note(rows), *got.lead, *_cells_first(rows.notes)]
     if rows.blanks and plan.blanks == "ask" and plan.questions and not (args.answers or args.assumed):
         return _out("asked", got.src, True, plan.reason, card, notes=notes, reading_id=rid, next=NEXT_AFTER_ASK,
                     questionnaire=await _ask(ctx, args, plan, rows))
-    result = await _generated(ctx, llm, args, rows, got.said, stored)
+    result = await _generated(ctx, llm, args, rows, got.said, stored, calendar)
     draft = run_out(result)
     made = result.draft_id is not None and result.schedule is not None
     dates, lines = _compared(rows, result.schedule, result.conditions) if made else (None, [])

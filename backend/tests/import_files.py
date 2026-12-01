@@ -10,6 +10,7 @@ from sqlalchemy import select
 from app.files.schedule_import import Layout, Plan, Timeline
 from app.store.files import raw_path
 from app.store.tables import FileRow, User
+from app.tools.generate import import_schedule as import_tool
 
 FIXTURES = Path(__file__).parent / "fixtures" / "import"
 KINDS = {"xlsx": "sheet", "png": "image", "csv": "table", "pdf": "pdf"}
@@ -74,6 +75,14 @@ def proposals(relations: list[dict] = (), activities: list[dict] = ()) -> dict:
 def no_proposals() -> dict:
     """제안 없음 — 가져오기까지 가는 시험의 대본 끝에 넣는다(가져온 뒤 LLM 을 한 번 더 부른다)."""
     return proposals()
+
+
+def answer_domain_week(monkeypatch) -> None:
+    """가져오기의 주 근무일 질문(고침 D′)에 사용자가 분야 기본값으로 답한 것처럼 둔다 — 질문 카드를 내지 않고, 확인·가져오기
+    두 단계의 달력이 분야 기본 달력이며 「답하지 않음」 알림이 없다(주 근무일을 보지 않는 시험의 원래 기대를 지킨다)."""
+    monkeypatch.setattr(import_tool, "_week", lambda ctx, row, rows, domain: (import_tool._calendar(domain), "", True))
+    monkeypatch.setattr(import_tool, "_import_calendar",
+                        lambda ctx, row, rows, domain, stored: (import_tool._calendar(domain), []))
 
 
 def put_data(session, data: bytes, name: str) -> int:

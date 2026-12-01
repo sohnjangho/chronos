@@ -43,7 +43,7 @@ from pydantic import (
 from sqlalchemy.orm import Session
 
 from app.agent.generation_build import MAX_ACTIVITIES, MAX_LAG, MAX_OD, DraftProblem
-from app.core.calendar import WorkCalendar
+from app.core.calendar import KOREA_HOLIDAYS, WorkCalendar
 from app.core.cpm import CpmResult
 from app.core.model import CalendarSpec, Constraint, Resource, Schedule
 from app.domains.loader import levels, resolve_pack
@@ -1331,6 +1331,23 @@ def calendar_of(domain: str) -> CalendarSpec:
     """분야의 기본 달력(generation_build.setting 과 같은 셈). 없는 분야면 UnknownDomain."""
     cal = resolve_pack(domain).default_calendar
     return CalendarSpec(cal.days_per_week, holidays_of(cal.holidays))
+
+
+# 주 근무일 추천의 까닭(가져오기의 주 근무일 질문 글에 싣는다) — 날짜에서 본 것 · 추천 · 분야 기본
+WEEK_WHY = {5: "원본 날짜가 모두 월~금이라", 6: "원본에 토요일 날짜가 있어", 7: "원본에 일요일 날짜가 있어"}
+
+
+def calendar_from(rows: ImportedRows, base: CalendarSpec) -> tuple[CalendarSpec, str]:
+    """가져온 행(settle 전)의 날짜로 추천하는 달력(주 근무일만 바꾼 base)과 그 까닭 한 줄. 작업(기간이 0 이 아닌 줄 —
+    마일스톤 빼고, 눈금 날짜 줄 빼고)의 시작·종료 날짜 가운데 앱 공휴일 표에 없는 것의 요일을 본다: 일요일이 있으면 주 7일,
+    아니고 토요일이 있으면 주 6일, 둘 다 없으면 주 5일. 볼 날짜가 없으면 base(분야 기본값). 정하는 것은 사용자의 답이다."""
+    holidays = set(KOREA_HOLIDAYS)
+    days = {d.weekday() for r in rows.rows if r.od != 0 and not r.span_dates
+            for d in (r.start, r.finish) if d is not None and d not in holidays}
+    if not days:
+        return base, f"원본에 요일을 볼 날짜가 없어 이 분야의 기본인 주 {base.days_per_week}일을 권합니다"
+    n = 7 if 6 in days else 6 if 5 in days else 5
+    return replace(base, days_per_week=n), f"{WEEK_WHY[n]} 주 {n}일을 권합니다 — 이 분야의 기본은 주 {base.days_per_week}일"
 
 
 def _misfit(r: ImportedRow, start: date | None, finish: date | None, od: int | None, cal: WorkCalendar,
