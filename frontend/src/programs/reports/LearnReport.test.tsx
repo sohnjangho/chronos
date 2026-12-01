@@ -83,11 +83,11 @@ test('learnInfoOf reads the new fields and leaves them empty on an old response'
 });
 
 test('headline says the counts as the server gave them', () => {
-  expect(headline(COV, OUTLINE)).toBe('원본의 절 4개 가운데 4개를 항목으로 — 자료와 이음 2 · 직접 입력 2');
-  expect(headline({ ...COV, headings_total: 5, captured: 3 }, [])).toMatch(/ · 빠진 절 2개$/);
-  expect(headline({ ...COV, order_kept: false }, [])).toMatch(/직접 입력 2 · 순서가 원본과 다릅니다$/);
-  expect(headline({ ...COV, source: 'builtin' }, [])).toBe('원본에서 제목을 찾지 못했습니다 — 기본 양식으로 초안을 만들었습니다');
-  expect(headline(null, OUTLINE)).toBe('');
+  expect(headline(COV)).toBe('원본의 절 4개 가운데 4개를 항목으로 — 자료와 이음 2 · 직접 입력 2');
+  expect(headline({ ...COV, headings_total: 5, captured: 3 })).toMatch(/ · 빠진 절 2개$/);
+  expect(headline({ ...COV, order_kept: false })).toMatch(/직접 입력 2 · 순서가 원본과 다릅니다$/);
+  expect(headline({ ...COV, source: 'builtin' })).toBe('원본에서 제목을 찾지 못했습니다 — 기본 양식으로 초안을 만들었습니다');
+  expect(headline(null)).toBe('');
 });
 
 test('filterOutline narrows by kind, by agent decision, and by text in heading · reason · data name', () => {
@@ -138,12 +138,14 @@ test('filters by kind and finds by text when the list is long', async () => {
   expect(outlineRows()).toHaveLength(1);
 });
 
+// 고침 1회차 M-1: 알림에는 에이전트 · AI 알림도 들어오므로 「읽지 않은 것」이 아니라 「알림」
 test('a short list has no search box, and notes are folded into one line', async () => {
   render(<LearnReport info={INFO} />);
   expect(screen.queryByLabelText('원본 절 찾기')).toBeNull();
-  expect(screen.getByText('읽지 않은 것 3가지')).toBeVisible();
+  expect(screen.getByText('알림 3가지')).toBeVisible();
+  expect(screen.queryByText(/읽지 않은 것/)).toBeNull();
   expect(screen.getByText(NOTES[2])).not.toBeVisible();
-  await userEvent.click(screen.getByText('읽지 않은 것 3가지'));
+  await userEvent.click(screen.getByText('알림 3가지'));
   expect(screen.getByText(NOTES[2])).toBeVisible();
 });
 
@@ -152,7 +154,7 @@ test('says so when no heading was found, when sections are missing, and when the
   expect(screen.getByText(/원본에서 제목을 찾지 못했습니다 — 기본 양식으로 초안을 만들었습니다/)).toHaveTextContent(/^▲/);
   // 판정(preflight-rulings [T7]): 계획의 「AI 분석 실패 — 규칙으로만」 대신 이 글
   expect(screen.getByText(/AI 분석을 쓰지 못함 — 규칙으로만/)).toBeVisible();
-  expect(headline({ ...COV, headings_total: 5, captured: 3, order_kept: false }, [])).toMatch(/빠진 절 2개 · 순서가 원본과 다릅니다$/);
+  expect(headline({ ...COV, headings_total: 5, captured: 3, order_kept: false })).toMatch(/빠진 절 2개 · 순서가 원본과 다릅니다$/);
 });
 
 test('skipped AI says rules only, without calling it a demo', () => {
@@ -174,4 +176,61 @@ test('the head folds the panel and names the file in full', async () => {
 test('an old response without the new fields draws nothing', () => {
   const { container } = render(<LearnReport info={learnInfoOf(OLD_LEARNED)} />);
   expect(container).toBeEmptyDOMElement();
+});
+
+// ── 고침 1회차 ──
+// I-1: 찾는 동안에는 단추 수(찾기 글 무시)와 보이는 줄 수가 어긋나므로 「{n}개 중 {m}개」를 보인다.
+test('while searching, a line says how many of the filtered lines are shown', async () => {
+  render(<LearnReport info={MANY} />);
+  expect(screen.queryByText(/개 중 \d+개$/)).toBeNull();
+  await userEvent.type(screen.getByLabelText('원본 절 찾기'), '기상');
+  expect(screen.getByText('14개 중 1개')).toBeVisible();
+  await userEvent.click(screen.getByRole('button', { name: /싣지 않음 3/ }));
+  expect(screen.getByText('3개 중 0개')).toBeVisible();
+  await userEvent.clear(screen.getByLabelText('원본 절 찾기'));
+  expect(screen.queryByText(/개 중 \d+개$/)).toBeNull();
+});
+
+// M-3: 머리를 접었다 펴도 고른 분류와 찾기 글이 남는다.
+test('folding and unfolding keeps the chosen filter and the search text', async () => {
+  render(<LearnReport info={MANY} />);
+  await userEvent.click(screen.getByRole('button', { name: /싣지 않음 3/ }));
+  await userEvent.type(screen.getByLabelText('원본 절 찾기'), '목차');
+  const head = screen.getByRole('button', { name: /원본 읽기 결과/ });
+  await userEvent.click(head);
+  await userEvent.click(head);
+  expect(screen.getByRole('button', { name: /싣지 않음 3/ })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByLabelText('원본 절 찾기')).toHaveValue('목차');
+  expect(outlineRows()).toHaveLength(3);
+});
+
+// M-4: 화면으로 까닭 · 연결 자료 이름에서 찾기
+test('the search box finds by reason and by the bound data name', async () => {
+  const many = { ...MANY, outline: MANY.outline.map((r, i) => (i === 5 ? { ...r, data_binding: 'milestone_table' as const } : r)) };
+  render(<LearnReport info={many} />);
+  await userEvent.type(screen.getByLabelText('원본 절 찾기'), '목차 줄');
+  expect(outlineRows()).toHaveLength(3);
+  await userEvent.clear(screen.getByLabelText('원본 절 찾기'));
+  await userEvent.type(screen.getByLabelText('원본 절 찾기'), '마일스톤 달성');
+  const rows = outlineRows();
+  expect(rows).toHaveLength(1);
+  expect(within(rows[0]).getByText('6. 절 6')).toBeVisible();
+});
+
+// M-4: coverage 가 없고 outline 만 있으면 — 머리 문장 · 작은 글 없이 목록만
+test('without coverage the list still shows, with no headline or small print', () => {
+  render(<LearnReport info={{ ...INFO, coverage: null }} />);
+  expect(screen.queryByText(/원본의 절/)).toBeNull();
+  expect(screen.queryByText(/AI 분석/)).toBeNull();
+  expect(screen.queryByText(/자료와 잇지 못한 항목/)).toBeNull();
+  expect(outlineRows()).toHaveLength(6);
+});
+
+// M-4: 알림만 있으면 — 알림 접힘 줄만, 분류 단추 · 목록 없음
+test('with notes only, just the folded notes line shows', () => {
+  render(<LearnReport info={{ ...INFO, outline: [], coverage: null }} />);
+  expect(screen.getByRole('region', { name: '원본 읽기 결과' })).toBeVisible();
+  expect(screen.getByText('알림 3가지')).toBeVisible();
+  expect(screen.queryByRole('group', { name: '원본 절 분류' })).toBeNull();
+  expect(screen.queryByRole('list', { name: '원본 절 목록' })).toBeNull();
 });

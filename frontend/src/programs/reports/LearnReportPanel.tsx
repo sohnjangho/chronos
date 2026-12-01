@@ -10,7 +10,7 @@ const SEARCH_FROM = 10; // 목록이 이 줄 수를 넘으면 찾기 칸
 function Summary({ info }: { info: LearnInfo }) {
   const c = info.coverage;
   if (!c) return null;
-  const text = headline(c, info.outline);
+  const text = headline(c);
   const warn = c.source === 'builtin';
   return (
     <>
@@ -25,7 +25,7 @@ function Notes({ notes }: { notes: string[] }) {
   if (notes.length === 0) return null;
   return (
     <details className="rp-learn-notes">
-      <summary>{`읽지 않은 것 ${notes.length}가지`}</summary>
+      <summary>{`알림 ${notes.length}가지`}</summary>
       <ul className="rp-rules-list">
         {notes.map((n, i) => (
           <li key={i}>{n}</li>
@@ -80,9 +80,16 @@ function Row({ it }: { it: LearnOutlineItem }) {
   );
 }
 
-function Body({ info }: { info: LearnInfo }) {
-  const [filter, setFilter] = useState<OutlineFilter>('all');
-  const [query, setQuery] = useState('');
+interface View {
+  filter: OutlineFilter;
+  setFilter: (f: OutlineFilter) => void;
+  query: string;
+  setQuery: (q: string) => void;
+}
+
+/** 분류 · 찾기 상태는 LearnReport 가 갖는다 — 머리를 접었다 펴도 남는다. */
+function Body({ info, view }: { info: LearnInfo; view: View }) {
+  const { filter, setFilter, query, setQuery } = view;
   const rows = filterOutline(info.outline, filter, query);
   return (
     <>
@@ -94,6 +101,7 @@ function Body({ info }: { info: LearnInfo }) {
           {info.outline.length > SEARCH_FROM && (
             <input className="rp-learn-search" aria-label="원본 절 찾기" placeholder="제목 · 까닭 · 연결 자료" value={query} onChange={(e) => setQuery(e.target.value)} />
           )}
+          {query.trim() && <p className="rp-learn-sub">{`${filterOutline(info.outline, filter, '').length}개 중 ${rows.length}개`}</p>}
           <ul className="rp-learn-list" role="list" aria-label="원본 절 목록">
             {rows.map((it) => (
               <Row key={`${it.order}:${it.heading}`} it={it} />
@@ -109,6 +117,8 @@ function Body({ info }: { info: LearnInfo }) {
 /** 옛 응답(outline · notes · coverage 모두 없음)이면 아무것도 그리지 않는다. */
 export default function LearnReport({ info }: { info: LearnInfo }) {
   const [open, setOpen] = useState(true);
+  const [filter, setFilter] = useState<OutlineFilter>('all');
+  const [query, setQuery] = useState('');
   if (info.outline.length === 0 && info.notes.length === 0 && !info.coverage) return null;
   return (
     <section className="rp-learn" aria-label="원본 읽기 결과">
@@ -121,7 +131,7 @@ export default function LearnReport({ info }: { info: LearnInfo }) {
           </span>
         )}
       </button>
-      {open && <Body info={info} />}
+      {open && <Body info={info} view={{ filter, setFilter, query, setQuery }} />}
     </section>
   );
 }

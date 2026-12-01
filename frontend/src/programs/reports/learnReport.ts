@@ -33,9 +33,8 @@ export const filterOutline = (items: LearnOutlineItem[], filter: OutlineFilter, 
 
 export const BUILTIN_HEADLINE = '원본에서 제목을 찾지 못했습니다 — 기본 양식으로 초안을 만들었습니다';
 
-/** 머리 한 문장. coverage 가 없으면(옛 응답) 빈 글. 수는 서버 값 그대로 — outline 을 다시 세지 않는다(계획의 서명은 지킨다). */
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-export const headline = (c: LearnCoverage | null, _outline: LearnOutlineItem[]): string => {
+/** 머리 한 문장. coverage 가 없으면(옛 응답) 빈 글. 수는 서버 값 그대로 — outline 을 다시 세지 않는다. */
+export const headline = (c: LearnCoverage | null): string => {
   if (!c) return '';
   if (c.source === 'builtin') return BUILTIN_HEADLINE;
   let text = `원본의 절 ${c.headings_total}개 가운데 ${c.captured}개를 항목으로 — 자료와 이음 ${c.bound} · 직접 입력 ${c.manual}`;
