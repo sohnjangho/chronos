@@ -355,8 +355,27 @@ describe('fix round 1', () => {
     act(() => useCurrentSchedule.getState().bumpReload());
     await waitFor(() => expect(useChat.getState().sessions.find((s) => s.id === SID)?.schedule_id).toBe(5));
     expect(within(side).getByRole('button', { name: /A 공정표 만들기/ })).not.toHaveTextContent('지워진 프로젝트');
+    // m1: 이름을 모르는 동안에도 이름 줄 자리를 지킨다(줄 높이가 튀지 않게).
+    expect(within(side).getByRole('button', { name: /A 공정표 만들기/ }).querySelector('.ch-th-proj')).not.toBeNull();
     await act(async () => open());
     expect(await within(side).findByRole('button', { name: 'A 공정표 만들기 새 물류센터' })).toBeVisible();
+  });
+
+  test('m2 · during new-project creation only the creating conversation hides the note; another one picked meanwhile shows it', async () => {
+    choose(A);
+    renderAt(1560, { session: String(SID) });
+    await screen.findByText('A 의 첫 질문');
+    const live = feedPending();
+    await send('새 공정표 만들어 줘');
+    act(() => useCurrentSchedule.getState().enterNewProjectMode());
+    act(() => live.push([['questionnaire', { id: 7 }], ['done', {}]]));
+    act(() => live.close());
+    await waitFor(() => expect(useChat.getState().threads[SID].streaming).toBe(false));
+    expect(screen.queryByText(/다른 프로젝트의 대화/)).toBeNull();
+    await act(async () => void (await useChat.getState().openSession(12)));
+    expect(await screen.findByText('다른 프로젝트의 대화 · 부품 공장 3라인 — 고른 프로젝트가 없어 보내도 그 프로젝트에 남습니다')).toBeVisible();
+    await act(async () => void (await useChat.getState().openSession(SID)));
+    await waitFor(() => expect(screen.queryByText(/다른 프로젝트의 대화/)).toBeNull());
   });
 
   test('M3 · an older list answer that arrives late does not overwrite a newer one', async () => {

@@ -28,6 +28,8 @@ interface ChatState {
   notice: string | null;
   /** 대화 목록 범위(보는 사람의 편의, 서버에 두지 않는다). */
   listScope: ListScope;
+  /** 새 프로젝트 생성 격리에 들어갈 때 열려 있던 대화(곧 새 프로젝트에 묶일 대화). 격리가 끝나면 null. */
+  creatingChatId: number | null;
   loadSessions(): Promise<void>;
   openSession(id: number): Promise<void>;
   newChat(explicitScheduleId?: number | null): void;
@@ -69,6 +71,7 @@ const initial = {
   pendingScheduleId: undefined as number | null | undefined,
   notice: null,
   listScope: 'project' as ListScope,
+  creatingChatId: null as number | null,
 };
 
 /** 그 대화가 아직 있을 때만 고친다(로그아웃 뒤 늦게 온 사건은 버린다). */
@@ -381,6 +384,12 @@ useAiChat.subscribe((s, prev) => {
 // 다른 곳(승인함 등)에서 프로젝트가 승인되면 서버가 묶은 대화의 일정을 목록에 다시 읽어 온다.
 useCurrentSchedule.subscribe((s, prev) => {
   if (s.reloadToken !== prev.reloadToken && useChat.getState().sessions.length > 0) void loadSessions();
+});
+
+// 새 프로젝트 생성 격리에 들어가면 그때 열린 대화를 기억한다(그 대화에만 「다른 프로젝트의 대화」 줄을 숨긴다).
+useCurrentSchedule.subscribe((s, prev) => {
+  if (s.creatingNewProject === prev.creatingNewProject) return;
+  useChat.setState({ creatingChatId: s.creatingNewProject ? useChat.getState().currentId : null });
 });
 
 // 메뉴바에서 프로젝트를 바꾸면 열린 대화도 그 프로젝트의 것으로 맞춘다 — 목록을 새로 읽은 뒤에(읽는 동안은 그대로 둔다).

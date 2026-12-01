@@ -59,14 +59,16 @@ function useProjects(enabled: boolean): ScheduleItem[] | null {
 
 /**
  * 열린 대화가 지금 프로젝트의 것이 아니면(답이 도는 중이라 남겨 두었거나 다른 곳에서 열었을 때) 어느 프로젝트의 대화인지 알린다.
- * 새 프로젝트를 만드는 중에는 보이지 않는다(사용자는 프로젝트를 바꾼 적이 없고, 그 대화가 곧 새 프로젝트에 묶인다).
+ * 새 프로젝트를 만들고 있는 그 대화에는 보이지 않는다(사용자는 프로젝트를 바꾼 적이 없고, 그 대화가 곧 새 프로젝트에 묶인다).
+ * 그 사이 고른 다른 대화에는 보인다.
  */
 export function OtherProjectNote() {
   const current = useCurrentSchedule((s) => s.current);
   const projectId = current?.id ?? null;
   const creating = useCurrentSchedule((s) => s.creatingNewProject);
+  const creatingChatId = useChat((s) => s.creatingChatId);
   const open = useChat((s) => s.sessions.find((x) => x.id === s.currentId));
-  const other = !!open && open.schedule_id !== projectId && !creating;
+  const other = !!open && open.schedule_id !== projectId && !(creating && open.id === creatingChatId);
   const projects = useProjects(other);
   if (!other || !projects) return null;
   // 서버는 턴마다 보낸 ui 의 일정(지금 프로젝트)으로 대화를 다시 묶고, 일정이 없으면 그대로 둔다(backend agent/loop.py).
@@ -78,10 +80,11 @@ function ThreadButton({ s, current, project, onPick }: { s: SessionItem; current
   const retries = s.pending_retries ?? 0;
   return (
     <button type="button" className="ch-th" aria-current={current ? 'true' : undefined} onClick={onPick}>
-      {project ? (
+      {project !== undefined ? (
         <span className="ch-th-text">
           <span className="ch-ellipsis">{s.title || '제목 없는 대화'}</span>{' '}
-          <span className="ch-th-proj ch-ellipsis">{project}</span>
+          {/* 이름을 아직 모르면(일정 목록을 읽는 중) 빈 줄로 자리를 지킨다 — 줄 높이가 튀지 않게 */}
+          <span className="ch-th-proj ch-ellipsis">{project || '\u00a0'}</span>
         </span>
       ) : (
         <span className="ch-ellipsis">{s.title || '제목 없는 대화'}</span>
@@ -185,7 +188,7 @@ export default function ThreadList({ popover = false, onPicked }: { popover?: bo
                 key={s.id}
                 s={s}
                 current={s.id === currentId}
-                project={projects && named(s) ? projectLabel(s.schedule_id, projects) : undefined}
+                project={named(s) ? (projects ? projectLabel(s.schedule_id, projects) : '') : undefined}
                 onPick={() => pick(s.id)}
               />
             ))}
