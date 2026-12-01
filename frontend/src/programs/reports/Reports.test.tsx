@@ -313,3 +313,24 @@ test('deleting the open report opens the next one, and shows the empty state whe
   await userEvent.click(within(sidebar).getByRole('button', { name: '둘째 월간 보고서 삭제' }));
   expect(await screen.findByText('아직 선택된 보고서가 없습니다')).toBeVisible();
 });
+
+// 새 보고서 설정: 보고 주기에 맞는 양식만 고를 수 있고, 주기를 바꾸면 안 맞는 양식 선택은 「자동」으로 돌아간다.
+test('create form only offers templates of the chosen cadence and resets a mismatching choice', async () => {
+  stubReportsFetch();
+  render(<Reports windowId="w1" params={{ id: '1' }} />);
+  const sidebar = await screen.findByRole('complementary', { name: '보고서와 양식 목록' });
+  await within(sidebar).findByText('발주처 월간 양식');
+  await userEvent.click(screen.getByRole('button', { name: '+ 보고서 만들기' }));
+  const creator = screen.getByRole('region', { name: '새 보고서 설정' });
+  const select = within(creator).getByLabelText('적용할 양식') as HTMLSelectElement;
+
+  expect(within(select).getByRole('option', { name: /발주처 월간 양식/ })).toBeInTheDocument();
+  expect(within(select).queryByRole('option', { name: /배터리 분기 보고 양식/ })).toBeNull();
+  await userEvent.selectOptions(select, within(select).getByRole('option', { name: /발주처 월간 양식/ }));
+  expect(select.value).toBe('id:11');
+
+  await userEvent.click(within(creator).getByRole('button', { name: '분기별 보고서' }));
+  expect(select.value).toBe('');
+  expect(within(select).queryByRole('option', { name: /발주처 월간 양식/ })).toBeNull();
+  expect(within(select).getByRole('option', { name: /배터리 분기 보고 양식/ })).toBeInTheDocument();
+});

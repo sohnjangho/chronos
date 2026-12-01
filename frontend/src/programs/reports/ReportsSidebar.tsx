@@ -1,15 +1,22 @@
 // 「보고서」 왼쪽 칸: 보고서 만들기 · 보고서 이력 · 양식 목록 · 양식 파일 학습.
 import Button from '../../shared/ui/Button';
-import { deleteReport } from '../../shared/reports/reportsApi';
+import { deleteReport, type Cadence, type ReportTemplateItem } from '../../shared/reports/reportsApi';
 import { CADENCE_TEXT, toDraft, type ReportsCtl } from './reportsController';
 
 function CreateForm({ c }: { c: ReportsCtl }) {
   const { templates } = c;
+  // 보고 주기와 양식 주기가 어긋나지 않게: 고른 주기의 양식만 보여 주고, 주기를 바꾸면 안 맞는 선택은 「자동」으로 돌린다.
+  const ofCadence = (list: ReportTemplateItem[]) => list.filter((t) => t.cadence === c.createCadence);
+  const pickCadence = (cad: Cadence) => {
+    const chosen = [...templates.current_project, ...templates.other_projects].find((t) => `id:${t.id}` === c.createTplChoice);
+    if (chosen && chosen.cadence !== cad) c.setCreateTplChoice('');
+    c.setCreateCadence(cad);
+  };
   return (
     <div className="rp-form-box" role="region" aria-label="새 보고서 설정">
       <div className="rp-seg" role="group" aria-label="보고 주기 선택">
         {(['monthly', 'quarterly'] as const).map((cad) => (
-          <button key={cad} type="button" aria-pressed={c.createCadence === cad} onClick={() => c.setCreateCadence(cad)}>
+          <button key={cad} type="button" aria-pressed={c.createCadence === cad} onClick={() => pickCadence(cad)}>
             {cad === 'monthly' ? '월간 보고서' : '분기별 보고서'}
           </button>
         ))}
@@ -22,18 +29,18 @@ function CreateForm({ c }: { c: ReportsCtl }) {
         <span>적용할 양식</span>
         <select aria-label="적용할 양식" value={c.createTplChoice} onChange={(e) => c.setCreateTplChoice(e.target.value)}>
           <option value="">자동 (현재 프로젝트 기본 양식 우선)</option>
-          {templates.current_project.length > 0 && (
+          {ofCadence(templates.current_project).length > 0 && (
             <optgroup label="현재 프로젝트 양식">
-              {templates.current_project.map((t) => (
+              {ofCadence(templates.current_project).map((t) => (
                 <option key={`c-${t.id}`} value={`id:${t.id}`}>
                   {`${t.name} [${CADENCE_TEXT[t.cadence]}]${t.is_default ? ' ★' : ''}`}
                 </option>
               ))}
             </optgroup>
           )}
-          {templates.other_projects.length > 0 && (
+          {ofCadence(templates.other_projects).length > 0 && (
             <optgroup label="다른 프로젝트 양식">
-              {templates.other_projects.map((t) => (
+              {ofCadence(templates.other_projects).map((t) => (
                 <option key={`o-${t.id}`} value={`id:${t.id}`}>
                   {`${t.name} (${t.project_name ?? `프로젝트 #${t.schedule_id}`})`}
                 </option>
