@@ -370,25 +370,52 @@ def _year_of(shape: DateShape, span: tuple[date, date] | None) -> int | None:
     return fit[0] if len(fit) == 1 else None
 
 
+def _original_year(shape: DateShape, field: str, span: tuple[date, date] | None, other: date | None) -> int | None:
+    """연도 없는 칸의 원래 해: 표의 날짜 범위로 하나뿐이면 그 해(_year_of), 아니면 같은 줄의 연도 있는 다른 날짜 칸(other — 시작이면 종료,
+    종료면 시작)에 가장 가까운 해(시작 ≤ 종료가 되는 것). 그래도 모르면 None."""
+    if (year := _year_of(shape, span)) is not None or other is None:
+        return year
+    fit = []
+    for y in (other.year - 1, other.year, other.year + 1):
+        try:
+            d = date(y, shape.month, shape.day)
+        except ValueError:  # 2월 29일
+            continue
+        if (d <= other) if field == "start" else (d >= other):
+            fit.append((abs((d - other).days), y))
+    return min(fit)[1] if fit else None
+
+
 def _hidden_year(raw: RawCell | None, field: str, new: object, order: str, hints: dict,
-                 span: tuple[date, date] | None) -> int | None:
-    """raw 가 연도 없는 꼴의 글 날짜이고 새 날짜의 해가 그 칸의 원래 해(_year_of)와 다르면 새 해. 아니면 None."""
+                 span: tuple[date, date] | None, other: date | None = None) -> int | None:
+    """raw 가 연도 없는 꼴의 글 날짜이고 그 칸의 원래 해(_original_year)를 알며 새 날짜의 해와 다르면 새 해. 아니면 None
+    (원래 해를 모르면 「다른 해」로 보지 않는다)."""
     if field not in DATE_LABEL or raw is None or raw.kind != "text":
         return None
     shape = date_shape(raw.text, order, new, hints)
-    if shape is None or shape.year is not None or _year_of(shape, span) == new.year:
+    if shape is None or shape.year is not None:
         return None
-    return new.year
+    was = _original_year(shape, field, span, other)
+    return new.year if was is not None and was != new.year else None
+
+
+def _other_day(source: SourceSheet, origin: Origin, row: int, field: str) -> date | None:
+    """같은 줄의 다른 날짜 칸(시작이면 종료, 종료면 시작)이 연도까지 읽히면 그 날짜."""
+    twin = {"start": "finish", "finish": "start"}.get(field)
+    col = origin.columns.get(twin) if twin else None
+    cell = source.cells.get((row, col)) if col else None
+    got = _read(cell.text, twin, origin.layout.get("date_order", "ymd"), "day") if cell else None
+    return got if isinstance(got, date) else None
 
 
 def _unchanged(raw: RawCell | None, field: str, new: object, order: str, unit: str, hints: dict,
-               span: tuple[date, date] | None = None) -> bool:
+               span: tuple[date, date] | None = None, other: date | None = None) -> bool:
     """원본 칸이 이미 새 값인가. 꼴을 읽은 글 날짜는 「새 날짜를 그 꼴로 그린 글 == 원래 글」 — 연도 없는 꼴은 해까지 같을 때만
     (그 칸의 원래 해는 표의 날짜 범위 span 으로 정한다 — 모르면 바뀐 것으로 본다)."""
     if raw is None:
         return False
     if field in DATE_LABEL and raw.kind == "text" and (shape := date_shape(raw.text, order, new, hints)) is not None:
-        return shape.render(new) == raw.text.strip() and _hidden_year(raw, field, new, order, hints, span) is None
+        return shape.render(new) == raw.text.strip() and _hidden_year(raw, field, new, order, hints, span, other) is None
     return _read(raw.text, field, order, unit) == new
 
 
@@ -413,6 +440,7 @@ def _row_edits(row: int, a: ActivityView, values: dict, origin: Origin, source: 
             continue
         raw = source.cells.get((row, col))
         old = raw.text if raw else ""
+        other = _other_day(source, origin, row, field)  # 연도 없는 칸의 원래 해를 표 범위로 모를 때
         if raw and raw.kind == "formula":
             got = None if isinstance(new, _Kept) else _read(old, field, order, unit)
             formulas.append((Edit(row, col, field, "formula", old, "", None, None, a.id, FORMULA), got not in (None, new)))
@@ -420,9 +448,9 @@ def _row_edits(row: int, a: ActivityView, values: dict, origin: Origin, source: 
             out.append(Edit(row, col, field, "kept", old, "", None, None, a.id, DURATION_KEPT.format(old)))
         elif isinstance(new, _Kept):
             out.append(Edit(row, col, field, "kept", old, "", None, None, a.id, new.note))
-        elif not _unchanged(raw, field, new, order, unit, pads.get(col, {}), span):
+        elif not _unchanged(raw, field, new, order, unit, pads.get(col, {}), span, other):
             write, text, value, note = _written(row, field, raw, new, order, unit, pads.get(col, {}))
-            if (year := _hidden_year(raw, field, new, order, pads.get(col, {}), span)) is not None:
+            if (year := _hidden_year(raw, field, new, order, pads.get(col, {}), span, other)) is not None:
                 same = text == old.strip()  # 해만 바뀐 칸: 글이 그대로라 적지 않는다(목록·알림에는 든다)
                 write, value, note = (None, None, YEAR_CHANGED.format(year)) if same else (write, value,
                                                                                          YEAR_HIDDEN.format(year))
@@ -450,10 +478,20 @@ def _appended(row: int, a: ActivityView, values: dict, origin: Origin, source: S
             continue
         template = source.cells.get((origin.last_line, col))
         write, text, value, note = _written(row, field, template, new, order, origin.duration_unit, pads.get(col, {}))
-        year = _hidden_year(template, field, new, order, pads.get(col, {}), span)  # 그 꼴을 빌린 칸의 해와 견준다
+        year = _hidden_year(template, field, new, order, pads.get(col, {}), span,  # 그 꼴을 빌린 칸의 해와 견준다
+                            _other_day(source, origin, origin.last_line, field))
         out.append(Edit(row, col, field, "append", "", text, value, write, a.id,
                         note if year is None else YEAR_HIDDEN.format(year), year))
     return out
+
+
+def year_notes(edits) -> list[str]:
+    """연도 없는 꼴의 해가 드러나지 않는 칸(바꾸는·덧붙이는 칸만)의 알림 — 같은 해끼리 한 줄."""
+    years: dict[int, list[str]] = {}
+    for e in edits:
+        if e.hidden_year is not None and e.kind in ("change", "append"):
+            years.setdefault(e.hidden_year, []).append(f"{e.row}행 {DATE_LABEL[e.field]}")
+    return [YEAR_NOTE.format(" · ".join(cells), year) for year, cells in sorted(years.items())]
 
 
 def build_edits(view: ScheduleView, origin: Origin, source: SourceSheet, opt: OriginalOptions) -> EditList:
@@ -481,11 +519,7 @@ def build_edits(view: ScheduleView, origin: Origin, source: SourceSheet, opt: Or
             not_appended = tuple(a.id for a in added)
     edits.sort(key=lambda e: (e.row, e.col))
     notes = [e.note for e in edits if e.note and e.kind in ("change", "append") and e.hidden_year is None]  # ISO_NOTE
-    years: dict[int, list[str]] = {}  # 연도 없는 꼴의 해가 드러나지 않는 칸 — 같은 해끼리 한 줄
-    for e in edits:
-        if e.hidden_year is not None and e.kind in ("change", "append"):
-            years.setdefault(e.hidden_year, []).append(f"{e.row}행 {DATE_LABEL[e.field]}")
-    notes += [YEAR_NOTE.format(" · ".join(cells), year) for year, cells in sorted(years.items())]
+    notes += year_notes(edits)
     if any(e.kind == "formula" for e in edits):
         notes.append(FORMULA_HINT)
     if not_appended:

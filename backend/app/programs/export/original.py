@@ -24,6 +24,7 @@ from app.files.original_edits import (
     build_edits,
     edits_token,
     read_source,
+    year_notes,
 )
 from app.files.schedule_import import (
     ImportProblem,
@@ -225,8 +226,10 @@ def _writable(edits: EditList, origin: Origin, data: bytes) -> EditList:
     notes += [BLOCKED_NOTE.format(len(moved))] if moved else []
     notes += [TABLE_NOTE] if table_note else []
     kept = {id(e) for e in moved}
-    return replace(edits, notes=tuple(notes), edits=tuple(
-        replace(e, kind="kept", new="", value=None, write=None, note=note) if id(e) in kept else e for e in edits.edits))
+    after = tuple(replace(e, kind="kept", new="", value=None, write=None, note=note) if id(e) in kept else e for e in edits.edits)
+    gone = set(year_notes(edits.edits)) - set(news := year_notes(after))  # 옮긴 칸이 든 연도 알림 줄은 남은 칸으로 다시 묶는다
+    notes = [n for n in notes if n not in gone] + [n for n in news if n not in notes]
+    return replace(edits, notes=tuple(notes), edits=after)
 
 
 def _copy_name(row: FileRow, origin: Origin, view: ScheduleView, draft: bool) -> str:

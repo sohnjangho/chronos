@@ -389,13 +389,73 @@ def test_an_appended_yearless_cell_in_another_year_is_noted(session, admin_user)
     assert YEAR_NOTE.format("12행 시작", 2028) in e.notes
 
 
-def test_the_year_of_a_yearless_cell_comes_from_the_table_span():
-    """표의 날짜 범위 ± CELL_SLACK_DAYS 안에 드는 해가 하나뿐이면 그 해, 범위가 없거나 둘 이상이면 모름(None)."""
+# 재검토 N-1: 「범위가 넓으면 모름」만 굳히던 시험 — 이제 모르면 같은 줄의 연도 있는 날짜로 정하고, 그래도 모르면 None(바뀜으로 보지 않음)
+def test_the_year_of_a_yearless_cell_comes_from_the_table_span_then_the_same_row():
+    """표의 날짜 범위 ± CELL_SLACK_DAYS 안에 드는 해가 하나뿐이면 그 해 · 아니면 같은 줄의 연도 있는 날짜에 가장 가까운 해(시작 ≤ 종료) ·
+    그 줄에도 없으면 모름(None)."""
     shape = date_shape("12/28", "ymd", date(2028, 1, 5))
     span = (date(2027, 6, 1), date(2027, 11, 30))  # ± 92일 = 2027-03-01 ~ 2028-03-01
+    wide = (date(2026, 3, 2), date(2028, 11, 30))
     assert original_edits._year_of(shape, span) == 2027
     assert original_edits._year_of(shape, None) is None
-    assert original_edits._year_of(shape, (date(2026, 3, 2), date(2028, 11, 30))) is None
+    assert original_edits._year_of(shape, wide) is None
+    assert original_edits._original_year(shape, "start", span, None) == 2027
+    assert original_edits._original_year(shape, "start", wide, date(2028, 1, 9)) == 2027  # 시작 12/28 ≤ 종료 2028-01-09
+    assert original_edits._original_year(shape, "finish", wide, date(2028, 12, 20)) == 2028  # 시작 2028-12-20 ≤ 종료 12/28
+    assert original_edits._original_year(shape, "start", wide, None) is None
+    assert original_edits._original_year(shape, "finish", None, None) is None
+
+
+# ── 재검토 N-1: 표 기간이 반년을 넘어도 바뀌지 않은 일정은 0 ─────────────────────────────
+# 착수 열(4) = 연도 없는 M/D 글, 완료 열(5) = 날짜 칸. 작업 1~5 의 날짜를 바꾸고 6~8 은 파일 그대로.
+ONE_YEAR = {"1": (date(2027, 3, 2), date(2027, 3, 6)), "2": (date(2027, 3, 8), date(2027, 4, 2)),
+            "3": (date(2027, 6, 7), date(2027, 9, 17)), "4": (date(2027, 12, 6), date(2027, 12, 24)),
+            "5": (date(2028, 1, 10), date(2028, 2, 25))}
+TWO_YEARS = {"1": (date(2027, 3, 2), date(2027, 5, 10)), "2": (date(2027, 9, 1), date(2027, 12, 20)),
+             "3": (date(2028, 3, 2), date(2028, 6, 30)), "4": (date(2028, 12, 1), date(2029, 1, 15)),
+             "5": (date(2029, 1, 20), date(2029, 2, 20))}
+
+
+def _table(session, days: dict[str, tuple[date, date]], yearless_finish: bool = False):
+    """(그 날짜의 일정 · 연결 · 원본) — 원본은 days 의 작업 줄을 착수 M/D 글 · 완료 날짜 칸(yearless_finish 면 모든 줄의 두 열이 M/D 글)으로."""
+    view, origin, path = linked(session)
+    s = _src(path)
+    view = moved(view, **{k: {"es": a, "ef": b} for k, (a, b) in days.items()})
+    md = lambda d: RawCell("text", f"{d.month}/{d.day}")
+    cells = dict(s.cells)
+    for a in view.activities:
+        row = origin.lines[a.id]
+        cells[(row, 4)] = md(a.es)
+        cells[(row, 5)] = md(a.ef) if yearless_finish else RawCell("date", a.ef.isoformat())
+    return view, origin, replace(s, cells=cells)
+
+
+@pytest.mark.parametrize("days", [ONE_YEAR, TWO_YEARS], ids=["1년 공사", "2년 공사"])
+def test_a_long_table_with_the_same_schedule_changes_nothing(days, session, admin_user):
+    view, origin, s = _table(session, days)
+    e = build_edits(view, origin, s, OriginalOptions())
+    assert e.counts()["changed"] == 0 and e.edits == () and e.notes == ()
+
+
+def test_a_long_table_with_one_task_moved_exactly_a_year_says_so(session, admin_user):
+    view, origin, s = _table(session, ONE_YEAR)
+    later = moved(view, **{"3": {"es": date(2028, 6, 7), "ef": date(2028, 9, 18)}})
+    e = build_edits(later, origin, s, OriginalOptions())
+    cell = _at(e, 6, 4)
+    assert (cell.kind, cell.old, cell.new, cell.write, cell.note) == ("change", "6/7", "6/7", None, YEAR_CHANGED.format(2028))
+    assert e.notes == (YEAR_NOTE.format("6행 시작", 2028),)
+
+
+def test_a_long_table_moving_a_day_within_the_year_has_no_year_note(session, admin_user):
+    view, origin, s = _table(session, ONE_YEAR)
+    e = build_edits(moved(view, **{"1": {"es": date(2027, 3, 4)}}), origin, s, OriginalOptions())
+    assert [(x.row, x.col, x.old, x.new, x.note) for x in e.edits] == [(4, 4, "3/2", "3/4", "")] and e.notes == ()
+
+
+def test_a_table_with_no_year_anywhere_and_the_same_schedule_changes_nothing(session, admin_user):
+    view, origin, s = _table(session, ONE_YEAR, yearless_finish=True)
+    e = build_edits(view, origin, s, OriginalOptions())
+    assert e.counts()["changed"] == 0 and e.edits == () and e.notes == ()
 
 
 def test_padding_follows_a_padded_column(session, admin_user):

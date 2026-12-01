@@ -391,6 +391,23 @@ def test_a_cell_under_an_array_formula_is_kept_and_the_file_still_downloads(clie
     assert got["E5"].value == wb[SHEET]["E5"].value and shown(got["F5"]) == "9"
 
 
+def test_a_yearless_cell_kept_under_an_array_formula_drops_its_year_note(client, session, admin):
+    """재검토 N-2: 연도 없는 칸이 「그대로 둠」으로 옮겨지면(배열 수식의 딸린 칸) 그 칸의 연도 알림 줄도 빠진다."""
+    from tests.fixtures.export.make import dates
+
+    ef = dates()["2"][1]
+    wb = form()
+    wb[SHEET]["E4"] = ArrayFormula("E4:E5", "=D4:D5+F4:F5-1")
+    wb[SHEET]["E5"] = f"{ef.month}/{ef.day}"  # 2번 완료 — 연도 없는 글, 배열의 딸린 칸
+    fid, sha = _put_workbook(session, wb, "array_md.xlsx")
+    sid, _ = _linked_sid(session, sched=_changed({"2": 300}),  # 완료가 이듬해로
+                         origin_change=lambda o: replace(o, file_id=fid, sha256=sha))
+    p = _preview(client, admin, sid)
+    e5 = next(e for e in p["edits"] if (e["row"], e["col"]) == (5, 5))
+    assert (e5["kind"], e5["note"]) == ("kept", original.BLOCKED)
+    assert not [n for n in p["notes"] if "연도가 없는 꼴" in n], p["notes"]
+
+
 def test_appending_below_an_excel_table_says_so(client, session, admin):
     wb = form()
     wb[SHEET].add_table(Table(displayName="공정표", ref="A3:H11"))
