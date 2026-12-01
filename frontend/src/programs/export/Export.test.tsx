@@ -166,7 +166,9 @@ describe('고침 1회차', () => {
     await renderExport({ id: '3', target: 'gantt', format: 'pdf' });
     const off = screen.getByRole('note', { name: '쓸 수 없는 형식' });
     expect(off).toHaveTextContent(`원본 양식: ${WHY.notImported}`);
-    expect(off).toHaveTextContent(`Word: ${WHY.wordReport}`);
+    // 최종 검토 F-M4: 까닭이 형식 이름으로 시작하면 이름을 앞에 다시 붙이지 않는다(「Word: Word 는 …」 → 「Word 는 …」)
+    expect(off).toHaveTextContent(WHY.wordReport);
+    expect(off).not.toHaveTextContent(`Word: ${WHY.wordReport}`);
   });
 
   test('비교 고르기에서 견줄 안을 읽지 못하면 안내 글', async () => {

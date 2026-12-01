@@ -97,7 +97,7 @@ function OffReasons({ formats }: { formats: ReturnType<typeof formatsOf> }) {
     <p className="xp-off-line" role="note" aria-label="쓸 수 없는 형식">
       <span className="xp-off-k">쓸 수 없음</span>
       {[...byReason].map(([why, names]) => (
-        <span key={why}>{`${names.join('·')}: ${why}`}</span>
+        <span key={why}>{names.length === 1 && why.startsWith(names[0]) ? why : `${names.join('·')}: ${why}`}</span>
       ))}
     </p>
   );
