@@ -147,10 +147,11 @@ RULES: list[dict[str, Any]] = [
     },
     {
         "id": "H-ASK-01", "group": "가져오기·생성", "area": "루프",
-        "title": "두 질문 없이 생성 거절",
-        "description": "이 대화에서 「꼭 들어가야 하는 작업」「꼭 지켜야 하는 날짜」 두 질문이 나가기 전(초안이 생기면 다시 전)이나 "
-                       "방금 물은 턴에는 generate.run 을 실행하지 않는다. 승인 거부 뒤 다시 짜기와 바탕 초안(base_draft_id) "
-                       "호출은 다시 묻지 않는다.",
+        "title": "생성 질문(꼭 넣을 작업 · 꼭 지킬 날짜 · 주 근무일)을 묻기 전에는 생성 거절",
+        "description": "질문 글은 코드의 상수이고 코드가 붙인다 — 「꼭 들어가야 하는 작업」「꼭 지켜야 하는 날짜」에 주 근무일 질문이 "
+                       "늘 함께 붙는다. 이 대화에서 그 질문이 나가기 전(초안이 생기면 다시 전)이나 방금 물은 턴에는 generate.run 을 "
+                       "실행하지 않는다. 문이 보는 것은 앞의 두 질문이 나갔는가이다(주 근무일 질문은 보지 않는다 — 예전 대화도 물은 "
+                       "것으로) — 답을 받았는지는 보지 않는다. 승인 거부 뒤 다시 짜기와 바탕 초안(base_draft_id) 호출은 다시 묻지 않는다.",
         "code": "app/agent/gates.py:generate_refusal · app/agent/must_ask.py:asked · app/agent/loop.py:_gate",
         "mode": "도구 결과로 거절(실행 전)",
         "feedback_sample": '{"error": "새 일정을 만들기 전에 ask__questionnaire(purpose \\"generate\\")로 꼭 넣을 작업·꼭 지킬 날짜·주 근무일을 물어야 합니다. …"}',

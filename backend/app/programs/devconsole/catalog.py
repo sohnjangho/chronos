@@ -17,8 +17,10 @@ from app.errors import ApiError
 from app.harness.checks import check as check_schedule
 from app.harness.conditions import BASE_RULES, Condition
 from app.programs.devconsole import (
+    harness_fixes,
     harness_live,
     harness_milestones,
+    harness_reports,
     outreach_branches,
     outreach_catalog,
 )
@@ -126,6 +128,8 @@ HARNESS_RULES: list[dict[str, Any]] = [
     },
     *harness_live.RULES,  # 11-23: 정보 API·근거 다시 쓰기·역할·가져오기·생성·사진 판독·기한
     harness_milestones.RULE,
+    *harness_fixes.RULES,  # 12-01 · 12-02: 가져온 마일스톤 잇기 · 조건 칸 · 기준일 · 주 근무일
+    *harness_reports.RULES,  # 12-02: 보고서 양식 학습 검증 · Word 읽기 한도
 ]
 
 
@@ -157,6 +161,8 @@ def _harness_stats(session: Session) -> tuple[dict[str, dict[str, int | None]], 
         **harness_live.session_counts(session, steps, lambda step: step_signals(step, None)),
         harness_milestones.RULE["id"]: {
             "passed": sum(s.tool == "milestones.read" and s.status == "done" for s in steps), "blocked": None},
+        **harness_fixes.session_counts(steps),
+        **{r["id"]: {"passed": None, "blocked": None} for r in harness_reports.RULES},
     }
 
     tool_acc: dict[str, dict[str, Any]] = {}
@@ -471,6 +477,12 @@ def run_harness_test(rule_id: str, session: Session, broken: bool = False) -> di
         engine = "live_harness"
     elif rule_id == harness_milestones.RULE["id"]:
         sim_input, feedback, blocked = harness_milestones.run(settings_store.get_agent_config(session))
+        engine = "live_harness"
+    elif rule_id in harness_fixes.RUNNERS:
+        sim_input, feedback, blocked = harness_fixes.run(rule_id, settings_store.get_agent_config(session))
+        engine = "live_harness"
+    elif rule_id in harness_reports.RUNNERS:
+        sim_input, feedback, blocked = harness_reports.run(rule_id, settings_store.get_agent_config(session))
         engine = "live_harness"
     elif rule_id in harness_live.RUNNERS:
         sim_input, feedback, blocked = harness_live.run(rule_id, settings_store.get_agent_config(session))

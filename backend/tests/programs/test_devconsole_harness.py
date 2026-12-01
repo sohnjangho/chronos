@@ -34,8 +34,9 @@ from app.tools.generate import extract_conditions
 from app.tools.generate import import_schedule as import_tool
 
 NEW_RULES = ["H-INFO-01", "H-INFO-02", "H-INFO-03", "H-EVR-01", "H-ROLE-01", "H-IMP-01", "H-IMP-02", "H-SAVE-01",
-             "H-ASK-01", "H-GEN-01", "H-FLD-01", "H-DATE-01", "H-EXP-01", "H-MS-01"]
-GROUPS = {"일정 계산", "에이전트 루프", "외부 정보", "권한", "가져오기·생성", "현장", "내보내기", "마일스톤"}
+             "H-ASK-01", "H-GEN-01", "H-FLD-01", "H-DATE-01", "H-EXP-01", "H-MS-01",
+             "H-IMP-03", "H-COND-01", "H-DATE-02", "H-WEEK-01", "H-RPT-01", "H-RPT-02"]  # 12-01 · 12-02
+GROUPS = {"일정 계산", "에이전트 루프", "외부 정보", "권한", "가져오기·생성", "현장", "내보내기", "마일스톤", "보고서"}
 
 
 def harness_test(client, admin, rule_id: str) -> dict:
@@ -325,6 +326,133 @@ def test_milestone_rule_fails_when_plan_dates_are_counted_as_promises(client, ad
     assert body["blocked"] is False and body["model_feedback"]["promises"] == 3
 
 
+# ── 12-01 · 12-02 에 더한 코드 강제 규칙 ─────────────────────────────
+
+
+def test_the_ask_rule_says_what_the_gate_really_checks(client, admin):
+    """H-ASK-01 은 id 를 지키고 제목·설명만 고친다 — 문은 앞의 두 질문이 나갔는지를 보고, 주 근무일 질문은 코드가 함께 붙인다."""
+    rule = {r["id"]: r for r in client.get("/api/devconsole/catalog", headers=admin).json()["harness"]}["H-ASK-01"]
+    assert "두 질문 없이" not in rule["title"] and "주 근무일" in rule["title"]
+    assert "주 근무일" in rule["description"] and "답" in rule["description"]
+
+
+def test_new_rules_sit_in_their_groups_and_say_whether_an_llm_is_involved(client, admin):
+    rules = {r["id"]: r for r in client.get("/api/devconsole/catalog", headers=admin).json()["harness"]}
+    assert {i: rules[i]["group"] for i in ("H-IMP-03", "H-COND-01", "H-DATE-02", "H-WEEK-01", "H-RPT-01", "H-RPT-02")} == {
+        "H-IMP-03": "가져오기·생성", "H-COND-01": "일정 계산", "H-DATE-02": "에이전트 루프", "H-WEEK-01": "가져오기·생성",
+        "H-RPT-01": "보고서", "H-RPT-02": "보고서"}
+    assert "LLM" in rules["H-RPT-01"]["mode"] and "LLM 없음" in rules["H-RPT-02"]["mode"]
+    assert rules["H-RPT-01"]["passed_count"] is None and rules["H-RPT-01"]["blocked_count"] is None
+
+
+def test_imported_milestones_are_tied_into_the_schedule(client, admin):
+    fb = harness_test(client, admin, "H-IMP-03")["model_feedback"]
+    assert fb["kinds"] == {"1": "start_ms", "4": "finish_ms", "7": "finish_ms"}  # 첫 작업 날 · 그 뒤
+    assert fb["task_to_milestone"] == [["3", "4", "FF", 0]]  # LLM 답의 작업 → 마일스톤 제안이 남는다
+    net = fb["end_net"]
+    assert [(p, s, t) for p, s, t, _ in net] == [("5", "7", "FS"), ("6", "7", "FS")]
+    assert net[0][3] > 0 and net[1][3] == 0  # 가장 늦게 끝나는 작업에만 날짜 간격
+    assert fb["islands"] == [] and fb["dates_unchanged"] is True and fb["llm_requests"] == 0
+
+
+def test_import_milestone_harness_fails_without_the_end_safety_net(client, admin, monkeypatch):
+    from app.agent import import_proposals
+
+    monkeypatch.setattr(import_proposals, "_ending", lambda *a, **k: ([], set()))
+    body = harness_test(client, admin, "H-IMP-03")
+    assert body["blocked"] is False and body["model_feedback"]["islands"] == ["7"]
+
+
+def test_condition_inputs_outside_their_kind_are_refused(client, admin):
+    from app.agent import ops
+
+    fb = harness_test(client, admin, "H-COND-01")["model_feedback"]
+    cases = {c["case"]: c for c in fb["cases"]}
+    assert cases["finish_by + activity_id"]["error"].endswith(ops._WHOLE["finish_by"])
+    assert "일정에 없는 작업" in cases["milestone_by 없는 작업"]["error"]
+    assert cases["milestone_by 바른 칸"]["error"] is None and cases["저장된 그대로"]["error"] is None
+
+
+def test_condition_harness_fails_when_the_params_check_is_removed(client, admin, monkeypatch):
+    from app.agent import ops
+
+    monkeypatch.setattr(ops, "_params_problem", lambda c, ids: None)
+    assert harness_test(client, admin, "H-COND-01")["blocked"] is False
+
+
+def test_data_date_moves_only_when_the_user_said_so(client, admin, session):
+    fb = harness_test(client, admin, "H-DATE-02")["model_feedback"]
+    assert fb["silent"]["status"] == "failed" and fb["silent"]["error"].startswith("기준일을 2027-03-03 에서 2027-03-10")
+    assert fb["silent"]["data_date_after"] == "2027-03-03"
+    assert fb["said"]["status"] == "done" and fb["said"]["data_date_after"] == "2027-03-10"
+    session.expire_all()
+    assert session.scalar(select(func.count()).select_from(LlmCall)) == 0
+
+
+def test_data_date_harness_fails_when_the_gate_is_removed(client, admin, monkeypatch):
+    monkeypatch.setattr(gates, "actual_refusal", lambda *a, **k: None)
+    body = harness_test(client, admin, "H-DATE-02")
+    assert body["blocked"] is False and body["model_feedback"]["silent"]["data_date_after"] == "2027-03-10"
+
+
+def test_week_answer_becomes_a_code_inserted_calendar(client, admin):
+    fb = harness_test(client, admin, "H-WEEK-01")["model_feedback"]
+    assert fb["answer_over_request"] == [[5, "생성 질문"]]
+    assert fb["request_only"] == [[7, "프롬프트"]]
+    assert fb["neither"] == [] and fb["domain_week"] == 6
+    assert fb["remake_after_rejection"] == [[5, "생성 질문"]]
+    assert (fb["import_weekdays_only"], fb["import_with_saturday"]) == (5, 6)
+
+
+def test_week_harness_fails_when_the_answer_is_not_read(client, admin, monkeypatch):
+    monkeypatch.setattr(must_ask, "generation_week", lambda session, chat_session_id: must_ask.WeekReply())
+    body = harness_test(client, admin, "H-WEEK-01")
+    assert body["blocked"] is False and body["model_feedback"]["answer_over_request"] == [[7, "프롬프트"]]
+
+
+# ── 보고서 ──────────────────────────────────────────────────────────
+
+
+def test_report_learning_keeps_only_what_the_code_can_verify(client, admin):
+    fb = harness_test(client, admin, "H-RPT-01")["model_feedback"]
+    assert fb["sections"] == [["요약", "summary_prose"], ["공정 현황", "wbs_table"], ["세부 공정", "manual_input"],
+                              ["지연 현황", "delay_table"], ["향후 계획", "lookahead_3w"]]  # 원본 차례 · 원본 제목
+    assert fb["unknown_numbers"] == 1 and fb["bad_bindings"] == ["지연 현황"]
+    assert fb["agent_rows"] == [["세부 공정", "manual", "에이전트가 항목으로 올렸습니다 — 아래 단계지만 따로 보고"],
+                                ["기타 사항", "dropped", "에이전트가 항목에서 뺐습니다 — 부록"]]
+    assert fb["max_sections"] == 24 and fb["llm_requests"] == 0
+    assert fb["nothing_matched"] == {"llm": "failed", "sections": 5,
+                                     "notes": ["에이전트가 없는 후보 번호 1개를 내어 버렸습니다",
+                                               "에이전트가 고른 후보가 하나도 맞지 않아 초안을 그대로 썼습니다"]}
+
+
+def test_report_learning_harness_fails_when_the_agents_heading_is_trusted(client, admin, monkeypatch):
+    from app.programs.reports import learn_outline
+
+    real = learn_outline._picked_section
+    monkeypatch.setattr(learn_outline, "_picked_section",
+                        lambda sid, heading, pick, cols: real(sid, pick.heading or heading, pick, cols))
+    assert harness_test(client, admin, "H-RPT-01")["blocked"] is False
+
+
+def test_word_reader_limits_give_typed_reasons_on_tiny_inputs(client, admin):
+    fb = harness_test(client, admin, "H-RPT-02")["model_feedback"]
+    got = {c["case"]: c for c in fb["cases"]}
+    assert all(c["bytes"] < 4096 for c in fb["cases"])  # 몇 KB 안의 입력만
+    assert got["Word 가 아닌 파일"]["reason"] == got["document.xml 없는 zip"]["reason"] == "파일이 손상되었거나 Word 형식이 아닙니다"
+    assert got["깨진 document.xml"]["reason"] == "파일이 손상되었거나 Word 형식이 아닙니다"
+    assert got["풀면 상한을 넘는 꾸러미"]["reason"] == "파일 안의 글이 너무 큽니다"
+    numbered = got["번호 값 9,999 → 10,000"]  # 9,999 까지는 로마 꼴, 넘으면 아라비아 숫자
+    assert numbered["reason"] is None and numbered["lines"] == ["· MMMMMMMMMCMXCIX. 항목 하나.", "· 10000. 항목 둘."]
+
+
+def test_word_reader_harness_fails_when_the_size_cap_is_lifted(client, admin, monkeypatch):
+    from app.files import extract
+
+    monkeypatch.setattr(extract, "MAX_XML_BYTES", 2**30)  # 적힌 64MB 보다 큰 상한
+    assert harness_test(client, admin, "H-RPT-02")["blocked"] is False
+
+
 # ── 세션 기록(수는 기록에서만) ──────────────────────────────────────
 
 
@@ -342,12 +470,16 @@ def test_session_counts_come_from_recorded_steps(client, admin, session):
         {"tool": "generate.run", "status": "failed",
          "output_json": json.dumps({"error": must_ask.GENERATE_NEEDS_ASK}, ensure_ascii=False)},
         {"tool": "generate.run", "output_json": '{"ok": true}'},
+        {"tool": "schedule.record_actual", "status": "failed", "output_json": json.dumps(
+            {"error": gates.ACTUAL_NEEDS_WORD.format(now="2027-03-03", asked="2027-03-10")}, ensure_ascii=False)},
+        {"tool": "schedule.record_actual", "output_json": '{"ok": true}'},
     ])
     rules = {r["id"]: r for r in client.get("/api/devconsole/catalog", headers=admin).json()["harness"]}
     assert (rules["H-INFO-03"]["passed_count"], rules["H-INFO-03"]["blocked_count"]) == (1, 1)
     assert rules["H-ROLE-01"]["blocked_count"] == 1
     assert (rules["H-SAVE-01"]["passed_count"], rules["H-SAVE-01"]["blocked_count"]) == (1, 1)
     assert (rules["H-ASK-01"]["passed_count"], rules["H-ASK-01"]["blocked_count"]) == (1, 1)
+    assert (rules["H-DATE-02"]["passed_count"], rules["H-DATE-02"]["blocked_count"]) == (1, 1)
 
 
 @pytest.mark.parametrize("rule_id", ["H-NOPE-01"])
@@ -356,4 +488,8 @@ def test_unknown_rule_is_404(client, admin, rule_id):
 
 
 def test_harness_module_lists_only_rules_it_can_run():
+    from app.programs.devconsole import harness_fixes, harness_reports
+
     assert set(harness_live.RUNNERS) == {r["id"] for r in harness_live.RULES}
+    assert set(harness_fixes.RUNNERS) == {r["id"] for r in harness_fixes.RULES}
+    assert set(harness_reports.RUNNERS) == {r["id"] for r in harness_reports.RULES}
