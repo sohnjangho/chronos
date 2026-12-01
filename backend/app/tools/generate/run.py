@@ -136,10 +136,12 @@ def _with_week(ctx: ToolContext, args: RunIn) -> tuple[list[dict], list[dict]]:
     """(입력 조건, 더할 가정 줄). 주 근무일 질문의 답(코드가 대화에서 읽는다 — must_ask.generation_week)을 calendar 조건(출처
     「생성 질문」)으로 넣는다 — 요청 글에서 뽑은 calendar 조건보다 앞선다(그 조건을 바꾼다). 답이 없으면 넘긴 조건 그대로(요청의
     calendar 조건 → 없으면 분야 기본 달력). 읽지 못한 답이면 그대로 두되 가정 줄로 알린다(WEEK_UNREAD). 공휴일은 건드리지
-    않는다: 요청의 calendar 조건 것, 없으면 분야 기본."""
+    않는다: 요청의 calendar 조건 것, 없으면 분야 기본. 답 줄도, 가장 최근 초안 뒤의 주 근무일 질문도, 넘어온 입력 calendar
+    조건도 없으면(승인 거부 뒤 다시 만들기 — 문이 다시 묻지 않는다) 그 초안의 주 근무일 조건을 잇는다."""
     reply = must_ask.generation_week(ctx.session, ctx.chat_session_id)
     if reply.days is None:
-        return _unanswered(ctx, args, reply.unread)
+        kept = _last_week(ctx, args) if reply.text is None else None
+        return ([*args.conditions, kept], []) if kept is not None else _unanswered(ctx, args, reply.unread)
     week = reply.days
     olds = [d for d in args.conditions if isinstance(d, dict) and d.get("layer") == "input" and d.get("kind") == "calendar"]
     try:
@@ -151,18 +153,27 @@ def _with_week(ctx: ToolContext, args: RunIn) -> tuple[list[dict], list[dict]]:
     return [*kept, Condition("in.calendar", "input", "calendar", params, f"주 {week}일 근무", PIN_SOURCE).to_dict()], []
 
 
+def _last_week(ctx: ToolContext, args: RunIn) -> dict | None:
+    """넘어온 입력 calendar 조건이 없을 때, 이 대화 가장 최근 초안의 in.calendar(출처 「생성 질문」·「가정」 — 그 뒤에 주
+    근무일을 다시 묻지 않았을 때만)."""
+    if any(isinstance(d, dict) and d.get("layer") == "input" and d.get("kind") == "calendar" for d in args.conditions):
+        return None
+    return must_ask.drafted_week(ctx.session, ctx.chat_session_id, (PIN_SOURCE, "가정"))
+
+
 def _unanswered(ctx: ToolContext, args: RunIn, unread: bool) -> tuple[list[dict], list[dict]]:
     """주 근무일 답이 없을 때: 요청의 calendar 조건 → 없으면 분야 기본. 다만 전문 팩이 없는 분야는 LLM 이 분야 프로필(주
     근무일 포함)을 새로 만들므로, 카드가 「답하지 않으면 주 n일」이라고 보인 n 을 calendar 조건(출처 「가정」)으로 넣어 그
-    값이 쓰이게 한다. 읽지 못한 답이면 가정 줄로 알린다(WEEK_UNREAD)."""
+    값이 쓰이게 한다. 전문 팩 분야도 보인 n 이 분야 기본과 다르면(요청에서 읽은 값) 넣는다. 읽지 못한 답이면 가정 줄로
+    알린다(WEEK_UNREAD)."""
     said, shown = _week_days(args.conditions), must_ask.shown_week(ctx.session, ctx.chat_session_id)
     conditions = args.conditions
-    if said is None and shown is not None and not is_specialty_domain(args.domain):
+    if said is None and shown is not None and (not is_specialty_domain(args.domain) or shown != _domain_week(args.domain)):
         holidays = _holidays(args.domain)
         conditions = [*conditions, Condition("in.calendar", "input", "calendar", {"days_per_week": shown, "holidays": holidays},
                                              f"주 {shown}일 근무", "가정").to_dict()]
     n = said or shown or _domain_week(args.domain)
-    word = "추천값" if said else "분야 기본"
+    word = "요청에서 읽은 값" if said or (shown is not None and shown != _domain_week(args.domain)) else "분야 기본"
     notes = [{"label": "주 근무일", "value": must_ask.WEEK_UNREAD.format(n, word), "source": PIN_SOURCE}] if unread else []
     return conditions, notes
 

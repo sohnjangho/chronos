@@ -15,6 +15,7 @@ from app.store.drafts import get_draft
 from app.store.tables import WorkflowRun, WorkflowStep
 from app.tools.registry import call
 from tests.agent.test_universal_scheduling import _profile_reply
+from tests.approval_doubles import make_draft
 from tests.gen_doubles import SCHED_OK, START_FACT, WBS_OK, act, script
 from tests.llm_doubles import FakeLiner, add_connection
 
@@ -180,3 +181,103 @@ async def test_a_domain_without_a_pack_keeps_the_week_the_card_showed(cx, events
     assert r.ok, r.error
     got = [c for c in get_draft(session, r.output["draft_id"]).conditions_json if c["kind"] == "calendar" and c["layer"] == "input"]
     assert [(c["params"]["days_per_week"], c["source"]) for c in got] == [(5, "가정")]
+
+
+# ── 묶음 2 최종 검토(batch2-fix-rulings) ──────────────────────────────
+
+
+def card(session, cx, days: int = 6) -> None:
+    """루프가 저장하는 꼴의 생성 주 근무일 질문 카드(event 메시지)."""
+    data = {"kind": "mini_questions", "title": "일정 만들기 전 확인",
+            "questions": [must_ask.week_question(days).model_dump(mode="json")]}
+    chats.add_message(session, cx.chat_session_id, "event", {"type": "card", "data": data})
+    session.commit()
+
+
+async def test_a_remake_without_a_new_card_keeps_the_last_drafts_week(cx, liner, session):
+    """검토 A: 승인 거부 뒤 다시 만들기(문이 다시 묻지 않음 — 카드도 답도 없고, 모델이 calendar 조건을 넘기지 않음)는 이 대화
+    가장 최근 초안의 주 근무일(주 5일, 건설 기본은 6)을 이어 쓴다."""
+    said(session, cx, "주 5일")
+    first, _ = await generated(cx, liner, session)
+    assert [(c["params"]["days_per_week"], c["source"]) for c in first] == [(5, "생성 질문")]
+    again, _ = await generated(cx, liner, session)
+    assert [(c["params"], c["source"]) for c in again] == [({"days_per_week": 5, "holidays": "KR"}, "생성 질문")]
+
+
+async def test_a_new_week_card_after_the_draft_stops_the_carry_over(cx, liner, session):
+    """검토 A: 가장 최근 초안 뒤에 주 근무일을 다시 물었으면(새 생성) 앞 초안의 값을 잇지 않는다 — 답하지 않으면 분야 기본."""
+    said(session, cx, "주 5일")
+    await generated(cx, liner, session)
+    card(session, cx, 6)
+    got, schedule = await generated(cx, liner, session)
+    assert got == [] and schedule["calendar"]["days_per_week"] == 6
+
+
+async def test_a_specialty_domain_keeps_the_request_week_the_card_showed(cx, events, liner, session):
+    """검토 B: 건설(전문 팩)에서 카드가 「요청에서 주 5일 — 주 5일로 만듭니다」라고 보였고 답하지 않았는데 모델이 calendar 조건을
+    빠뜨려도, 카드에 보인 주 5일(분야 기본 6 과 다름)이 calendar 입력 조건(출처 「가정」)으로 들어간다."""
+    extracted(session, cx, calendar(5))
+    asked = await call("ask.questionnaire", ask(), cx)
+    assert asked.ok, asked.error
+    for e in events:  # 루프가 하듯 카드 사건을 대화에 남긴다
+        chats.add_message(session, cx.chat_session_id, "event", {"type": e.type, "data": e.data})
+    session.commit()
+    said(session, cx, "답하지 않음 (가정: 요청에서 주 5일이라고 하셨습니다 — 주 5일로 만듭니다)")
+    got, _ = await generated(cx, liner, session)
+    assert [(c["params"], c["source"]) for c in got] == [({"days_per_week": 5, "holidays": "KR"}, "가정")]
+
+
+async def test_the_request_week_is_read_after_the_drafting_step_of_a_waiting_run(cx, session):
+    """검토 Minor 2: 승인 대기 실행(초안 전에 시작)이 다음 턴에 이어 쓰여도, 초안을 낸 단계 뒤의 요청 뽑기는 읽는다(그 앞은 읽지 않는다)."""
+    run = WorkflowRun(chat_session_id=cx.chat_session_id, title="일정 만들기", request="5층 사무동", status="waiting")
+    session.add(run)
+    session.commit()
+    did = make_draft(session, chat_session_id=cx.chat_session_id)
+    session.add(WorkflowStep(run_id=run.id, n=1, tool="generate.extract_conditions", status="done",
+                             output_json=json.dumps({"conditions": [calendar(7)]})))
+    session.add(WorkflowStep(run_id=run.id, n=2, tool="generate.run", status="done", output_json=json.dumps({"draft_id": did})))
+    session.commit()
+    assert must_ask.request_week(session, cx.chat_session_id) is None  # 초안을 낸 단계 앞의 뽑기는 앞 일정의 것
+    session.add(WorkflowStep(run_id=run.id, n=3, tool="generate.extract_conditions", status="done",
+                             output_json=json.dumps({"conditions": [calendar(5)]})))
+    session.commit()
+    assert must_ask.request_week(session, cx.chat_session_id) == 5
+
+
+async def test_only_answers_after_the_latest_week_card_are_read(cx, session):
+    """검토 Minor 3: 가장 나중에 낸 주 근무일 카드 뒤의 답만 읽는다 — 그 앞에 (옛 카드로) 보낸 답은 다음 생성에 쓰지 않는다."""
+    card(session, cx)
+    said(session, cx, "주 7일")
+    assert must_ask.generation_week(session, cx.chat_session_id).days == 7
+    card(session, cx)
+    assert must_ask.generation_week(session, cx.chat_session_id) == must_ask.WeekReply()
+    said(session, cx, "주 5일")
+    assert must_ask.generation_week(session, cx.chat_session_id).days == 5
+
+
+async def test_an_unreadable_answer_names_the_request_value(cx, liner, session):
+    """검토 Minor 4: 읽지 못한 답에 요청 값으로 갔으면 알림의 괄호가 「요청에서 읽은 값」이다(「추천값」이 아니다)."""
+    said(session, cx, "주 5일이 아니라 6일")
+    script(liner, WBS_OK, SCHED_OK)
+    r = await call("generate.run", {"domain": "construction", "level": "L3", "request": "5층 사무동 주 5일", "facts": [START_FACT],
+                                    "conditions": [calendar(5)], "assumptions": []}, cx)
+    assert r.ok, r.error
+    notes = [a["value"] for a in r.output["assumptions"] if a["label"] == "주 근무일"]
+    assert notes == ["주 근무일 답을 읽지 못해 주 5일(요청에서 읽은 값)로 했습니다 — 바꾸려면 말씀해 주세요"]
+
+
+async def test_an_unreadable_answer_names_the_request_value_the_card_showed(cx, events, liner, session):
+    """검토 Minor 4: 모델이 calendar 조건을 빠뜨려도 카드가 요청에서 읽어 보인 값(주 5일 — 건설 기본 6 과 다름)으로 갔으면 같은 괄호."""
+    extracted(session, cx, calendar(5))
+    asked = await call("ask.questionnaire", ask(), cx)
+    assert asked.ok, asked.error
+    for e in events:
+        chats.add_message(session, cx.chat_session_id, "event", {"type": e.type, "data": e.data})
+    session.commit()
+    said(session, cx, "주 5일이 아니라 6일")
+    script(liner, WBS_OK, SCHED_OK)
+    r = await call("generate.run", {"domain": "construction", "level": "L3", "request": "5층 사무동 주 5일", "facts": [START_FACT],
+                                    "conditions": [], "assumptions": []}, cx)
+    assert r.ok, r.error
+    notes = [a["value"] for a in r.output["assumptions"] if a["label"] == "주 근무일"]
+    assert notes == ["주 근무일 답을 읽지 못해 주 5일(요청에서 읽은 값)로 했습니다 — 바꾸려면 말씀해 주세요"]

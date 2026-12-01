@@ -385,3 +385,19 @@ async def test_the_agents_own_week_question_is_dropped_for_the_code_one(ctx, ses
     assert (r.output["mode"], r.output["total"]) == ("questionnaire", 4)
     stored = session.get(QuestionnaireRecord, r.output["id"]).questions_json
     assert [x["id"] for x in stored] == ["scope", "must_activities", "must_dates", "must_week_days"]
+
+
+@pytest.mark.parametrize("extra", [
+    pytest.param({"purpose": "recovery"}, id="other_purpose"),
+    pytest.param({"must": False}, id="import_flag"),
+    pytest.param({"domain": None}, id="no_domain"),
+])
+async def test_a_week_like_question_stays_where_the_code_adds_none(ctx, events, extra):
+    """검토 Minor 1: 주 근무일과 같은 뜻의 질문(_is_week)은 코드가 세 질문을 붙일 때만 버린다 — 만회·확인·가져오기 빈 칸
+    질문의 「주 6일/주 7일」 선택지는 그대로 나가고, 그 질문 하나뿐이어도 「질문이 없습니다」가 아니다."""
+    own = q("weekend", question="주말에도 작업할까요?",
+            options=[{"value": "6", "label": "주 6일", "hint": None, "recommended": True},
+                     {"value": "7", "label": "주 7일", "hint": None, "recommended": False}])
+    r = await call("ask.questionnaire", ask([own], **extra), ctx)
+    assert r.ok, r.error
+    assert r.output == {"mode": "card", "questions": [own]}
