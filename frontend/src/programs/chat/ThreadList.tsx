@@ -36,22 +36,25 @@ function grouped(sessions: SessionItem[]): [string, SessionItem[]][] {
   return [...groups];
 }
 
-/** 프로젝트 이름을 붙일 때만 일정 목록을 읽는다(프로젝트가 생기거나 승인되면 다시). 읽기 전·못 읽으면 null. */
+/**
+ * 프로젝트 이름을 붙일 때만 일정 목록을 읽는다(프로젝트가 생기거나 승인되면 다시). 읽기 전·못 읽으면 null — 새 프로젝트가 생긴
+ * 뒤 아직 옛 목록이면(reloadToken 이 바뀜) 쓰지 않는다(새 프로젝트의 대화를 「지워진 프로젝트」로 보이지 않게).
+ */
 function useProjects(enabled: boolean): ScheduleItem[] | null {
   const reload = useCurrentSchedule((s) => s.reloadToken);
-  const [list, setList] = useState<ScheduleItem[] | null>(null);
+  const [got, setGot] = useState<{ reload: number; list: ScheduleItem[] } | null>(null);
   useEffect(() => {
     if (!enabled) return;
     let live = true;
     listSchedules().then(
-      (l) => live && setList(l),
+      (list) => live && setGot({ reload, list }),
       () => {},
     );
     return () => {
       live = false;
     };
   }, [enabled, reload]);
-  return list;
+  return got?.reload === reload ? got.list : null;
 }
 
 /**

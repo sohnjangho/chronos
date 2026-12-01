@@ -305,6 +305,23 @@ describe('fix round 1', () => {
     expect(useChat.getState().currentId).toBe(10);
   });
 
+  test('M1 · a stale schedule list never shows a new project\'s conversation as 「지워진 프로젝트」', async () => {
+    choose(A);
+    renderAt(1560);
+    const side = await list();
+    await userEvent.click(within(side).getByRole('button', { name: /모든 대화/ }));
+    await within(side).findByRole('button', { name: 'A 공정표 만들기 5층 사무동 신축' });
+    let open = () => {};
+    const gate = new Promise<void>((r) => (open = r));
+    routes['/api/schedules'] = () => gate.then(() => new Response(JSON.stringify([sched(A), sched(B), sched({ id: 5, name: '새 물류센터' })]), { status: 200 }));
+    routes['/api/chat/sessions'] = [row(SID, 'A 공정표 만들기', 5), ...(routes['/api/chat/sessions'] as { id: number }[]).filter((s) => s.id !== SID)];
+    act(() => useCurrentSchedule.getState().bumpReload());
+    await waitFor(() => expect(useChat.getState().sessions.find((s) => s.id === SID)?.schedule_id).toBe(5));
+    expect(within(side).getByRole('button', { name: /A 공정표 만들기/ })).not.toHaveTextContent('지워진 프로젝트');
+    await act(async () => open());
+    expect(await within(side).findByRole('button', { name: 'A 공정표 만들기 새 물류센터' })).toBeVisible();
+  });
+
   test('M3 · an older list answer that arrives late does not overwrite a newer one', async () => {
     const answers: ((r: Response) => void)[] = [];
     routes['/api/chat/sessions'] = () => new Promise<Response>((r) => answers.push(r));
