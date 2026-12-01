@@ -78,7 +78,7 @@ function ReportHistory({ c }: { c: ReportsCtl }) {
           <div key={r.id} className={`rp-list-row${activeReport?.id === r.id ? ' is-on' : ''}`}>
             <button type="button" className="rp-li" onClick={() => void c.openReport(r.id)}>
               <b title={r.title}>{r.title}</b>
-              <small>{`${CADENCE_TEXT[r.cadence]} · ${r.template_name} · v${r.schedule_version}`}</small>
+              <small>{`${CADENCE_TEXT[r.cadence]} · ${r.period_label} · ${r.template_name} · v${r.schedule_version}`}</small>
             </button>
             <button
               type="button"
@@ -87,10 +87,10 @@ function ReportHistory({ c }: { c: ReportsCtl }) {
               onClick={async () => {
                 await deleteReport(c.scheduleId, r.id);
                 if (activeReport?.id !== r.id) return void (await c.refresh(activeReport?.id));
-                // 열린 보고서를 지우면 목록의 다음(없으면 앞) 보고서를 연다. 하나도 안 남으면 빈 화면.
+                // 열린 보고서를 지우면 지금 필터 안 목록의 다음(없으면 앞) 보고서를 연다. 필터 안에 하나도 안 남으면 빈 화면.
                 const shown = c.filteredReports;
                 const at = shown.findIndex((x) => x.id === r.id);
-                const next = shown[at + 1] ?? shown[at - 1] ?? c.reports.find((x) => x.id !== r.id);
+                const next = shown[at + 1] ?? shown[at - 1];
                 await c.refresh(next?.id ?? null);
               }}
             >

@@ -334,3 +334,28 @@ test('create form only offers templates of the chosen cadence and resets a misma
   expect(within(select).queryByRole('option', { name: /발주처 월간 양식/ })).toBeNull();
   expect(within(select).getByRole('option', { name: /배터리 분기 보고 양식/ })).toBeInTheDocument();
 });
+
+// 검토 I2: 왼쪽 칸 너비가 고정이라 제목 끝의 기간이 잘린다 — 보조 줄에 기간을 넣어 줄끼리 구별한다.
+test('each report row names its period in the second line', async () => {
+  stubReportsFetch(SAMPLE_REPORT, [{ ...SAMPLE_REPORT, id: 102, period_label: '2027년 5월', title: '월간 공정 보고서 — 5층 사무동 신축 (2027년 5월)' }]);
+  render(<Reports windowId="w1" params={{ id: '1' }} />);
+  const sidebar = await screen.findByRole('complementary', { name: '보고서와 양식 목록' });
+  expect(await within(sidebar).findByText('월간 · 2027년 6월 · 발주처 월간 양식 · v1')).toBeVisible();
+  expect(within(sidebar).getByText('월간 · 2027년 5월 · 발주처 월간 양식 · v1')).toBeVisible();
+});
+
+// 검토 m4: 필터 [분기]에서 마지막 보고서를 지우면 필터 밖(월간) 보고서를 열지 않고 빈 화면이다.
+test('deleting the last report under a cadence filter shows the empty state, not a report outside the filter', async () => {
+  const quarterly = { ...SAMPLE_REPORT, id: 103, cadence: 'quarterly', period_label: '2027년 3분기', title: '3분기 공정 보고서' };
+  stubReportsFetch(SAMPLE_REPORT, [quarterly]);
+  render(<Reports windowId="w1" params={{ id: '1' }} />);
+  const sidebar = await screen.findByRole('complementary', { name: '보고서와 양식 목록' });
+  await screen.findByDisplayValue(SAMPLE_REPORT.title);
+  await userEvent.click(within(sidebar).getByRole('button', { name: '분기' }));
+  await userEvent.click(within(sidebar).getByRole('button', { name: (n) => n.startsWith('3분기 공정 보고서') && !n.endsWith('삭제') }));
+  expect(await screen.findByDisplayValue('3분기 공정 보고서')).toBeVisible();
+
+  await userEvent.click(within(sidebar).getByRole('button', { name: '3분기 공정 보고서 삭제' }));
+  expect(await screen.findByText('아직 선택된 보고서가 없습니다')).toBeVisible();
+  expect(screen.queryByDisplayValue(SAMPLE_REPORT.title)).toBeNull();
+});
