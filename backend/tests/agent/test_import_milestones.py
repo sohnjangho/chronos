@@ -59,10 +59,10 @@ R1 = [("2", "3", "SS"), ("1", "4", "FS"), ("4", "5", "SS"), ("5", "6", "SS"), ("
       ("19", "25", "SS"), ("20", "26", "FS"), ("13", "14", "FF")]
 
 
-def figure(*extra: ImportedRow) -> ImportedRows:
-    """그림을 판독한 행(선행 칸 없음 = preds None). 줄은 파일 차례."""
-    rows = tuple(ImportedRow(no, str(no), name, wbs, od, None, D(s), D(f), read_by="llm")
-                 for no, name, wbs, od, s, f in FIGURE)
+def figure(*extra: ImportedRow, end: str = "2027-11-12") -> ImportedRows:
+    """그림을 판독한 행(선행 칸 없음 = preds None). 줄은 파일 차례. end 는 27 「준공」의 날짜."""
+    rows = tuple(ImportedRow(no, str(no), name, wbs, od, None, D(end if no == 27 else s), D(end if no == 27 else f),
+                             read_by="llm") for no, name, wbs, od, s, f in FIGURE)
     return ImportedRows("공정표_그림.png", (*rows, *extra),
                         tuple({"code": c, "name": n, "parent": None} for c, n in GROUPS))
 
@@ -111,7 +111,8 @@ async def test_imported_milestones_follow_their_predecessors(ctx, llm, session):
         by_succ.setdefault(x.succ, []).append((x.pred, x.type, x.lag))
     assert by_succ["14"] == [("13", "FF", 0)]  # 골조 완료는 4층·옥탑 골조 뒤에
     tails = {"3", "16", "17", "21", "22", "23", "24", "25", "26"}  # 후행이 없는 작업
-    assert {p for p, _, _ in by_succ["27"]} == tails and {t for _, t, _ in by_succ["27"]} == {"FS"}
+    # 판정(controller): 가장 늦게 끝나는 작업(26, 11-12)에만 원본 날짜에서 센 간격(0), 나머지는 FS 0 — 여유가 남는다
+    assert sorted(by_succ["27"], key=lambda x: int(x[0])) == [(p, "FS", 0) for p in sorted(tails, key=int)]
     net = [x for x in out.relations if x.succ == "27"]
     assert all(x.reason == "끝 마일스톤을 마지막 작업들에 이음" and x.release for x in net)
     assert out.discarded == 0
@@ -120,6 +121,13 @@ async def test_imported_milestones_follow_their_predecessors(ctx, llm, session):
     after = run(accepted, conditions)
     assert {i: (r.es, r.ef) for i, r in after.rows.items()} == {i: (r.es, r.ef) for i, r in base.rows.items()}
     assert (after.rows["14"].ef, after.rows["27"].ef) == (D("2027-09-10"), D("2027-11-12"))  # 원본 날짜 그대로
+    llm_only = run(accept_relations(schedule, [x for x in out.relations if x.succ != "27"]), conditions)
+    critical = {i for i, r in after.rows.items() if r.critical}
+    assert len(critical) <= sum(r.critical for r in llm_only.rows.values()) + 1 < len(after.rows)  # 27줄 전부가 아니다
+    assert after.rows["3"].tf > 5
+    office = replace(accepted, activities=tuple(replace(a, od=a.od + 5) if a.id == "3" else a
+                                                 for a in accepted.activities))
+    assert run(office, conditions).rows["27"].ef == D("2027-11-12")  # 가설사무실을 여유 안에서 늦춰도 준공 그대로
 
     promised = [*conditions, kit.cond("finish_by", "2027-11-30")]
     sid = schedules.store(session, accepted, promised)
@@ -133,3 +141,17 @@ async def test_imported_milestones_follow_their_predecessors(ctx, llm, session):
     assert rows["14"].forecast == moved.rows["14"].ef and rows["27"].forecast == moved.rows["27"].ef
     assert (rows["27"].kind, rows["27"].status) == ("finish_by", "late")
     assert rows["27"].status_text.startswith("늦을 전망")
+
+
+async def test_an_end_milestone_drawn_before_the_last_task_moves_after_it_and_says_so(ctx, llm):
+    """그림의 준공(11-10)이 마지막 작업(26, 11-12 끝)보다 앞이면 음수 간격을 만들지 않고 FS 0 — 까닭 글이 밝힌다."""
+    schedule, conditions, held = await _draft(ctx, llm, figure(end="2027-11-10"))
+    out = settle_proposals(schedule, conditions, held, False, _raw(R1))
+    net = {x.pred: x for x in out.relations if x.succ == "27"}
+    assert {(x.type, x.lag) for x in net.values()} == {("FS", 0)} and len(net) == 9
+    assert net["26"].reason == "원본에서는 준공이 2027-11-10였으나 마지막 작업이 2027-11-12에 끝나 그 뒤로 놓입니다"
+    assert {x.reason for p, x in net.items() if p != "26"} == {"끝 마일스톤을 마지막 작업들에 이음"}
+    base = run(schedule, conditions)
+    after = run(accept_relations(schedule, out.relations), conditions)
+    assert after.rows["27"].ef == D("2027-11-12")
+    assert {i for i, r in after.rows.items() if (r.es, r.ef) != (base.rows[i].es, base.rows[i].ef)} == {"27"}
