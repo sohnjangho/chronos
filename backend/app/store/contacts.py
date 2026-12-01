@@ -13,6 +13,7 @@ from sqlalchemy import ColumnElement, Select, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.model import CalendarSpec
+from app.harness.assemble import prepare_stored
 from app.outreach.phone import normalize
 from app.store.schedules import NotFound, load
 from app.store.tables_outreach import Contact, ContactCompany
@@ -98,10 +99,11 @@ def by_name(session: Session, name: str) -> list[Contact]:
 
 
 def calendar_of(session: Session, schedule_id: int | None) -> CalendarSpec:
-    """그 일정의 지금 버전 달력. 일정이 없으면(None·없는 id) 주 5일 기본."""
+    """그 일정의 지금 버전 달력(조건을 넣은 것 — calendar 조건이 일정 칸을 덮는다). 일정이 없으면(None·없는 id) 주 5일 기본."""
     if schedule_id is None:
         return DEFAULT_CALENDAR
     try:
-        return load(session, schedule_id)[0].calendar
+        schedule, conditions, _ = load(session, schedule_id)
+        return prepare_stored(schedule, conditions).calendar
     except NotFound:
         return DEFAULT_CALENDAR

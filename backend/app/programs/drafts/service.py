@@ -40,7 +40,7 @@ from app.core.calendar import WorkCalendar
 from app.core.cpm import CpmResult, ScheduleError
 from app.core.model import Activity, Schedule
 from app.errors import ApiError
-from app.harness.assemble import prepare_stored
+from app.harness.assemble import prepare, prepare_stored
 from app.harness.checks import CheckReport, check
 from app.harness.conditions import Condition, read_conditions
 from app.programs.drafts.schemas import (
@@ -157,10 +157,9 @@ def _reads(source: dict | None) -> dict[str, ReadOut]:
 
 
 def _rows(schedule: Schedule, edits: Edits, required: set[str], base: CpmResult, after: CpmResult,
-          pins: tuple[dict[str, date], dict[str, date]], late: dict[tuple[str, str], int], *,
+          pins: tuple[dict[str, date], dict[str, date]], late: dict[tuple[str, str], int], *, cal: WorkCalendar,
           proposed: Sequence[Activity] = (), reads: dict[str, ReadOut] | None = None) -> list[RowOut]:
-    """초안의 작업 + 켠 제안 작업(proposed — 그 WBS 의 끝, 고치기 전 날짜 = 계산한 날짜)."""
-    cal = WorkCalendar(schedule.calendar)
+    """초안의 작업 + 켠 제안 작업(proposed — 그 WBS 의 끝, 고치기 전 날짜 = 계산한 날짜). cal 은 조건을 넣은 달력."""
     removed, added, reads = set(edits.removed), {a.id for a in proposed}, reads or {}
     left = sum(a.kind == "task" and a.id not in removed for a in schedule.activities)
     order = {w.code: i for i, w in enumerate(schedule.wbs)}
@@ -213,8 +212,8 @@ def _after(applied_schedule: Schedule, conditions: Sequence[Condition]) -> CpmRe
 
 def _effect(schedule: Schedule, conditions: Sequence[Condition], edits: Edits, proposals: Proposals,
             finish: date) -> Callable[[ActivityProposal], int | None]:
-    """꺼진 빠진 작업 제안 하나를 지금 고침 위에 켰을 때 완료가 밀리는 근무일. 켤 수 없으면 None."""
-    cal = WorkCalendar(schedule.calendar)
+    """꺼진 빠진 작업 제안 하나를 지금 고침 위에 켰을 때 완료가 밀리는 근무일(조건을 넣은 달력으로). 켤 수 없으면 None."""
+    cal = WorkCalendar(prepare(schedule, conditions).calendar)
 
     def one(x: ActivityProposal) -> int | None:
         trial = edits.model_copy(update={"activities_on": [*edits.activities_on, x.id]})
@@ -267,14 +266,15 @@ def _computed(session: Session, row: ScheduleDraft, edits: Edits, *, stored: boo
     required = {aid for item in review["required"] for aid in item.get("activity_ids", ())}
     added = {x.id for x in turned_on(proposals, edits)}
     links = accepted(proposals, edits)
-    rows = _rows(schedule, edits, required, base, after, pins, _late(applied.conditions, report),
+    cal = WorkCalendar(prepare_stored(schedule, list(row.conditions_json)).calendar)  # 일정 칸이 아니라 조건을 넣은 달력
+    rows = _rows(schedule, edits, required, base, after, pins, _late(applied.conditions, report), cal=cal,
                  proposed=[a for a in applied.schedule.activities if a.id in added], reads=_reads(review["import"]))
     names = {a.id: a.name for a in applied.schedule.activities}  # 위반 글에는 고친 뒤 일정의 작업 이름
     violations = [_named(v.message, v.activity_ids, names) for v in report.violations]
     chat_id = row.chat_session_id
     summary = SummaryOut(
         base_finish=base.finish, finish=after.finish,
-        finish_shift=WorkCalendar(schedule.calendar).workdays_between(base.finish, after.finish),
+        finish_shift=cal.workdays_between(base.finish, after.finish),
         base_count=sum(not r.proposed for r in rows), count=sum(not r.removed for r in rows),
         pinned=len(pins[0]) + len(pins[1]),
         unmet=sum((r.start_late is not None) + (r.finish_late is not None) for r in rows),

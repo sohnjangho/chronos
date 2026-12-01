@@ -16,6 +16,7 @@ from app.security.passwords import hash_password
 from app.security.tokens import issue_token
 from app.store import approvals, chats, drafts
 from app.store.activity import feature_name
+from app.store.contacts import calendar_of
 from app.store.messages import FIELD_READ_ONLY_MESSAGE
 from app.store.tables import User
 from tests import schedules
@@ -577,3 +578,22 @@ def test_removing_a_switched_on_proposed_activity_says_where_to_turn_it_off(clie
     d = imported(session)
     res = client.put(url(d), json={"activities_on": ["P1"], "removed": ["P1"]}, headers=admin)
     assert res.status_code == 422 and res.json()["message"] == "제안으로 넣은 작업은 위 제안 목록에서 끕니다: P1"
+
+
+# 고침 D′ 검토 I3: 생성의 주 근무일 답은 calendar 입력 조건이다. 초안 검토의 밀림 수는 조건을 넣은 달력으로 센다
+CAL_5 = {"id": "in.calendar", "layer": "input", "kind": "calendar", "params": {"days_per_week": 5, "holidays": []},
+         "text": "주 5일 근무", "source": "생성 질문"}
+
+
+def test_shifts_count_workdays_of_the_calendar_condition(client, session, admin):
+    """일정 칸은 주 6일(분야 기본), calendar 조건은 주 5일: B 를 3/15(월) 시작으로 못 박으면 3/9 → 3/16 은 주 5일로 5근무일
+    (칸의 주 6일로 세면 토요일까지 6)."""
+    d = make_draft(session, conditions=(CAL_5,), schedule=replace(net(), calendar=replace(net().calendar, days_per_week=6)))
+    body = client.put(url(d), json={"start_pins": {"B": "2027-03-15"}}, headers=admin).json()
+    assert rows(body)["B"]["finish"] == "2027-03-16" and rows(body)["B"]["shift"] == 5
+    assert body["summary"]["finish_shift"] == 5
+
+
+def test_outreach_hours_use_the_calendar_condition(session):
+    sid = schedules.store(session, replace(net(), calendar=replace(net().calendar, days_per_week=6)), assembled(CAL_5))
+    assert calendar_of(session, sid).days_per_week == 5
