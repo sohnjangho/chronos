@@ -59,9 +59,14 @@ export function sections(d: MilestonesData, s: TableState): Section[] {
     .filter((sec) => sec.rows.length > 0);
 }
 
-/** 상태 칩: 모두 · ▲ 늦을 전망 · ◐ 빠듯함 · ● 지킬 전망 · ✓ 끝남 — 수는 서버 counts. */
-export function chips(d: MilestonesData): { key: Filter; label: string; n: number }[] {
-  const c = d.counts;
+/**
+ * 상태 칩: 모두 · ▲ 늦을 전망 · ◐ 빠듯함 · ● 지킬 전망 · ✓ 끝남. 수는 서버 counts — 「조건으로 약속한 것만」이면
+ * 그 범위의 줄을 서버 상태 그대로 센다(상태를 다시 정하지 않는다. 칩을 누르면 그 수만큼 줄이 나오게 — fix round 1 판정).
+ */
+export function chips(d: MilestonesData, scope: Pick<TableState, 'promisedOnly'> = { promisedOnly: false }): { key: Filter; label: string; n: number }[] {
+  const rows = d.rows.filter((r) => r.kind !== 'plan');
+  const n = (k: Filter) => (k === 'all' ? rows.length : rows.filter((r) => r.status === k).length);
+  const c = scope.promisedOnly ? { all: n('all'), late: n('late'), tight: n('tight'), ok: n('ok'), done: n('done') } : d.counts;
   return [
     { key: 'all', label: '모두', n: c.all },
     { key: 'late', label: '▲ 늦을 전망', n: c.late },
@@ -69,4 +74,14 @@ export function chips(d: MilestonesData): { key: Filter; label: string; n: numbe
     { key: 'ok', label: '● 지킬 전망', n: c.ok },
     { key: 'done', label: '✓ 끝남', n: c.done },
   ];
+}
+
+/**
+ * 다시 읽은 뒤(새 버전·지연 반영): 새로 위험해진 묶음(서버 late·tight)을 펼친다. 전에도 위험했던 묶음은
+ * 사용자가 접었으면 그대로 둔다. 더할 것이 없으면 같은 상태를 돌려준다.
+ */
+export function reopenRisky(prev: MilestonesData, next: MilestonesData, s: TableState): TableState {
+  const before = new Set(prev.groups.filter(risky).map((g) => g.code));
+  const add = next.groups.filter((g) => risky(g) && !before.has(g.code) && !s.open.includes(g.code)).map((g) => g.code);
+  return add.length ? { ...s, open: [...s.open, ...add] } : s;
 }

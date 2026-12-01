@@ -45,8 +45,9 @@ test('head, sentence, flow and table come from the one response', async () => {
   const head = await screen.findByRole('group', { name: '마일스톤 도구' });
   expect(head).toHaveTextContent('약속한 날');
   expect(head).toHaveTextContent('마일스톤 3개');
-  expect(head).toHaveTextContent('기준일 2027.03.03');
   expect(head).toHaveTextContent('일정 v2');
+  // fix round 1(판정): 기준일은 일정 틀 띠(Data Date)에 이미 있어 머리에서 뺐다.
+  expect(head).not.toHaveTextContent('기준일');
   expect(head).not.toHaveTextContent('오늘로 가정');
   expect(screen.getByRole('status')).toHaveTextContent('남은 약속 2개 중 1개 지킬 전망');
   expect(screen.getByRole('status')).toHaveTextContent('▲ 골조 완료가 약속(3월 22일)보다 2일 늦을 전망');
@@ -62,10 +63,11 @@ test('head, sentence, flow and table come from the one response', async () => {
   expect(screen.queryByText(/여유\(TF\)|그림 내보내기|처음 계획/)).toBeNull(); // 설계가 뺀 것
 });
 
+// fix round 1: 머리의 기준일 글은 뺐지만 서버가 오늘로 가정한 기준일의 알림은 남긴다.
 test('an assumed data date says so in the head', async () => {
   stubMilestonesApi({ ...M, data_date_assumed: true });
   show();
-  expect(await screen.findByRole('group', { name: '마일스톤 도구' })).toHaveTextContent('기준일 2027.03.03오늘로 가정');
+  expect(await screen.findByRole('group', { name: '마일스톤 도구' })).toHaveTextContent('오늘로 가정 2027.03.03');
 });
 
 test('status chips carry counts and filter', async () => {
@@ -88,6 +90,29 @@ test('「조건으로 약속한 것만」 hides plan rows; the default is 「모
   await userEvent.click(within(seg).getByRole('button', { name: '조건으로 약속한 것만' }));
   expect(within(seg).getByRole('button', { name: '조건으로 약속한 것만' })).toHaveAttribute('aria-pressed', 'true');
   expect(names()).toEqual(['골조 완료', '준공']);
+});
+
+// fix round 1(판정): 칩 수는 지금 범위의 줄을 센다.
+test('in the promised-only scope the chips count promised rows and a chip shows that many rows', async () => {
+  show();
+  await screen.findByRole('table', { name: '마일스톤 표' });
+  await userEvent.click(screen.getByRole('button', { name: '조건으로 약속한 것만' }));
+  expect(screen.getByRole('button', { name: '모두 2' })).toBeVisible();
+  await userEvent.click(screen.getByRole('button', { name: '▲ 늦을 전망 1' }));
+  expect(names()).toEqual(['골조 완료']);
+  expect(marks()).toHaveLength(1);
+});
+
+// fix round 1: 고른 줄이 거르기로 빠지면 고름을 푼다(흐름이 통째로 흐려지지 않게, 「왜」 판이 표에 없는 줄을 띄우지 않게).
+test('a picked row that a filter hides is let go', async () => {
+  show();
+  await screen.findByRole('table', { name: '마일스톤 표' });
+  await userEvent.click(dataRows()[2]); // 준공(◐)
+  expect(dataRows()[2]).toHaveAttribute('aria-current', 'true');
+  await userEvent.click(screen.getByRole('button', { name: '▲ 늦을 전망 2' }));
+  expect([...marks()].map((g) => g.getAttribute('opacity'))).toEqual(['1', '1']);
+  await userEvent.click(screen.getByRole('button', { name: '모두 3' }));
+  expect(dataRows().some((r) => r.hasAttribute('aria-current'))).toBe(false);
 });
 
 test('search matches name or group', async () => {
@@ -120,6 +145,26 @@ test('many: grouped, risky groups open, fold and unfold all', async () => {
   expect(dataRows()).toHaveLength(0);
   await userEvent.click(within(table()).getByRole('button', { name: '토공' }));
   expect(dataRows()).toHaveLength(4);
+});
+
+// fix round 1: 다시 읽은 뒤 새로 위험해진 묶음은 펼치고, 손으로 접은 묶음은 그대로 둔다.
+test('a reread opens the groups that became risky and leaves folded ones folded', async () => {
+  stubMilestonesApi(MANY);
+  show();
+  await screen.findByRole('table', { name: '마일스톤 표' });
+  const expanded = (name: string) => within(table()).getByRole('button', { name }).getAttribute('aria-expanded');
+  await userEvent.click(within(table()).getByRole('button', { name: '골조' }));
+  expect(expanded('골조')).toBe('false');
+  const k01 = MANY.rows.find((r) => r.id === 'K01')!;
+  stubMilestonesApi({
+    ...MANY,
+    groups: MANY.groups.map((g) => (g.code === '1' ? { ...g, late: 1 } : g)),
+    rows: MANY.rows.map((r) => (r.id === 'K01' ? { ...k01, status: 'late', status_text: '늦을 전망 · 1일', glyph: '▲', delta: 1 } : r)),
+  });
+  act(() => setView({ version: 3 }));
+  await waitFor(() => expect(expanded('토공')).toBe('true'));
+  expect(expanded('골조')).toBe('false');
+  expect(expanded('외장')).toBe('true');
 });
 
 test('few milestones have no fold buttons', async () => {

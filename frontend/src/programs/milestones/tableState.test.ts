@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { M, MANY } from '../../shared/milestones/testKit';
-import { chips, initialTable, sections, visibleRows, type TableState } from './tableState';
+import { chips, initialTable, reopenRisky, sections, visibleRows, type TableState } from './tableState';
 
 const ids = (rows: { id: string }[]) => rows.map((r) => r.id);
 const at = (over: Partial<TableState>, d = M): TableState => ({ ...initialTable(d), ...over });
@@ -65,4 +65,21 @@ test('many: a search opens the folded groups that match and leaves out groups wi
   expect(got.map((s) => [s.group?.name, s.shown, s.rows.length])).toEqual([['지하', true, 4]]);
   const late = sections(MANY, at({ filter: 'late', open: ['4'] }, MANY));
   expect(late.map((s) => [s.group?.name, s.shown, s.rows.length])).toEqual([['골조', true, 3], ['외장', false, 2]]);
+});
+
+// fix round 1(판정): 칩 수는 지금 범위(「조건으로 약속한 것만」|「모두」)의 줄을 센다 — 「▲ 2」를 눌러 1줄이 나오지 않게.
+test('chips count the rows in the promised-only scope; the whole scope keeps the server counts', () => {
+  expect(chips(M, { promisedOnly: false }).map((c) => c.n)).toEqual([3, 2, 1, 0, 0]);
+  expect(chips(M, { promisedOnly: true }).map((c) => c.n)).toEqual([2, 1, 1, 0, 0]);
+  expect(chips(MANY, { promisedOnly: true }).map((c) => c.n)).toEqual([6, 2, 1, 3, 0]);
+  for (const c of chips(MANY, { promisedOnly: true }))
+    expect(visibleRows(MANY, at({ promisedOnly: true, filter: c.key }, MANY))).toHaveLength(c.n);
+});
+
+// fix round 1: 다시 읽은 뒤 새로 위험해진 묶음은 펼친다 — 손으로 접은 묶음은 그대로.
+test('after a reread the newly risky groups open and the groups folded by hand stay folded', () => {
+  const next = { ...MANY, groups: MANY.groups.map((g) => (g.code === '1' ? { ...g, late: 1 } : g)) };
+  const folded = at({ open: ['5'], query: '공사' }, MANY); // 골조(4)는 사용자가 접음
+  expect(reopenRisky(MANY, next, folded)).toEqual({ ...folded, open: ['5', '1'] });
+  expect(reopenRisky(MANY, MANY, folded)).toBe(folded);
 });

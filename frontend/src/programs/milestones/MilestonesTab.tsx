@@ -11,7 +11,7 @@ import { getMilestones, type MilestonesData } from '../../shared/milestones/mile
 import { dot } from '../../shared/schedule/format';
 import { useSchedule, useScheduleStore } from '../../shared/schedule/scope';
 import MilestoneTable from './MilestoneTable';
-import { initialTable, visibleRows, type TableState } from './tableState';
+import { initialTable, reopenRisky, visibleRows, type TableState } from './tableState';
 import './milestones-tab.css';
 
 function useMilestones(id: number, version: number | undefined, delaysToken: number) {
@@ -45,7 +45,10 @@ function useWidth(fallback: number) {
   return { ref, width };
 }
 
-/** 창 머리: 약속한 날 · 마일스톤 수 · 기준일(오늘로 가정) · 일정 버전. 오른쪽 끝은 [내보내기…] 자리(Task 10). */
+/**
+ * 창 머리: 약속한 날 · 마일스톤 수 · 일정 버전. 기준일은 일정 틀 띠(Data Date)에 있어 쓰지 않는다 — 서버가 오늘로 가정한
+ * 때만 그 알림(fix round 1 판정). 오른쪽 끝은 [내보내기…] 자리(Task 10).
+ */
 function Head({ data }: { data: MilestonesData | null }) {
   return (
     <div role="group" aria-label="마일스톤 도구" className="ms-head">
@@ -53,8 +56,9 @@ function Head({ data }: { data: MilestonesData | null }) {
       {data && (
         <>
           <span className="ms-head-n">{`마일스톤 ${data.counts.all}개`}</span>
-          <span className="ms-head-date">{`기준일 ${dot(data.data_date)}`}</span>
-          {data.data_date_assumed && <span className="ms-assumed">오늘로 가정</span>}
+          {data.data_date_assumed && (
+            <span className="ms-assumed" title="일정에 Data Date 가 없어 오늘 날짜로 계산했습니다">{`오늘로 가정 ${dot(data.data_date)}`}</span>
+          )}
           <span className="ms-head-ver">{`일정 v${data.version}`}</span>
         </>
       )}
@@ -117,6 +121,15 @@ function FlowCard({ data, rows, focus, onPick }: { data: MilestonesData; rows: M
 function Body({ data }: { data: MilestonesData }) {
   const [table, setTable] = useState<TableState>(() => initialTable(data));
   const [selected, setSelected] = useState<string | null>(null);
+  const [seen, setSeen] = useState(data);
+  if (seen !== data) {
+    // 다시 읽음: 새로 위험해진 묶음은 펼친다(손으로 접은 것은 그대로).
+    setSeen(data);
+    setTable(reopenRisky(seen, data, table));
+  }
+  const rows = visibleRows(data, table);
+  // 고른 줄이 거르기·찾기·범위로 빠지면 고름을 푼다(흐름이 통째로 흐려지지 않게, 「왜」 판이 표에 없는 줄을 띄우지 않게).
+  if (selected !== null && !rows.some((r) => r.id === selected)) setSelected(null);
   if (data.summary.basis === 'none') {
     return (
       <p role="status" className="ms-none">
@@ -129,7 +142,7 @@ function Body({ data }: { data: MilestonesData }) {
     <>
       <Sentence data={data} />
       <div className="ms-cards">
-        <FlowCard data={data} rows={visibleRows(data, table)} focus={selected} onPick={pick} />
+        <FlowCard data={data} rows={rows} focus={selected} onPick={pick} />
         <MilestoneTable data={data} state={table} onState={setTable} selected={selected} onPick={pick} />
       </div>
     </>

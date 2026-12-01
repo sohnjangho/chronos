@@ -12,13 +12,12 @@
 }
 .ms-head-title { font-size: var(--fs-15); font-weight: 700; }
 .ms-head-n, .ms-head-ver { color: var(--fg-muted); font-size: var(--fs-13); }
-.ms-head-date { font-size: var(--fs-13); font-weight: 500; font-variant-numeric: tabular-nums; }
 .ms-assumed { font-size: var(--fs-12); color: var(--warning-text); background: var(--tone-warning-bg); border-radius: 999px; padding: 1px 8px; }
 .ms-preview { flex: none; margin: 0; padding: 6px 16px; background: var(--tone-info-bg); color: var(--tone-info-fg); font-size: var(--fs-12); }
 
 /* 한 문장 띠 */
 .ms-sum {
-  flex: none; display: flex; align-items: center; gap: 16px; min-width: 0; padding: 10px 18px;
+  flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; min-width: 0; padding: 10px 18px;
   background: var(--bg-panel); border-bottom: 1px solid var(--border); white-space: nowrap;
 }
 .ms-sum-head { flex: none; font-size: calc(var(--fs-16) * 1.125); font-weight: 700; }
@@ -27,7 +26,9 @@
 .ms-sum.is-tight .ms-sum-detail { color: var(--warning-text); }
 .ms-sum.is-ok .ms-sum-head, .ms-sum.is-done .ms-sum-head,
 .ms-sum.is-ok .ms-sum-detail, .ms-sum.is-done .ms-sum-detail { color: var(--success-text); }
-.ms-sum .ms-legend { flex: none; }
+/* 좁으면 범례가 다음 줄로 내려가고, 그래도 넓으면 범례 안에서 줄을 바꾼다(띠 밖으로 나가지 않게). */
+.ms-sum .ms-legend { flex: 0 1 auto; min-width: 0; }
+.ms-sum-head { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .ms-none { margin: 16px; padding: 16px 18px; border: 1px solid var(--border); border-radius: var(--radius-4); background: var(--bg-panel); color: var(--fg-muted); font-size: var(--fs-15); }
 
 /* 카드 */

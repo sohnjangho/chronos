@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
-import { flowSpan, labelW, layoutOne } from './flow';
+import { flowSpan, labelW, LANE_PX, layoutOne } from './flow';
 import { FlowSvg, Legend } from './FlowSvg';
 import type { MilestoneRow } from './milestonesApi';
 import { M, MANY, row } from './testKit';
@@ -160,4 +160,17 @@ test('group lanes put the today label where it does not cover the first lane', (
   expect(left).toBeGreaterThan(4 + labelW('토공', 13) + labelW('4개', 11));
   const one = render(<FlowSvg data={M} rows={M.rows} mode="all" width={1200} />).container;
   expect(one.querySelector('.ms-today-label')).toHaveAttribute('text-anchor', 'start');
+});
+
+// Task 8 fix round 1: 첫 묶음 줄이 위 둘째 단까지 쓰면(골조 줄을 맨 위로) 그 이름표가 그림 위로 잘리지 않는가.
+// layoutGroups 는 둘째 단을 쓴 줄을 LANE_STEP 만큼 내리므로 가장 높은 이름표 글도 그림 안이다.
+test('labels of the first lane, second tier included, stay inside the top of the picture', () => {
+  const only = { ...MANY, groups: MANY.groups.filter((g) => g.code === '4'), rows: MANY.rows.filter((r) => r.group === '4') };
+  for (const width of [1028, 1500, 1836]) {
+    const { container, unmount } = render(<FlowSvg data={only} rows={only.rows} mode="all" width={width} />);
+    const ys = [...container.querySelectorAll('.ms-lane .ms-name')].map((t) => Number(t.getAttribute('y')));
+    expect(ys.length).toBeGreaterThan(2);
+    expect(Math.min(...ys) - LANE_PX).toBeGreaterThanOrEqual(0); // 글 윗끝(글 크기만큼 위) ≥ 0
+    unmount();
+  }
 });

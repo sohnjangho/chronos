@@ -61,7 +61,7 @@ function Tools({ data, state, onState }: Pick<Props, 'data' | 'state' | 'onState
   return (
     <div className="ms-tools">
       <div role="group" aria-label="상태로 거르기" className="ms-chips">
-        {chips(data)
+        {chips(data, state)
           .filter((c) => c.key === 'all' || c.n > 0 || c.key === state.filter)
           .map((c) => (
             <button key={c.key} type="button" className={`ms-chip is-${c.key}`} aria-pressed={state.filter === c.key} onClick={() => set({ filter: c.key })}>
