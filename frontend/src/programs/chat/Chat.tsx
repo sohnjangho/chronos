@@ -50,18 +50,22 @@ function useFollowParams(params: ProgramProps['params']) {
   useEffect(() => {
     const session = Number(params?.session);
     const chat = useChat.getState();
+    // 다른 창에서 고른 대화는 자기 프로젝트를 데리고 온다(메뉴바의 지금 프로젝트를 그 대화의 것으로). ask 는 바꾼 뒤에 보낸다.
     if (params?.ask) {
       if (asked.has(params)) return; // StrictMode 의 두 번째 효과·같은 params 재그림: 대화도 다시 열지 않는다
       asked.add(params);
       const ask = params.ask;
       void (async () => {
-        if (Number.isInteger(session) && session > 0) await chat.openSession(session);
-        else chat.newChat();
+        if (Number.isInteger(session) && session > 0) {
+          await chat.openSession(session);
+          await chat.adoptProject(session);
+        } else chat.newChat();
         if (!(await useChat.getState().send(ask))) noteRejected();
       })();
       return;
     }
     if (!Number.isInteger(session) || session <= 0) return;
+    void chat.adoptProject(session);
     const questionnaire = Number(params?.resume_questionnaire);
     const approval = Number(params?.resume_approval);
     if (questionnaire > 0) void chat.resume(session, { questionnaire_id: questionnaire });

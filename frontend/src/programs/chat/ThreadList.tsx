@@ -59,13 +59,17 @@ function useProjects(enabled: boolean): ScheduleItem[] | null {
  * 새 프로젝트를 만드는 중에는 보이지 않는다(사용자는 프로젝트를 바꾼 적이 없고, 그 대화가 곧 새 프로젝트에 묶인다).
  */
 export function OtherProjectNote() {
-  const projectId = useCurrentSchedule((s) => s.current?.id ?? null);
+  const current = useCurrentSchedule((s) => s.current);
+  const projectId = current?.id ?? null;
   const creating = useCurrentSchedule((s) => s.creatingNewProject);
   const open = useChat((s) => s.sessions.find((x) => x.id === s.currentId));
   const other = !!open && open.schedule_id !== projectId && !creating;
   const projects = useProjects(other);
   if (!other || !projects) return null;
-  return <p className="ch-proj-note ch-ellipsis">{`다른 프로젝트의 대화 · ${projectLabel(open.schedule_id, projects)}`}</p>;
+  // 프로젝트 없는·지워진 프로젝트의 대화는 지금 프로젝트를 따라가지 않는다 — 보내면 서버가 지금 프로젝트로 묶는다.
+  const stays = open.schedule_id === null || !projects.some((p) => p.id === open.schedule_id);
+  const reply = stays && current ? ` — 보내면 지금 프로젝트(${current.name})의 대화가 됩니다` : '';
+  return <p className="ch-proj-note ch-ellipsis">{`다른 프로젝트의 대화 · ${projectLabel(open.schedule_id, projects)}${reply}`}</p>;
 }
 
 function ThreadButton({ s, current, project, onPick }: { s: SessionItem; current: boolean; project?: string; onPick(): void }) {
@@ -152,6 +156,7 @@ export default function ThreadList({ popover = false, onPicked }: { popover?: bo
   const Wrap = popover ? 'div' : 'aside';
   const pick = (id: number) => {
     void useChat.getState().openSession(id);
+    void useChat.getState().adoptProject(id);
     onPicked?.();
   };
   return (

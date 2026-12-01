@@ -261,6 +261,50 @@ describe('fix round 1', () => {
     expect(screen.queryByText(/다른 프로젝트의 대화/)).toBeNull();
   });
 
+  test('I3 · picking another project\'s conversation in 「모든 대화」 switches the current project to it and keeps it open', async () => {
+    choose(A);
+    renderAt(1560);
+    const side = await list();
+    await userEvent.click(within(side).getByRole('button', { name: /모든 대화/ }));
+    await userEvent.click(await within(side).findByRole('button', { name: /B 공장 라인 일정/ }));
+    expect(await screen.findByText('B 의 새 질문')).toBeVisible();
+    await waitFor(() => expect(useCurrentSchedule.getState().current).toEqual(B));
+    await act(async () => {});
+    expect(useChat.getState().currentId).toBe(12);
+    expect(screen.queryByText(/다른 프로젝트의 대화/)).toBeNull();
+  });
+
+  test('I3 · a conversation opened from elsewhere brings its project along', async () => {
+    choose(A);
+    renderAt(1560, { session: '12' });
+    expect(await screen.findByText('B 의 새 질문')).toBeVisible();
+    await waitFor(() => expect(useCurrentSchedule.getState().current).toEqual(B));
+    await act(async () => {});
+    expect(useChat.getState().currentId).toBe(12);
+  });
+
+  test('I3 · an ask sent into another project\'s conversation goes out with that conversation\'s project', async () => {
+    feed([['done', {}]], 12);
+    choose(A);
+    renderAt(1560, { session: '12', ask: '이번 주 위험은?' });
+    await waitFor(() => expect(callsTo('/api/chat/sessions/12/messages', 'POST')).toHaveLength(1));
+    expect(JSON.parse(String(callsTo('/api/chat/sessions/12/messages', 'POST')[0][1]!.body)).ui.schedule_id).toBe(B.id);
+    expect(useCurrentSchedule.getState().current).toEqual(B);
+  });
+
+  test('I3 · picking a conversation without a project keeps the current project and says where a reply goes', async () => {
+    routes['/api/chat/sessions/10'] = detail(10, null, '묶이지 않은 질문 본문');
+    choose(A);
+    renderAt(1560);
+    const side = await list();
+    await userEvent.click(within(side).getByRole('button', { name: /모든 대화/ }));
+    await userEvent.click(await within(side).findByRole('button', { name: /묶이지 않은 질문/ }));
+    expect(await screen.findByText('묶이지 않은 질문 본문')).toBeVisible();
+    expect(await screen.findByText('다른 프로젝트의 대화 · 프로젝트 없음 — 보내면 지금 프로젝트(5층 사무동 신축)의 대화가 됩니다')).toBeVisible();
+    expect(useCurrentSchedule.getState().current).toEqual(A);
+    expect(useChat.getState().currentId).toBe(10);
+  });
+
   test('M3 · an older list answer that arrives late does not overwrite a newer one', async () => {
     const answers: ((r: Response) => void)[] = [];
     routes['/api/chat/sessions'] = () => new Promise<Response>((r) => answers.push(r));

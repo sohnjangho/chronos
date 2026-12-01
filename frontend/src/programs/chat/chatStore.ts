@@ -30,6 +30,8 @@ interface ChatState {
   listScope: ListScope;
   loadSessions(): Promise<void>;
   openSession(id: number): Promise<void>;
+  /** 사용자가 직접 고른 대화의 프로젝트로 메뉴바의 지금 프로젝트를 맞춘다(일정 목록에 있을 때만). */
+  adoptProject(id: number): Promise<void>;
   newChat(explicitScheduleId?: number | null): void;
   bindSessionSchedule(sessionId: number, scheduleId: number): void;
   setListScope(scope: ListScope): void;
@@ -203,6 +205,26 @@ async function openSession(id: number) {
   }
 }
 
+/**
+ * 사용자가 직접 고른 대화(목록에서 누름 · 다른 창에서 params.session 으로 엶)의 프로젝트가 일정 목록에 있으면 메뉴바의 지금
+ * 프로젝트도 그것으로 바꾼다 — 대화·Context 패널·보낼 ui 가 같은 프로젝트를 말하게(서버는 턴마다 보낸 ui 의 일정으로 대화를
+ * 다시 묶는다). 프로젝트 없는 대화·지워진 프로젝트의 대화는 그대로 둔다. 새 프로젝트를 만드는 중이거나, 그 사이 다른 대화로
+ * 옮겼으면 바꾸지 않는다. 바뀐 뒤의 옮기기는 이 대화가 새 프로젝트의 것이라 그대로 남는다.
+ */
+async function adoptProject(id: number) {
+  if (useCurrentSchedule.getState().creatingNewProject) return;
+  if (!useChat.getState().sessions.some((s) => s.id === id)) await loadSessions();
+  const scheduleId = useChat.getState().sessions.find((s) => s.id === id)?.schedule_id ?? null;
+  if (scheduleId === null || useCurrentSchedule.getState().current?.id === scheduleId) return;
+  try {
+    const found = (await chatApi.listSchedules()).find((s) => s.id === scheduleId);
+    const cs = useCurrentSchedule.getState();
+    if (found && useChat.getState().currentId === id && !cs.creatingNewProject) cs.setCurrent({ id: found.id, name: found.name });
+  } catch {
+    // 일정 목록을 못 읽으면 지금 프로젝트를 그대로 둔다(대화 위 줄이 다른 프로젝트의 대화라고 알린다)
+  }
+}
+
 /** 지금 대화(없으면 새로 만들어)에 글을 보낸다. */
 async function send(text: string, fileIds?: number[], fileNames?: string[]): Promise<boolean> {
   let id = useChat.getState().currentId;
@@ -352,6 +374,7 @@ export const useChat = create<ChatState>((set) => ({
   ...initial,
   loadSessions,
   openSession,
+  adoptProject,
   newChat: (explicitScheduleId) =>
     set({
       currentId: null,
