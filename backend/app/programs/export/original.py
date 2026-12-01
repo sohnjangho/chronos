@@ -75,7 +75,7 @@ CUT_NOTE = "외 {}은 미리보기에서 생략했습니다"  # 「30줄·134열
 HIDDEN_NOTE = "숨긴 시트 {}개는 미리보기에 보이지 않습니다"
 UNKNOWN_SHEET = "모르는 시트 이름입니다: {}"
 SHEET_UNREADABLE = "이 시트는 미리 볼 수 없습니다"
-CSV_TYPE = "text/csv"
+CSV_TYPE, TSV_TYPE = "text/csv", "text/tab-separated-values"
 # 미리보기 상한: 연결된 시트는 1행부터 「마지막 자료 줄·덧붙는 줄 + MARGIN」까지(최대 MAX_ROWS), 다른 시트는 앞 OTHER_ROWS 줄.
 # 열은 MAX_COLS 까지, 칸 글은 MAX_TEXT 자까지. 파일(사본)은 원본 바이트에서 만들므로 잘리지 않는다.
 MARGIN, MAX_ROWS, OTHER_ROWS, MAX_COLS, MAX_TEXT = 20, 2200, 200, 60, 200
@@ -411,5 +411,8 @@ def original_file(session: Session, view: ScheduleView, origin: Origin, opt: Ori
     return p.copy, p.file_name
 
 
-def media_type(origin: Origin) -> str:
-    return service.XLSX_TYPE if origin.kind == "sheet" else CSV_TYPE
+def media_type(origin: Origin, file_name: str) -> str:
+    """사본의 종류 — 표 원본은 사본 이름(원본 확장자)이 .tsv 면 TSV."""
+    if origin.kind == "sheet":
+        return service.XLSX_TYPE
+    return TSV_TYPE if file_name.lower().endswith(".tsv") else CSV_TYPE

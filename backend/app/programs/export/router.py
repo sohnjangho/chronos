@@ -85,7 +85,7 @@ def original_file(schedule_id: int, body: OriginalIn, request: Request, session:
     view, origin = _linked(session, schedule_id, body)
     data, name = original.original_file(session, view, origin, body.options, token=body.token)
     service.log_export(user, schedule_id, body.target, "original", f"{PREFIX}/original/file", request.state.device_id)
-    return service.xlsx_response(data, name, original.media_type(origin))
+    return service.xlsx_response(data, name, original.media_type(origin, name))
 
 
 # 저장 전 초안: 그 초안을 볼 수 있는 사람만(초안 검토 API 와 같은 require_editor + drafts.find — 남의 초안은 404).
@@ -149,4 +149,4 @@ def draft_original_file(draft_id: int, body: OriginalIn, request: Request, sessi
     view, origin = _draft_linked(session, drafts.find(session, draft_id, user))
     data, name = original.original_file(session, view, origin, body.options, token=body.token, draft=True)
     service.log_export(user, None, "draft", "original", f"{DRAFT_PREFIX}/original/file", request.state.device_id)
-    return service.xlsx_response(data, name, original.media_type(origin))
+    return service.xlsx_response(data, name, original.media_type(origin, name))

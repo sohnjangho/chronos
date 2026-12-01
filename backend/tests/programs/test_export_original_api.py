@@ -309,6 +309,27 @@ def test_csv_preview_shows_the_quote_written_before_a_formula_like_text(client, 
     assert row[name["col"] - 1] == name["new"]
 
 
+def test_tsv_source_downloads_tab_separated_values(client, session, admin):
+    """.tsv 원본의 사본은 text/tab-separated-values(최종 검토 B-M6)."""
+    import csv
+
+    rows = list(csv.reader(io.StringIO((EXPORT / "form.csv").read_bytes().decode("cp949"))))
+    out = io.StringIO()
+    csv.writer(out, delimiter="\t", lineterminator="\r\n").writerows(rows)
+    fid = put_data(session, out.getvalue().encode("cp949"), "form.csv")  # 시험 도우미는 .tsv 를 모른다 — 이름만 바꾼다
+    row = session.get(FileRow, fid)
+    row.name, row.ext = "form.tsv", "tsv"
+    session.commit()
+    sha = row.sha256
+    sid, _ = _linked_sid(session, "form.csv", sched=_changed({"1": 7}),
+                         origin_change=lambda o: replace(o, file_id=fid, sha256=sha))
+    p = _preview(client, admin, sid)
+    assert p["file_name"].endswith(".tsv")
+    r = client.post(url(sid, "original/file"), json={"token": p["token"]}, headers=admin)
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/tab-separated-values")
+    assert r.content.decode("cp949").split("\r\n")[3].split("\t")[5] == "7일"
+
+
 def test_stale_token_is_409_and_download_is_logged(client, session, admin):  # Review Focus 1
     sid, _ = _linked_sid(session)
     p = _preview(client, admin, sid, target="table")
