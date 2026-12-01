@@ -66,10 +66,14 @@ def _records(text: str, delimiter: str) -> list[tuple[int, int, int, list[tuple[
     return out
 
 
+def cell_text(value: object) -> str:
+    """칸에 적히는 글(따옴표 싸기 전): 수식처럼 보이는 글은 앞에 「'」 — 미리보기의 새 값도 이 글이다."""
+    text = _SURROGATE.sub("", value.isoformat() if isinstance(value, date) else str(value))
+    return f"'{text}" if _FORMULA_LIKE.match(text) and not _NUMBER.fullmatch(text) else text
+
+
 def _field(w: Write, delimiter: str, was_quoted: bool) -> str:
-    text = _SURROGATE.sub("", w.value.isoformat() if isinstance(w.value, date) else str(w.value))
-    if _FORMULA_LIKE.match(text) and not _NUMBER.fullmatch(text):
-        text = f"'{text}"
+    text = cell_text(w.value)
     if was_quoted or any(ch in text for ch in (delimiter, '"', "\r", "\n")):
         return '"' + text.replace('"', '""') + '"'
     return text

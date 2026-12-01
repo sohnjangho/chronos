@@ -297,6 +297,18 @@ def test_csv_source_downloads_csv(client, session, admin):
     assert r.status_code == 422 and r.json()["code"] == "export_sheets"
 
 
+def test_csv_preview_shows_the_quote_written_before_a_formula_like_text(client, session, admin):
+    """CSV 사본은 수식처럼 보이는 글 앞에 「'」를 붙인다 — 미리보기의 새 값도 파일에 적히는 글 그대로(최종 검토 B-M2)."""
+    sid, _ = _linked_sid(session, "form.csv", sched=_changed(added=(Activity("9", "=1+1", "task", "0", 2),)))
+    p = _preview(client, admin, sid)
+    name = next(e for e in p["edits"] if e["kind"] == "append" and e["field"] == "name")
+    assert name["new"] == "'=1+1"
+    r = client.post(url(sid, "original/file"), json={"token": p["token"]}, headers=admin)
+    assert r.status_code == 200
+    row = r.content.decode("cp949").split("\r\n")[name["row"] - 1].split(",")
+    assert row[name["col"] - 1] == name["new"]
+
+
 def test_stale_token_is_409_and_download_is_logged(client, session, admin):  # Review Focus 1
     sid, _ = _linked_sid(session)
     p = _preview(client, admin, sid, target="table")

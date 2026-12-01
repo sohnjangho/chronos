@@ -267,6 +267,9 @@ def _edit_list(session: Session, view: ScheduleView, origin: Origin,
     dropped, encoding = _unwritable_names(view, origin, opt, data)
     shown = view.model_copy(update={"activities": [a for a in view.activities if a.id not in dropped]}) if dropped else view
     edits = build_edits(shown, origin, source, opt)
+    if origin.kind == "table":  # CSV: 새 값 = 파일에 적히는 글(수식처럼 보이는 글 앞의 「'」까지)
+        edits = replace(edits, edits=tuple(replace(e, new=csv_patch.cell_text(e.value)) if e.value is not None else e
+                                           for e in edits.edits))
     if dropped:
         edits = replace(edits, not_appended=edits.not_appended + tuple(a.id for a in view.activities if a.id in dropped),
                         notes=edits.notes + (ENCODING_NOT_APPENDED.format(encoding, len(dropped)),))
