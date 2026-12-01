@@ -26,6 +26,7 @@ from app.programs.reports.learn_outline import (
     Outline,
     agree,
     build_outline,
+    candidate_id,
     coverage_of,
     listed,
     picks_of,
@@ -60,6 +61,7 @@ LEARN_SCHEMA: dict = {
                 "type": "object",
                 "additionalProperties": False,
                 "properties": {
+                    "candidate": {"type": "string"},
                     "heading": {"type": "string"},
                     "block_kind": {"type": "string", "enum": sorted(VALID_BLOCK_KINDS)},
                     "data_binding": {"type": "string", "enum": sorted(VALID_BINDINGS)},
@@ -67,7 +69,9 @@ LEARN_SCHEMA: dict = {
                     "section_prompt": {"type": "string"},
                     "reason": {"type": "string"},
                 },
-                "required": ["heading", "block_kind", "data_binding", "table_columns", "section_prompt", "reason"],
+                "required": [
+                    "candidate", "heading", "block_kind", "data_binding", "table_columns", "section_prompt", "reason",
+                ],
             },
         },
         "not_sections": {
@@ -75,8 +79,8 @@ LEARN_SCHEMA: dict = {
             "items": {
                 "type": "object",
                 "additionalProperties": False,
-                "properties": {"heading": {"type": "string"}, "reason": {"type": "string"}},
-                "required": ["heading", "reason"],
+                "properties": {"candidate": {"type": "string"}, "reason": {"type": "string"}},
+                "required": ["candidate", "reason"],
             },
         },
         "learned_rules": {"type": "array", "items": {"type": "string"}},
@@ -112,22 +116,26 @@ SYSTEM_PROMPT = (
     "- scenario_compare (block_kind='table'): 만회안·단축안·시나리오 비교 표\n"
     "- manual_input (block_kind='manual'): 위 ChronOS 공정 데이터와 무관한 순수 자유 기입란(예: 현장 안전 특기사항, 발주처 일반 전달메모)에만 사용\n\n"
     f"[절 목록] sections 는 원본 차례대로, 많아야 {MAX_SECTIONS}개. "
-    "reason 과 not_sections 는 [초안]을 받았을 때만 쓴다(받지 않았으면 빈 글 · 빈 목록)."
+    "본문의 제목 후보 줄 앞에는 후보 번호 `[c번호]` 가 붙어 있다 — 그 줄을 절로 삼으면 candidate 에 번호(예: `c7`)만 적고 "
+    "heading 은 빈 글로 둔다(제목은 프로그램이 원본에서 가져온다). 번호가 없는 줄을 절로 삼을 때만 candidate 를 빈 글로, "
+    "heading 에 그 제목을 적는다. reason 과 not_sections 는 [초안]을 받았을 때만 쓴다(받지 않았으면 빈 글 · 빈 목록)."
 )
 
 # Word(.docx) 길에서 시스템 프롬프트 끝에 더한다(판정 R-A2 [T4] — 무엇이 절인지는 에이전트가 고르고 코드가 검증한다)
 DOCX_PROMPT = (
-    "\n\n본문은 뼈대 글이다 — `#` 줄이 절 제목, `|` 줄이 표의 열 이름이다. 절 제목은 글자 그대로 옮기고 새로 만들지 마라.\n"
-    "[할 일] 뼈대 글의 제목 후보 줄(`#` · `(목록) ` · `(목차) ` · `(표지) ` 줄) 가운데 이 문서의 절(양식 항목)이 되는 줄을 고른다. "
+    "\n\n본문은 뼈대 글이다 — `#` 줄이 절 제목, `|` 줄이 표의 열 이름이다. 절은 후보 번호로만 가리키고 새 제목을 만들지 마라.\n"
+    "[할 일] 뼈대 글의 제목 후보 줄(`[c번호]` 가 붙은 `#` · `(목록) ` · `(목차) ` · `(표지) ` 줄) 가운데 이 문서의 절(양식 항목)이 "
+    "되는 줄을 고른다. "
     "[초안]은 규칙이 항목으로 삼은 줄이다 — 초안에서 빼도 되고, 초안이 싣지 않은 후보(`##` 아래 단계 · 목록 · 목차 · 표지 줄)를 "
     "올려도 된다. 절마다 data_binding · block_kind · section_prompt(그 절을 쓰는 지시, 없으면 빈 글)를 정한다.\n"
-    "- heading 에는 줄의 표시(`#`, `(목록) ` 등)를 뺀 글을 한 글자도 바꾸지 말고 그대로 적는다. 원본에 없는 제목은 버려진다.\n"
+    "- candidate 에는 그 줄의 번호(예: `c7`)를, heading 에는 빈 글을 적는다. 번호가 없는 줄은 고를 수 없고, 없는 번호는 버려진다.\n"
     "- table_columns 는 빈 목록으로 둔다(원본 표 열은 프로그램이 뼈대 글에서 읽는다).\n"
-    "- 초안과 다르게 올린 절은 reason 에 짧은 까닭(80자 안), 초안에서 뺀 줄은 not_sections 에 제목과 까닭을 적는다."
+    "- 초안과 다르게 올린 절은 reason 에 짧은 까닭(80자 안), 초안에서 뺀 줄은 not_sections 에 번호와 까닭을 적는다."
 )
 
 MARKS_GUIDE = (
     "[뼈대 글의 표시]\n"
+    "- `[c번호] ` : 줄 앞의 후보 번호(원본 차례). 절은 이 번호로 고른다\n"
     "- `#` 줄: 제목 후보. `#` 의 수가 단계다(`#` 하나가 가장 큰 제목)\n"
     "- `(목록) ` 줄: 번호 목록으로 본 줄\n"
     "- `(목차) ` 줄: 손으로 쓴 목차의 머리와 줄\n"
@@ -143,10 +151,10 @@ NO_ORIGINAL = "원본 파일이 없습니다"
 TEXT_ONLY_NOTE = "이 형식은 글만으로 분석합니다 — 제목 스타일과 표 구조는 Word(.docx)에서만 읽습니다"
 BUILTIN_NOTE = "제목을 찾지 못해 기본 {cadence} 양식으로 초안을 만들었습니다 — 원본의 목차는 반영되지 않았습니다"
 CUT_NOTE = "문서가 길어 AI 에는 앞 {n}개 절까지만 보냈습니다 — 나머지는 규칙으로 맞췄습니다"
-INVENTED_NOTE = "에이전트가 원본에 없는 제목 {n}개를 내어 버렸습니다"
+UNKNOWN_NOTE = "에이전트가 없는 후보 번호 {n}개를 내어 버렸습니다"
 DIFF_NOTE = "에이전트가 초안에서 {up}개를 올리고 {down}개를 뺐습니다"
-BAD_BINDING_NOTE = "에이전트가 등록부에 없는 연결 자료를 {n}번 골라 쓰지 않았습니다"
-NO_MATCH_NOTE = "에이전트가 고른 절이 원본의 제목과 하나도 맞지 않아 초안을 그대로 썼습니다"
+BAD_BINDING_NOTE = "에이전트가 고른 연결 자료가 등록부에 없어 쓰지 않은 절 {n}개 — {names}"
+NO_MATCH_NOTE = "에이전트가 고른 후보가 하나도 맞지 않아 초안을 그대로 썼습니다"
 _TEXT_ONLY_EXTS = ("hwpx", "pptx", "pdf")
 
 _Rule = tuple[str, Cadence, list[TemplateSection], StyleMemory, str]  # (이름, 주기, 항목, 말투, 요약)
@@ -292,19 +300,24 @@ def _is_line_of(line: str, heading: str, docx: bool) -> bool:
 
 
 def _for_llm(text: str, draft: Outline, docx: bool) -> tuple[str, int, list[str]]:
-    """AI 에 보낼 글 · 그 안에 든 후보 수(앞에서부터) · 알림. 길면 `LLM_TEXT_MAX` 안의 마지막 제목 줄 앞에서 자른다."""
+    """AI 에 보낼 글 · 번호를 붙인 후보 수(앞에서부터) · 알림(판정 R-V1). 후보 줄마다 앞에 「[c번호] 」를 붙인다(후보를 원본
+    차례로 맞춰 가다 못 찾으면 거기서 멈춘다 — 그 뒤는 번호 없이 초안대로). 길면 `LLM_TEXT_MAX` 안의 마지막 후보 줄 앞에서 자른다
+    — 잘린 뒤쪽 후보는 번호가 없다."""
     items = draft.items
-    if len(text) <= LLM_TEXT_MAX:
-        return text, len(items), []
-    starts, pos = [], 0
+    lines, starts, pos = [], [], 0
     for line in ([ln + "\n" for ln in text.split("\n")] if docx else text.splitlines(keepends=True)):
         if len(starts) < len(items) and _is_line_of(line.strip(), items[len(starts)].heading, docx):
+            line = f"[{candidate_id(items[len(starts)])}] {line}"
             starts.append(pos)
+        lines.append(line)
         pos += len(line)
+    marked = "".join(lines)[:-1] if docx else "".join(lines)  # docx: 마지막 줄에 붙인 「\n」을 뗀다
+    if len(marked) <= LLM_TEXT_MAX:
+        return marked, len(starts), []
     cut = max((o for o in starts if 0 < o <= LLM_TEXT_MAX), default=LLM_TEXT_MAX)
     seen = sum(o < cut for o in starts)
     shown = sum(i.status != "dropped" for i in items[:seen])
-    return text[:cut], seen, [CUT_NOTE.format(n=shown)]
+    return marked[:cut], seen, [CUT_NOTE.format(n=shown)]
 
 
 def _messages(row: FileRow, src: _Source, draft: Outline, sent: str, seen: int,
@@ -317,7 +330,8 @@ def _messages(row: FileRow, src: _Source, draft: Outline, sent: str, seen: int,
     system = SYSTEM_PROMPT
     if src.source == "docx":
         system += DOCX_PROMPT
-        drafted = "\n".join(f"- {i.heading}" for i in draft.items[:seen] if i.status != "dropped") or "- (없음)"
+        drafted = "\n".join(f"- [{candidate_id(i)}] {i.heading}" for i in draft.items[:seen]
+                            if i.status != "dropped") or "- (없음)"
         user_text += (f"문서 제목: {src.title or '(찾지 못함)'}\n\n{MARKS_GUIDE}\n\n"
                       f"[초안 — 규칙이 양식 항목으로 삼은 줄]\n{drafted}\n\n뼈대 글:\n{sent}")
     else:
@@ -346,22 +360,19 @@ def _merge_llm(parsed: object, file_name: str, docx: bool, draft: Outline, rule:
     """LLM 의 답을 코드가 검증해 넣는다. 쓸 수 있는 절이 없으면 None(규칙 결과 · 실패)."""
     if not isinstance(parsed, dict) or not isinstance(parsed.get("sections"), list):
         return None
-    picks, bad = picks_of(parsed["sections"], rule[2], docx)
+    picks = picks_of(parsed["sections"], rule[2], docx)
     if not picks:
         return None
-    removed = removed_of(parsed.get("not_sections"))
-    notes: list[str] = []
-    if docx:
-        outline, invented = agree(draft, picks, removed, seen)
-        notes += [INVENTED_NOTE.format(n=invented)] if invented else []
-        if outline is None:
-            return _Agent(rule, draft, "failed", [*notes, NO_MATCH_NOTE])
-    else:
-        outline = listed(draft, picks, removed, seen)
+    got = (agree if docx else listed)(draft, picks, removed_of(parsed.get("not_sections")), seen)
+    notes = [UNKNOWN_NOTE.format(n=got.unknown)] if got.unknown else []
+    if got.outline is None:
+        return _Agent(rule, draft, "failed", [*notes, NO_MATCH_NOTE])
+    outline = got.outline
     up = sum(i.decided_by == "agent" and i.status != "dropped" for i in outline.items)
     down = sum(i.decided_by == "agent" and i.status == "dropped" for i in outline.items)
     notes += [DIFF_NOTE.format(up=up, down=down)] if up or down else []
-    notes += [BAD_BINDING_NOTE.format(n=bad)] if bad else []
+    names = " · ".join(f"「{h}」" for h in got.bad_bindings)
+    notes += [BAD_BINDING_NOTE.format(n=len(got.bad_bindings), names=names)] if got.bad_bindings else []
     name, cadence, style, said = _llm_meta(parsed, file_name, cadence_hint, name_hint, rule)
     sections = outline.sections
     k = sum(s.data_binding != "manual_input" for s in sections)
