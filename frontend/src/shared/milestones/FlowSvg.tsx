@@ -84,17 +84,23 @@ const GlyphOnly = ({ m, y }: { m: Mark; y: number }) => (
   <text className="ms-glyph-only" x={m.xf} y={y} fontSize={SMALL_PX} textAnchor="middle">{m.row.glyph}</text>
 );
 
-/** 바탕: 기준일 왼쪽 옅게 + 「지난 기간」 · 월 눈금 · 기준일 세로선 + 「오늘(기준일) m/d」(기간 밖이면 없음). base = 축(또는 묶음 줄 끝)의 y. */
-function Frame({ span, w, left, base, dataDate, lanes }: { span: Span; w: number; left: number; base: number; dataDate: string; lanes: boolean }) {
+/**
+ * 바탕: 기준일 왼쪽 옅게 + 「지난 기간」 · 월 눈금 · 기준일 세로선 + 「오늘(기준일) m/d」(기간 밖이면 없음). base = 축(또는 묶음 줄 끝)의 y.
+ * 「오늘」 글은 세로선 오른쪽에 — 들어가지 않거나 avoid(그 높이에 그린 것의 가로 범위)에 닿고 왼쪽은 비었으면 왼쪽에.
+ */
+function Frame({ span, w, left, base, dataDate, lanes, avoid = [] }: { span: Span; w: number; left: number; base: number; dataDate: string; lanes: boolean; avoid?: [number, number][] }) {
   const x0 = left + PAD, x1 = w - PAD;
   const xt = xOf(span, w, dataDate, left);
   const past = Math.min(Math.max(xt, x0), x1) - x0;
   const today = `오늘(기준일) ${md(dataDate)}`;
-  const right = xt + 5 + labelW(today, MONTH_PX) <= w - 4;
+  const lw = labelW(today, MONTH_PX);
+  const clear = (a: number, b: number) => !avoid.some(([l, r]) => a < r && l < b);
+  const fitsLeft = xt - 5 - lw >= 4 && clear(xt - 5 - lw, xt - 5);
+  const right = xt + 5 + lw <= w - 4 && (clear(xt + 5, xt + 5 + lw) || !fitsLeft); // 왼쪽이면 「지난 기간」은 닿지 않을 때만
   return (
     <g className="ms-frame">
       {past > 0 && <rect className="ms-past" x={x0} y={0} width={past} height={base} />}
-      {past >= labelW('지난 기간', SMALL_PX) + 12 && <text className="ms-past-label" x={x0 + 6} y={14} fontSize={SMALL_PX}>지난 기간</text>}
+      {past >= labelW('지난 기간', SMALL_PX) + 12 && (right || x0 + 12 + labelW('지난 기간', SMALL_PX) <= xt - 5 - lw) && <text className="ms-past-label" x={x0 + 6} y={14} fontSize={SMALL_PX}>지난 기간</text>}
       {monthTicks(span).map((t) => {
         const x = xOf(span, w, t.date, left);
         return (
@@ -144,13 +150,25 @@ function OneMark({ m, y, axisY, w, focus, onPick }: Pick & { m: Mark; y: number;
 /** 묶음 줄 이름표의 글 y: 위면 줄 위로, 아래면 줄 아래로 — 둘째 단(tier 1)은 LANE_STEP 더 떨어진다. */
 const laneLabelY = (y: number, below: boolean, tier: number) => (below ? y + 8 + LANE_PX + tier * LANE_STEP : y - 9 - tier * LANE_STEP);
 
+/** 묶음 이름 뒤 「{n}개」 「▲{late}」 「◐{tight}」 글의 폭(어림). */
+const tailW = (g: MilestoneGroup) =>
+  [`${g.total}개`, g.late ? `▲${g.late}` : '', g.tight ? `◐${g.tight}` : ''].filter(Boolean).reduce((s, t) => s + labelW(t, LANE_PX) + 4, 0);
+
+/** 첫 묶음 줄이 그림 맨 위(「오늘」 글 높이)에 그리는 것의 가로 범위: 묶음 이름 · ◇◆ · 줄 위 이름표. */
+function firstLaneSpans(lane: GroupLane | undefined): [number, number][] {
+  if (!lane) return [];
+  const name: [number, number] = [0, 4 + labelW(lane.group.name, NAME_PX) + tailW(lane.group)];
+  return [name, ...lane.marks.flatMap((m): [number, number][] => [
+    [Math.min(m.xp ?? m.xf, m.xf) - 8, Math.max(m.xp ?? m.xf, m.xf) + 8],
+    ...(m.tier !== null && !m.below ? [[m.L, m.R] as [number, number]] : []),
+  ])];
+}
+
 /** 왼쪽 칸: 묶음 이름 + 「{n}개」 + 「▲{late}」「◐{tight}」(서버 수). */
 function GroupName({ g, y }: { g: MilestoneGroup; y: number }) {
-  const tail = [`${g.total}개`, g.late ? `▲${g.late}` : '', g.tight ? `◐${g.tight}` : ''].filter(Boolean);
-  const tailW = tail.reduce((s, t) => s + labelW(t, LANE_PX) + 4, 0);
   return (
     <text className="ms-group" x={4} y={y + 4}>
-      <tspan className="ms-group-name" fontSize={NAME_PX}>{fit(g.name, NAME_PX, GROUP_NAME_W - PAD - tailW)}</tspan>
+      <tspan className="ms-group-name" fontSize={NAME_PX}>{fit(g.name, NAME_PX, GROUP_NAME_W - PAD - tailW(g))}</tspan>
       <tspan className="ms-count" fontSize={LANE_PX} dx={4}>{g.total}개</tspan>
       {g.late > 0 && <tspan className="ms-count ms-late" fontSize={LANE_PX} dx={4}>▲{g.late}</tspan>}
       {g.tight > 0 && <tspan className="ms-count ms-tight" fontSize={LANE_PX} dx={4}>◐{g.tight}</tspan>}
@@ -204,7 +222,7 @@ export function FlowSvg({ data, rows, mode, width, height, laneH = GROUP_ROW, fo
     const { lanes, height: h } = layoutGroups(data, rows, span, width, laneH);
     return (
       <svg className="ms-svg is-lanes" width={width} height={h} aria-label="마일스톤 흐름(묶음마다 한 줄)">
-        <Frame span={span} w={width} left={GROUP_NAME_W} base={h - FOOT} dataDate={data.data_date} lanes />
+        <Frame span={span} w={width} left={GROUP_NAME_W} base={h - FOOT} dataDate={data.data_date} lanes avoid={firstLaneSpans(lanes[0])} />
         {lanes.map((l) => <Lane key={l.group.code} lane={l} w={width} focus={focus} onPick={onPick} />)}
       </svg>
     );

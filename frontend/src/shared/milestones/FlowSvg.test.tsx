@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
 import { FlowSvg, Legend } from './FlowSvg';
+import { labelW } from './flow';
 import type { MilestoneRow } from './milestonesApi';
 import { M, MANY, row } from './testKit';
 
@@ -125,4 +126,22 @@ test('the data date line is not drawn outside the window', () => {
 test('legend says each mark in words', () => {
   render(<Legend />);
   for (const t of ['약속일', '지금 예상일(끝났으면 실적)', '약속보다 늦음', '약속까지 여유']) expect(screen.getByText(t)).toBeInTheDocument();
+});
+
+// Task 8 화면 확인: 묶음 줄 그림에서 「오늘(기준일)」 글이 첫 줄의 ◇ 위에 겹쳤다(MANY — 기준일 3/1, 토공 3/2 표식).
+// 첫 줄의 표식·그 위 이름표·묶음 이름에 닿으면 기준일 선의 왼쪽에 쓴다(한 줄 흐름은 그대로 오른쪽).
+test('group lanes put the today label where it does not cover the first lane', () => {
+  const { container } = render(<FlowSvg data={MANY} rows={MANY.rows} mode="all" width={1500} />);
+  const label = container.querySelector('.ms-today-label')!;
+  const line = Number(container.querySelector('.ms-today')!.getAttribute('x1'));
+  expect(label.getAttribute('text-anchor')).toBe('end');
+  const right = Number(label.getAttribute('x'));
+  const left = right - labelW(label.textContent!, Number(label.getAttribute('font-size')));
+  expect(right).toBe(line - 5);
+  const firstLane = container.querySelector('.ms-lane')!;
+  const xs = [...firstLane.querySelectorAll('.ms-promise, .ms-forecast')].map((p) => Number(p.getAttribute('d')!.split(' ')[1]));
+  expect(xs.every((x) => x - 8 >= right || x + 8 <= left)).toBe(true);
+  expect(left).toBeGreaterThan(4 + labelW('토공', 13) + labelW('4개', 11));
+  const one = render(<FlowSvg data={M} rows={M.rows} mode="all" width={1200} />).container;
+  expect(one.querySelector('.ms-today-label')).toHaveAttribute('text-anchor', 'start');
 });
