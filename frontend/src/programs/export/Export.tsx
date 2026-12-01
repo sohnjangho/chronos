@@ -167,7 +167,7 @@ function Wizard({ caps, open, src, windowId }: { caps: OptionsOut; open: ExportO
               <StepTargets caps={caps} state={s} open={open} scheduleId={scheduleId} picks={picks} onPicks={onPicks} onTarget={(target) => act({ type: 'target', target })} onFormat={(format) => act({ type: 'format', format })} />
             )}
             {s.step === 2 && <StepOptions state={s} label={label} set={set} onRange={onRange} />}
-            {s.step === 3 && <StepPreview state={s} label={label} book={book} note={pdfNote} />}
+            {s.step === 3 && <StepPreview state={s} book={book} note={pdfNote} />}
           </div>
           {s.step === 3 && dl.message && (
             <p className="xp-alert-line" role="alert">

@@ -1,6 +1,6 @@
 // ③ 미리보기·내보내기. 위 줄(PreviewBar): 고른 것 한 줄 + 형식 바꾸기(대상은 그대로) + 자주 바꾸는 옵션 + [①·② 바꾸기].
 // 가운데(StepPreview): 형식에 따라 엑셀 표(BookPreview) — 인쇄용 PDF 쪽은 Export 가 pdf/PdfPreview 로, 보고서는 pdf/ReportFrame 으로, 원본 양식은 OriginalPreview 로 놓는다
-// (여기는 그 자료를 읽는 동안 · 못 읽음의 글, 아직 놓이지 않은 형식은 「미리보기 준비 중」).
+// (여기는 그 자료를 읽는 동안 · 못 읽음의 글).
 import type { ReactNode } from 'react';
 import type { Format } from '../../shared/export/open';
 import { FORMATS } from '../../shared/export/open';
@@ -129,11 +129,11 @@ export function PreviewBar({ caps, state, label, onFormat, onStep, set, onRange 
   );
 }
 
-/** note: 형식의 미리보기가 아직 놓이지 않은 까닭(읽는 중 · 못 읽음) — 있으면 「준비 중」 대신 그 글. */
+/** note: 형식의 미리보기가 아직 놓이지 않은 까닭(읽는 중 · 못 읽음). */
 /** 엑셀 ③ 위의 초안 띠 — 원본 양식의 띠(서버 DRAFT_NOTE)와 같은 글·같은 자리·같은 모습. */
 export const DRAFT_BAND = '초안 · 저장 전 — 확정된 일정이 아닙니다';
 
-export default function StepPreview({ state, label, book, note }: { state: State; label: string; book: BookState; note?: string }) {
+export default function StepPreview({ state, book, note }: { state: State; book: BookState; note?: string }) {
   if (state.format === 'xlsx')
     return (
       <>
@@ -145,16 +145,9 @@ export default function StepPreview({ state, label, book, note }: { state: State
         <BookPreview state={book} />
       </>
     );
-  if (note)
-    return (
-      <div className="xp-pv-empty" role="status" aria-label="미리보기">
-        <b>{note}</b>
-      </div>
-    );
   return (
     <div className="xp-pv-empty" role="status" aria-label="미리보기">
-      <b>미리보기 준비 중</b>
-      <span className="xp-muted">{`${label} · ${FORMAT_NAME[state.format]} 미리보기가 여기에 놓입니다.`}</span>
+      <b>{note}</b>
     </div>
   );
 }
