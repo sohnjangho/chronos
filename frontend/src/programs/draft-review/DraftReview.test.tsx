@@ -926,7 +926,8 @@ describe('내보내기 창 열기', () => {
     setup();
     await renderReview();
     await userEvent.click(screen.getByRole('button', { name: '내보내기…' }));
-    expect(openSpy).toHaveBeenCalledWith('export', exportParams({ target: 'draft', format: 'pdf', draft: REVIEW.draft_id, session: 3, from: '초안 검토' }));
+    // 최종 검토 뒤 고침(M-9): 내보내기 창이 읽지 않는 session 인자는 싣지 않는다
+    expect(openSpy).toHaveBeenCalledWith('export', exportParams({ target: 'draft', format: 'pdf', draft: REVIEW.draft_id, from: '초안 검토' }));
   });
 
   test('is off with a reason for a saved draft', async () => {

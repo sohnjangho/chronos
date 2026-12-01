@@ -13,7 +13,7 @@ export const FORMATS: readonly Format[] = ['xlsx', 'pdf', 'original', 'docx'];
 export interface ExportOpen {
   scheduleId?: number; target?: Target; format?: Format;
   step?: 1;                                   // ① 부터 열기(프로젝트 목록)
-  draft?: number; session?: number;           // 초안
+  draft?: number;                             // 초안
   report?: number;                            // 보고서
   base?: string; other?: string;              // 비교의 두 안(ref)
   unit?: 'week' | 'month';                    // 공정률
@@ -48,7 +48,6 @@ export function exportParams(o: ExportOpen): Record<string, string> {
   put('format', o.format);
   put('step', o.step);
   put('draft', o.draft);
-  put('session', o.session);
   put('report', o.report);
   put('base', o.base);
   put('other', o.other);
@@ -69,7 +68,6 @@ export function readExportParams(p?: Record<string, string>): ExportOpen {
     format: oneOf(FORMATS, p.format),
     step: p.step === '1' ? 1 : undefined,
     draft: num(p.draft),
-    session: num(p.session),
     report: num(p.report),
     base: validRef(p.base) ?? undefined,
     other: validRef(p.other) ?? undefined,

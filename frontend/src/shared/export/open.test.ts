@@ -10,7 +10,6 @@ const FULL: ExportOpen = {
   format: 'pdf',
   step: 1,
   draft: 7,
-  session: 4,
   report: 12,
   base: 'current',
   other: 's:5',
@@ -29,6 +28,12 @@ it('인자를 글로 바꿨다 되돌리면 같다', () => {
   expect(readExportParams(p)).toEqual(FULL);
   expect(readExportParams(exportParams({ target: 'table' }))).toEqual({ target: 'table' });
   expect(exportParams({})).toEqual({});
+});
+
+// 최종 검토 뒤 고침(M-9): 초안의 대화(session)는 창이 읽지 않으므로 인자에서 뺐다 — 실려 와도 버린다
+it('session 인자는 싣지도 읽지도 않는다', () => {
+  expect(readExportParams({ draft: '7', session: '4' })).toEqual({ draft: 7 });
+  expect(exportParams({ draft: 7, ...({ session: 4 } as object) } as ExportOpen)).toEqual({ draft: '7' });
 });
 
 it('모르는 대상·형식·깨진 목록은 버린다', () => {

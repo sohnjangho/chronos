@@ -5,13 +5,13 @@ import type { Review } from './reviewApi';
 
 const SAVED_NO_EXPORT = '이미 저장된 초안입니다 — 저장된 일정에서 내보내세요';
 
-export default function ExportButton({ data, session }: { data: Review; session: number | null }) {
+export default function ExportButton({ data }: { data: Review }) {
   const saved = data.status === 'saved';
   return (
     <Button
       disabled={saved}
       title={saved ? SAVED_NO_EXPORT : undefined}
-      onClick={() => openExport({ target: 'draft', format: 'pdf', draft: data.draft_id, session: session ?? undefined, from: '초안 검토' })}
+      onClick={() => openExport({ target: 'draft', format: 'pdf', draft: data.draft_id, from: '초안 검토' })}
     >
       내보내기…
     </Button>

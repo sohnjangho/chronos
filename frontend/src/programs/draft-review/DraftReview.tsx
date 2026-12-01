@@ -146,7 +146,7 @@ function Footer({ data, sent, busy, session, onReset, onFit, onStopFit, onSave }
         </span>
       )}
       <span className="dr-gap" />
-      <ExportButton data={data} session={session} />
+      <ExportButton data={data} />
       {data.status === 'open' && sent === 'fit' && <Button onClick={onStopFit}>그만 기다리기</Button>}
       {data.status === 'open' && sent === null && (
         <>

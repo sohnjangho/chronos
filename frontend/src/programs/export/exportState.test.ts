@@ -41,7 +41,7 @@ describe('initial', () => {
   });
 
   it('초안 인자가 있으면 대상은 초안이다', () => {
-    expect(pick(initial({ draft: 7, session: 3, target: 'draft', format: 'pdf' }, DRAFT))).toEqual([3, 'draft', 'pdf']);
+    expect(pick(initial({ draft: 7, target: 'draft', format: 'pdf' }, DRAFT))).toEqual([3, 'draft', 'pdf']); // M-9: session 인자는 없어졌다
     expect(pick(initial({ draft: 7, target: 'gantt', format: 'original' }, DRAFT))).toEqual([3, 'draft', 'original']);
     expect(pick(initial({ draft: 7 }, DRAFT))).toEqual([1, 'draft', 'xlsx']);
   });
