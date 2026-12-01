@@ -1,0 +1,94 @@
+/* 마일스톤 흐름 그림 · 「왜」 본문(창과 PDF 가 함께 쓴다). 색은 tokens.css 변수만(두 테마) — 인쇄 쪽(.xp-page)은
+   export.css 가 쪽 안에서 밝은 테마 값을 다시 주므로 그대로 밝다. 상태 색은 늘 모양(▲◐●✓○ · ◇◆)·글과 함께 간다.
+   SVG 글 크기는 flow.ts 의 상수를 속성으로 준다(이름표 폭을 그 크기로 쟀다) — 여기서 svg text 의 font-size 를 주지 않는다. */
+
+/* 상태 → 색: --ms-c(선·◆) · --ms-t(글) */
+.ms-late { --ms-c: var(--danger); --ms-t: var(--danger-text); }
+.ms-tight { --ms-c: var(--warning); --ms-t: var(--warning-text); }
+.ms-ok { --ms-c: var(--success); --ms-t: var(--success-text); }
+.ms-done { --ms-c: var(--fg-muted); --ms-t: var(--fg-muted); }
+.ms-planned { --ms-c: var(--fg-muted); --ms-t: var(--fg-muted); }
+
+/* 흐름 그림 */
+.ms-svg { display: block; overflow: hidden; font-family: var(--font-sans); }
+.ms-svg text { fill: var(--fg-muted); }
+.ms-past { fill: var(--bg-panel-alt); }
+.ms-axis { stroke: var(--fg-muted); stroke-width: 2; }
+.ms-tick { stroke: var(--fg-muted); stroke-width: 1; }
+.ms-grid { stroke: var(--border); stroke-width: 1; }
+.ms-lane-line { stroke: var(--border-strong); stroke-width: 1; }
+.ms-svg .ms-month { font-weight: 500; }
+.ms-today { stroke: var(--warning); stroke-width: 2; }
+.ms-svg .ms-today-label { fill: var(--warning-text); font-weight: 700; }
+.ms-svg .ms-group { fill: var(--fg); }
+.ms-svg .ms-group-name { font-weight: 700; fill: var(--fg); }
+.ms-svg .ms-count { fill: var(--ms-t, var(--fg-muted)); }
+.ms-svg .ms-count.ms-late,
+.ms-svg .ms-count.ms-tight { font-weight: 700; }
+
+.ms-mark.is-pickable { cursor: pointer; }
+.ms-mark.is-pickable:focus { outline: none; }
+.ms-mark.is-pickable:focus-visible .ms-forecast { stroke: var(--accent); stroke-width: 2; }
+.ms-link { fill: none; stroke: var(--ms-c, var(--fg-muted)); stroke-width: 2.5; stroke-dasharray: 4 3; }
+.ms-link.ms-late { stroke-width: 4; stroke-dasharray: none; }
+.ms-drop { stroke: var(--ms-c, var(--fg-muted)); stroke-width: 1; stroke-dasharray: 2 3; }
+.ms-foot { fill: var(--ms-c, var(--fg-muted)); }
+.ms-promise { fill: var(--bg-panel); stroke: var(--fg); stroke-width: 1.6; } /* ◇ 빈 마름모(Bars.tsx 의 Due 꼴) */
+.ms-forecast { fill: var(--ms-c, var(--fg-muted)); stroke: var(--bg-panel); stroke-width: 1; } /* ◆ 채운 마름모(Bars.tsx 의 Milestone 꼴) */
+.ms-cut.is-promise { fill: var(--bg-panel); stroke: var(--fg); stroke-width: 1.4; }
+.ms-cut.is-forecast { fill: var(--ms-c, var(--fg-muted)); }
+.ms-svg .ms-name { font-weight: 700; fill: var(--fg); paint-order: stroke; stroke: var(--bg-panel); stroke-width: 3px; stroke-linejoin: round; }
+.ms-svg .ms-late .ms-name { fill: var(--danger-text); }
+.ms-svg .ms-lane .ms-tight .ms-name { fill: var(--warning-text); }
+.ms-svg .ms-sub { fill: var(--fg-muted); paint-order: stroke; stroke: var(--bg-panel); stroke-width: 3px; stroke-linejoin: round; }
+.ms-svg .ms-glyph-only { fill: var(--ms-t, var(--fg)); font-weight: 700; }
+.ms-focus { fill: none; stroke: var(--accent); stroke-width: 2; pointer-events: none; }
+
+/* 범례 */
+.ms-legend { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+.ms-legend-item { display: inline-flex; align-items: center; gap: 5px; color: var(--fg-muted); font-size: var(--fs-12); white-space: nowrap; }
+.ms-legend-item svg { flex: none; display: block; }
+
+/* 「왜」 본문 — 세로(창의 판) · 가로 세 칸(compact, PDF 상자) */
+.ms-why { display: flex; flex-direction: column; gap: 14px; min-width: 0; color: var(--fg); font-size: var(--fs-13); line-height: 1.5; }
+.ms-why.is-compact { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.2fr) minmax(0, 1fr); gap: 16px; font-size: 11px; line-height: 16px; }
+.ms-why > section { min-width: 0; }
+.ms-why h4 { margin: 0 0 6px; color: var(--fg-muted); font-size: inherit; font-weight: 700; }
+.ms-why p { margin: 0; }
+.ms-why-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-weight: 700; }
+.ms-why .ms-why-note { margin-top: 4px; color: var(--warning-text); }
+.ms-why-empty { color: var(--fg-muted); }
+.ms-why .ms-why-open { margin-top: 6px; color: var(--fg-muted); }
+
+/* 이르는 작업: 줄마다 이름 · 날짜 · 작은 막대. 덮개(기준일 선 · 약속일 선)와 밑줄(◇·◆)은 같은 칸 나눔으로 막대 칸에 맞춘다. */
+.ms-chain { --ms-chain-cols: minmax(0, 1fr) 76px minmax(0, 1.2fr); position: relative; }
+.ms-chain-list { margin: 0; padding: 0; list-style: none; }
+.ms-chain-list li,
+.ms-chain-over,
+.ms-chain-foot { display: grid; grid-template-columns: var(--ms-chain-cols); column-gap: 8px; align-items: center; }
+.ms-chain-list li { height: 22px; }
+.ms-chain-list li.is-done { opacity: 0.55; }
+.ms-chain-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ms-chain-dates { color: var(--fg-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ms-chain-track { position: relative; height: 10px; }
+.ms-chain-bar { position: absolute; top: 0; height: 10px; min-width: 2px; border-radius: 2px; background: var(--accent); opacity: 0.75; }
+.ms-chain-bar.is-critical { background: var(--danger); }
+.ms-chain-over { position: absolute; top: 0; right: 0; bottom: 0; left: 0; pointer-events: none; }
+.ms-chain-over > span { grid-column: 3; position: relative; height: 100%; }
+.ms-chain-dd,
+.ms-chain-due { position: absolute; top: 0; bottom: 0; width: 0; }
+.ms-chain-dd { border-left: 2px solid var(--warning); }
+.ms-chain-due { border-left: 1.5px dashed var(--danger-text); }
+.ms-chain-foot { height: 18px; }
+.ms-chain-cap { grid-column: 1 / 3; min-width: 0; overflow: hidden; color: var(--fg-muted); text-overflow: ellipsis; white-space: nowrap; }
+.ms-chain-marks { position: relative; height: 14px; }
+.ms-chain-marks > span { position: absolute; top: 0; }
+.ms-chain-marks svg { display: block; transform: translateX(-50%); }
+
+/* 밀린 까닭(지연 기록) */
+.ms-delays { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.ms-delays th { padding: 3px 6px; color: var(--fg-muted); font-weight: 500; text-align: left; background: var(--bg-panel-alt); border-bottom: 1px solid var(--border); }
+.ms-delays td { padding: 3px 6px; border-bottom: 1px solid var(--bg-app); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ms-delays .num { width: 52px; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.ms-delays th:first-child { width: 34%; }
+.ms-delays th:last-child { width: 52px; }

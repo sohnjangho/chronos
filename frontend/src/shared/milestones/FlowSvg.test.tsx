@@ -1,0 +1,128 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { expect, test, vi } from 'vitest';
+import { FlowSvg, Legend } from './FlowSvg';
+import type { MilestoneRow } from './milestonesApi';
+import { M, MANY, row } from './testKit';
+
+const marks = (c: HTMLElement) => [...c.querySelectorAll<SVGGElement>('[data-ms]')];
+const risky = (r: MilestoneRow) => r.status === 'late' || r.status === 'tight';
+
+test('one line: a promise diamond and a forecast diamond per row, joined when they differ', () => {
+  const { container } = render(<FlowSvg data={M} rows={M.rows} mode="all" width={1200} />);
+  expect(container.querySelectorAll('[data-ms]')).toHaveLength(3);
+  expect(container.querySelector('[data-ms="M2"] .ms-link')).toHaveClass('ms-late');
+  expect(screen.getByText('▲ 골조 완료')).toBeInTheDocument(); expect(screen.getByText('◇3/22 → ◆3/24 · 2일 늦음')).toBeInTheDocument();
+  expect(screen.getByText(/오늘\(기준일\) 3\/3/)).toBeInTheDocument();
+  for (const g of marks(container)) {
+    expect(g.querySelectorAll('.ms-promise')).toHaveLength(1);
+    expect(g.querySelectorAll('.ms-forecast')).toHaveLength(1);
+  }
+  expect(container.querySelector('[data-ms="M3"] .ms-link')).toHaveClass('ms-tight');
+  expect(container.querySelector('svg')).toHaveAttribute('height', '290'); // FLOW_H
+});
+
+test('status is said by glyph and title, not colour alone', () => {
+  const { container } = render(<FlowSvg data={M} rows={M.rows} mode="all" width={1200} />);
+  for (const g of marks(container)) {
+    const r = row(g.dataset.ms!);
+    expect(g.querySelector('title')?.textContent).toBe(`${r.name} · ${r.status_text}`);
+    expect(g).toHaveAttribute('data-status', r.status);
+    expect(g.querySelector('.ms-name')?.textContent).toMatch(/^[▲◐●✓○] /);
+  }
+  expect(container.querySelector('[data-ms="M2"] title')?.textContent).toBe('골조 완료 · 늦을 전망 · 2일');
+});
+
+test('many: one lane per group with risk counts, labels only on risky rows', () => {
+  const { container } = render(<FlowSvg data={MANY} rows={MANY.rows} mode="all" width={1500} />);
+  for (const g of MANY.groups) expect(screen.getByText(g.name)).toBeInTheDocument();
+  expect(container.querySelectorAll('.ms-lane')).toHaveLength(5);
+  expect(screen.getByText('▲2')).toBeInTheDocument();
+  expect(screen.getByText('◐1')).toBeInTheDocument();
+  const named = container.querySelectorAll('[data-ms] .ms-name').length;
+  const glyphOnly = container.querySelectorAll('[data-ms] .ms-glyph-only').length;
+  expect(named + glyphOnly).toBe(MANY.rows.filter(risky).length);
+  for (const g of marks(container)) {
+    const r = row(g.dataset.ms!, MANY);
+    const labelled = g.querySelector('.ms-name, .ms-glyph-only') !== null;
+    expect(labelled).toBe(risky(r)); // 위험한 줄은 맨 점으로 그리지 않는다 · 나머지는 이름표 없이
+  }
+});
+
+test('one line: a risky row with no room left keeps its glyph, never a bare dot', () => {
+  const same = Array.from({ length: 6 }, (_, i): MilestoneRow => ({ ...row('M3'), id: `S${i}`, name: `같은 날 ${i + 1}`, promise: '2027-03-31', delta: 0 }));
+  const { container } = render(<FlowSvg data={M} rows={same} mode="all" width={1200} />);
+  expect(container.querySelectorAll('[data-ms] .ms-name')).toHaveLength(4); // MAX_TIERS
+  const glyphs = [...container.querySelectorAll('[data-ms] .ms-glyph-only')];
+  expect(glyphs.map((t) => t.textContent)).toEqual(['◐', '◐']);
+});
+
+test('the group lane height is a parameter and the picture takes the layout height', () => {
+  const { container } = render(<FlowSvg data={MANY} rows={MANY.rows} mode="all" width={1500} laneH={28} />);
+  expect(container.querySelector('svg')).toHaveAttribute('height', '216'); // layoutGroups(…, 28).height — task-6 보고
+});
+
+test('a given height lowers the one-line axis', () => {
+  const { container } = render(<FlowSvg data={M} rows={M.rows} mode="all" width={1200} height={180} />);
+  expect(container.querySelector('svg')).toHaveAttribute('height', '180');
+  expect(container.querySelector('.ms-axis')).toHaveAttribute('y1', '152');
+});
+
+test('focus dims the others', () => {
+  const { container } = render(<FlowSvg data={M} rows={M.rows} mode="all" width={1200} focus="M2" />);
+  expect(container.querySelector('[data-ms="M2"]')).toHaveAttribute('opacity', '1');
+  expect(container.querySelector('[data-ms="M1"]')).toHaveAttribute('opacity', '0.28');
+  expect(container.querySelector('[data-ms="M3"]')).toHaveAttribute('opacity', '0.28');
+  expect(container.querySelectorAll('.ms-focus')).toHaveLength(1);
+  expect(container.querySelector('[data-ms="M2"] .ms-focus')).not.toBeNull();
+});
+
+test('finished rows are faded when nothing is focused', () => {
+  const done: MilestoneRow = { ...row('M1'), status: 'done', done: true, status_text: '끝남 · 3일 늦게', glyph: '✓' };
+  const { container } = render(<FlowSvg data={M} rows={[done, row('M2')]} mode="all" width={1200} />);
+  expect(container.querySelector('[data-ms="M1"]')).toHaveAttribute('opacity', '0.55');
+  expect(container.querySelector('[data-ms="M2"]')).toHaveAttribute('opacity', '1');
+});
+
+test('picking a mark calls onPick', () => {
+  const onPick = vi.fn();
+  const { container } = render(<FlowSvg data={M} rows={M.rows} mode="all" width={1200} onPick={onPick} />);
+  fireEvent.click(container.querySelector('[data-ms="M3"]')!);
+  expect(onPick).toHaveBeenCalledWith('M3');
+  fireEvent.keyDown(container.querySelector('[data-ms="M2"]')!, { key: 'Enter' });
+  expect(onPick).toHaveBeenLastCalledWith('M2');
+});
+
+test('a 80-character name is ellipsised inside the picture', () => {
+  const long: MilestoneRow = { ...row('M2'), name: '가'.repeat(80) };
+  for (const width of [1200, 600]) {
+    const { container, unmount } = render(<FlowSvg data={M} rows={[long, row('M3')]} mode="all" width={width} />);
+    const name = container.querySelector('[data-ms="M2"] .ms-name')!.textContent!;
+    expect(name.length).toBeLessThanOrEqual(43);
+    expect(name.endsWith('…')).toBe(true);
+    for (const t of container.querySelectorAll('svg text')) {
+      const x = Number(t.getAttribute('x'));
+      expect(x).toBeGreaterThanOrEqual(0);
+      expect(x).toBeLessThanOrEqual(width);
+    }
+    unmount();
+  }
+});
+
+test('a marker outside the window is drawn as an arrow at the edge, not a diamond at a false date', () => {
+  const far: MilestoneRow = { ...row('M3'), promise: '2027-10-20', forecast: '2027-06-10', delta: -90 };
+  const { container } = render(<FlowSvg data={M} rows={[far]} mode="next3" width={1200} />);
+  const g = container.querySelector('[data-ms="M3"]')!;
+  expect(g.querySelector('.ms-promise')).toBeNull();
+  expect(g.querySelector('[data-cut="promise"]')).not.toBeNull();
+  expect(g.querySelector('.ms-forecast')).not.toBeNull();
+});
+
+test('the data date line is not drawn outside the window', () => {
+  render(<FlowSvg data={{ ...M, data_date: '2028-01-05' }} rows={M.rows} mode="all" width={1200} />);
+  expect(screen.queryByText(/오늘\(기준일\)/)).toBeNull();
+});
+
+test('legend says each mark in words', () => {
+  render(<Legend />);
+  for (const t of ['약속일', '지금 예상일(끝났으면 실적)', '약속보다 늦음', '약속까지 여유']) expect(screen.getByText(t)).toBeInTheDocument();
+});

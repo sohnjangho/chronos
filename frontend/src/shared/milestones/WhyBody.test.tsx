@@ -1,0 +1,79 @@
+import { render, screen, within } from '@testing-library/react';
+import { expect, test } from 'vitest';
+import type { MilestoneRow } from './milestonesApi';
+import { M, QUIET, row } from './testKit';
+import { NO_DELAYS, WhyBody } from './WhyBody';
+
+test('why: dates, chain, delay facts', () => {
+  render(<WhyBody row={row('M2')} dataDate="2027-03-03" />);
+  expect(screen.getByText(/약속 3\/22 → 예상 3\/24\(\+2일 늦음\) · 기준 계획 3\/19/)).toBeInTheDocument();
+  expect(screen.getByText('조건 위반')).toBeInTheDocument(); expect(screen.getByText('이 날짜에 이르는 작업')).toBeInTheDocument();
+  expect(within(screen.getByRole('table', { name: '밀린 까닭(지연 기록)' })).getByText('비로 타설 중지')).toBeInTheDocument();
+  const table = screen.getByRole('table', { name: '밀린 까닭(지연 기록)' });
+  expect(within(table).getByText('기초 공사')).toBeInTheDocument();
+  expect(within(table).getByText('+3일')).toBeInTheDocument();
+  expect(within(table).getByText('3/3')).toBeInTheDocument();
+  const chain = screen.getByRole('list', { name: '이 날짜에 이르는 작업' });
+  expect(within(chain).getAllByRole('listitem').map((li) => li.dataset.chain)).toEqual(['A', 'B']); // 이른 것부터 — 막대가 ◆ 로 이어진다
+  expect(within(chain).getByText('3/11~3/24')).toBeInTheDocument();
+  expect(document.querySelector('.ms-chain [data-mark="promise"]')).not.toBeNull();
+  expect(document.querySelector('.ms-chain [data-mark="forecast"]')).not.toBeNull();
+  expect(document.querySelector('.ms-chain [data-mark="data-date"]')).not.toBeNull();
+});
+
+test('why without delay records says only that', () => {
+  const { container } = render(<WhyBody row={row('M1', QUIET)} dataDate="2027-03-03" />);
+  expect(screen.getByText(NO_DELAYS)).toBeInTheDocument();
+  expect(screen.queryByRole('table')).toBeNull();
+  expect(container.textContent).not.toMatch(/원인|때문/);
+  expect(screen.queryByText('조건 위반')).toBeNull();
+  expect(screen.queryByText(/아직 일정에 반영하지 않은 지연/)).toBeNull();
+});
+
+test('open delays are a separate line', () => {
+  render(<WhyBody row={row('M2')} dataDate="2027-03-03" />);
+  expect(screen.getByText('아직 일정에 반영하지 않은 지연 1건(골조 공사)')).toBeInTheDocument();
+});
+
+test('missing values drop their piece of the date line', () => {
+  const r = row('M3');
+  const planned: MilestoneRow = { ...r, promise: null, delta: null, why: { ...r.why, promise: null, delta: null, plan: null } };
+  render(<WhyBody row={planned} dataDate="2027-03-03" />);
+  expect(screen.getByText('예상 3/31')).toBeInTheDocument();
+  expect(document.querySelector('.ms-chain [data-mark="promise"]')).toBeNull();
+});
+
+test('a plan row says 기준 계획, not 약속', () => {
+  render(<WhyBody row={row('M1')} dataDate="2027-03-03" />);
+  expect(screen.getByText('기준 계획 3/5 → 예상 3/10(+3일 늦음)')).toBeInTheDocument();
+  expect(screen.queryByText(/약속/)).toBeNull();
+});
+
+test('a finished row shows its actual date and the plan note', () => {
+  const r = row('M3');
+  const done: MilestoneRow = { ...r, done: true, status: 'done', why: { ...r.why, plan_note: '기준 계획이 약속일보다 2일 늦게 잡혀 있습니다' } };
+  render(<WhyBody row={done} dataDate="2027-03-03" />);
+  expect(screen.getByText(/약속 4\/9 → 실적 3\/31\(7일 일찍\)/)).toBeInTheDocument();
+  expect(screen.getByText('기준 계획이 약속일보다 2일 늦게 잡혀 있습니다')).toBeInTheDocument();
+});
+
+test('an empty chain says so', () => {
+  const r = row('M2');
+  render(<WhyBody row={{ ...r, why: { ...r.why, chain: [] } }} dataDate="2027-03-03" />);
+  expect(screen.getByText('선행 작업이 없습니다')).toBeInTheDocument();
+});
+
+test('finished chain work is faded and ticked', () => {
+  const r = row('M2', M);
+  const chain = r.why.chain.map((c) => (c.id === 'A' ? { ...c, done: true } : c));
+  render(<WhyBody row={{ ...r, why: { ...r.why, chain } }} dataDate="2027-03-03" />);
+  const a = document.querySelector('[data-chain="A"]')!;
+  expect(a).toHaveClass('is-done');
+  expect(a.textContent).toContain('✓');
+});
+
+test('compact lays the three parts side by side', () => {
+  const { container } = render(<WhyBody row={row('M2')} dataDate="2027-03-03" compact />);
+  expect(container.firstElementChild).toHaveClass('ms-why', 'is-compact');
+  expect(container.querySelectorAll('.ms-why > section')).toHaveLength(3);
+});
