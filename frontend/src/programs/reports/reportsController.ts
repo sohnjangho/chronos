@@ -26,6 +26,7 @@ import {
   type StyleMemory,
   type TemplateSection,
 } from '../../shared/reports/reportsApi';
+import { learnInfoOf, type LearnInfo } from './learnReport';
 
 export interface DraftTemplateState {
   mode: 'new' | 'edit' | 'readonly';
@@ -39,6 +40,8 @@ export interface DraftTemplateState {
   isBuiltin: boolean;
   sections: TemplateSection[];
   style: StyleMemory;
+  /** 학습 직후의 「원본 읽기 결과」 — 서버에 저장하지 않는다(다른 양식을 고르면 사라진다). */
+  learn?: LearnInfo | null;
 }
 
 function defaultPeriod(dataDate: string | null, cadence: Cadence): string {
@@ -274,13 +277,14 @@ function learnAction(st: ReportsState) {
         isBuiltin: false,
         sections: learned.sections,
         style: learned.style,
+        learn: learnInfoOf(learned),
       });
       st.setInspectorOpen(true);
       st.setInspectorTab('sections');
       st.setLearnOpen(false);
       st.setLearnFile(null);
       st.setLearnName('');
-      setNotice(`${learned.analysis_summary} 오른쪽 패널에서 매핑과 말투를 확인한 뒤 저장하세요.`);
+      setNotice(`${learned.analysis_summary} 오른쪽 「원본 읽기 결과」에서 빠진 절을 확인한 뒤 저장하세요.`);
     } catch (e: unknown) {
       setError(e instanceof ApiError ? e.message : '양식 파일을 분석하지 못했습니다.');
     } finally {
@@ -325,7 +329,7 @@ function saveTemplateAction(st: ReportsState) {
       }
       const tplRes = await listTemplates(scheduleId);
       st.setTemplates(tplRes);
-      st.setInspected(toDraft(saved, scheduleId));
+      st.setInspected({ ...toDraft(saved, scheduleId), learn: inspected.learn });
     } catch (e: unknown) {
       setError(e instanceof ApiError ? e.message : '양식을 저장하지 못했습니다.');
     } finally {

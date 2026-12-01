@@ -1,0 +1,177 @@
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { expect, test } from 'vitest';
+import type { LearnCoverage, LearnOutlineItem, TemplateLearnOut } from '../../shared/reports/reportsApi';
+import LearnReport from './LearnReportPanel'; // 「./LearnReport」는 대소문자를 가리지 않는 맥에서 learnReport.ts 로 풀린다
+import { filterOutline, headline, learnInfoOf, type LearnInfo } from './learnReport';
+
+const COV: LearnCoverage = {
+  source: 'docx',
+  headings_total: 4,
+  captured: 4,
+  bound: 2,
+  manual: 2,
+  dropped: 2,
+  tables_total: 2,
+  tables_with_columns: 2,
+  order_kept: true,
+  llm: 'used',
+};
+
+const row = (o: Partial<LearnOutlineItem> & Pick<LearnOutlineItem, 'order' | 'heading' | 'status'>): LearnOutlineItem => ({
+  level: 1,
+  data_binding: null,
+  section_id: null,
+  table_columns: [],
+  reason: '',
+  decided_by: 'rule',
+  mark: 'heading',
+  ...o,
+});
+
+// 견본 월간의 응답을 줄인 것: 이음 2 · 직접 입력 2 · 싣지 않음 2 + 알림 3.
+// (계획의 「굵은 글 — 제목 스타일이 있는 문서라…」 까닭은 Task 3 에서 없어졌다 — 서버의 실제 까닭 글로 바꿨다.)
+const OUTLINE: LearnOutlineItem[] = [
+  row({ order: 3, heading: '3. 공종별 진도 현황', status: 'bound', data_binding: 'wbs_table', section_id: 's3', table_columns: ['공종', '비중', '계획(%)', '실적(%)', '편차'] }),
+  row({ order: 4, level: 2, heading: '3.1 토목 공사', status: 'dropped', reason: '아래 단계 — 큰 제목만 항목으로 삼고 그 절의 본문으로 접었습니다' }),
+  row({ order: 6, heading: '4. 금월 추진 실적', status: 'manual', data_binding: 'manual_input', section_id: 's5', table_columns: ['구분', '작업'], reason: '맞는 연결 자료가 없습니다 — 원본 표 열을 항목 지시에 남겼습니다' }),
+  row({ order: 7, heading: '5. 품질 관리', status: 'manual', data_binding: 'manual_input', section_id: 's6', reason: '에이전트가 항목으로 올렸습니다 — 품질은 따로 보고한다', decided_by: 'agent' }),
+  row({ order: 8, heading: '6. 마일스톤', status: 'bound', data_binding: 'milestone_table', section_id: 's7' }),
+  row({ order: 9, heading: '가) 자재 반입', status: 'dropped', reason: '목록 — 번호 목록으로 보아 제목으로 삼지 않았습니다', mark: 'list' }),
+];
+const NOTES = [
+  '표 안의 표 1개는 바깥 칸의 글로만 읽었습니다',
+  '그림 1개와 머리글·바닥글은 읽지 않았습니다',
+  '에이전트가 초안에서 1개를 올리고 0개를 뺐습니다',
+];
+const INFO: LearnInfo = { summary: '요약', notes: NOTES, outline: OUTLINE, coverage: COV, fileName: 'monthly_sample.docx' };
+
+// outline 14줄 · 싣지 않음 3 · 「기상」은 한 줄에만 · 에이전트 판단 없음
+const MANY: LearnInfo = {
+  ...INFO,
+  outline: Array.from({ length: 14 }, (_, i) =>
+    row({
+      order: i + 1,
+      heading: i === 9 ? `${i + 1}. 기상 현황` : `${i + 1}. 절 ${i + 1}`,
+      status: i < 3 ? 'dropped' : i < 8 ? 'bound' : 'manual',
+      data_binding: i < 3 ? null : i < 8 ? 'kpi_summary' : 'manual_input',
+      reason: i < 3 ? '목차 — 목차 줄이라 항목으로 삼지 않았습니다' : '',
+    }),
+  ),
+};
+
+const OLD_LEARNED = {
+  suggested_name: '옛 양식',
+  suggested_cadence: 'monthly',
+  source_file_id: 1,
+  source_file_name: 'old.md',
+  analysis_summary: '항목 2개를 추출했습니다.',
+  sections: [],
+  style: { tone: '', date_format: 'YYYY.MM.DD', number_precision: 1, header_note: '', learned_rules: [] },
+  saved_template: null,
+} as TemplateLearnOut;
+
+const outlineRows = () => within(screen.getByRole('list', { name: '원본 절 목록' })).queryAllByRole('listitem');
+
+// ── 순수 함수 ──
+test('learnInfoOf reads the new fields and leaves them empty on an old response', () => {
+  expect(learnInfoOf(OLD_LEARNED)).toEqual({ summary: '항목 2개를 추출했습니다.', notes: [], outline: [], coverage: null, fileName: 'old.md' });
+  const fresh = learnInfoOf({ ...OLD_LEARNED, notes: NOTES, outline: OUTLINE, coverage: COV });
+  expect(fresh.outline).toBe(OUTLINE);
+  expect(fresh.coverage).toBe(COV);
+  expect(fresh.notes).toBe(NOTES);
+});
+
+test('headline says the counts as the server gave them', () => {
+  expect(headline(COV, OUTLINE)).toBe('원본의 절 4개 가운데 4개를 항목으로 — 자료와 이음 2 · 직접 입력 2');
+  expect(headline({ ...COV, headings_total: 5, captured: 3 }, [])).toMatch(/ · 빠진 절 2개$/);
+  expect(headline({ ...COV, order_kept: false }, [])).toMatch(/직접 입력 2 · 순서가 원본과 다릅니다$/);
+  expect(headline({ ...COV, source: 'builtin' }, [])).toBe('원본에서 제목을 찾지 못했습니다 — 기본 양식으로 초안을 만들었습니다');
+  expect(headline(null, OUTLINE)).toBe('');
+});
+
+test('filterOutline narrows by kind, by agent decision, and by text in heading · reason · data name', () => {
+  expect(filterOutline(OUTLINE, 'all', '')).toHaveLength(6);
+  expect(filterOutline(OUTLINE, 'bound', '')).toHaveLength(2);
+  expect(filterOutline(OUTLINE, 'manual', '')).toHaveLength(2);
+  expect(filterOutline(OUTLINE, 'dropped', '')).toHaveLength(2);
+  expect(filterOutline(OUTLINE, 'agent', '').map((r) => r.order)).toEqual([7]);
+  expect(filterOutline(OUTLINE, 'all', '  마일스톤 달성 ').map((r) => r.order)).toEqual([8]);
+  expect(filterOutline(OUTLINE, 'all', '번호 목록').map((r) => r.order)).toEqual([9]);
+  expect(filterOutline(OUTLINE, 'dropped', '토목').map((r) => r.order)).toEqual([4]);
+});
+
+// ── 화면 ──
+test('says how many of the original sections were kept, and shows every section with a shape and a word', () => {
+  render(<LearnReport info={INFO} />);
+  expect(screen.getByText('원본의 절 4개 가운데 4개를 항목으로 — 자료와 이음 2 · 직접 입력 2')).toBeVisible();
+  expect(screen.getByText('자료와 잇지 못한 항목 2개 — 직접 입력으로 두었습니다')).toBeVisible();
+  // 알림 목록도 <li> 라서 원본 절 목록 안에서만 센다(preflight 표 1 #18)
+  const rows = outlineRows();
+  expect(rows).toHaveLength(6);
+  expect(within(rows[0]).getByText('● 자료와 이음')).toBeVisible();
+  expect(within(rows[0]).getByText('WBS 공종별 공정률 표')).toBeVisible();
+  expect(within(rows[0]).getByText('표 열: 공종 · 비중 · 계획(%) · 실적(%) · 편차')).toHaveAttribute('title');
+  expect(within(rows[0]).getByText('3. 공종별 진도 현황')).toHaveAttribute('title', '3. 공종별 진도 현황');
+  expect(within(rows[2]).getByText('○ 직접 입력')).toBeVisible();
+  expect(within(rows[5]).getByText('× 싣지 않음')).toBeVisible();
+  expect(within(rows[5]).getByText('목록 — 번호 목록으로 보아 제목으로 삼지 않았습니다')).toBeVisible();
+});
+
+test('lines the agent decided carry a word tag, and can be picked out', async () => {
+  render(<LearnReport info={INFO} />);
+  const rows = outlineRows();
+  expect(within(rows[3]).getByText('에이전트 판단')).toBeVisible();
+  expect(within(rows[0]).queryByText('에이전트 판단')).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: /에이전트 판단 1/ }));
+  expect(screen.getByRole('button', { name: /에이전트 판단 1/ })).toHaveAttribute('aria-pressed', 'true');
+  expect(outlineRows()).toHaveLength(1);
+});
+
+test('filters by kind and finds by text when the list is long', async () => {
+  render(<LearnReport info={MANY} />);
+  expect(screen.queryByRole('button', { name: /에이전트 판단/ })).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: /싣지 않음 3/ }));
+  expect(outlineRows()).toHaveLength(3);
+  await userEvent.click(screen.getByRole('button', { name: /전체 14/ }));
+  await userEvent.type(screen.getByLabelText('원본 절 찾기'), '기상');
+  expect(outlineRows()).toHaveLength(1);
+});
+
+test('a short list has no search box, and notes are folded into one line', async () => {
+  render(<LearnReport info={INFO} />);
+  expect(screen.queryByLabelText('원본 절 찾기')).toBeNull();
+  expect(screen.getByText('읽지 않은 것 3가지')).toBeVisible();
+  expect(screen.getByText(NOTES[2])).not.toBeVisible();
+  await userEvent.click(screen.getByText('읽지 않은 것 3가지'));
+  expect(screen.getByText(NOTES[2])).toBeVisible();
+});
+
+test('says so when no heading was found, when sections are missing, and when the AI was not used', () => {
+  render(<LearnReport info={{ ...INFO, outline: [], coverage: { ...COV, source: 'builtin', headings_total: 0, captured: 0, llm: 'failed' } }} />);
+  expect(screen.getByText(/원본에서 제목을 찾지 못했습니다 — 기본 양식으로 초안을 만들었습니다/)).toHaveTextContent(/^▲/);
+  // 판정(preflight-rulings [T7]): 계획의 「AI 분석 실패 — 규칙으로만」 대신 이 글
+  expect(screen.getByText(/AI 분석을 쓰지 못함 — 규칙으로만/)).toBeVisible();
+  expect(headline({ ...COV, headings_total: 5, captured: 3, order_kept: false }, [])).toMatch(/빠진 절 2개 · 순서가 원본과 다릅니다$/);
+});
+
+test('skipped AI says rules only, without calling it a demo', () => {
+  render(<LearnReport info={{ ...INFO, coverage: { ...COV, llm: 'skipped' } }} />);
+  expect(screen.getByText('AI 분석 없이 규칙으로 · 표 2개 중 2개의 열 이름을 읽음')).toBeVisible();
+  expect(screen.queryByText(/시연용/)).toBeNull();
+});
+
+test('the head folds the panel and names the file in full', async () => {
+  render(<LearnReport info={INFO} />);
+  const head = screen.getByRole('button', { name: /원본 읽기 결과/ });
+  expect(head).toHaveAttribute('aria-expanded', 'true');
+  expect(within(head).getByText('monthly_sample.docx')).toHaveAttribute('title', 'monthly_sample.docx');
+  await userEvent.click(head);
+  expect(head).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.queryByRole('list', { name: '원본 절 목록' })).toBeNull();
+});
+
+test('an old response without the new fields draws nothing', () => {
+  const { container } = render(<LearnReport info={learnInfoOf(OLD_LEARNED)} />);
+  expect(container).toBeEmptyDOMElement();
+});

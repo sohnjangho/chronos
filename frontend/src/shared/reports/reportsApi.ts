@@ -78,7 +78,40 @@ export interface TemplateLearnOut {
   sections: TemplateSection[];
   style: StyleMemory;
   saved_template: ReportTemplateItem | null;
+  /** 아래 셋은 옛 서버 응답 · 옛 카드에는 없다. */
+  notes?: string[];
+  outline?: LearnOutlineItem[];
+  coverage?: LearnCoverage | null;
 }
+
+/** 원본의 제목 후보 한 줄(양식 항목이 된 것 · 싣지 않은 것) — 원본 차례. */
+export interface LearnOutlineItem {
+  order: number;
+  level: number;
+  heading: string;
+  status: 'bound' | 'manual' | 'dropped';
+  data_binding: DataBinding | null;
+  section_id: string | null;
+  table_columns: string[];
+  reason: string;
+  decided_by: 'rule' | 'agent';
+  mark: 'heading' | 'list' | 'toc' | 'cover';
+}
+
+export interface LearnCoverage {
+  source: 'docx' | 'text' | 'image' | 'builtin';
+  headings_total: number;
+  captured: number;
+  bound: number;
+  manual: number;
+  dropped: number;
+  tables_total: number;
+  tables_with_columns: number;
+  order_kept: boolean;
+  llm: 'used' | 'skipped' | 'failed';
+}
+
+export const bindingLabel = (b: DataBinding | null): string => BINDING_OPTIONS.find((o) => o.value === b)?.label ?? '';
 
 export interface ReportBlock {
   id: string;

@@ -3,6 +3,7 @@ import Badge from '../../shared/ui/Badge';
 import Button from '../../shared/ui/Button';
 import { BINDING_OPTIONS, type DataBinding, type TemplateSection } from '../../shared/reports/reportsApi';
 import { CADENCE_TEXT, bindingKindOf, type DraftTemplateState, type ReportsCtl } from './reportsController';
+import LearnReport from './LearnReportPanel';
 
 interface PaneProps {
   c: ReportsCtl;
@@ -283,6 +284,7 @@ export default function ReportInspector({ c, inspected }: PaneProps) {
 
       <div className="rp-ins-scroll">
         <Banners c={c} inspected={inspected} />
+        {inspected.learn && <LearnReport key={inspected.sourceFileId ?? 'learn'} info={inspected.learn} />}
         {c.inspectorTab === 'sections' ? <SectionsPane c={c} inspected={inspected} /> : <StylePane c={c} inspected={inspected} />}
       </div>
     </aside>

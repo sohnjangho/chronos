@@ -738,3 +738,118 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* 우측 패널 「원본 읽기 결과」(양식 학습 직후) — 새 모양 없이 .rp-cross-banner · .rp-rules-box 의 테두리 · 간격, 줄은 .rp-sec-card 를 그대로 쓴다 */
+.rp-learn {
+  padding: 10px;
+  border-radius: var(--radius-3);
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  font-size: var(--fs-12);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.rp-learn-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  font-size: var(--fs-12);
+  text-align: left;
+  cursor: pointer;
+}
+.rp-learn-toggle b {
+  flex: none;
+}
+.rp-learn-file,
+.rp-learn-heading,
+.rp-learn-cols {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rp-learn-file {
+  flex: 1;
+  color: var(--fg-muted);
+}
+.rp-learn-head-line {
+  margin: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.rp-learn-head-line.is-warn {
+  color: var(--warning-text);
+}
+.rp-learn-sub {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: var(--fs-11);
+  overflow-wrap: anywhere;
+}
+.rp-learn-notes summary {
+  cursor: pointer;
+  color: var(--fg-muted);
+}
+.rp-learn-notes .rp-rules-list {
+  margin-top: 6px;
+}
+.rp-learn-notes .rp-rules-list li {
+  display: block;
+  overflow-wrap: anywhere;
+}
+/* 단추가 다섯이어도 330px 패널을 넘지 않게: 칸은 똑같이 나누고 글은 칸 안에서 줄을 바꾼다 */
+.rp-learn-seg {
+  grid-auto-columns: minmax(0, 1fr);
+}
+.rp-learn-seg button {
+  min-width: 0;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.rp-learn-search {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  font-size: var(--fs-12);
+  color: var(--fg);
+  background: var(--bg-panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-2);
+  padding: 4px 8px;
+}
+.rp-learn-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 280px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.rp-learn-row {
+  gap: 2px;
+  min-width: 0;
+}
+.rp-learn-row.is-sub {
+  margin-left: 12px;
+}
+.rp-learn-heading {
+  flex: 1;
+  font-weight: 700;
+}
+.rp-learn-row .ui-badge {
+  flex: none;
+}
+.rp-learn-cols {
+  color: var(--fg-muted);
+  font-size: var(--fs-11);
+}

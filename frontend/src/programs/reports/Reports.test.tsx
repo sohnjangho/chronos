@@ -111,6 +111,12 @@ function stubReportsFetch(report: typeof SAMPLE_REPORT = SAMPLE_REPORT, extraRep
         sections: SAMPLE_TPL_CURRENT.sections,
         style: SAMPLE_TPL_CURRENT.style,
         saved_template: null,
+        notes: ['그림 1개와 머리글·바닥글은 읽지 않았습니다'],
+        outline: [
+          { order: 1, level: 1, heading: '1. 요약', status: 'bound', data_binding: 'summary_prose', section_id: 's1', table_columns: [], reason: '', decided_by: 'rule', mark: 'heading' },
+          { order: 2, level: 1, heading: '2. WBS 현황', status: 'bound', data_binding: 'wbs_table', section_id: 's2', table_columns: ['WBS', '계획', '실적'], reason: '', decided_by: 'rule', mark: 'heading' },
+        ],
+        coverage: { source: 'text', headings_total: 2, captured: 2, bound: 2, manual: 0, dropped: 0, tables_total: 1, tables_with_columns: 1, order_kept: true, llm: 'skipped' },
       });
     }
     if (url === '/api/reports/templates' && method === 'POST') {
@@ -342,6 +348,33 @@ test('each report row names its period in the second line', async () => {
   const sidebar = await screen.findByRole('complementary', { name: '보고서와 양식 목록' });
   expect(await within(sidebar).findByText('월간 · 2027년 6월 · 발주처 월간 양식 · v1')).toBeVisible();
   expect(within(sidebar).getByText('월간 · 2027년 5월 · 발주처 월간 양식 · v1')).toBeVisible();
+});
+
+// 양식 학습 Task 7: 학습 뒤 「원본 읽기 결과」가 보이고, 저장한 뒤에도 그 양식을 보는 동안 남고, 다른 양식을 고르면 사라진다(서버에 저장하지 않는다).
+test('after learning, the panel shows the read result and keeps it after saving', async () => {
+  const fetchMock = stubReportsFetch();
+  render(<Reports windowId="w1" params={{ id: '1' }} />);
+  const sidebar = await screen.findByRole('complementary', { name: '보고서와 양식 목록' });
+  await within(sidebar).findByText('발주처 월간 양식');
+  expect(screen.queryByRole('region', { name: '원본 읽기 결과' })).toBeNull();
+
+  await userEvent.click(screen.getByRole('button', { name: '+ 양식 등록 (파일 올리기)' }));
+  await userEvent.upload(screen.getByLabelText('양식 파일 선택'), new File(['# 1. 요약\n보고합니다.'], 'sample.md', { type: 'text/markdown' }));
+  await userEvent.click(screen.getByRole('button', { name: '양식 분석 · 학습' }));
+
+  const panel = await screen.findByRole('region', { name: '원본 읽기 결과' });
+  expect(within(panel).getByText('원본의 절 2개 가운데 2개를 항목으로 — 자료와 이음 2 · 직접 입력 0')).toBeVisible();
+  expect(screen.getByText('항목 2개를 추출했습니다. 오른쪽 「원본 읽기 결과」에서 빠진 절을 확인한 뒤 저장하세요.')).toBeVisible();
+
+  await userEvent.click(screen.getByRole('button', { name: '이 프로젝트에 양식 기억' }));
+  await waitFor(() =>
+    expect(fetchMock.mock.calls.some(([u, init]) => String(u) === '/api/reports/templates' && init?.method === 'POST')).toBe(true),
+  );
+  expect(await screen.findByRole('button', { name: '양식 변경 저장' })).toBeVisible();
+  expect(screen.getByRole('region', { name: '원본 읽기 결과' })).toBeVisible();
+
+  await userEvent.click(within(sidebar).getByRole('button', { name: /기본 월간 공정 보고서/ }));
+  expect(screen.queryByRole('region', { name: '원본 읽기 결과' })).toBeNull();
 });
 
 // 검토 m4: 필터 [분기]에서 마지막 보고서를 지우면 필터 밖(월간) 보고서를 열지 않고 빈 화면이다.
