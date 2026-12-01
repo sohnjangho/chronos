@@ -1,0 +1,170 @@
+"""내보내기의 여덟째 대상 「마일스톤」(마일스톤 설계 6절): 켜짐/꺼짐 · 엑셀 책(「마일스톤」·「요약」).
+
+책은 마일스톤 읽기 한 함수(milestones.service.read)의 값을 옮기기만 한다 — 칸 값이 읽기 API 의 값과 같은지 본다.
+자료는 tests/milestone_kit.py(주 5일, 2027-03-01 시작, 일정 이름 「시험 일정」).
+"""
+
+from dataclasses import replace
+from datetime import date
+from urllib.parse import unquote
+
+from app.programs.export.book_milestones import MILESTONE_HEAD
+from app.programs.export.original import DRAFT_ONLY, MILESTONES_ONLY
+from app.programs.milestones.sentence import EMPTY
+from tests import milestone_kit as kit
+from tests import schedules
+from tests.programs.test_draft_review_api import make_draft
+from tests.programs.test_export_api import _features, _same_cells, _stale, _workbook
+
+FORMATS = ["xlsx", "pdf", "original", "docx"]
+
+
+def url(sid: int, end: str) -> str:
+    return f"/api/schedules/{sid}/export/{'book/' if end in ('preview', 'file') else ''}{end}"
+
+
+def preview(client, admin, sid: int, body: dict) -> dict:
+    r = client.post(url(sid, "preview"), json=body, headers=admin)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def milestones(client, admin, sid: int) -> dict:
+    r = client.get(f"/api/schedules/{sid}/milestones", headers=admin)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def api_row(api: dict, rid: str) -> dict:
+    [row] = [r for r in api["rows"] if r["id"] == rid]
+    return row
+
+
+def facts(p: dict) -> dict:
+    """「요약」 시트의 항목 | 값 → {항목: 값}."""
+    [s] = [s for s in p["sheets"] if s["name"] == "요약"]
+    return {r[0]["v"]: r[1]["v"] for r in s["rows"][1:]}
+
+
+def cell(p: dict, sheet: str, key: str):
+    assert sheet == "요약"
+    return facts(p)[key]
+
+
+def _target(body: dict) -> dict:
+    return body["targets"][-1]
+
+
+def test_options_list_the_eighth_target(client, session, admin):
+    t = client.get(f"/api/schedules/{kit.late(session)}/export/options", headers=admin).json()["targets"]
+    assert len(t) == 8 and (t[-1]["target"], t[-1]["label"], t[-1]["group"]) == ("milestones", "마일스톤", "진행·보고")
+    f = t[-1]["formats"]
+    assert f["xlsx"]["on"] and f["pdf"]["on"] and (f["original"], f["docx"]) == ({"on": False, "reason": MILESTONES_ONLY},) * 2
+
+
+def test_draft_route_turns_it_off(client, session, admin):
+    """초안의 길에서는 다른 대상처럼 네 형식 모두 꺼진다(DRAFT_ONLY)."""
+    d = make_draft(session)
+    body = client.get(f"/api/drafts/{d}/export/options", headers=admin).json()
+    t = _target(body)
+    assert t["target"] == "milestones"
+    assert t["formats"] == {f: {"on": False, "reason": DRAFT_ONLY} for f in FORMATS}
+
+
+def test_book_cells_are_the_api_values(client, session, admin):
+    sid = kit.late(session)
+    p = preview(client, admin, sid, {"target": "milestones"})
+    api = milestones(client, admin, sid)
+    assert [s["name"] for s in p["sheets"]] == ["마일스톤", "요약"] and p["all_sheets"] == ["마일스톤", "요약"]
+    assert [c["v"] for c in p["sheets"][0]["rows"][0]] == list(MILESTONE_HEAD)
+    assert [r[1]["v"] for r in p["sheets"][0]["rows"][1:]] == [r["name"] for r in api["rows"]]  # 줄은 API 의 차례
+    row = p["sheets"][0]["rows"][2]  # M2
+    # preflight 표 2 T5: M2 는 후행 M3 까지 여유 5일 — 크리티컬 아님(조건식 대신 값으로 못 박는다)
+    assert api_row(api, "M2")["critical"] is False
+    assert [c["v"] for c in row] == ["▲ 늦을 전망 · 2일", "골조 완료", "기한 조건", "2027-03-22", "2027-03-24", 2, 19,
+                                     "2027-03-19", "", api_row(api, "M2")["reason_full"]]
+    assert [c["k"] for c in row[3:8]] == ["date", "date", "number", "number", "date"]
+    assert cell(p, "요약", "한 문장") == api["summary"]["headline"]
+    s = api["summary"]
+    assert facts(p) == {
+        "일정": "시험 일정", "버전": 2, "기준일": "2027-03-03", "한 문장": s["headline"], "위험": s["detail"],
+        "약속": s["total"], "남은 약속": s["remaining"], "지킬 전망": s["keeping"], "늦을 전망": s["late"],
+        "빠듯함": s["tight"], "끝남": s["done"],
+    }
+    assert "_chain_ids" not in str(p)
+
+
+def test_plan_row_and_a_quiet_summary(client, session, admin):
+    """기준 계획 줄(M1)의 칸은 API 의 값 그대로(약속일 칸 = API 의 promise) · detail 이 없으면 「위험」 줄이 없다."""
+    sid = kit.late(session)
+    p = preview(client, admin, sid, {"target": "milestones"})
+    m1 = api_row(milestones(client, admin, sid), "M1")
+    assert [c["v"] for c in p["sheets"][0]["rows"][1][:4]] == [f"{m1['glyph']} {m1['status_text']}", "기초 완료", "기준 계획", m1["promise"]]
+    q = preview(client, admin, kit.quiet(session), {"target": "milestones"})
+    assert "위험" not in facts(q) and facts(q)["한 문장"] == "남은 약속 3개 모두 지킬 전망"
+
+
+def test_file_equals_the_preview_and_the_name(client, session, admin):
+    sid = kit.late(session)
+    p = preview(client, admin, sid, {"target": "milestones"})
+    r = client.post(url(sid, "file"), json={"target": "milestones", "token": p["token"]}, headers=admin)
+    wb = _workbook(r)
+    assert wb.sheetnames == ["마일스톤", "요약"]
+    assert _same_cells(p, wb) > 40
+    name = "시험 일정_v2_마일스톤_2027-03-03.xlsx"
+    assert p["file_name"] == name and unquote(r.headers["content-disposition"].split("''", 1)[1]) == name
+
+
+def test_assumed_data_date_says_so(client, session, admin):
+    """일정에 Data Date 가 없으면 기준일 칸은 「… (오늘로 가정)」 글(공정률 책과 같은 꼴) — 날짜는 읽기 API 의 것."""
+    sid = kit.store(session, kit.base(), [], slip=False)
+    p = preview(client, admin, sid, {"target": "milestones"})
+    api = milestones(client, admin, sid)
+    assert api["data_date_assumed"] is True
+    assert facts(p)["기준일"] == f"{api['data_date']} (오늘로 가정)"
+
+
+def test_stale_token_is_refused(client, session, admin):  # Review Focus 4
+    sid = kit.late(session)
+    p = preview(client, admin, sid, {"target": "milestones"})
+    kit.delay(session, sid, "A", 3, "비로 타설 중지", date(2027, 3, 3))  # 반영된 지연 한 줄 → 까닭 칸이 바뀐다
+    assert _stale(client.post(url(sid, "file"), json={"target": "milestones", "token": p["token"]}, headers=admin))
+    again = preview(client, admin, sid, {"target": "milestones"})["token"]
+    assert again != p["token"]
+    assert client.post(url(sid, "file"), json={"target": "milestones", "token": again}, headers=admin).status_code == 200
+
+
+def test_formula_like_names_stay_text(client, session, admin):  # Review Focus 3
+    acts = tuple(replace(a, name={"M2": "=1+1", "A": "+82 현장"}.get(a.id, a.name)) for a in kit.base().activities)
+    sid = kit.store(session, replace(kit.base(), activities=acts),
+                    [kit.cond("finish_by", "2027-04-09"), kit.cond("milestone_by", "2027-03-22", "M2")])
+    kit.delay(session, sid, "A", 3, "=1+1", date(2027, 3, 3))
+    p = preview(client, admin, sid, {"target": "milestones"})
+    wb = _workbook(client.post(url(sid, "file"), json={"target": "milestones", "token": p["token"]}, headers=admin))
+    row = next(r for r in wb["마일스톤"].iter_rows(min_row=2) if r[1].value == "=1+1")
+    assert (row[1].data_type, row[1].value) == ("s", "=1+1")
+    assert row[9].data_type == "s" and row[9].value.startswith("+82 현장") and row[9].value.endswith("=1+1")
+
+
+def test_download_and_print_are_logged(client, session, admin):
+    sid = kit.late(session)
+    assert client.post(url(sid, "file"), json={"target": "milestones"}, headers=admin).status_code == 200
+    assert client.post(url(sid, "printed"), json={"target": "milestones"}, headers=admin).status_code == 204
+    assert [r.feature for r in _features(session)] == ["내보내기 · 마일스톤 · 엑셀", "내보내기 · 마일스톤 · 인쇄용 PDF"]
+
+
+def test_schedule_without_milestones_gives_a_head_only_sheet(client, session, admin):
+    sid = kit.store(session, schedules.sample(), [], slip=False)
+    p = preview(client, admin, sid, {"target": "milestones"})
+    assert p["sheets"][0]["total_rows"] == 1
+    assert cell(p, "요약", "한 문장") == EMPTY
+    assert client.post(url(sid, "file"), json={"target": "milestones", "token": p["token"]}, headers=admin).status_code == 200
+
+
+def test_sheet_choice_and_file_name_option(client, session, admin):
+    """다른 대상과 같은 옵션: 시트 고르기(모르는 이름 422) · 파일 이름."""
+    sid = kit.late(session)
+    p = preview(client, admin, sid, {"target": "milestones", "options": {"sheets": ["요약"], "file_name": "현황"}})
+    assert [s["name"] for s in p["sheets"]] == ["요약"] and p["file_name"] == "현황.xlsx"
+    r = client.post(url(sid, "preview"), json={"target": "milestones", "options": {"sheets": ["zzz"]}}, headers=admin)
+    assert r.status_code == 422 and r.json()["code"] == "export_sheets"

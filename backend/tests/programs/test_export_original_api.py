@@ -40,7 +40,8 @@ from tests.fixtures.export.make import FORM, SHEET, form, schedule
 from tests.import_files import put_data
 from tests.programs.test_draft_review_api import make_draft
 
-TARGETS = ["gantt", "table", "cpm", "progress", "report", "compare", "draft"]
+# 마일스톤 창 Task 5: 여덟째 대상 「마일스톤」을 맨 끝에 더함
+TARGETS = ["gantt", "table", "cpm", "progress", "report", "compare", "draft", "milestones"]
 FORMATS = ["xlsx", "pdf", "original", "docx"]
 TABLE_META = {"read_by": "file", "method": "표에서 읽음 · 머리줄 3행", "held": [], "promised": False, "cells": {}}
 
@@ -155,15 +156,16 @@ def test_old_table_import_without_method_is_no_table(client, session, admin):
     assert _formats(_options(client, admin, sid), "gantt")["original"]["reason"] == NO_TABLE
 
 
+# 마일스톤 창 Task 5: 여덟째 대상 「마일스톤」(묶음 「진행·보고」, 엑셀·PDF 만)을 맨 끝에 더함
 def test_static_matrix(client, session, admin, sid):
     body = _options(client, admin, sid)
     assert [t["target"] for t in body["targets"]] == TARGETS
-    assert [t["group"] for t in body["targets"]] == ["일정"] * 3 + ["진행·보고"] * 2 + ["검토"] * 2
-    assert [t["label"] for t in body["targets"]] == ["간트", "스케줄표", "CPM 네트워크", "공정률", "보고서", "비교", "초안"]
+    assert [t["group"] for t in body["targets"]] == ["일정"] * 3 + ["진행·보고"] * 2 + ["검토"] * 2 + ["진행·보고"]
+    assert [t["label"] for t in body["targets"]] == ["간트", "스케줄표", "CPM 네트워크", "공정률", "보고서", "비교", "초안", "마일스톤"]
     assert all(list(t["formats"]) == FORMATS for t in body["targets"])
     on = {t["target"]: [f for f, s in t["formats"].items() if s["on"]] for t in body["targets"]}
     assert on == {"gantt": ["xlsx", "pdf"], "table": ["xlsx", "pdf"], "cpm": ["pdf"], "progress": ["xlsx", "pdf"],
-                  "report": ["pdf", "docx"], "compare": ["xlsx", "pdf"], "draft": []}
+                  "report": ["pdf", "docx"], "compare": ["xlsx", "pdf"], "draft": [], "milestones": ["xlsx", "pdf"]}
     reasons = {t["target"]: {f: s["reason"] for f, s in t["formats"].items() if not s["on"]} for t in body["targets"]}
     assert reasons["cpm"] == {"xlsx": CPM_PDF_ONLY, "original": CPM_PDF_ONLY, "docx": CPM_PDF_ONLY}
     assert reasons["report"] == {"xlsx": NO_XLSX.format("보고서"), "original": NOT_FOR_TARGET}

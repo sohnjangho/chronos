@@ -13,7 +13,7 @@ class Strict(BaseModel):
 
 
 class BookIn(Strict):
-    target: Literal["gantt", "table", "progress", "compare"]
+    target: Literal["gantt", "table", "progress", "compare", "milestones"]
     options: BookOptions = BookOptions()
     token: str | None = None  # 미리보기가 준 것 — 파일 요청에 실어 보낸다
     unit: Literal["week", "month"] = "week"  # 공정률(Task 4)
@@ -54,7 +54,7 @@ class OptionsOut(BaseModel):
     name: str
     version: int | None
     activities: int
-    targets: list[TargetState]  # 일곱, 설계 2절 표의 차례
+    targets: list[TargetState]  # 여덟, 설계 2절 표의 차례(마일스톤은 맨 끝)
     source: dict | None  # {"file_name", "sheet"} — 원본 양식이 켜졌을 때
 
 

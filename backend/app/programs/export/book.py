@@ -13,9 +13,10 @@ from typing import Literal
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from pydantic import BaseModel, ConfigDict
 
-Target = Literal["gantt", "table", "cpm", "progress", "report", "compare", "draft"]
+Target = Literal["gantt", "table", "cpm", "progress", "report", "compare", "draft", "milestones"]
 Format = Literal["xlsx", "pdf", "original", "docx"]
-TARGET_LABEL = {"gantt": "간트", "table": "스케줄표", "cpm": "CPM 네트워크", "progress": "공정률", "report": "보고서", "compare": "비교", "draft": "초안"}
+TARGET_LABEL = {"gantt": "간트", "table": "스케줄표", "cpm": "CPM 네트워크", "progress": "공정률", "report": "보고서", "compare": "비교", "draft": "초안",
+                "milestones": "마일스톤"}
 FORMAT_LABEL = {"xlsx": "엑셀", "pdf": "인쇄용 PDF", "original": "원본 양식", "docx": "Word"}
 PREVIEW_ROWS, MAX_BAR_COLS = 50, 400
 FILL = {"head": "DCE3EE", "group": "EEF1F6", "critical": "E5484D", "float": "5B8DEF", "data_date": "FFE8B3"}  # RRGGBB

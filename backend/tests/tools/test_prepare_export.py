@@ -143,6 +143,17 @@ async def test_not_linked_original_says_why_and_what_works(sched_ctx, events):
     assert r.output["available"] == ["xlsx", "pdf"] and r.output["changed_cells"] is None
 
 
+async def test_milestones_target(sched_ctx, events):
+    """여덟째 대상 「마일스톤」(preflight P7): 엑셀·PDF 는 되고 원본 양식·Word 는 까닭과 함께 꺼진다. 설명 글에도 대상이 있다."""
+    r = await call("out.prepare_export", {"target": "milestones", "format": "pdf"}, sched_ctx)
+    assert r.ok and r.output["ready"] is True and r.output["target"] == "milestones"
+    assert cards(events, "export_ready")[0]["target_label"] == "마일스톤"
+    r = await call("out.prepare_export", {"target": "milestones", "format": "original"}, sched_ctx)
+    assert r.ok and r.output["ready"] is False
+    assert r.output["reason"] == original.MILESTONES_ONLY and r.output["available"] == ["xlsx", "pdf"]
+    assert "milestones 마일스톤" in spec("out.prepare_export").description
+
+
 async def test_original_count_matches_the_preview(ctx, session, client, admin):
     sid, _ = _linked_sid(session, sched=_changed({"2": 9}))
     r = await call("out.prepare_export", {"schedule_id": sid, "format": "original"}, ctx)

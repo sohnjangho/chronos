@@ -65,6 +65,7 @@ WORD_REPORT_ONLY = "Word 는 보고서만 냅니다"
 NO_XLSX = "{}는 엑셀로 내지 않습니다"  # 보고서
 DRAFT_ONLY = "저장 전 초안에서는 초안만 냅니다"  # 초안 길의 다른 대상
 DRAFT_BROKEN = "초안을 계산할 수 없습니다 — 초안 검토 창에서 확인하세요"  # 열린 초안의 검토 계산이 422
+MILESTONES_ONLY = "마일스톤 현황은 엑셀·PDF 로 냅니다"  # 마일스톤의 원본 양식·Word 가 꺼진 까닭
 # 쓸 수 없는 칸(미리보기 때 「그대로 둠」으로 옮긴다)
 BLOCKED = "그대로 둠 — 수식·배열 수식·데이터 표 칸은 엑셀이 다시 계산합니다"
 ENCODING_KEPT = "그대로 둠 — 원본 인코딩({})으로 적을 수 없는 글자가 있습니다"
@@ -83,8 +84,8 @@ MARGIN, MAX_ROWS, OTHER_ROWS, MAX_COLS, MAX_TEXT = 20, 2200, 200, 60, 200
 OTHER_CUT_NOTE = f"앞 {OTHER_ROWS}줄 · {MAX_COLS}열까지만 보입니다"  # 다른 시트 탭 — 그 밖은 읽지 않아 수를 세지 않는다
 
 GROUP = {"gantt": "일정", "table": "일정", "cpm": "일정", "progress": "진행·보고", "report": "진행·보고",
-         "compare": "검토", "draft": "검토"}
-XLSX_TARGETS = ("gantt", "table", "progress", "compare", "draft")
+         "compare": "검토", "draft": "검토", "milestones": "진행·보고"}
+XLSX_TARGETS = ("gantt", "table", "progress", "compare", "draft", "milestones")
 ORIGINAL_TARGETS = ("gantt", "table", "draft")
 _TABLE_METHOD = "표에서 읽음"  # 가져오기의 method_of 글 머리
 
@@ -163,6 +164,8 @@ def _static(target: Target, fmt: Format, original: FormatState) -> FormatState:
         return FormatState(on=True)
     if target == "cpm":
         return _off(CPM_PDF_ONLY)
+    if target == "milestones" and fmt in ("original", "docx"):
+        return _off(MILESTONES_ONLY)
     if fmt == "xlsx":
         return FormatState(on=True) if target in XLSX_TARGETS else _off(NO_XLSX.format(TARGET_LABEL[target]))
     if fmt == "docx":
@@ -171,7 +174,7 @@ def _static(target: Target, fmt: Format, original: FormatState) -> FormatState:
 
 
 def targets(original: FormatState, *, draft_route: bool, off: str | None = None) -> list[TargetState]:
-    """일곱 대상 × 네 형식. 일정의 길에서는 초안이 모두 꺼지고(DRAFT_ELSEWHERE), 초안의 길에서는 초안만 켜진다.
+    """여덟 대상 × 네 형식. 일정의 길에서는 초안이 모두 꺼지고(DRAFT_ELSEWHERE), 초안의 길에서는 초안만 켜진다.
     off 가 있으면 모두 그 까닭으로 꺼진다(저장된 초안 SAVED_MESSAGE · 계산할 수 없는 초안 DRAFT_BROKEN)."""
     out = []
     for target, label in TARGET_LABEL.items():

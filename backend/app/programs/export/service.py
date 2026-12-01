@@ -19,8 +19,10 @@ from app.programs.export.book import (
     book_token,
 )
 from app.programs.export.book_gantt import gantt_book, table_book
+from app.programs.export.book_milestones import milestone_book
 from app.programs.export.book_more import compare_book, draft_book, progress_book
 from app.programs.export.schemas import BookIn, OptionsOut
+from app.programs.milestones import service as milestones
 from app.programs.progress.service import progress
 from app.programs.scenarios.compare import compare
 from app.programs.schedule.service import get_view
@@ -68,6 +70,8 @@ def book_of(session: Session, schedule_id: int, body: BookIn) -> tuple[Book, str
     if body.target == "progress":
         out = progress(session, schedule_id, body.unit)
         book = progress_book(out, get_record(session, schedule_id).name, today=today(), opt=body.options)
+    elif body.target == "milestones":
+        book = milestone_book(milestones.read(session, schedule_id), today=today(), opt=body.options)
     elif body.target == "compare":
         if body.other is None:
             raise ApiError(422, "export_other", NO_OTHER)

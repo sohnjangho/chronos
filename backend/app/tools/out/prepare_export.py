@@ -80,7 +80,7 @@ def _changed_cells(ctx: ToolContext, schedule_id: int | None, draft: ScheduleDra
 @tool(
     "out.prepare_export",
     "내보내기를 준비한다: 대상(target: gantt 간트 · table 스케줄표 · cpm CPM 네트워크 · progress 공정률 · report 보고서 · "
-    "compare 비교 · draft 초안)과 형식(format: xlsx 엑셀 · pdf 인쇄용 PDF · original 원본 양식 · docx Word)을 받아 "
+    "compare 비교 · draft 초안 · milestones 마일스톤)과 형식(format: xlsx 엑셀 · pdf 인쇄용 PDF · original 원본 양식 · docx Word)을 받아 "
     "내보낼 수 있는지 보고 「내보내기 준비」 카드를 낸다. 모호하면 인자 없이(지금 일정의 간트 · 엑셀). "
     "schedule_id 를 빼면 대화의 지금 일정, 초안은 draft_id, 보고서는 report_id. 파일을 만들지 않는다 — "
     "사용자가 카드의 [미리보기 열기]로 창에서 미리보기를 보고 내려받는다. ready=false 면 reason 과 available(되는 형식)을 그대로 전한다.",
