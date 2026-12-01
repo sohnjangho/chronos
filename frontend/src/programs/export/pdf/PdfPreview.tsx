@@ -2,7 +2,9 @@
 // 아래 줄 「대상 {이름} · A3 가로 {N}쪽」 + 안내 + [인쇄]. 미리보기에 보이는 쪽 = 인쇄되는 쪽: [인쇄]는 미리보기가 그리는 바로 그 set.render(1…N) 을
 // 인쇄용 판(print.printPages)에 넘긴다. 쪽을 만들 수 없으면(200쪽 넘음·그릴 수 없음) 쪽을 그리지 않고 까닭 글을 보이며 [인쇄]를 끈다.
 import { Fragment, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { ApiError } from '../../../shared/api';
 import Button from '../../../shared/ui/Button';
+import { STALE_LINE } from '../BookPreview';
 import { postPrinted, type Source } from '../exportApi';
 import { stampOf } from './PageFrame';
 import type { CutsCleared, State } from '../exportState';
@@ -178,9 +180,10 @@ export const UNDO_CUTS = '경계와 방금 바꾼 옵션을 되돌리기';
  * 미리보기(스크롤 상자) + 아래 줄(스크롤 상자 밖 — 창 최소 크기에서도 [인쇄]가 보인다).
  * breaks: 쪽 나눔 보기(간트·초안만 — 없으면 보기 바꾸기도 없다). 쪽을 만들 수 없으면 두 보기 모두 까닭 글. onUndoCuts: 비운 경계를 되돌리기.
  * notice: 미리보기 위 한 줄(예 초안의 「더 새 초안이 있습니다」).
+ * recheck: [인쇄] 전에 쪽을 그린 자료를 다시 읽어 견준다(useLoad) — 창을 연 뒤 바뀌었으면 인쇄하지 않고(새 자료로 다시 그려진다) STALE_LINE.
  */
-export function PdfPreview({ set, state, src, label, onBack, breaks, onUndoCuts, notice }: {
-  set: PageSet; state: State; src: Source; label: string; onBack(): void; breaks?: ReactNode; onUndoCuts?(): void; notice?: string;
+export function PdfPreview({ set, state, src, label, onBack, breaks, onUndoCuts, notice, recheck }: {
+  set: PageSet; state: State; src: Source; label: string; onBack(): void; breaks?: ReactNode; onUndoCuts?(): void; notice?: string; recheck?(): Promise<boolean>;
 }) {
   const [cur, setCur] = useState(1);
   const [mode, setMode] = useState<Mode>('pages');
@@ -191,7 +194,9 @@ export function PdfPreview({ set, state, src, label, onBack, breaks, onUndoCuts,
   const stop = stopText(set);
   const can = !stop && set.total > 0;
   const o = state.options;
-  const onPrint = () => {
+  const [busy, setBusy] = useState(false);
+  const [alert, setAlert] = useState<string | null>(null);
+  const print = () => {
     const now = stampOf(new Date());
     setStamp(now);
     void postPrinted(src, state.target).catch(() => undefined); // 기록을 남기지 못해도 인쇄는 한다
@@ -199,6 +204,19 @@ export function PdfPreview({ set, state, src, label, onBack, breaks, onUndoCuts,
       Array.from({ length: set.total }, (_, i) => <Fragment key={i}>{set.render(i + 1, now)}</Fragment>),
       set.box,
     );
+  };
+  const onPrint = async () => {
+    setAlert(null);
+    if (!recheck) return print();
+    setBusy(true);
+    try {
+      if (await recheck()) print();
+      else setAlert(STALE_LINE);
+    } catch (e) {
+      setAlert(e instanceof ApiError ? e.message : '미리보기의 자료를 다시 확인하지 못했습니다.');
+    } finally {
+      setBusy(false);
+    }
   };
   return (
     <>
@@ -236,6 +254,11 @@ export function PdfPreview({ set, state, src, label, onBack, breaks, onUndoCuts,
           </div>
         )}
       </div>
+      {alert && (
+        <p className="xp-alert-line" role="alert">
+          {alert}
+        </p>
+      )}
       <footer className="xp-foot" role="group" aria-label="내보내기 단추">
         <span className="xp-foot-note">
           <b>{`대상 ${label} · ${o.paper} ${o.landscape ? '가로' : '세로'} ${can ? `${set.total}쪽` : '— 쪽 없음'}`}</b>
@@ -244,7 +267,7 @@ export function PdfPreview({ set, state, src, label, onBack, breaks, onUndoCuts,
         </span>
         <span className="xp-gap" />
         <Button onClick={onBack}>← 이전</Button>
-        <Button variant="primary" disabled={!can} title={can ? undefined : (stop ?? undefined)} onClick={onPrint}>
+        <Button variant="primary" disabled={!can || busy} title={can ? undefined : (stop ?? undefined)} onClick={() => void onPrint()}>
           인쇄…
         </Button>
       </footer>

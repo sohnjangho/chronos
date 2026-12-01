@@ -12,9 +12,10 @@ import { base, bookBody, getOptions, spanOf, type OptionsOut, type Source } from
 import { FORMAT_NAME, initial, isOn, picksOf, picksReady, reduce, type Action, type Options, type Picks, type State } from './exportState';
 import { BreakView } from './pdf/BreakView';
 import { useGanttPages, useGanttSetOf, useGanttView } from './pdf/GanttPages';
-import { OTHER, useLoad, useOtherSet } from './pdf/OtherPdf';
+import { OTHER, useOtherSet } from './pdf/OtherPdf';
 import { PdfPreview } from './pdf/PdfPreview';
 import { ReportFrame } from './pdf/ReportFrame';
+import { useLoad } from './pdf/useLoad';
 import OriginalPreview from './OriginalPreview';
 import StepOptions, { TREE } from './StepOptions';
 import StepPreview, { PreviewBar } from './StepPreview';
@@ -102,8 +103,8 @@ function Footer({ s, caps, label, ready, xlsx, onStep, onClose }: { s: State; ca
 const NEWER = '더 새 초안이 있습니다';
 
 /** ③ 간트·초안의 인쇄용 PDF: 쪽을 한 번 나눠 쪽 묶음(쪽별)과 쪽 나눔 보기에 함께 넘긴다 — 옮긴 경계는 옵션에 들어가 쪽 미리보기·인쇄가 같은 나눔을 쓴다. */
-function GanttPdf({ view, s, src, label, onBack, patch, onUndoCuts }: {
-  view: ScheduleView; s: State; src: Source; label: string; onBack(): void; patch(p: Partial<Options>): void; onUndoCuts(): void;
+function GanttPdf({ view, s, src, label, onBack, patch, onUndoCuts, recheck }: {
+  view: ScheduleView; s: State; src: Source; label: string; onBack(): void; patch(p: Partial<Options>): void; onUndoCuts(): void; recheck(): Promise<boolean>;
 }) {
   const g = useGanttPages(view, s);
   const set = useGanttSetOf(view, s, g);
@@ -117,7 +118,7 @@ function GanttPdf({ view, s, src, label, onBack, patch, onUndoCuts }: {
         onRowCuts={(rowCuts) => patch({ rowCuts })} onDateCuts={(dateCuts) => patch({ dateCuts })} onAuto={() => patch({ rowCuts: [], dateCuts: [] })}
       />
     ) : null;
-  return <PdfPreview set={set} state={s} src={src} label={label} onBack={onBack} breaks={breaks} onUndoCuts={onUndoCuts} notice={newer ? `${NEWER} — 초안 #${newer}` : undefined} />;
+  return <PdfPreview set={set} state={s} src={src} label={label} onBack={onBack} breaks={breaks} onUndoCuts={onUndoCuts} notice={newer ? `${NEWER} — 초안 #${newer}` : undefined} recheck={recheck} />;
 }
 
 function Wizard({ caps, open, src, windowId }: { caps: OptionsOut; open: ExportOpen; src: Source; windowId: string }) {
@@ -152,9 +153,9 @@ function Wizard({ caps, open, src, windowId }: { caps: OptionsOut; open: ExportO
       <Steps step={s.step} ready={ready} onStep={onStep} />
       {s.step === 3 && <PreviewBar caps={caps} state={s} label={label} onFormat={(format) => act({ type: 'format', format })} onStep={onStep} set={set} onRange={onRange} />}
       {pdf.view && pdfNote ? (
-        <GanttPdf view={pdf.view} s={s} src={src} label={label} onBack={() => onStep(2)} patch={set} onUndoCuts={() => act({ type: 'undoCuts' })} />
+        <GanttPdf view={pdf.view} s={s} src={src} label={label} onBack={() => onStep(2)} patch={set} onUndoCuts={() => act({ type: 'undoCuts' })} recheck={pdf.recheck} />
       ) : other.set ? (
-        <PdfPreview set={other.set} state={s} src={src} label={label} onBack={() => onStep(2)} />
+        <PdfPreview set={other.set} state={s} src={src} label={label} onBack={() => onStep(2)} recheck={other.recheck} />
       ) : report !== null && scheduleId !== null ? (
         <ReportFrame scheduleId={scheduleId} reportId={report} state={s} onBack={() => onStep(2)} />
       ) : s.step === 3 && s.format === 'original' && ready ? (

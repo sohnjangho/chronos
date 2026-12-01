@@ -1,8 +1,7 @@
 // 인쇄용 PDF 의 간트 쪽(설계 5절): 쪽 나누기 셈(paginate.planGantt)이 낸 쪽마다 종이 크기의 쪽 — 왼쪽 표(고른 칸) + 날짜 머리 + 막대·관계선.
 // 그리기는 지금의 그림 내보내기(간트 도구줄)와 같은 shared/gantt 코드(Header·ChartRows)를 쓴다. 쪽마다 왼쪽 표와 날짜 머리를 되풀이하고,
 // 쪽 기간 밖의 막대·관계선은 그 쪽의 차트 상자(overflow hidden)에서 잘린다. 화면은 planGantt 의 결과만 쓴다.
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ApiError } from '../../../shared/api';
+import { useMemo, type ReactNode } from 'react';
 import { ROW_H } from '../../../shared/gantt/Bars';
 import ChartRows from '../../../shared/gantt/ChartRows';
 import type { GanttRow } from '../../../shared/gantt/grouping';
@@ -17,22 +16,12 @@ import { extraColumns, exportRows, ID_W, leftWidth, pageModel } from './ganttMod
 import { HEAD_LINE, PageFrame, type PageMeta } from './PageFrame';
 import { pageBox, planGantt, type GanttPages as Plan, type PageBox, type Span } from './paginate';
 import type { PageSet } from './PdfPreview';
+import { useLoad } from './useLoad';
 
-/** 일정(또는 초안)의 보기 자료를 읽는다 — on 일 때만, 길이 바뀌면 다시. 초안은 서버의 초안 보기(검토 계산 그대로). */
-export function useGanttView(src: Source, on: boolean): { view: ScheduleView | null; error: string | null } {
-  const key = on ? `${src.kind}:${src.id}` : null;
-  const [st, setSt] = useState<{ key: string | null; view: ScheduleView | null; error: string | null }>({ key: null, view: null, error: null });
-  useEffect(() => {
-    if (!key) return;
-    let live = true;
-    (src.kind === 'schedule' ? getSchedule(src.id) : getDraftView(src.id))
-      .then((view) => live && setSt({ key, view, error: null }))
-      .catch((e: unknown) => live && setSt({ key, view: null, error: e instanceof ApiError ? e.message : '일정을 읽지 못했습니다.' }));
-    return () => {
-      live = false;
-    };
-  }, [key]); // src 는 key 로 정해진다
-  return st.key === key ? st : { view: null, error: null };
+/** 일정(또는 초안)의 보기 자료를 읽는다 — on 일 때만, 길이 바뀌면 다시. 초안은 서버의 초안 보기(검토 계산 그대로). recheck: [인쇄] 전 다시 견줌(useLoad). */
+export function useGanttView(src: Source, on: boolean): { view: ScheduleView | null; error: string | null; recheck(): Promise<boolean> } {
+  const got = useLoad<ScheduleView>(on ? `${src.kind}:${src.id}` : null, () => (src.kind === 'schedule' ? getSchedule(src.id) : getDraftView(src.id)), '일정을 읽지 못했습니다.');
+  return { view: got.data, error: got.error, recheck: got.recheck };
 }
 
 /** 글 폭 어림(px 글꼴): 한글 1 · 그 밖 0.6. */
