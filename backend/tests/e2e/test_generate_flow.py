@@ -104,13 +104,13 @@ def _ask_and_answer(client, h, liner) -> int:
     liner.push(calls("ask.questionnaire", ASK), reply("질문지를 열었습니다. 답을 채워 제출해 주세요."))
     events = _send(client, h, chat_id, text=PROMPT)
     qid = next(data["id"] for name, data in events if name == "questionnaire")
-    for question_id, value in (("structure", "rc"), ("work_week", "6")):  # 지하층은 비워 가정으로
+    # 까닭: 고침 D′ — 에이전트가 만든 주 근무일 질문(work_week)은 코드가 붙이는 must_week_days 하나로 남는다
+    for question_id, value in (("structure", "rc"), ("must_week_days", "6")):  # 지하층은 비워 가정으로
         _ok(client.patch(f"/api/questionnaires/{qid}/answers", json={"question_id": question_id, "value": value}, headers=h))
     submitted = _ok(client.post(f"/api/questionnaires/{qid}/submit", headers=h))
-    # 코드가 붙인 세 질문(꼭 넣을 작업·꼭 지킬 날짜·주 근무일)도 비워 두어 가정으로 간다
-    # 까닭: 고침 D′ — 주 근무일 질문이 더해졌다(답하지 않으면 분야 기본)
+    # 코드가 붙인 두 질문(꼭 넣을 작업·꼭 지킬 날짜)은 비워 두어 가정으로 간다(주 근무일은 위에서 답함)
     assert [a["assumption"] for a in submitted["assumed"]] == [
-        "지하층이 없다고 가정합니다.", "없음 — 분야 기준으로 구성합니다", "없음", "분야 기본 주 6일"]
+        "지하층이 없다고 가정합니다.", "없음 — 분야 기준으로 구성합니다", "없음"]
 
     liner.push(
         calls("generate.run", RUN),

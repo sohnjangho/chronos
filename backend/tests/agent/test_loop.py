@@ -1863,7 +1863,8 @@ async def test_a_refused_generate_asked_again_ends_the_turn_with_words_for_the_u
     assert len(llm.requests) == 2 and _tool_ends(ev) == [("generate.run", False)]
     assert not any(e.type == "error" for e in ev) and ev[-1].type == "done"
     assert [e.data["text"] for e in ev if e.type == "text"] == [gates.GENERATE_STOPPED]
-    assert gates.GENERATE_STOPPED == "일정을 만들기 전에 꼭 넣을 작업과 꼭 지킬 날짜를 먼저 여쭙니다."
+    # 까닭: 고침 D′ — 코드가 묻는 것에 주 근무일이 더해졌다
+    assert gates.GENERATE_STOPPED == "일정을 만들기 전에 꼭 넣을 작업·꼭 지킬 날짜·주 근무일을 먼저 여쭙니다."
     cards = [e.data for e in ev if e.type == "card"]
     assert [(c["kind"], c["title"], [q["id"] for q in c["questions"]]) for c in cards] == [
         ("mini_questions", "일정 만들기 전 확인", ["must_activities", "must_dates", "must_week_days"])]  # 고침 D′: 주 근무일

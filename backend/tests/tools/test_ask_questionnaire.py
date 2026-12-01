@@ -144,9 +144,9 @@ async def test_tool_rejects_invalid_domain_and_accepts_custom_domains(ctx, event
         assert r.ok, r.error
 
 
-# 까닭: 고침 D′ — 코드가 붙이는 질문에 주 근무일이 더해졌고(셋) 카드 한도가 3 이 되었다
 async def test_two_phase_guardrail_blocks_multi_question_sheet_when_domain_is_unknown(ctx, events):
-    questions = [q("scope"), q("structure"), q("floors"), q("finish_date", group="날짜")]
+    """분야 없는 1단계는 1~2개뿐 — 카드 한도(3)와 따로 둔 가드(고침 D′ 검토 Minor)."""
+    questions = [q("scope"), q("structure"), q("finish_date", group="날짜")]
     blocked = await call("ask.questionnaire", ask(questions, domain=None), ctx)
     assert blocked.ok is False and "분야(주제)가 아직 확정되지 않았습니다" in blocked.error
     assert events == [] and _rows(ctx.session) == 0
@@ -370,3 +370,18 @@ async def test_the_import_tool_can_ask_without_the_two_questions(ctx, events):
     assert r.ok and r.output == {"mode": "card", "questions": [q("dur")]}
     schema = next(t for t in as_llm_tools() if t["function"]["name"] == "ask__questionnaire")["function"]["parameters"]
     assert "must" not in schema["properties"] and "must_prefill" in schema["properties"]
+
+
+@pytest.mark.parametrize("own", [
+    pytest.param(q("work_days", question="이 일정은 한 주에 며칠 일하나요?"), id="same_text"),
+    pytest.param(q("work_week", group="달력", question="주 며칠 일하나요?",
+                   options=[{"value": "6", "label": "주 6일", "recommended": True}, {"value": "5", "label": "주 5일"}]),
+                 id="same_options"),
+])
+async def test_the_agents_own_week_question_is_dropped_for_the_code_one(ctx, session, own):
+    """고침 D′ 검토 Minor: 에이전트가 주 근무일 질문을 또 만들면(같은 글이거나 선택지가 주 n일 묶음) 코드가 붙이는 것 하나만."""
+    r = await call("ask.questionnaire", ask([q("scope"), own]), ctx)
+    assert r.ok, r.error
+    assert (r.output["mode"], r.output["total"]) == ("questionnaire", 4)
+    stored = session.get(QuestionnaireRecord, r.output["id"]).questions_json
+    assert [x["id"] for x in stored] == ["scope", "must_activities", "must_dates", "must_week_days"]

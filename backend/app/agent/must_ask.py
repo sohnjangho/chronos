@@ -44,17 +44,23 @@ WEEK_LABELS = {f"주 {n}일": n for n in WEEK_DAYS}  # 선택지 이름표 — �
 WEEK_UNREAD = "주 근무일 답을 읽지 못해 주 {}일({})로 했습니다 — 바꾸려면 말씀해 주세요"
 
 # 루프가 generate.run 을 실행하지 않고 모델에게 돌려주는 글(gates.generate_refusal)
-GENERATE_NEEDS_ASK = ("새 일정을 만들기 전에 ask__questionnaire(purpose \"generate\")로 꼭 넣을 작업·꼭 지킬 날짜를 물어야 합니다. "
+GENERATE_NEEDS_ASK = ("새 일정을 만들기 전에 ask__questionnaire(purpose \"generate\")로 꼭 넣을 작업·꼭 지킬 날짜·주 근무일을 물어야 합니다. "
                       "이 호출은 실행하지 않았습니다. 지금 묻고 턴을 끝내세요.")
 GENERATE_SAME_TURN = "방금 연 질문에 사용자가 답한 뒤 다음 턴에 생성하세요. 이 호출은 실행하지 않았습니다. 턴을 끝내세요."
 # 모델이 묻지 않고 generate.run 을 거듭 불러 턴이 끝날 때 루프가 직접 여는 두 질문 카드의 제목
 ASK_TITLE = "일정 만들기 전 확인"
 
 
+def _is_week(q: Question) -> bool:
+    """코드가 붙이는 주 근무일 질문과 같은 뜻인가: 같은 글이거나, 선택지가 둘 이상이고 모두 주 n일 이름표."""
+    labels = [o.label for o in q.options]
+    return q.question == WEEK_QUESTION or (len(labels) >= 2 and all(x in WEEK_LABELS for x in labels))
+
+
 def without_must(questions: Sequence[Question]) -> list[Question]:
-    """코드가 붙이는 질문(두 질문 · 주 근무일)의 id 를 쓴 질문을 뺀 것. 에이전트가 그 id 로 만든 질문은 늘 버린다 — 그 id 는
-    with_must 로만 대화에 나간다(그래야 asked 가 「코드가 붙인 두 질문이 나갔다」는 뜻이다)."""
-    return [q for q in questions if q.id not in _MUST_IDS | {MUST_WEEK}]
+    """코드가 붙이는 질문(두 질문 · 주 근무일)의 id 를 쓴 질문과 주 근무일과 같은 뜻의 질문(_is_week)을 뺀 것. 에이전트가 만든
+    그런 질문은 늘 버린다 — 그 id 는 with_must 로만 대화에 나간다(그래야 asked 가 「코드가 붙인 두 질문이 나갔다」는 뜻이다)."""
+    return [q for q in questions if q.id not in _MUST_IDS | {MUST_WEEK} and not _is_week(q)]
 
 
 def week_question(days: int | None, said: bool = False) -> Question:
@@ -178,14 +184,33 @@ def week_of(answer: object) -> int | None:
     return WEEK_LABELS.get(text) or (int(text) if text in {str(n) for n in WEEK_DAYS} else None)
 
 
+def _card_questions(message) -> list[dict]:
+    content = message.content_json if isinstance(message.content_json, dict) else {}
+    data = content.get("data") if message.role == "event" and content.get("type") == "card" else None
+    ok = isinstance(data, dict) and data.get("kind") == "mini_questions" and isinstance(data.get("questions"), list)
+    return [q for q in data["questions"] if isinstance(q, dict)] if ok else []
+
+
+def _window(messages: list, qid: str, question: str) -> list:
+    """질문 카드 qid 의 가장 나중 것 뒤부터, 같은 글을 다른 id 로 낸 카드 앞까지의 메시지(카드가 없으면 빈 목록)."""
+    shown = [i for i, m in enumerate(messages) if any(q.get("id") == qid for q in _card_questions(m))]
+    if not shown:
+        return []
+    rest = messages[shown[-1] + 1:]
+    stop = next((i for i, m in enumerate(rest)
+                 if any(q.get("question") == question and q.get("id") != qid for q in _card_questions(m))), len(rest))
+    return rest[:stop]
+
+
 def week_answer(session: Session, chat_session_id: int | None, qid: str, question: str,
-                after: datetime | None = None) -> WeekReply:
-    """이 대화에서 그 주 근무일 질문(id·글)에 가장 나중에 한 답(after 뒤의 사용자 메시지만). 그 답이 「답하지 않음」이거나
-    읽지 못해도 더 앞의 답으로 거슬러 가지 않는다."""
+                after: datetime | None = None, card: bool = False) -> WeekReply:
+    """이 대화에서 그 주 근무일 질문(id·글)에 가장 나중에 한 답(after 뒤의 사용자 메시지만 · card 면 그 질문 카드(qid) 뒤이자
+    같은 글의 다른 카드 앞만). 그 답이 「답하지 않음」이거나 읽지 못해도 더 앞의 답으로 거슬러 가지 않는다."""
     if chat_session_id is None:
         return WeekReply()
     line = f"- {question}: "
-    for message in reversed(chats.messages(session, chat_session_id)):
+    messages = chats.messages(session, chat_session_id)
+    for message in reversed(_window(messages, qid, question) if card else messages):
         content = message.content_json if isinstance(message.content_json, dict) else {}
         if message.role != "user" or (after is not None and message.created_at <= after):
             continue

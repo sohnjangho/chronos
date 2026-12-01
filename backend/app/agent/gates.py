@@ -5,7 +5,7 @@
 저장해 둔 스킬·워크플로우의 도구 순서에 submit 이 있어도 같다. 파일에서 가져온 초안(schedule.import)도 같다 — 가져오기는
 초안을 만들고 결과 카드에서 멈추며 도구 안에서 submit 을 부르지 않는다. 일정 고침(changes)은 그대로다.
 
-일정 생성: `generate.run` 은 이 대화에서 「꼭 넣을 작업·꼭 지킬 날짜」 두 질문(app.agent.must_ask)이 나간 다음 턴부터 실행한다.
+일정 생성: `generate.run` 은 이 대화에서 「꼭 넣을 작업·꼭 지킬 날짜」 두 질문(app.agent.must_ask — 주 근무일 질문이 함께 붙는다)이 나간 다음 턴부터 실행한다.
 승인 거부 뒤 다시 짜기 턴과 초안을 바탕으로 다시 만드는 호출(base_draft_id)은 다시 묻지 않는다. 맞춰 달라고 하기 단추 글
 (FIT_BUTTON)로 온 턴의 generate.run 에는 루프가 그 글의 초안 id 를 base_draft_id 로 채운다(모델이 빼거나 다른 값을 넣어도 —
 loop.record_calls) — 그래서 맞춰 달라는 요청이 두 질문 문에 걸려 되돌아가지 않는다.
@@ -21,6 +21,7 @@ loop.record_calls) — 그래서 맞춰 달라는 요청이 두 질문 문에 �
 import re
 from datetime import date
 
+from app.agent import must_ask
 from app.agent.must_ask import GENERATE_NEEDS_ASK, GENERATE_SAME_TURN
 
 # 결과 카드 [이대로 저장 요청]·초안 검토 창 [저장 요청]이 대화로 보내는 글(초안 id 포함)
@@ -28,7 +29,7 @@ SAVE_BUTTON = re.compile(r"초안\(#(\d+)\)을 이대로 저장 요청해 줘\.?
 # 초안 검토 창 [에이전트에게 맞춰 달라고 하기]가 대화로 보내는 글(초안 id 포함) — 지시문(prompts/system.md)이 할 일을 알린다
 FIT_BUTTON = re.compile(r"초안\(#(\d+)\)의 지킬 수 없는 날짜와 남은 위반을 맞춰 줘\.?")
 # 질문 카드(MiniQuestionsCard.answerText)가 대화로 보내는 답 글의 첫 줄(뒤에 「- 질문: 답」 줄들이 온다)
-CARD_ANSWER = re.compile(r"카드 질문에 답합니다\.(?:\n|$)")
+CARD_ANSWER = re.compile(re.escape(must_ask.CARD_HEAD) + r"(?:\n|$)")
 # 모델에게 돌려주는 글. 단추가 없는 카드(예전 카드)면 모델이 검토 창을 열어 줄 길도 알린다.
 # 200자를 넘기지 않는다 — 개발 콘솔이 단계 오류 글을 200자로 자른 뒤 이 글과 견준다(devconsole.service._ERROR_LIMIT)
 SAVE_NEEDS_BUTTON = ("초안은 사용자가 [초안 검토]에서 확인하거나 [이대로 저장 요청]을 눌러야 저장을 요청할 수 있습니다. "
@@ -36,7 +37,7 @@ SAVE_NEEDS_BUTTON = ("초안은 사용자가 [초안 검토]에서 확인하거�
                      '`ui__open_window(program "draft-review", params {id, session})` 로 초안 검토 창을 열어 줍니다.')
 # 문이 거절한 호출을 모델이 같은 턴에 또 불러 턴을 끝낼 때 사용자에게 보이는 말(실패가 아니다 — 도구 이름 없이 이 글만)
 SAVE_STOPPED = "초안은 [초안 검토]에서 확인하거나 [이대로 저장 요청]을 눌러 저장을 요청합니다."
-GENERATE_STOPPED = "일정을 만들기 전에 꼭 넣을 작업과 꼭 지킬 날짜를 먼저 여쭙니다."
+GENERATE_STOPPED = "일정을 만들기 전에 꼭 넣을 작업·꼭 지킬 날짜·주 근무일을 먼저 여쭙니다."
 # 기준일을 가리키는 말(띄어쓰기를 빼고 소문자로 견준다)
 DATA_DATE_WORDS = ("기준일", "datadate", "데이터데이트")
 ACTUAL_NEEDS_WORD = ("기준일을 {now} 에서 {asked} 으로 옮기는 것은 사용자가 말했을 때만 합니다 — 「기준일 {asked}」처럼 기준일과 "

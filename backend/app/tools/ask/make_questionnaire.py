@@ -19,6 +19,7 @@ from app.tools.context import ToolContext, ToolError
 from app.tools.registry import tool
 
 CARD_LIMIT = 3  # 이 수 이하면 대화 안의 카드로 묻는다(코드가 붙이는 세 질문이 카드로 나가게)
+DOMAINLESS_LIMIT = 2  # 분야가 정해지지 않은 일정 만들기 1단계 질문 수 한도(카드 한도와 따로 — 지시문의 「1~2개」)
 
 
 class AskIn(BaseModel):
@@ -79,7 +80,7 @@ def _problems(args: AskIn, questions: list[Question]) -> list[str]:
     problems = []
     if args.domain is not None and not is_valid_domain_id(args.domain):
         problems.append(f"올바르지 않은 분야입니다: {args.domain}")
-    if args.purpose == "generate" and args.domain is None and len(questions) > CARD_LIMIT:
+    if args.purpose == "generate" and args.domain is None and len(questions) > DOMAINLESS_LIMIT:
         problems.append(
             "분야(주제)가 아직 확정되지 않았습니다(domain=null). 먼저 1~2개 질문(카드 모드)으로 어떤 일정인지 확인한 뒤, 다음 턴에 해당 분야에 맞춘 질문지를 여세요."
         )

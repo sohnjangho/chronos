@@ -113,8 +113,8 @@ ANCHOR_QUESTION = {
 NEXT_AFTER_ANCHOR = ("답을 받으면 confirmed=false 와 이 reading_id, `timeline_start`(답한 달의 1일, YYYY-MM-DD)를 넣어 다시 부른다. "
                      "답하지 않았으면 `timeline_unknown=true` 로 다시 부른다.")
 WEEK_TITLE = "공정표 가져오기 — 주 근무일 확인"
-WEEK_ID = "import_week_days"
-WEEK_QUESTION = "이 공정표(#{})는 한 주에 며칠 일하나요?"  # 파일 id — 답 글의 줄을 코드가 이 글로 찾는다(week_answered)
+WEEK_ID = "import_week_{}"  # 파일 id — 카드의 질문 id(사용자에게 보이지 않는다). 답 읽기가 이 카드 뒤의 답만 본다
+WEEK_QUESTION = "「{}」 파일의 일정은 한 주에 며칠 일하나요?"  # 파일 이름(60자) — 답 글의 줄을 코드가 이 글로 찾는다
 WEEK_UNANSWERED = "달력: 주 {}일(추천값 — 답하지 않음)"
 READ_NOTE = "작업 {}개의 이름·기간·날짜는 {}에서 읽은 값입니다 — 초안 검토에서 확인하세요"
 TICKS_NOTE = "작업 {}개의 날짜는 눈금 머리글에서 판단한 시작일({}) 기준으로 정한 값입니다 — 초안 검토에서 확인하세요"
@@ -692,9 +692,15 @@ def _calendar(domain: str) -> CalendarSpec:
         raise ToolError(f"올바르지 않은 분야입니다: {domain}") from None
 
 
-def week_answered(ctx: ToolContext, file_id: int) -> must_ask.WeekReply:
-    """이 대화에서 그 파일의 주 근무일 질문에 가장 나중에 한 답(코드가 답 글에서 읽는다)."""
-    return must_ask.week_answer(ctx.session, ctx.chat_session_id, WEEK_ID, WEEK_QUESTION.format(file_id))
+def _week_question(row: FileRow) -> str:
+    return WEEK_QUESTION.format(imports.note_value(row.name, 60))
+
+
+def week_answered(ctx: ToolContext, row: FileRow) -> must_ask.WeekReply:
+    """이 대화에서 그 파일의 주 근무일 질문에 가장 나중에 한 답(코드가 답 글에서 읽는다). 이름이 같은 다른 파일의 답과 섞이지
+    않게 그 파일의 질문 카드(id) 뒤 · 같은 글의 다른 카드 앞의 답만 본다."""
+    return must_ask.week_answer(ctx.session, ctx.chat_session_id, WEEK_ID.format(row.id), _week_question(row),
+                                card=True)
 
 
 def _week(ctx: ToolContext, row: FileRow, rows: ImportedRows, domain: str) -> tuple[CalendarSpec, str, bool]:
@@ -702,27 +708,30 @@ def _week(ctx: ToolContext, row: FileRow, rows: ImportedRows, domain: str) -> tu
     않는다. 그 알림은 가져올 때)."""
     base = _calendar(domain)
     recommended, why = imports.calendar_from(rows, base)
-    got = week_answered(ctx, row.id)
+    got = week_answered(ctx, row)
     return (recommended if got.days is None else replace(base, days_per_week=got.days)), why, got.text is not None
 
 
 def _ask_week(ctx: ToolContext, row: FileRow, days: int, why: str) -> None:
     """파일 카드 뒤에 주 근무일 질문 카드(주 5·6·7일, 추천에 recommended, 까닭 = why). 답 없이 가져오면 추천값."""
     options = [QuestionOption(value=str(n), label=f"주 {n}일", recommended=n == days) for n in must_ask.WEEK_DAYS]
-    q = Question(id=WEEK_ID, group="달력", question=WEEK_QUESTION.format(row.id), why=why, options=options,
+    q = Question(id=WEEK_ID.format(row.id), group="달력", question=_week_question(row), why=why, options=options,
                  allow_free=False, assumption=f"추천값 주 {days}일로 가져옵니다")
     ctx.emit(AgentEvent("card", {"kind": "mini_questions", "title": WEEK_TITLE, "questions": [q.model_dump(mode="json")]}))
 
 
 def _import_calendar(ctx: ToolContext, row: FileRow, rows: ImportedRows, domain: str,
                      stored: ImportReading | None) -> tuple[CalendarSpec, list[str]]:
-    """가져오기의 달력과 알림: 답한 값, 아니면 확인 때 읽기에 실은 추천값(읽기에 없거나 확인 카드와 분야가 다르면 같은 함수로
-    다시 셈 — 날짜 없는 파일의 추천은 분야 기본값이다) + WEEK_UNANSWERED(읽지 못한 답이면 WEEK_UNREAD)."""
+    """가져오기의 달력과 알림: 답한 값, 아니면 확인 때 읽기에 실은 추천값(확인 카드와 분야가 다르면 같은 함수로 다시 셈 — 날짜
+    없는 파일의 추천은 분야 기본값이다) + WEEK_UNANSWERED(읽지 못한 답이면 WEEK_UNREAD). 질문을 한 적 없는 읽기(읽기에 값이
+    없음)는 분야 기본 달력, 알림 없음."""
     base = _calendar(domain)
-    got = week_answered(ctx, row.id)
+    got = week_answered(ctx, row)
     if got.days is not None:
         return replace(base, days_per_week=got.days), []
     shown = (stored.payload_json or {}) if stored is not None else {}
+    if "days_per_week" not in shown and got.text is None:  # 질문을 한 적 없는 읽기(배포 전·예전 열 대응 길) — 예전처럼
+        return base, []
     kept = shown.get("days_per_week") if shown.get("domain") == domain else None  # 분야가 바뀌었으면 그 분야로 다시 센다
     n = kept if kept in must_ask.WEEK_DAYS else imports.calendar_from(rows, base)[0].days_per_week
     return replace(base, days_per_week=n), [must_ask.WEEK_UNREAD.format(n, "추천값") if got.unread else WEEK_UNANSWERED.format(n)]

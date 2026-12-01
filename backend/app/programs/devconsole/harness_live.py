@@ -153,7 +153,7 @@ RULES: list[dict[str, Any]] = [
                        "호출은 다시 묻지 않는다.",
         "code": "app/agent/gates.py:generate_refusal · app/agent/must_ask.py:asked · app/agent/loop.py:_gate",
         "mode": "도구 결과로 거절(실행 전)",
-        "feedback_sample": '{"error": "새 일정을 만들기 전에 ask__questionnaire(purpose \\"generate\\")로 꼭 넣을 작업·꼭 지킬 날짜를 물어야 합니다. …"}',
+        "feedback_sample": '{"error": "새 일정을 만들기 전에 ask__questionnaire(purpose \\"generate\\")로 꼭 넣을 작업·꼭 지킬 날짜·주 근무일을 물어야 합니다. …"}',
     },
     {
         "id": "H-GEN-01", "group": "가져오기·생성", "area": "생성",
