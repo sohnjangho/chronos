@@ -54,11 +54,15 @@ function useProjects(enabled: boolean): ScheduleItem[] | null {
   return list;
 }
 
-/** 열린 대화가 지금 프로젝트의 것이 아니면(답이 도는 중이라 남겨 두었거나 다른 곳에서 열었을 때) 어느 프로젝트의 대화인지 알린다. */
+/**
+ * 열린 대화가 지금 프로젝트의 것이 아니면(답이 도는 중이라 남겨 두었거나 다른 곳에서 열었을 때) 어느 프로젝트의 대화인지 알린다.
+ * 새 프로젝트를 만드는 중에는 보이지 않는다(사용자는 프로젝트를 바꾼 적이 없고, 그 대화가 곧 새 프로젝트에 묶인다).
+ */
 export function OtherProjectNote() {
   const projectId = useCurrentSchedule((s) => s.current?.id ?? null);
+  const creating = useCurrentSchedule((s) => s.creatingNewProject);
   const open = useChat((s) => s.sessions.find((x) => x.id === s.currentId));
-  const other = !!open && open.schedule_id !== projectId;
+  const other = !!open && open.schedule_id !== projectId && !creating;
   const projects = useProjects(other);
   if (!other || !projects) return null;
   return <p className="ch-proj-note ch-ellipsis">{`다른 프로젝트의 대화 · ${projectLabel(open.schedule_id, projects)}`}</p>;
@@ -85,16 +89,23 @@ function ThreadButton({ s, current, project, onPick }: { s: SessionItem; current
   );
 }
 
-/** 목록 범위 단추: 「이 프로젝트」(고른 프로젝트가 없으면 「프로젝트 없음」) | 「모든 대화」. 가려진 다시 짜기 대기는 수로 보인다. */
+/** 첫 범위 단추 이름: 「이 프로젝트」, 고른 프로젝트가 없으면 「프로젝트 없음」, 새 프로젝트를 만드는 중이면 「새 프로젝트」. */
+function useHereLabel(): string {
+  const hasProject = useCurrentSchedule((s) => s.current !== null);
+  const creating = useCurrentSchedule((s) => s.creatingNewProject);
+  return hasProject ? '이 프로젝트' : creating ? '새 프로젝트' : '프로젝트 없음';
+}
+
+/** 목록 범위 단추: 「이 프로젝트」 | 「모든 대화」. 가려진 다시 짜기 대기는 수로 보인다. */
 function ScopeSwitch({ hidden }: { hidden: number }) {
   const scope = useChat((s) => s.listScope);
-  const hasProject = useCurrentSchedule((s) => s.current !== null);
+  const here = useHereLabel();
   const setScope = useChat((s) => s.setListScope);
   const showHidden = scope === 'project' && hidden > 0;
   return (
     <div className="ch-scope" role="group" aria-label="대화 범위">
       <button type="button" aria-pressed={scope === 'project'} onClick={() => setScope('project')}>
-        {hasProject ? '이 프로젝트' : '프로젝트 없음'}
+        {here}
       </button>
       <button
         type="button"
@@ -113,10 +124,11 @@ function ScopeSwitch({ hidden }: { hidden: number }) {
   );
 }
 
-function emptyText(query: string, scope: string, hasProject: boolean): string {
+function emptyText(query: string, scope: string, here: string): string {
   if (query) return '찾는 대화가 없습니다.';
   if (scope === 'all') return '아직 대화가 없습니다.';
-  return `${hasProject ? '이 프로젝트의' : '프로젝트 없는'} 대화가 없습니다. 요청을 적으면 새 대화가 시작됩니다.`;
+  const whose = here === '이 프로젝트' ? '이 프로젝트의' : here === '새 프로젝트' ? '새 프로젝트를 만드는' : '프로젝트 없는';
+  return `${whose} 대화가 없습니다. 요청을 적으면 새 대화가 시작됩니다.`;
 }
 
 /**
@@ -129,10 +141,14 @@ export default function ThreadList({ popover = false, onPicked }: { popover?: bo
   const listNotice = useChat((s) => s.listNotice);
   const scope = useChat((s) => s.listScope);
   const projectId = useCurrentSchedule((s) => s.current?.id ?? null);
-  const projects = useProjects(scope === 'all');
+  const here = useHereLabel();
+  // 범위 밖인데 열려 있어 남은 대화(그 줄에는 프로젝트 이름을 붙인다)
+  const openOutside = scope === 'project' && sessions.some((s) => s.id === currentId && s.schedule_id !== projectId);
+  const projects = useProjects(scope === 'all' || openOutside);
   const user = useSession((s) => s.session?.user);
   const [query, setQuery] = useState('');
-  const shown = sessionsInScope(sessions, scope, projectId).filter((s) => s.title.toLowerCase().includes(query.trim().toLowerCase()));
+  const named = (s: SessionItem) => scope === 'all' || s.schedule_id !== projectId;
+  const shown = sessionsInScope(sessions, scope, projectId, currentId).filter((s) => s.title.toLowerCase().includes(query.trim().toLowerCase()));
   const Wrap = popover ? 'div' : 'aside';
   const pick = (id: number) => {
     void useChat.getState().openSession(id);
@@ -150,11 +166,11 @@ export default function ThreadList({ popover = false, onPicked }: { popover?: bo
       >
         <span aria-hidden="true">+</span> 새 대화
       </Button>
-      <ScopeSwitch hidden={hiddenRetries(sessions, projectId)} />
+      <ScopeSwitch hidden={hiddenRetries(sessions, projectId, currentId)} />
       <input type="search" className="ch-search" aria-label="대화 검색" placeholder="대화 검색" value={query} onChange={(e) => setQuery(e.target.value)} />
       <div className="ch-threads">
         {listNotice && <p className="ch-muted">{listNotice}</p>}
-        {!listNotice && shown.length === 0 && <p className="ch-muted">{emptyText(query, scope, projectId !== null)}</p>}
+        {!listNotice && shown.length === 0 && <p className="ch-muted">{emptyText(query, scope, here)}</p>}
         {grouped(shown).map(([group, items]) => (
           <div key={group} role="group" aria-label={group}>
             <div className="ch-grp">{group}</div>
@@ -163,7 +179,7 @@ export default function ThreadList({ popover = false, onPicked }: { popover?: bo
                 key={s.id}
                 s={s}
                 current={s.id === currentId}
-                project={scope === 'all' && projects ? projectLabel(s.schedule_id, projects) : undefined}
+                project={projects && named(s) ? projectLabel(s.schedule_id, projects) : undefined}
                 onPick={() => pick(s.id)}
               />
             ))}

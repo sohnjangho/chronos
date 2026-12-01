@@ -21,6 +21,11 @@ test('with no project selected, 「이 프로젝트」 means conversations witho
   expect(sessionsInScope(LIST, 'project', null).map((s) => s.id)).toEqual([7]);
 });
 
+test('the open conversation stays in 「이 프로젝트」 even when it belongs elsewhere', () => {
+  expect(sessionsInScope(LIST, 'project', 1, 9).map((s) => s.id)).toEqual([9, 8, 6]);
+  expect(sessionsInScope(LIST, 'project', 1, null).map((s) => s.id)).toEqual([8, 6]);
+});
+
 test('「모든 대화」 keeps everything', () => {
   expect(sessionsInScope(LIST, 'all', 1)).toBe(LIST);
 });

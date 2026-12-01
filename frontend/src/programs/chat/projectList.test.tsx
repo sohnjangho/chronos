@@ -241,6 +241,26 @@ describe('fix round 1', () => {
     expect(screen.getByText('묶이지 않은 질문 본문')).toBeVisible();
   });
 
+  test('I2 · while a new project is being made from project A\'s conversation, that conversation stays listed and selected', async () => {
+    choose(A);
+    renderAt(1560, { session: String(SID) });
+    await screen.findByText('A 의 첫 질문');
+    const live = feedPending();
+    await send('새 공정표 만들어 줘');
+    // 생성 도구가 새 프로젝트 생성 격리로 들어가고, 질문지에서 턴이 멈춘다.
+    act(() => useCurrentSchedule.getState().enterNewProjectMode());
+    act(() => live.push([['questionnaire', { id: 7 }], ['done', {}]]));
+    act(() => live.close());
+    await waitFor(() => expect(useChat.getState().threads[SID].streaming).toBe(false));
+    await act(async () => {});
+    expect(useChat.getState().currentId).toBe(SID);
+    const side = await list();
+    const rowA = await within(side).findByRole('button', { name: 'A 공정표 만들기 5층 사무동 신축' });
+    expect(rowA).toHaveAttribute('aria-current', 'true');
+    expect(within(side).getByRole('button', { name: '새 프로젝트' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByText(/다른 프로젝트의 대화/)).toBeNull();
+  });
+
   test('M3 · an older list answer that arrives late does not overwrite a newer one', async () => {
     const answers: ((r: Response) => void)[] = [];
     routes['/api/chat/sessions'] = () => new Promise<Response>((r) => answers.push(r));

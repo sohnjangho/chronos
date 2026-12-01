@@ -7,14 +7,14 @@ export type ListScope = 'project' | 'all';
 /** 프로젝트를 고르지 않았으면(null) 프로젝트 없는 대화가 「이 프로젝트」다. */
 const inProject = (s: SessionItem, projectId: number | null) => s.schedule_id === projectId;
 
-/** 범위에 드는 대화(받은 순서 그대로 — 서버가 새것부터 준다). */
-export function sessionsInScope(sessions: SessionItem[], scope: ListScope, projectId: number | null): SessionItem[] {
-  return scope === 'all' ? sessions : sessions.filter((s) => inProject(s, projectId));
+/** 범위에 드는 대화(받은 순서 그대로 — 서버가 새것부터 준다). 열린 대화(openId)는 범위 밖이어도 늘 남긴다. */
+export function sessionsInScope(sessions: SessionItem[], scope: ListScope, projectId: number | null, openId: number | null = null): SessionItem[] {
+  return scope === 'all' ? sessions : sessions.filter((s) => inProject(s, projectId) || s.id === openId);
 }
 
-/** 「이 프로젝트」에서 가려진 대화들의 다시 짜기 대기 수(「모든 대화」 단추에 보인다). */
-export function hiddenRetries(sessions: SessionItem[], projectId: number | null): number {
-  return sessions.reduce((n, s) => n + (inProject(s, projectId) ? 0 : (s.pending_retries ?? 0)), 0);
+/** 「이 프로젝트」에서 가려진 대화들의 다시 짜기 대기 수(「모든 대화」 단추에 보인다). 열린 대화는 보이므로 세지 않는다. */
+export function hiddenRetries(sessions: SessionItem[], projectId: number | null, openId: number | null = null): number {
+  return sessions.reduce((n, s) => n + (inProject(s, projectId) || s.id === openId ? 0 : (s.pending_retries ?? 0)), 0);
 }
 
 /** 대화가 묶인 프로젝트 이름. 묶이지 않았으면 「프로젝트 없음」, 목록에 없으면 「지워진 프로젝트」. */
