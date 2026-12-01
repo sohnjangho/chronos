@@ -277,3 +277,19 @@ test('the flow switches between the whole span and the next three months', async
   expect(within(seg).getByRole('button', { name: '앞으로 3달' })).toHaveAttribute('aria-pressed', 'true');
   expect(screen.getByRole('heading', { name: '한 줄 흐름 — 2027년 3월 ~ 6월' })).toBeVisible();
 });
+
+// Task 9 후속(Task 8 검토): 「조건으로 약속한 것만」이면 묶음 머리의 수와 흐름의 묶음 이름 칸이 지금 범위의 줄을 센다(서버 상태 그대로).
+test('in the promised-only scope the group headers and the flow group names count promised rows', async () => {
+  stubMilestonesApi(MANY);
+  show();
+  await screen.findByRole('table', { name: '마일스톤 표' });
+  expect(within(table()).getByText('4개 · 늦을 전망 3 · 빠듯함 1')).toBeVisible();
+  await userEvent.click(screen.getByRole('button', { name: '조건으로 약속한 것만' }));
+  expect(within(table()).getByText('3개 · 늦을 전망 2 · 빠듯함 1')).toBeVisible(); // 골조: K13·K14·K15
+  expect(within(table()).getAllByText('1개')).toHaveLength(3); // 토공 K02 · 기초 K07 · 외장 K19
+  expect(within(table()).queryByText('4개 · 늦을 전망 3 · 빠듯함 1')).toBeNull();
+  const lane = (code: string) => document.querySelector(`g[data-group="${code}"] .ms-group`)?.textContent;
+  expect(lane('4')).toBe('골조3개▲2◐1');
+  expect(lane('3')).toBe('지하0개'); // 약속 줄이 없는 묶음 — 표식도 없다
+  expect(document.querySelector('g[data-group="3"] [data-ms]')).toBeNull();
+});

@@ -11,7 +11,8 @@ import { getMilestones, type MilestonesData } from '../../shared/milestones/mile
 import { dot } from '../../shared/schedule/format';
 import { useSchedule, useScheduleStore } from '../../shared/schedule/scope';
 import MilestoneTable from './MilestoneTable';
-import { initialTable, reopenRisky, visibleRows, type TableState } from './tableState';
+import WhyPanel from './WhyPanel';
+import { initialTable, reopenRisky, scopedGroups, visibleRows, type TableState } from './tableState';
 import './milestones-tab.css';
 
 function useMilestones(id: number, version: number | undefined, delaysToken: number) {
@@ -118,7 +119,7 @@ function FlowCard({ data, rows, focus, onPick }: { data: MilestonesData; rows: M
 }
 
 /** 읽은 뒤의 본문: 한 문장 띠 → 흐름 → 표. 마일스톤이 없으면 그 한 문장만. */
-function Body({ data }: { data: MilestonesData }) {
+function Body({ data, scheduleId }: { data: MilestonesData; scheduleId: number }) {
   const [table, setTable] = useState<TableState>(() => initialTable(data));
   const [selected, setSelected] = useState<string | null>(null);
   const [seen, setSeen] = useState(data);
@@ -138,12 +139,18 @@ function Body({ data }: { data: MilestonesData }) {
     );
   }
   const pick = (id: string) => setSelected((s) => (s === id ? null : id));
+  const picked = selected === null ? null : rows.find((r) => r.id === selected) ?? null;
+  // 흐름의 묶음 이름 칸도 지금 범위의 수(표 묶음 머리와 같다).
+  const flowData = table.promisedOnly ? { ...data, groups: scopedGroups(data, table) } : data;
   return (
     <>
       <Sentence data={data} />
       <div className="ms-cards">
-        <FlowCard data={data} rows={rows} focus={selected} onPick={pick} />
-        <MilestoneTable data={data} state={table} onState={setTable} selected={selected} onPick={pick} />
+        <FlowCard data={flowData} rows={rows} focus={selected} onPick={pick} />
+        <div className={`ms-split${picked ? ' has-panel' : ''}`}>
+          <MilestoneTable data={data} state={table} onState={setTable} selected={selected} onPick={pick} narrow={!!picked} />
+          {picked && <WhyPanel row={picked} scheduleId={scheduleId} dataDate={data.data_date} onClose={() => setSelected(null)} />}
+        </div>
       </div>
     </>
   );
@@ -168,7 +175,7 @@ export default function MilestonesTab() {
           {error}
         </p>
       ) : data ? (
-        <Body data={data} />
+        <Body data={data} scheduleId={scheduleId} />
       ) : (
         <p className="ms-empty">마일스톤을 읽는 중…</p>
       )}

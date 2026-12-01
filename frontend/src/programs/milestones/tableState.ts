@@ -43,6 +43,18 @@ export function visibleRows(d: MilestonesData, s: TableState): MilestoneRow[] {
   );
 }
 
+/**
+ * 묶음의 수(개수 · 늦을 전망 · 빠듯함): 「모두」 범위면 서버 값 그대로, 「조건으로 약속한 것만」이면 그 범위의 줄을 서버 상태
+ * 그대로 센다(칩 수와 같은 방식 — 상태를 다시 정하지 않는다). 표 묶음 머리와 흐름의 묶음 이름 칸이 쓴다.
+ */
+export function scopedGroups(d: MilestonesData, scope: Pick<TableState, 'promisedOnly'>): MilestoneGroup[] {
+  if (!scope.promisedOnly) return d.groups;
+  return d.groups.map((g) => {
+    const rows = d.rows.filter((r) => r.group === g.code && r.kind !== 'plan');
+    return { ...g, total: rows.length, late: rows.filter((r) => r.status === 'late').length, tight: rows.filter((r) => r.status === 'tight').length };
+  });
+}
+
 const noteOf = (g: MilestoneGroup) =>
   [`${g.total}개`, g.late ? `늦을 전망 ${g.late}` : '', g.tight ? `빠듯함 ${g.tight}` : ''].filter(Boolean).join(' · ');
 
@@ -54,7 +66,8 @@ export function sections(d: MilestonesData, s: TableState): Section[] {
   const rows = visibleRows(d, s);
   if (!d.many) return [{ group: null, shown: true, rows, note: '' }];
   const searching = s.query.trim() !== '';
-  return [...d.groups.filter(risky), ...d.groups.filter((g) => !risky(g))]
+  const groups = scopedGroups(d, s);
+  return [...groups.filter(risky), ...groups.filter((g) => !risky(g))]
     .map((g) => ({ group: g, shown: searching || s.open.includes(g.code), rows: rows.filter((r) => r.group === g.code), note: noteOf(g) }))
     .filter((sec) => sec.rows.length > 0);
 }

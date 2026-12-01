@@ -9,6 +9,9 @@ import { chips, sections, type TableState } from './tableState';
 const COLS = ['상태', '마일스톤', '약속 종류', '약속일', '지금 예상·실적', '약속 대비', '남은 날', '기준 계획', '크리티컬', '까닭'];
 /** 칸 폭(px, table-layout fixed). 까닭은 나머지. */
 const WIDTHS = [170, 220, 96, 70, 104, 96, 70, 76, 76];
+/** 「왜」 판이 열렸을 때 남기는 칸(상태 ~ 약속 대비 + 크리티컬)과 그 폭 — 표가 가로로 밀리지 않는다. */
+const NARROW = [0, 1, 2, 3, 4, 5, 8];
+const NARROW_WIDTHS: Record<number, number> = { 0: 132, 1: 124, 2: 78, 3: 58, 4: 62, 5: 82, 8: 70 };
 
 interface Props {
   data: MilestonesData;
@@ -16,11 +19,13 @@ interface Props {
   onState: (s: TableState) => void;
   selected: string | null;
   onPick: (id: string) => void;
+  /** 「왜」 판이 열려 있어 표가 좁다. */
+  narrow?: boolean;
 }
 
 const deltaClass = (d: number | null) => (d === null || d === 0 ? '' : d > 0 ? 'is-late' : 'is-early');
 
-function Row({ r, selected, onPick }: { r: MilestoneRow; selected: boolean; onPick: (id: string) => void }) {
+function Row({ r, selected, onPick, cols }: { r: MilestoneRow; selected: boolean; onPick: (id: string) => void; cols: number[] }) {
   const key = (e: KeyboardEvent) => {
     if (e.key !== 'Enter' && e.key !== ' ') return;
     e.preventDefault();
@@ -35,22 +40,24 @@ function Row({ r, selected, onPick }: { r: MilestoneRow; selected: boolean; onPi
       onClick={() => onPick(r.id)}
       onKeyDown={key}
     >
-      <td>
-        <span className={`ms-st ${TONE[r.status]}`}>{`${r.glyph} ${r.status_text}`}</span>
-      </td>
-      <td className="ms-name" title={r.name}>
-        {r.name}
-      </td>
-      <td>
-        <span className={`ms-kind${r.kind === 'plan' ? '' : ' is-promise'}`}>{r.kind_label}</span>
-      </td>
-      <td className="ms-num">{mdDot(r.promise)}</td>
-      <td className="ms-num">{forecastText(r)}</td>
-      <td className={`ms-num is-right ${deltaClass(r.delta)}`}>{deltaText(r.delta)}</td>
-      <td className="ms-num is-right">{daysLeftText(r)}</td>
-      <td className="ms-num">{mdDot(r.plan)}</td>
-      <td>{r.critical && <span className="ms-crit">크리티컬</span>}</td>
-      <td title={r.reason_full}>{r.reason}</td>
+      {[
+        <td key="st">
+          <span className={`ms-st ${TONE[r.status]}`}>{`${r.glyph} ${r.status_text}`}</span>
+        </td>,
+        <td key="name" className="ms-name" title={r.name}>
+          {r.name}
+        </td>,
+        <td key="kind">
+          <span className={`ms-kind${r.kind === 'plan' ? '' : ' is-promise'}`}>{r.kind_label}</span>
+        </td>,
+        <td key="promise" className="ms-num">{mdDot(r.promise)}</td>,
+        <td key="forecast" className="ms-num">{forecastText(r)}</td>,
+        <td key="delta" className={`ms-num is-right ${deltaClass(r.delta)}`}>{deltaText(r.delta)}</td>,
+        <td key="left" className="ms-num is-right">{daysLeftText(r)}</td>,
+        <td key="plan" className="ms-num">{mdDot(r.plan)}</td>,
+        <td key="crit">{r.critical && <span className="ms-crit">크리티컬</span>}</td>,
+        <td key="reason" title={r.reason_full}>{r.reason}</td>,
+      ].filter((_, i) => cols.includes(i))}
     </tr>
   );
 }
@@ -96,7 +103,8 @@ function Tools({ data, state, onState }: Pick<Props, 'data' | 'state' | 'onState
   );
 }
 
-export default function MilestoneTable({ data, state, onState, selected, onPick }: Props) {
+export default function MilestoneTable({ data, state, onState, selected, onPick, narrow = false }: Props) {
+  const cols = narrow ? NARROW : COLS.map((_, i) => i);
   const secs = sections(data, state);
   const toggle = (code: string) =>
     onState({ ...state, open: state.open.includes(code) ? state.open.filter((c) => c !== code) : [...state.open, code] });
@@ -105,17 +113,17 @@ export default function MilestoneTable({ data, state, onState, selected, onPick 
     <section className="ms-card ms-table-card">
       <Tools data={data} state={state} onState={onState} />
       <div className="ms-table-box">
-        <table className={`ui-table ms-table${data.many ? ' is-many' : ''}`} aria-label="마일스톤 표">
+        <table className={`ui-table ms-table${data.many ? ' is-many' : ''}${narrow ? ' is-narrow' : ''}`} aria-label="마일스톤 표">
           <colgroup>
-            {COLS.map((c, i) => (
-              <col key={c} style={WIDTHS[i] ? { width: WIDTHS[i] } : undefined} />
+            {cols.map((i) => (
+              <col key={COLS[i]} style={(narrow ? NARROW_WIDTHS[i] : WIDTHS[i]) ? { width: narrow ? NARROW_WIDTHS[i] : WIDTHS[i] } : undefined} />
             ))}
           </colgroup>
           <thead>
             <tr>
-              {COLS.map((c, i) => (
-                <th key={c} className={i === 5 || i === 6 ? 'is-right' : undefined}>
-                  {c}
+              {cols.map((i) => (
+                <th key={COLS[i]} className={i === 5 || i === 6 ? 'is-right' : undefined}>
+                  {COLS[i]}
                 </th>
               ))}
             </tr>
@@ -123,7 +131,7 @@ export default function MilestoneTable({ data, state, onState, selected, onPick 
           <tbody>
             {empty && (
               <tr>
-                <td colSpan={COLS.length} className="ui-table-empty">
+                <td colSpan={cols.length} className="ui-table-empty">
                   맞는 마일스톤이 없습니다
                 </td>
               </tr>
@@ -131,7 +139,7 @@ export default function MilestoneTable({ data, state, onState, selected, onPick 
             {secs.map((s) => [
               s.group && (
                 <tr key={`g-${s.group.code}`} className="ms-group-row">
-                  <th colSpan={COLS.length} scope="rowgroup">
+                  <th colSpan={cols.length} scope="rowgroup">
                     <button type="button" className="ms-group-btn" aria-expanded={s.shown} onClick={() => toggle(s.group!.code)}>
                       {s.group.name}
                     </button>
@@ -139,7 +147,7 @@ export default function MilestoneTable({ data, state, onState, selected, onPick 
                   </th>
                 </tr>
               ),
-              ...(s.shown ? s.rows.map((r) => <Row key={r.id} r={r} selected={selected === r.id} onPick={onPick} />) : []),
+              ...(s.shown ? s.rows.map((r) => <Row key={r.id} r={r} selected={selected === r.id} onPick={onPick} cols={cols} />) : []),
             ])}
           </tbody>
         </table>
