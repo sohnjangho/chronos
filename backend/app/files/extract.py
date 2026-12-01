@@ -45,6 +45,10 @@ _CFB = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"  # 옛 오피스·암호 걸린 오�
 _ENCRYPTION_INFO = "EncryptionInfo".encode("utf-16-le")
 _SECTION = re.compile(r"Contents/section(\d+)\.xml")
 _SLIDE = re.compile(r"ppt/slides/slide(\d+)\.xml")
+# DTD(<!DOCTYPE · <!ENTITY) — 내부 엔티티가 풀리면 작은 XML 이 GB 가 된다. 오피스 XML 에는 DTD 가 오지 않는다.
+# 한 바이트 글자(UTF-8 · ASCII 계열 — BOM 있든 없든)와 UTF-16 LE · BE 의 바이트 꼴을 모두 본다(디코드하지 않고 한 번씩 훑기).
+_DTD = re.compile(b"|".join(re.escape(word.encode(codec)) for word in ("<!DOCTYPE", "<!ENTITY", "<!doctype", "<!entity")
+                            for codec in ("ascii", "utf-16-le", "utf-16-be")))
 
 
 class ExtractError(Exception):
@@ -162,6 +166,18 @@ def _pdf(path: Path) -> Extracted:
     return Extracted(parts, total, scanned)
 
 
+def read_xml(z: zipfile.ZipFile, name: str, limit: int) -> bytes:
+    """zip 안 XML 하나를 limit 바이트까지만 풀어 읽는다 — 목록의 선언 크기를 믿지 않고, 한 번의 풀기 버퍼도 limit + 1 로 묶인다.
+    넘으면 ExtractError(TOO_BIG_INSIDE). DTD 가 있으면 파싱 전에 ExtractError(BROKEN)(엔티티 확장 막기)."""
+    with z.open(name) as f:
+        data = f.read(limit + 1)
+    if len(data) > limit:
+        raise ExtractError(TOO_BIG_INSIDE)
+    if _DTD.search(data):
+        raise ExtractError(BROKEN)
+    return data
+
+
 def _local(tag: str) -> str:
     return tag.rsplit("}", 1)[-1]
 
@@ -211,12 +227,12 @@ def _doc(path: Path) -> Extracted:
         if all(_SLIDE.fullmatch(n) for n in members):
             parts = []
             for n in members:
-                lines = _paragraphs(ElementTree.fromstring(z.read(n)))
+                lines = _paragraphs(ElementTree.fromstring(read_xml(z, n, MAX_XML_BYTES)))
                 idx = _SLIDE.fullmatch(n).group(1)  # type: ignore[union-attr]
                 if lines:
                     parts.append((f"{idx}슬라이드", "\n".join(lines)))
             return Extracted(parts, len(members), False)
-        lines = [line for n in members for line in _paragraphs(ElementTree.fromstring(z.read(n)))]
+        lines = [line for n in members for line in _paragraphs(ElementTree.fromstring(read_xml(z, n, MAX_XML_BYTES)))]
     return Extracted([("본문", "\n".join(lines))], 1, False)
 
 

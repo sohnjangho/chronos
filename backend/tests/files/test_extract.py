@@ -9,7 +9,16 @@ import pytest
 from openpyxl import Workbook
 
 from app.files.chunk import Chunk, chunks
-from app.files.extract import ENCRYPTED, SCANNED, ExtractError, extract
+from app.files.extract import (
+    BROKEN,
+    ENCRYPTED,
+    MAX_XML_BYTES,
+    SCANNED,
+    TOO_BIG_INSIDE,
+    ExtractError,
+    extract,
+    read_xml,
+)
 from app.files.kinds import kind_of, refusal
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "files"
@@ -171,3 +180,40 @@ def test_trailing_empty_cells_are_dropped(tmp_path):
     book = tmp_path / "a.xlsx"
     wb.save(book)
     assert extract(book, "sheet").text_parts[0][1] == "A1 | 골조"
+
+
+# ── 둘째 고침(재검토 1-2): DTD(엔티티 확장) 거절 · zip 안 XML 은 상한까지만 풀어 읽는다 ─────────────────────
+# 엔티티는 한 단계짜리 작은 것 하나뿐(겹치거나 불어나는 엔티티는 만들지 않는다). 입력은 몇 백 바이트.
+DTD_DOC = ('<?xml version="1.0" encoding="{enc}"?><!DOCTYPE w:document [<!ENTITY e "가">]>'
+           '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
+           "<w:p><w:r><w:t>&e;</w:t></w:r></w:p></w:body></w:document>")
+
+
+def dtd_bytes(codec: str) -> bytes:
+    """같은 DTD 문서를 utf-8 · utf-8-sig(BOM) · utf-16(BOM, LE) · utf-16-be(BOM 없음) 로."""
+    return DTD_DOC.format(enc="UTF-16" if codec.startswith("utf-16") else "UTF-8").encode(codec)
+
+
+@pytest.mark.parametrize("codec", ["utf-8", "utf-8-sig", "utf-16", "utf-16-be"])
+def test_docx_with_a_dtd_is_refused_before_parsing(tmp_path, codec):
+    path = tmp_path / "dtd.docx"
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("word/document.xml", dtd_bytes(codec))
+    with pytest.raises(ExtractError) as e:
+        extract(path, "doc")
+    assert e.value.reason == BROKEN
+
+
+def test_zip_members_are_read_with_a_bounded_size(tmp_path, monkeypatch):
+    """선언 크기를 믿지 않는다: 풀기는 늘 `상한 + 1` 바이트까지(read(n)) — 넘으면 「너무 큼」."""
+    path = tmp_path / "a.docx"
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("word/document.xml", '<w:document xmlns:w="w"><w:body><w:p><w:r><w:t>본문</w:t></w:r></w:p></w:body></w:document>')
+    sizes: list[object] = []
+    real = zipfile.ZipExtFile.read
+    monkeypatch.setattr(zipfile.ZipExtFile, "read", lambda self, n=-1: sizes.append(n) or real(self, n))
+    assert extract(path, "doc").text_parts == [("본문", "본문")]
+    assert sizes and all(isinstance(n, int) and 0 < n <= MAX_XML_BYTES + 1 for n in sizes)
+    with zipfile.ZipFile(path) as z, pytest.raises(ExtractError) as e:
+        read_xml(z, "word/document.xml", 10)
+    assert e.value.reason == TOO_BIG_INSIDE

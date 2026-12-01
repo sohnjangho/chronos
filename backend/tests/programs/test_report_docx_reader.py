@@ -729,3 +729,56 @@ def test_toc_tail_keeps_circled_and_superscript_digits():
     """_toc_tail 은 쪽 번호(십진 숫자)만 뗀다 — ①·² 는 글이다."""
     assert docx_reader._toc_key("가. 배경 ①") == "가.배경①" and docx_reader._toc_key("면적 m²") == "면적m²"
     assert docx_reader._toc_key("1. 개요 ····· 12") == "1.개요"
+
+
+# ── 둘째 고침(final-fix-rereview 1-2 · 1-3 · 4): DTD 거절 · zip 풀기 상한 · 열 이름 60자 · 잘린 뼈대 뒤의 수 ─────────────
+def _replaced(path, name: str, data: bytes):
+    """path 꾸러미의 name 을 data(바이트 그대로)로 바꾼 새 꾸러미."""
+    out = path.with_name("re_" + path.name)
+    with zipfile.ZipFile(path) as src, zipfile.ZipFile(out, "w") as z:
+        for info in src.infolist():
+            z.writestr(info.filename, data if info.filename == name else src.read(info.filename))
+        if name not in src.namelist():
+            z.writestr(name, data)
+    return out
+
+
+@pytest.mark.parametrize("codec", ["utf-8", "utf-8-sig", "utf-16", "utf-16-be"])
+@pytest.mark.parametrize("part", ["word/document.xml", "word/styles.xml", "word/numbering.xml"])
+def test_xml_parts_that_declare_a_dtd_are_refused(tmp_path, part, codec):
+    """엔티티 확장 막기: document · styles · numbering 어느 것이든 DTD 가 있으면 파싱 전에 「손상」(작은 엔티티 하나 — 불어나지 않음)."""
+    root = "w:document" if part == "word/document.xml" else "w:styles"
+    data = (f'<?xml version="1.0" encoding="{"UTF-16" if codec.startswith("utf-16") else "UTF-8"}"?>'
+            f'<!DOCTYPE {root} [<!ENTITY e "가">]><{root} {make_samples.W_NS}><w:body>{_p("&e; 개요", style="Heading1")}'
+            f"</w:body></{root}>").replace("&amp;e;", "&e;").encode(codec)
+    path = _replaced(_repack(tmp_path, _p("개요", style="Heading1")), part, data)
+    with pytest.raises(DocxUnreadable) as e:
+        _quick(lambda: read_docx(path), "DTD 거절")
+    assert e.value.reason == docx_reader.BROKEN
+
+
+def test_xml_parts_are_unzipped_with_a_bounded_read(tmp_path, monkeypatch):
+    """zip 목록의 선언 크기를 믿지 않는다 — 부분 파일은 read(상한 + 1) 로만 푼다(한 번의 풀기 버퍼도 그만큼)."""
+    path = _repack(tmp_path, _p("개요", style="Heading1"), numbering=_numbering(("decimal", "%1.")))
+    sizes: list[object] = []
+    real = zipfile.ZipExtFile.read
+    monkeypatch.setattr(zipfile.ZipExtFile, "read", lambda self, n=-1: sizes.append(n) or real(self, n))
+    r = read_docx(path)
+    assert r.skeleton == "# 개요" and len(sizes) >= 3
+    assert all(isinstance(n, int) and 0 < n <= extract.MAX_XML_BYTES + 1 for n in sizes)
+
+
+def test_one_column_name_is_cut_at_60_characters(tmp_path):
+    long = "열" * 100
+    body = _p("1. 표", style="Heading1") + "<w:tbl><w:tr>" + _tc(long) + _tc("짧은 열") + "</w:tr></w:tbl>"
+    r = read_docx(_repack(tmp_path, body))
+    assert r.skeleton.splitlines()[1] == "| " + "열" * 60 + "… | 짧은 열 |"
+
+
+def test_counts_and_notes_follow_the_cut_skeleton(tmp_path, monkeypatch):
+    """뼈대가 길이 상한에서 잘리면 수 · 판단 알림은 잘린 뒤의 뼈대 기준 — 뼈대에 없는 목록 줄을 세지 않는다."""
+    monkeypatch.setattr(docx_reader, "SKELETON_CHARS", len("# 개요\n· 본문입니다."))
+    body = _p("개요", style="Heading1") + _p("본문입니다.") + _p("가. 하나") + _p("나. 둘") + _p("다. 셋")
+    r = read_docx(_repack(tmp_path, body))
+    assert r.skeleton == "# 개요\n· 본문입니다." and r.counts["lists"] == 0 and r.counts["headings"] == 1
+    assert not any("번호 목록" in n for n in r.notes) and any(n.startswith("문서가 커서 앞부분만") for n in r.notes)

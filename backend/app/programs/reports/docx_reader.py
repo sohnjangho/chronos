@@ -59,6 +59,7 @@ MAX_PARAGRAPHS = 50_000  # 본문 문단 — 넘으면 거기서 멈춘다
 MAX_TABLES = 2_000  # 본문 표 — 넘으면 거기서 멈춘다
 MAX_TABLE_ROWS = 5_000  # 한 표의 줄 — 넘는 줄은 세지 않는다
 HEADING_CHARS = 200  # 제목 후보 한 줄 · 문서 제목의 글(넘으면 자르고 「…」)
+COLUMN_CHARS = 60  # 표 열 이름 하나(넘으면 자르고 「…」)
 SKELETON_CHARS = 400_000  # 뼈대 글 전체 — 넘을 줄 앞에서 멈춘다
 _INT_CHARS = 9  # 이보다 긴 숫자 글은 int() 하지 않는다 — 아주 큰 수(_HUGE)로 본다
 _HUGE = 10**9
@@ -500,7 +501,7 @@ def _columns(head: list[ElementTree.Element], doc: _Doc) -> tuple[list[str], boo
                 cell = (grid[-1][len(row)][0], "")
             else:
                 text = " ".join(t for q in _kids(tc, "p") if (t := _text(q, doc)))
-                cell = ((r, c), text.replace("\n", " ").replace("|", "/").strip())
+                cell = ((r, c), _cut(text.replace("\n", " ").replace("|", "/").strip(), COLUMN_CHARS))
             row += [cell] * _span(tc)
         clipped |= len(row) > GRID_COLUMNS
         grid.append(row[:GRID_COLUMNS])
@@ -510,7 +511,7 @@ def _columns(head: list[ElementTree.Element], doc: _Doc) -> tuple[list[str], boo
         cells = [row[i] if i < len(row) else (None, "") for row in grid]
         key = tuple(k for k, _ in cells)
         if key != last:
-            names.append(" · ".join(dict.fromkeys(t for _, t in cells if t)))
+            names.append(_cut(" · ".join(dict.fromkeys(t for _, t in cells if t)), COLUMN_CHARS))
             last = key
     return names, clipped
 
@@ -682,12 +683,12 @@ def _table_lines(x: _Line, mark: str = "") -> list[str]:
     return [mark + "| " + " | ".join(x.columns or [""]) + " |", f"(줄 {x.rows}개)"]
 
 
-def _skeleton(seq: list[_Line], doc: _Doc) -> tuple[str, int]:
-    """(뼈대 글, 첫 제목 앞의 표 수). 모든 표의 열 줄이 남는다(R-A2) — 첫 제목 앞의 표는 `(표지) | … |`.
-    글 전체가 SKELETON_CHARS 자를 넘을 줄 앞에서 멈춘다(알림)."""
+def _skeleton(seq: list[_Line], doc: _Doc) -> tuple[str, int, int]:
+    """(뼈대 글, 첫 제목 앞의 표 수, 뼈대가 다룬 seq 의 앞 길이). 모든 표의 열 줄이 남는다(R-A2) — 첫 제목 앞의 표는
+    `(표지) | … |`. 글 전체가 SKELETON_CHARS 자를 넘을 줄 앞에서 멈춘다(알림) — 수는 그 앞까지로 센다."""
     lines: list[str] = []
-    started, left, cover, size = False, 0, 0, -1
-    for x in seq:
+    started, left, cover, size, used = False, 0, 0, -1, len(seq)
+    for k, x in enumerate(seq):
         n = len(lines)
         text = x.text.replace("\n", " ")
         if x.kind == "cand" and (x.toc or x.cover):
@@ -710,9 +711,10 @@ def _skeleton(seq: list[_Line], doc: _Doc) -> tuple[str, int]:
         if size > SKELETON_CHARS:
             del lines[n:]
             doc.cut.add("skeleton")
+            used = k
             break
         cover += x.kind == "table" and not started
-    return "\n".join(lines), cover
+    return "\n".join(lines), cover, used
 
 
 def _cut_note(doc: _Doc) -> str | None:
@@ -768,15 +770,28 @@ def _notes(doc: _Doc, counts: dict[str, int], styled: bool, header_footer: bool,
 
 
 # ── 열기 ──────────────────────────────────────────────────────────────────
-def _part(z: zipfile.ZipFile, names: set[str], name: str) -> tuple[ElementTree.Element | None, bool]:
-    """(곁 파일의 뿌리 또는 None, 읽었거나 없어서 괜찮은가). 깨진 곁 파일은 읽개를 멈추지 않는다."""
-    if name not in names:
-        return None, True
+def _xml(z: zipfile.ZipFile, name: str, limit: int) -> bytes:
+    """부분 파일을 limit 바이트까지만 풀어 읽는다(extract.read_xml — 선언 크기를 믿지 않음). 넘으면 「너무 큼」, DTD(엔티티
+    확장)가 있으면 파싱 전에 「손상」 — 진짜 Word 의 부분 파일에는 DTD 가 없다."""
     try:
-        return ElementTree.fromstring(z.read(name)), True
-    except (ElementTree.ParseError, zipfile.BadZipFile, zlib.error, EOFError, RuntimeError, NotImplementedError):
-        # 깨진 XML · 압축 오류 — 그 정보 없이 읽는다(알림)
-        return None, False
+        return extract.read_xml(z, name, limit)
+    except extract.ExtractError as exc:
+        raise DocxUnreadable(TOO_BIG if exc.reason == extract.TOO_BIG_INSIDE else BROKEN) from exc
+
+
+def _part(z: zipfile.ZipFile, names: set[str], name: str, limit: int) -> tuple[ElementTree.Element | None, bool, int]:
+    """(곁 파일의 뿌리 또는 None, 읽었거나 없어서 괜찮은가, 푼 바이트). 깨진 곁 파일은 읽개를 멈추지 않는다 — 다만 너무 크거나
+    DTD 가 있으면 문서 전체를 받지 않는다(DocxUnreadable)."""
+    if name not in names:
+        return None, True, 0
+    try:
+        data = _xml(z, name, limit)
+    except (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError, NotImplementedError):  # 압축 오류 — 그 정보 없이(알림)
+        return None, False, 0
+    try:
+        return ElementTree.fromstring(data), True, len(data)
+    except ElementTree.ParseError:  # 깨진 XML — 그 정보 없이 읽는다(알림)
+        return None, False, len(data)
 
 
 def _open(path: Path) -> tuple[ElementTree.Element, tuple, bool, bool, bool]:
@@ -797,14 +812,18 @@ def _open(path: Path) -> tuple[ElementTree.Element, tuple, bool, bool, bool]:
             raise DocxUnreadable(BROKEN)
         if sum(z.getinfo(n).file_size for n in (_DOC, _STYLES, _NUMBERING) if n in names) > extract.MAX_XML_BYTES:
             raise DocxUnreadable(TOO_BIG)
+        left = extract.MAX_XML_BYTES  # 세 부분 파일이 함께 쓰는 상한 — 실제로 푼 바이트로 센다
+        data = _xml(z, _DOC, left)
         try:
-            body = _find(ElementTree.fromstring(z.read(_DOC)), "body")
+            body = _find(ElementTree.fromstring(data), "body")
         except ElementTree.ParseError as exc:
             raise DocxUnreadable(BROKEN) from exc
         if body is None:
             raise DocxUnreadable(BROKEN)
-        styles, styles_ok = _part(z, names, _STYLES)
-        numbering, numbering_ok = _part(z, names, _NUMBERING)
+        left -= len(data)
+        del data
+        styles, styles_ok, used = _part(z, names, _STYLES, left)
+        numbering, numbering_ok, _ = _part(z, names, _NUMBERING, left - used)
         header_footer = any(_HEADER_FOOTER.fullmatch(n) for n in names)
     return body, (styles, numbering), styles_ok, numbering_ok, header_footer
 
@@ -830,8 +849,8 @@ def _read(path: Path) -> DocxRead:
         seq += ([line] if line else []) + [_Line("body", t[:BODY_CHARS]) for t in box_lines]
     seq = _decide(seq, doc)
     doc.numbering.missing |= not numbering_ok
-    skeleton, cover = _skeleton(seq, doc)
-    heads = [x for x in seq if x.kind == "cand"]
+    skeleton, cover, used = _skeleton(seq, doc)
+    heads = [x for x in seq[:used] if x.kind == "cand"]  # 수 · 판단 알림은 뼈대에 실린 앞부분 기준
     counts = {"headings": sum(map(_real, heads)), "lists": sum(x.listed for x in heads),
               "toc_lines": sum(x.toc for x in heads), "cover_lines": sum(x.cover for x in heads),
               "tables": doc.tables, "cover_tables": cover, "nested_tables": doc.nested,
