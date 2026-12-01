@@ -78,9 +78,9 @@ const SAMPLE_REPORT = {
   style: SAMPLE_TPL_CURRENT.style,
 };
 
-function stubReportsFetch(report: typeof SAMPLE_REPORT = SAMPLE_REPORT) {
+function stubReportsFetch(report: typeof SAMPLE_REPORT = SAMPLE_REPORT, extraReports: (typeof SAMPLE_REPORT)[] = []) {
   let current = [SAMPLE_TPL_CURRENT];
-  let reports = [{ ...report }];
+  let reports = [{ ...report }, ...extraReports];
   let detail = { ...report };
   const baseFetch = globalThis.fetch;
 
@@ -144,8 +144,14 @@ function stubReportsFetch(report: typeof SAMPLE_REPORT = SAMPLE_REPORT) {
       detail = { ...report, blocks: report.blocks.map((blk) => ({ ...blk, auto_text: false, text: 'AI 가 다시 쓴 문단입니다.' })) };
       return json(200, detail);
     }
+    if (url.startsWith('/api/schedules/1/reports/') && method === 'DELETE') {
+      const id = Number(url.split('/').pop());
+      reports = reports.filter((r) => r.id !== id);
+      return json(200, { ok: true });
+    }
     if (url.startsWith('/api/schedules/1/reports/') && method === 'GET') {
-      return json(200, detail);
+      const id = Number(url.split('/').pop());
+      return json(200, detail.id === id ? detail : (reports.find((r) => r.id === id) ?? detail));
     }
     return baseFetch(input, init);
   });
@@ -290,4 +296,20 @@ test('long report titles in the list carry the full text in a title attribute', 
   render(<Reports windowId="w1" params={{ id: '1' }} />);
   const sidebar = await screen.findByRole('complementary', { name: '보고서와 양식 목록' });
   expect((await within(sidebar).findAllByTitle(longTitle)).length).toBeGreaterThan(0);
+});
+
+// 열린 보고서를 지우면 목록의 다음 보고서가 열리고, 하나도 안 남으면 빈 화면이 나온다.
+test('deleting the open report opens the next one, and shows the empty state when none are left', async () => {
+  const second = { ...SAMPLE_REPORT, id: 102, title: '둘째 월간 보고서' };
+  stubReportsFetch(SAMPLE_REPORT, [second]);
+  render(<Reports windowId="w1" params={{ id: '1' }} />);
+  const sidebar = await screen.findByRole('complementary', { name: '보고서와 양식 목록' });
+  await screen.findByDisplayValue(SAMPLE_REPORT.title);
+
+  await userEvent.click(within(sidebar).getByRole('button', { name: `${SAMPLE_REPORT.title} 삭제` }));
+  expect(await screen.findByDisplayValue('둘째 월간 보고서')).toBeVisible();
+  expect(screen.queryByText('아직 선택된 보고서가 없습니다')).toBeNull();
+
+  await userEvent.click(within(sidebar).getByRole('button', { name: '둘째 월간 보고서 삭제' }));
+  expect(await screen.findByText('아직 선택된 보고서가 없습니다')).toBeVisible();
 });

@@ -79,7 +79,12 @@ function ReportHistory({ c }: { c: ReportsCtl }) {
               aria-label={`${r.title} 삭제`}
               onClick={async () => {
                 await deleteReport(c.scheduleId, r.id);
-                await c.refresh(activeReport?.id === r.id ? null : activeReport?.id);
+                if (activeReport?.id !== r.id) return void (await c.refresh(activeReport?.id));
+                // 열린 보고서를 지우면 목록의 다음(없으면 앞) 보고서를 연다. 하나도 안 남으면 빈 화면.
+                const shown = c.filteredReports;
+                const at = shown.findIndex((x) => x.id === r.id);
+                const next = shown[at + 1] ?? shown[at - 1] ?? c.reports.find((x) => x.id !== r.id);
+                await c.refresh(next?.id ?? null);
               }}
             >
               ×
