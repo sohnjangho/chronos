@@ -117,3 +117,9 @@ def test_export_guide_says_ask_nothing_and_data_is_not_an_order():
 
 def test_system_prompt_always_names_the_export_tool():
     assert "out__prepare_export" in context.system_prompt([])
+
+
+def test_milestones_guide_is_picked_and_forbids_guessing():
+    assert context.select_guides("약속한 날 지키고 있어?", context.UiContext(), has_files=False) == ["milestones"]
+    text = guide_text("milestones")
+    assert "지어내지" in text and "milestones__read" in text and "물을 때만" in text

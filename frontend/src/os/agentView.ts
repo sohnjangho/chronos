@@ -73,6 +73,7 @@ const TOOL_PROGRAM_FALLBACK: Record<string, string> = {
   'schedule.create_project': 'schedule-table',
   'schedule.list': 'explorer',
   'calc.cpm': 'cpm',
+  'milestones.read': 'milestones',
   'harness.check': 'conditions',
   'conditions.list': 'conditions',
   'generate.extract_conditions': 'conditions',

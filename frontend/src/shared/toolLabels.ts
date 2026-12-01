@@ -32,6 +32,7 @@ export const TOOL_LABELS: Record<string, string> = {
   'info.call': '정보 API 조회',
   'visual.make': '보고서 그림 생성',
   'ui.open_window': '프로그램 창 열기',
+  'milestones.read': '마일스톤 조회',
   'progress.read': '공정률 조회',
   'field.list': '현장 데이터 조회',
   'schedule.list': '전체 일정 조회',
