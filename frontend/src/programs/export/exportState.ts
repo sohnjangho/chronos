@@ -16,6 +16,7 @@ export interface Options {
   cpmMode: 'fit' | 'tile';
   rowCuts: number[]; dateCuts: string[];                                                                       // 쪽 나눔 보기에서 옮긴 경계(간트)
   append: boolean; changedOnly: boolean;                                                                      // 원본 양식
+  msPlan: boolean; msDone: boolean; msWhy: boolean;                                                            // 마일스톤 PDF: 계획 마일스톤도 · 끝난 것 · 왜 상자 넣기
 }
 
 /** A3 · 가로 · 여백 10mm · 쪽마다 머리·꼬리(시안 2) · 주 단위 · 덧붙임 켬 · 나머지 꺼짐/없음. */
@@ -26,7 +27,11 @@ export const DEFAULT_OPTIONS: Options = {
   cpmMode: 'fit',
   rowCuts: [], dateCuts: [],
   append: true, changedOnly: false,
+  msPlan: true, msDone: true, msWhy: true,
 };
+
+/** 마일스톤 현황은 A4 한 장(설계 6절) — 이 대상을 고르면(여는 인자로든 ① 에서든) 용지를 A4 로. 방향은 그대로(기본 가로). */
+const paperFor = (t: Target, o: Options): Options => (t === 'milestones' && o.paper !== 'A4' ? { ...o, paper: 'A4' } : o);
 
 /** 형식 이름(카드·위 줄 꼬리표)과 짧은 이름(형식 바꾸기 단추·대상 카드의 형식 줄). */
 export const FORMAT_NAME: Record<Format, string> = { xlsx: '엑셀 (.xlsx)', pdf: '인쇄용 PDF', original: '원본 양식', docx: 'Word (.docx)' };
@@ -87,7 +92,7 @@ export function initial(open: ExportOpen, caps: OptionsOut): State {
   const format = isOn(caps, target, wanted) ? wanted : (firstOn(caps, target) ?? wanted);
   const direct = open.target !== undefined && open.format !== undefined && open.step === undefined;
   const step = direct && target === asked && format === open.format && picksReady(target, picksOf(open)) ? 3 : 1;
-  return { step, target, format, options, open, sheetNames: {}, cleared: null };
+  return { step, target, format, options: paperFor(target, options), open, sheetNames: {}, cleared: null };
 }
 
 /** 쪽 나눔(한 쪽의 줄 수·주 수)이 달라지는 옵션 — 바뀌면 옮긴 경계가 새 나눔과 맞지 않아 모두 비운다. 기간은 한 쪽에 드는 양을 바꾸지 않아 따로(rangeKept). */
@@ -127,7 +132,7 @@ export function reduce(s: State, a: Action, caps: OptionsOut): State {
       const format = isOn(caps, a.target, s.format) ? s.format : firstOn(caps, a.target);
       if (!format) return s;
       // 옮긴 쪽 경계는 그 대상(간트·초안)의 쪽 나눔에만 뜻이 있다 — 대상이 바뀌면 알림 없이 버린다
-      const options = { ...withSheets(s, fitSheets(s.options.sheets, s.sheetNames[a.target])), rowCuts: [], dateCuts: [] };
+      const options = paperFor(a.target, { ...withSheets(s, fitSheets(s.options.sheets, s.sheetNames[a.target])), rowCuts: [], dateCuts: [] });
       return { ...s, target: a.target, format, options, cleared: null };
     }
     case 'format':

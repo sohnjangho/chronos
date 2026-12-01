@@ -17,6 +17,7 @@ export const WHY = {
   notForTarget: '원본 양식은 간트·스케줄표·초안에서만 냅니다',
   wordReport: 'Word 는 보고서만 냅니다',
   noXlsx: '보고서는 엑셀로 내지 않습니다',
+  milestonesOnly: '마일스톤 현황은 엑셀·PDF 로 냅니다',
 } as const;
 
 const on: FormatState = { on: true, reason: null };
@@ -24,12 +25,13 @@ const off = (reason: string): FormatState => ({ on: false, reason });
 export const IMPORTED = on;
 export const NOT_IMPORTED = off(WHY.notImported);
 
-const LABEL: Record<Target, string> = { gantt: '간트', table: '스케줄표', cpm: 'CPM 네트워크', progress: '공정률', report: '보고서', compare: '비교', draft: '초안' };
-const GROUP: Record<Target, string> = { gantt: '일정', table: '일정', cpm: '일정', progress: '진행·보고', report: '진행·보고', compare: '검토', draft: '검토' };
+const LABEL: Record<Target, string> = { gantt: '간트', table: '스케줄표', cpm: 'CPM 네트워크', progress: '공정률', report: '보고서', compare: '비교', draft: '초안', milestones: '마일스톤' };
+const GROUP: Record<Target, string> = { gantt: '일정', table: '일정', cpm: '일정', progress: '진행·보고', report: '진행·보고', compare: '검토', draft: '검토', milestones: '진행·보고' };
 
 /** 설계 2절의 표(서버 original._static 과 같은 규칙) — 시험 자료만. */
 function formatsOf(t: Target, original: FormatState): Record<Format, FormatState> {
   if (t === 'cpm') return { xlsx: off(WHY.cpm), pdf: on, original: off(WHY.cpm), docx: off(WHY.cpm) };
+  if (t === 'milestones') return { xlsx: on, pdf: on, original: off(WHY.milestonesOnly), docx: off(WHY.milestonesOnly) };
   const xlsx = t === 'report' ? off(WHY.noXlsx) : on;
   const orig = ['gantt', 'table', 'draft'].includes(t) ? original : off(WHY.notForTarget);
   return { xlsx, pdf: on, original: orig, docx: t === 'report' ? on : off(WHY.wordReport) };

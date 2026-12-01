@@ -48,6 +48,12 @@ it('모르는 대상·형식·깨진 목록은 버린다', () => {
   expect(readExportParams({ target: 'cpm', format: 'docx', base: 'plan', other: 'v:2' })).toEqual({ target: 'cpm', format: 'docx', base: 'plan', other: 'v:2' });
 });
 
+// 마일스톤 창 Task 10: 여덟째 대상
+it('마일스톤 대상을 읽는다', () => {
+  expect(readExportParams({ target: 'milestones' }).target).toBe('milestones');
+  expect(readExportParams(exportParams({ scheduleId: 1, target: 'milestones', format: 'pdf', from: '마일스톤' }))).toEqual({ scheduleId: 1, target: 'milestones', format: 'pdf', from: '마일스톤' });
+});
+
 it('openExport 는 내보내기 창을 글 인자로 연다', () => {
   const open = vi.fn(() => 'w5');
   useWindows.setState({ open } as never);

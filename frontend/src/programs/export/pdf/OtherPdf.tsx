@@ -3,18 +3,20 @@
 import { useMemo } from 'react';
 import { getCompare, type CompareOut } from '../../../shared/compare/compareApi';
 import type { Target } from '../../../shared/export/open';
+import { getMilestones, type MilestonesData } from '../../../shared/milestones/milestonesApi';
 import { getProgress, type ProgressData } from '../../../shared/progress/progressApi';
 import type { Source } from '../exportApi';
 import type { Picks, State } from '../exportState';
 import { useGanttView } from './GanttPages';
 import { cpmPages } from './CpmPages';
+import { milestonePages } from './MilestonePages';
 import type { PageSet } from './PdfPreview';
 import { comparePages, progressPages } from './OtherPages';
 import { tablePages } from './TablePages';
 import { useLoad } from './useLoad';
 
 /** 이 파일이 쪽을 만드는 대상(보고서는 ReportFrame, 간트·초안은 GanttPdf). */
-export const OTHER: readonly Target[] = ['table', 'cpm', 'progress', 'compare'];
+export const OTHER: readonly Target[] = ['table', 'cpm', 'progress', 'compare', 'milestones'];
 
 export const PICK_OTHER = '견줄 안을 ① 에서 고르세요';
 
@@ -29,16 +31,18 @@ export function useOtherSet(src: Source, s: State, picks: Picks, name: string, o
   const prog = useLoad<ProgressData>(live && t === 'progress' ? `${src.id}:${unit}` : null, () => getProgress(src.id, unit));
   const { base, other } = picks; // 비교의 두 안(① 에서 고른 것 — 여는 인자 base·other 가 처음 값)
   const cmp = useLoad<CompareOut>(live && t === 'compare' && other ? `${src.id}:${base}:${other}` : null, () => getCompare(src.id, base, other!));
+  const ms = useLoad<MilestonesData>(live && t === 'milestones' ? `${src.id}:ms` : null, () => getMilestones(src.id));
   const set = useMemo(() => {
     if (!live) return null;
     if (t === 'table' && sched.view) return tablePages(sched.view, s);
     if (t === 'cpm' && sched.view) return cpmPages(sched.view, s);
     if (t === 'progress' && prog.data) return progressPages(prog.data, name, s);
     if (t === 'compare' && other && cmp.data) return comparePages(cmp.data, name, s);
+    if (t === 'milestones' && ms.data) return milestonePages(ms.data, s);
     return null;
-  }, [live, t, sched.view, prog.data, other, cmp.data, name, s]);
+  }, [live, t, sched.view, prog.data, other, cmp.data, ms.data, name, s]);
   if (!live) return { set: null };
   if (t === 'compare' && !other) return { set: null, note: PICK_OTHER };
-  const recheck = t === 'progress' ? prog.recheck : t === 'compare' ? cmp.recheck : sched.recheck;
-  return set ? { set, recheck } : { set: null, note: sched.error ?? prog.error ?? cmp.error ?? LOADING };
+  const recheck = t === 'progress' ? prog.recheck : t === 'compare' ? cmp.recheck : t === 'milestones' ? ms.recheck : sched.recheck;
+  return set ? { set, recheck } : { set: null, note: sched.error ?? prog.error ?? cmp.error ?? ms.error ?? LOADING };
 }

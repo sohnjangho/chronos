@@ -50,11 +50,13 @@ describe('initial', () => {
     // Task 12: 쪽마다 머리·꼬리는 시안 2 의 ② 처럼 켜짐이 기본(Task 9 는 꺼짐)
     // Task 13: 쪽 나눔 보기에서 옮긴 경계(rowCuts·dateCuts)가 더해짐 — 기본 빈 목록
     // 최종 검토 F-I1: 한 칸(leftColumns)을 간트·스케줄표가 같이 쓰지 않는다 — 대상별 칸(columns.tree · columns.table)
+    // 마일스톤 창 Task 10: 마일스톤 PDF 의 넣을 것 셋(계획 마일스톤 · 끝난 것 · 왜 상자) — 기본 모두 켬
     expect(DEFAULT_OPTIONS).toEqual({
       sheets: null, barUnit: 'week', usePlan: false, fileName: null,
       paper: 'A3', landscape: true, marginMm: 10, mono: false, headFoot: true,
       range: null, fitWidth: false, expandAll: false, columns: { tree: [], table: [] }, cpmMode: 'fit', rowCuts: [], dateCuts: [],
       append: true, changedOnly: false,
+      msPlan: true, msDone: true, msWhy: true,
     });
     expect(initial({}, SCHEDULE).options).toEqual(DEFAULT_OPTIONS);
     expect(initial({ columns: ['id', 'name'] }, SCHEDULE).options.columns).toEqual({ tree: ['id', 'name'], table: [] });
@@ -63,6 +65,23 @@ describe('initial', () => {
 });
 
 describe('reduce', () => {
+  // 마일스톤 창 Task 10: 마일스톤 PDF 는 A4(가로는 기본값 그대로) — 여는 인자로든 ① 에서 고르든. 다른 대상으로 옮길 때는 용지를 건드리지 않는다.
+  it('picking 마일스톤 switches the paper to A4', () => {
+    const opened = initial({ target: 'milestones', format: 'pdf' }, SCHEDULE);
+    expect(pick(opened)).toEqual([3, 'milestones', 'pdf']);
+    expect(opened.options).toMatchObject({ paper: 'A4', landscape: true });
+    const s = initial({ target: 'gantt', format: 'pdf', step: 1 }, SCHEDULE);
+    expect(s.options.paper).toBe('A3');
+    const ms = reduce(s, { type: 'target', target: 'milestones' }, SCHEDULE);
+    expect(ms.options).toMatchObject({ paper: 'A4', landscape: true });
+    const a3 = reduce(ms, { type: 'options', patch: { paper: 'A3' } }, SCHEDULE);
+    expect(reduce(a3, { type: 'target', target: 'progress' }, SCHEDULE).options.paper).toBe('A3');
+    expect(reduce(ms, { type: 'target', target: 'progress' }, SCHEDULE).options.paper).toBe('A4');
+    // 넣을 것 셋은 쪽 나눔 경계(간트)를 비우는 옵션이 아니다
+    const cut = { ...s, options: { ...s.options, rowCuts: [3] } };
+    expect(reduce(cut, { type: 'options', patch: { msWhy: false } }, SCHEDULE)).toMatchObject({ cleared: null, options: { rowCuts: [3], msWhy: false } });
+  });
+
   it('대상을 바꿔 형식이 꺼지면 켜진 형식으로 옮긴다', () => {
     // 간트·원본 양식 → CPM = pdf
     const s = initial({ target: 'gantt', format: 'original', step: 1 }, IMPORTED_CAPS);

@@ -192,6 +192,15 @@ function PdfOptions({ target, o, set, onRange }: { target: Target; o: Options; s
           {TREE.includes(target) && <Check on={o.expandAll} onChange={(expandAll) => set({ expandAll })}>접은 묶음도 모두 펼침</Check>}
         </span>
       </Row>
+      {target === 'milestones' && (
+        <Row k="넣을 것">
+          <span className="xp-checks">
+            <Check on={o.msPlan} onChange={(msPlan) => set({ msPlan })}>계획 마일스톤도 넣기</Check>
+            <Check on={o.msDone} onChange={(msDone) => set({ msDone })}>끝난 것 넣기</Check>
+            <Check on={o.msWhy} onChange={(msWhy) => set({ msWhy })}>왜 상자 넣기</Check>
+          </span>
+        </Row>
+      )}
       {LEFT.includes(target) && (
         <Row k={target === 'table' ? '보이는 칸' : '왼쪽 표 칸'}>
           <LeftColumns target={target} o={o} set={set} />

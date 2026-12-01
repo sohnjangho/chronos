@@ -1,13 +1,13 @@
-// 내보내기 창(programs/export)을 여는 인자. 여는 곳(간트·스케줄표·CPM·공정률·보고서·비교·초안 검토 도구줄, 대화 카드,
+// 내보내기 창(programs/export)을 여는 인자. 여는 곳(간트·스케줄표·CPM·공정률·보고서·비교·초안 검토·마일스톤 도구줄, 대화 카드,
 // 프로젝트 목록)이 같이 쓰므로 shared 에 있다. 창 params 는 글만 받으므로 목록은 JSON 글로 싣는다.
 import { useWindows } from '../../os/windowStore';
 import { validRef } from '../compare/compareApi';
 
-export type Target = 'gantt' | 'table' | 'cpm' | 'progress' | 'report' | 'compare' | 'draft';
+export type Target = 'gantt' | 'table' | 'cpm' | 'progress' | 'report' | 'compare' | 'draft' | 'milestones';
 export type Format = 'xlsx' | 'pdf' | 'original' | 'docx';
 
 /** 설계 2절 표의 차례. */
-export const TARGETS: readonly Target[] = ['gantt', 'table', 'cpm', 'progress', 'report', 'compare', 'draft'];
+export const TARGETS: readonly Target[] = ['gantt', 'table', 'cpm', 'progress', 'report', 'compare', 'draft', 'milestones'];
 export const FORMATS: readonly Format[] = ['xlsx', 'pdf', 'original', 'docx'];
 
 export interface ExportOpen {

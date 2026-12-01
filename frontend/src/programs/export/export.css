@@ -490,6 +490,36 @@
 .xp-tbl .is-good { color: var(--success-text); }
 .xp-tbl .is-bad { color: var(--danger-text); }
 
+/* 마일스톤 쪽(pdf/MilestonePages): 한 문장 → 흐름 → 표 → 「왜」 상자 → 상태 범례(쪽 맨 아래). 높이는 MilestonePages 의 상수(MS_*)를 인라인으로 받는다.
+   「왜」 상자 안의 줄 높이는 --xp-ms-line(MS_WHY_LINE) — 상자 높이 MS_WHY_H 가 이 값으로 셌다. */
+.xp-ms-page { display: flex; flex-direction: column; height: 100%; min-width: 0; }
+.xp-ms-page > * { flex: none; }
+.xp-ms-sent { box-sizing: border-box; display: flex; align-items: center; gap: 12px; min-width: 0; padding: 0 2px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.xp-ms-headline { flex: none; font-size: 17px; line-height: 22px; }
+.xp-ms-detail { min-width: 0; overflow: hidden; font-size: 12px; text-overflow: ellipsis; }
+.xp-ms-sent.is-late .xp-ms-detail { color: var(--danger-text); font-weight: 700; }
+.xp-ms-sent.is-tight .xp-ms-detail { color: var(--warning-text); font-weight: 700; }
+.xp-tbl td.xp-ms-st { font-weight: 700; }
+.xp-tbl td.xp-ms-st.is-late { color: var(--danger-text); }
+.xp-tbl td.xp-ms-st.is-tight { color: var(--warning-text); }
+.xp-tbl td.xp-ms-st.is-ok { color: var(--success-text); }
+.xp-tbl td.xp-ms-st.is-done,
+.xp-tbl td.xp-ms-st.is-planned { color: var(--fg-muted); }
+.xp-tbl td.xp-ms-name { font-weight: 700; }
+.xp-tbl td.xp-ms-crit { color: var(--danger-text); font-weight: 700; }
+.xp-ms-box { box-sizing: border-box; overflow: hidden; padding: 8px 12px; border: 1px solid var(--danger); border-radius: 6px; }
+.xp-ms-box.is-tight { border-color: var(--warning); }
+.xp-ms-box-title { height: 18px; margin: 0 0 6px; overflow: hidden; color: var(--danger-text); font-size: 13px; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
+.xp-ms-box.is-tight .xp-ms-box-title { color: var(--warning-text); }
+.xp-ms-box .ms-why.is-compact { line-height: var(--xp-ms-line); }
+.xp-ms-box .ms-why h4 { height: var(--xp-ms-line); margin: 0 0 2px; line-height: var(--xp-ms-line); }
+.xp-ms-box .ms-chain-list li,
+.xp-ms-box .ms-chain-foot { height: var(--xp-ms-line); }
+.xp-ms-box .ms-delays th,
+.xp-ms-box .ms-delays td { box-sizing: border-box; height: var(--xp-ms-line); padding-top: 0; padding-bottom: 0; line-height: calc(var(--xp-ms-line) - 1px); }
+.xp-ms-box .ms-why-open { margin-top: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xp-ms-legend { box-sizing: border-box; margin: auto 0 0; overflow: hidden; color: var(--fg-muted); font-size: 11px; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; border-top: 1px solid var(--border); }
+
 /* CPM 이어 붙이기: 그림을 쪽 크기로 자른 타일 · 앞 쪽과 겹치는 띠(옅게). 이어지는 쪽 번호는 쪽 머리 셋째 줄(.xp-page-cont). */
 .xp-tile { position: relative; overflow: hidden; }
 .xp-tile-sheet { position: absolute; }

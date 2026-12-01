@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { useCurrentSchedule } from '../../os/currentSchedule';
 import { useSchedulePreview } from '../../os/schedulePreview';
+import { useWindows } from '../../os/windowStore';
+import { exportParams, PREVIEW_NO_EXPORT } from '../../shared/export/open';
 import { M, MANY, NONE, QUIET, milestoneUrls, stubMilestonesApi } from '../../shared/milestones/testKit';
 import type { MilestonesData } from '../../shared/milestones/milestonesApi';
 import { forgetSchedules, scheduleStore } from '../../shared/schedule/scheduleStore';
@@ -292,4 +294,22 @@ test('in the promised-only scope the group headers and the flow group names coun
   expect(lane('4')).toBe('골조3개▲2◐1');
   expect(lane('3')).toBe('지하0개'); // 약속 줄이 없는 묶음 — 표식도 없다
   expect(document.querySelector('g[data-group="3"] [data-ms]')).toBeNull();
+});
+
+// Task 10: 머리 오른쪽 [내보내기…] — 대상 「마일스톤」 · 인쇄용 PDF 로(③ 미리보기에서 열림). 미리 보기 중에는 꺼짐(다른 일정 창처럼).
+test('[내보내기…] opens the export window on 마일스톤 · PDF, and is off during a preview', async () => {
+  const keep = useWindows.getState().open;
+  const open = vi.fn(() => 'w9');
+  useWindows.setState({ open } as never);
+  try {
+    show();
+    const head = await screen.findByRole('group', { name: '마일스톤 도구' });
+    await userEvent.click(within(head).getByRole('button', { name: '내보내기…' }));
+    expect(open).toHaveBeenCalledExactlyOnceWith('export', exportParams({ scheduleId: 1, target: 'milestones', format: 'pdf', from: '마일스톤' }));
+    act(() => useSchedulePreview.getState().set({ scheduleId: 1, view: {} as never, moved: [], source: 'conditions' }));
+    expect(within(head).getByRole('button', { name: '내보내기…' })).toBeDisabled();
+    expect(within(head).getByRole('button', { name: '내보내기…' })).toHaveAttribute('title', PREVIEW_NO_EXPORT);
+  } finally {
+    useWindows.setState({ open: keep } as never);
+  }
 });

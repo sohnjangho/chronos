@@ -5,11 +5,13 @@ import { useEffect, useRef, useState } from 'react';
 import { useCurrentSchedule } from '../../os/currentSchedule';
 import { useSchedulePreview } from '../../os/schedulePreview';
 import { ApiError } from '../../shared/api';
+import { openExport, PREVIEW_NO_EXPORT } from '../../shared/export/open';
 import { flowSpan, type Span } from '../../shared/milestones/flow';
 import { FlowSvg, Legend } from '../../shared/milestones/FlowSvg';
 import { getMilestones, type MilestonesData } from '../../shared/milestones/milestonesApi';
 import { dot } from '../../shared/schedule/format';
 import { useSchedule, useScheduleStore } from '../../shared/schedule/scope';
+import Button from '../../shared/ui/Button';
 import MilestoneTable from './MilestoneTable';
 import WhyPanel from './WhyPanel';
 import { initialTable, reopenRisky, scopedGroups, visibleRows, type TableState } from './tableState';
@@ -48,9 +50,9 @@ function useWidth(fallback: number) {
 
 /**
  * 창 머리: 약속한 날 · 마일스톤 수 · 일정 버전. 기준일은 일정 틀 띠(Data Date)에 있어 쓰지 않는다 — 서버가 오늘로 가정한
- * 때만 그 알림(fix round 1 판정). 오른쪽 끝은 [내보내기…] 자리(Task 10).
+ * 때만 그 알림(fix round 1 판정). 오른쪽 끝 [내보내기…]: 대상 「마일스톤」 · 인쇄용 PDF 로(③ 미리보기에서 열림) — 미리 보기 중에는 꺼짐.
  */
-function Head({ data }: { data: MilestonesData | null }) {
+function Head({ data, scheduleId, previewing }: { data: MilestonesData | null; scheduleId: number; previewing: boolean }) {
   return (
     <div role="group" aria-label="마일스톤 도구" className="ms-head">
       <span className="ms-head-title">약속한 날</span>
@@ -63,6 +65,14 @@ function Head({ data }: { data: MilestonesData | null }) {
           <span className="ms-head-ver">{`일정 v${data.version}`}</span>
         </>
       )}
+      <span className="ms-gap" />
+      <Button
+        disabled={previewing}
+        title={previewing ? PREVIEW_NO_EXPORT : undefined}
+        onClick={() => openExport({ scheduleId, target: 'milestones', format: 'pdf', from: '마일스톤' })}
+      >
+        내보내기…
+      </Button>
     </div>
   );
 }
@@ -164,7 +174,7 @@ export default function MilestonesTab() {
   const { data, error } = useMilestones(scheduleId, version, delaysToken);
   return (
     <div className="ms-tab">
-      <Head data={data} />
+      <Head data={data} scheduleId={scheduleId} previewing={previewing} />
       {previewing && (
         <p role="note" className="ms-preview">
           미리 보기 중입니다 — 이 창은 저장된 일정을 보입니다

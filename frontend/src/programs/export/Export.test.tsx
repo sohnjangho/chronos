@@ -4,6 +4,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { useCurrentSchedule } from '../../os/currentSchedule';
 import Export from './Export';
 import manifest from './index';
+import { M } from '../../shared/milestones/testKit';
 import { json } from '../../test-helpers';
 import { capsOf, fetchMock, IMPORTED, NOT_IMPORTED, REPORTS, setup, titleSpy, WHY } from './testKit';
 
@@ -248,3 +249,37 @@ describe('고침 1회차', () => {
   });
 });
 
+
+// 마일스톤 창 Task 10: 여덟째 대상 「마일스톤」(서버 Task 5 — 묶음 「진행·보고」 · 원본 양식·Word 꺼짐)
+describe('대상 「마일스톤」', () => {
+  test('① 에 대상 카드 여덟 · 「마일스톤」은 진행·보고 · 원본 양식 카드에 까닭', async () => {
+    setup();
+    await renderExport({ id: '3', step: '1' });
+    expect(within(targets()).getAllByRole('button')).toHaveLength(8);
+    const group = within(targets()).getByRole('region', { name: '진행·보고' });
+    expect(within(group).getAllByRole('button').map((b) => b.querySelector('b')?.textContent)).toEqual(['공정률', '보고서', '마일스톤']);
+    await userEvent.click(within(group).getByRole('button', { name: /마일스톤/ }));
+    expect(formatCard(/^원본 양식/)).toBeDisabled();
+    expect(formatCard(/^원본 양식/)).toHaveTextContent(WHY.milestonesOnly);
+    expect(formatCard(/^Word/)).toHaveTextContent(WHY.milestonesOnly);
+    expect(formatCard(/^엑셀/)).toBeEnabled();
+  });
+
+  test('② 인쇄용 PDF 의 넣을 것 셋(기본 켬)과 A4', async () => {
+    setup();
+    await renderExport({ id: '3', target: 'milestones', format: 'pdf', step: '1' });
+    await userEvent.click(chip(2));
+    expect(within(screen.getByRole('group', { name: '용지' })).getByRole('button', { name: 'A4' })).toHaveAttribute('aria-pressed', 'true');
+    for (const name of ['계획 마일스톤도 넣기', '끝난 것 넣기', '왜 상자 넣기']) expect(screen.getByRole('checkbox', { name })).toBeChecked();
+    await userEvent.click(screen.getByRole('checkbox', { name: '왜 상자 넣기' }));
+    expect(screen.getByRole('checkbox', { name: '왜 상자 넣기' })).not.toBeChecked();
+  });
+
+  test('창에서 열면 ③ 쪽 미리보기에 마일스톤 쪽', async () => {
+    setup(undefined, { '/api/schedules/3/milestones': () => json(200, M) });
+    await renderExport({ id: '3', target: 'milestones', format: 'pdf', from: '마일스톤' });
+    expect(chip(3)).toHaveAttribute('aria-current', 'step');
+    await waitFor(() => expect(document.querySelector('.xp-pv-main .xp-page')).toHaveTextContent('시험 일정 — 약속한 날(마일스톤) 현황'));
+    expect(screen.getByRole('group', { name: '고른 것' })).toHaveTextContent('마일스톤');
+  });
+});

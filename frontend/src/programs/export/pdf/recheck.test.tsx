@@ -4,6 +4,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useCurrentSchedule } from '../../../os/currentSchedule';
+import { M } from '../../../shared/milestones/testKit';
 import { json } from '../../../test-helpers';
 import { STALE_LINE } from '../BookPreview';
 import Export from '../Export';
@@ -81,6 +82,24 @@ describe('인쇄 전 다시 확인', () => {
     await press('인쇄…');
     expect(await screen.findByRole('alert')).toHaveTextContent(STALE_LINE);
     expect(printSpy).not.toHaveBeenCalled();
+  });
+
+  // 마일스톤 창 Task 10(Review Focus 4): 미리보기 뒤 마일스톤 응답이 달라지면 인쇄하지 않는다
+  it('마일스톤: 미리보기 뒤 /milestones 응답이 달라지면 인쇄하지 않고 다시 그린 뒤 안내', async () => {
+    setup(undefined, {
+      '/api/schedules/3/milestones': changing(M, () => ({ ...M, summary: { ...M.summary, headline: '남은 약속 2개 모두 지킬 전망' } })),
+      'POST /api/schedules/3/export/printed': () => new Response(null, { status: 204 }),
+    });
+    render(<Export windowId="w1" params={{ id: '3', target: 'milestones', format: 'pdf' }} />);
+    await waitFor(() => expect(document.querySelector('.xp-pv-main .xp-page')).toHaveTextContent('남은 약속 2개 중 1개 지킬 전망'));
+    await press('인쇄…');
+    expect(await screen.findByRole('alert')).toHaveTextContent(STALE_LINE);
+    expect(printSpy).not.toHaveBeenCalled();
+    expect(printedCalls('/api/schedules/3/export/printed')).toBe(0);
+    await waitFor(() => expect(document.querySelector('.xp-pv-main .xp-page')).toHaveTextContent('남은 약속 2개 모두 지킬 전망'));
+    await press('인쇄…');
+    await waitFor(() => expect(printSpy).toHaveBeenCalledTimes(1));
+    expect(printedCalls('/api/schedules/3/export/printed')).toBe(1);
   });
 
   it('보고서: 본문이 바뀌면 인쇄 창을 열지 않고 새 본문을 보인 뒤 안내', async () => {
