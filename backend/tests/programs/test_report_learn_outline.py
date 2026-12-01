@@ -1,8 +1,12 @@
 """양식 학습의 절 목록 초안(learn_outline) — 견본 셋과 정답 · 뼈대 표시 · 글 길의 규칙(설계 4.1 · 4.2, 판정 R-A2 [T3])."""
 
+import signal
+import time
+
 import pytest
 
 from app.files import chunk
+from app.programs.reports import learn_outline
 from app.programs.reports.docx_reader import read_docx
 from app.programs.reports.learn_outline import (
     build_outline,
@@ -12,6 +16,7 @@ from app.programs.reports.learn_outline import (
 )
 from app.programs.reports.learner import _heuristic_learn
 from app.programs.reports.schemas import LearnOutlineItem
+from app.programs.reports.templates_builtin import builtin_template
 from app.store import files as files_store
 from tests import report_samples
 
@@ -182,4 +187,55 @@ def test_heuristic_learn_names_the_template_after_the_document_title():
     assert name == "○○ 물류센터 월간 공정보고서" and [s.heading for s in sections] == ["1. 금월 공정 총평", "2. 발주처 요청사항"]
     assert _heuristic_learn(md, "견본.md", None, "내 양식")[0] == "내 양식"
     assert _heuristic_learn("1. 총평\n글\n", "견본.md", None, None)[0] == "견본 (월간 양식)"
-    assert _heuristic_learn("본문만 있습니다\n", "견본.md", None, None)[2][0].id  # 항목이 0 이면 기본 양식
+    assert _heuristic_learn("본문만 있습니다\n", "견본.md", None, None)[2] == builtin_template("monthly").sections  # 항목 0 → 기본 양식
+
+
+# ── Fix round 1(task-3-review.md) ─────────────────────────────────────────────
+def test_norm_title_walks_leading_numbers_once(monkeypatch):  # I-1 — 앞 번호를 떼며 글을 다시 자르지 않는다
+    seen: list[str] = []
+    real = learn_outline._LEAD
+
+    class Spy:
+        def match(self, text, pos=0):
+            seen.append(text)
+            return real.match(text, pos)
+
+    monkeypatch.setattr(learn_outline, "_LEAD", Spy())
+    heading = "1. " * 3000 + "가"  # 약 9KB
+
+    def stop(*_):
+        raise TimeoutError("제목 정리가 5초를 넘었습니다")
+
+    old = signal.signal(signal.SIGALRM, stop)
+    signal.alarm(5)
+    try:
+        started = time.perf_counter()
+        got = norm_title(heading)
+        took = time.perf_counter() - started
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, old)
+    assert got == "가" and took < 1
+    assert len(seen) == 3001 and all(t is seen[0] for t in seen)  # 같은 글에서 자리만 옮긴다(복사 0)
+
+
+def test_docx_without_level_one_takes_the_shallowest_level():  # I-2 판정 — 후보가 있는데 항목 0 이 되지 않는다
+    o = build_outline("## 1. 개요\n· 글\n## 2. 현황\n| 구분 | 계획 |\n(줄 2개)\n### 가. 세부\n· 글\n", docx=True)
+    assert [(s.heading, s.data_binding) for s in o.sections] == [("1. 개요", "summary_prose"), ("2. 현황", "manual_input")]
+    assert [(i.heading, i.reason) for i in o.items if i.status == "dropped"] == [("가. 세부", SUB)]
+
+
+def test_docx_lines_split_only_on_newlines():  # M-1 — 읽개는 「\n」으로만 잇는다
+    o = build_outline("# 1. 가\u2028나\n· 글\n# 2. 다\x85라\n", docx=True)
+    assert [s.heading for s in o.sections] == ["1. 가\u2028나", "2. 다\x85라"]
+
+
+def test_cover_text_line_starting_with_a_bar_stays():  # M-2 — 표 줄은 「(표지) | 」 로만 가린다
+    o = build_outline("(표지) |가람| 보고\n(표지) | 결재 | 담당 |\n(줄 1개)\n# 1. 요약\n", docx=True)
+    assert [(i.heading, i.mark, i.table_columns) for i in o.items] == [
+        ("|가람| 보고", "cover", ["결재", "담당"]), ("1. 요약", "heading", [])]
+
+
+def test_number_only_headings_are_not_the_same_title():  # M-3 — 정리한 글이 빈 제목끼리는 같다고 보지 않는다
+    o = build_outline("# Ⅰ.\n· 글\n# Ⅱ.\n· 글\n", docx=True)
+    assert [s.heading for s in o.sections] == ["Ⅰ.", "Ⅱ."]

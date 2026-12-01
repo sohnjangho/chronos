@@ -4,7 +4,8 @@
 그래서 제목 후보였던 줄은 하나도 버리지 않고 `Outline.items` 에 까닭과 함께 남긴다.
 
 - Word 뼈대 글(`docx=True`): 읽개(docx_reader)가 정한 표시를 그대로 읽는다 — `#`×n 은 n 단계 제목, `(목록) `·`(목차) `·`(표지) `
-  는 싣지 않은 후보. 1단계 제목만 항목이다(R-H3b). 단계 · 문서 제목 · 목록 · 목차 · 표지를 여기서 다시 정하지 않는다.
+  는 싣지 않은 후보. 1단계 제목만 항목이다(R-H3b — 1단계가 없으면 가장 얕은 `#` 단계, 판정 I-2). 단계 · 문서 제목 · 목록 ·
+  목차 · 표지를 여기서 다시 정하지 않는다. 줄은 「\n」으로만 가른다(읽개가 그렇게 잇는다).
 - 그 밖의 글: 제목 줄(`_HEADING_RE`) → 단계(`#` 수, 손 번호는 문서에 나온 꼴의 순위) → 문서 제목(설계 4.1) → 항목이 될 단계
   (가장 얕은 단계, 그 단계가 3개 이하이고 더 깊은 제목이 있으면 한 단계 더).
 - 둘 다: 표 열은 제목 다음 5줄 안의 `|` 머리줄이되 다음 제목 후보에서 멈춘다(R-T2). 연결 자료는 `infer_binding`.
@@ -59,6 +60,7 @@ _HEADING_RE = re.compile(
 )
 _PIPE_LINE_RE = re.compile(r"\|")
 _DOCX_HEADING = re.compile(r"(#{1,9}) (.+)")
+_TABLE_LINE = "| "  # 읽개의 표 줄 머리(docx_reader._table_lines)
 # 손 번호 꼴의 순위(규칙 2): 로마자 → 「1.」 → 「1)」·「(1)」
 _HAND = (re.compile(r"[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ][.)]\s"), re.compile(r"\d{1,2}\.\s"), re.compile(r"\d{1,2}\)\s|\(\d{1,2}\)\s"))
 _NUMBERED = re.compile(r"\d|[Ⅰ-Ⅻ]|\(\d")
@@ -97,18 +99,20 @@ def infer_binding(heading: str) -> tuple[BlockKind, DataBinding]:
 
 def norm_title(heading: str) -> str:
     """같은 제목 판정용 — 앞 번호(#, 1., Ⅰ., (1), [ ]) · 공백을 빼고 소문자."""
-    h = heading.strip()
-    while (m := _LEAD.match(h)) is not None:
-        h = h[m.end():].lstrip()
-    return "".join(h.replace("]", "").split()).lower()
+    h, pos = heading.strip(), 0
+    while (m := _LEAD.match(h, pos)) is not None:  # 자리만 옮긴다 — 글을 다시 자르지 않는다(긴 제목에서도 한 번 훑기)
+        pos = m.end()
+        while pos < len(h) and h[pos].isspace():
+            pos += 1
+    return "".join(h[pos:].replace("]", "").split()).lower()
 
 
 def _marked(line: str) -> tuple[str, str] | None:
-    """(표시, 글) — 읽개의 「싣지 않은 후보」 줄. `(표지) | … |` 는 표 줄이라 None."""
+    """(표시, 글) — 읽개의 「싣지 않은 후보」 줄. 읽개의 표 줄 `(표지) | … |`(표시 뒤가 「| 」)는 None."""
     for prefix, mark in _MARKS:
         if line.startswith(prefix):
-            rest = line[len(prefix):].strip()
-            return None if mark == "cover" and rest.startswith("|") else (mark, rest)
+            rest = line[len(prefix):]
+            return None if mark == "cover" and rest.startswith(_TABLE_LINE) else (mark, rest.strip())
     return None
 
 
@@ -169,8 +173,8 @@ def _text_levels(cands: list[_Cand]) -> None:
 
 
 def _item_levels(cands: list[_Cand], docx: bool) -> set[int]:
-    if docx:
-        return {1}
+    if docx:  # 1단계만 항목(R-H3b). 1단계가 없으면 뼈대의 `#` 줄 가운데 가장 얕은 단계(판정 I-2)
+        return {min((c.level for c in cands if c.mark == "heading"), default=1)}
     levels = sorted({c.level for c in cands if c.mark == "heading"})
     if len(levels) > 1 and sum(c.level == levels[0] for c in cands if c.mark == "heading") <= 3:
         return set(levels[:2])
@@ -195,7 +199,7 @@ def _table_after(lines: list[str], idx: int, stops: set[int], docx: bool) -> lis
         line = lines[j].strip()
         if docx:
             line = line.removeprefix(COVER_MARK)
-            if not line.startswith("|"):
+            if not line.startswith(_TABLE_LINE):
                 continue
         elif not line or set(line) <= set("|-: ") or not _PIPE_LINE_RE.search(line):
             continue
@@ -216,14 +220,14 @@ def _drop_reason(c: _Cand, keep: set[int], carried: int, last: str | None) -> st
         return _MARK_REASONS[c.mark]
     if c.level not in keep:
         return SUB_REASON
-    if norm_title(c.heading) == last:
+    if last and norm_title(c.heading) == last:  # 번호만 있는 제목(정리하면 빈 글)끼리는 같다고 보지 않는다
         return DUP_REASON
     return CAP_REASON if carried >= MAX_SECTIONS else ""
 
 
 def build_outline(text: str, *, title: str | None = None, docx: bool = False) -> Outline:
     """글 → 절 목록 초안. docx=True 는 읽개의 뼈대 글(표시를 그대로 읽는다), 그 밖은 글 길의 규칙(모듈 설명)."""
-    lines = text.splitlines()
+    lines = text.split("\n") if docx else text.splitlines()  # 읽개는 「\n」으로만 잇는다(문단 안의 다른 줄바꿈 글자는 제목 글)
     cands = _candidates(lines, docx)
     if not docx:
         if title is None:
