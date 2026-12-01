@@ -46,13 +46,16 @@ BORDERS = "".join(f'<w:{s} w:val="single" w:sz="4" w:space="0" w:color="808080"/
 SHADE = '<w:shd w:val="clear" w:color="auto" w:fill="DCE6F2"/>'
 
 # ── 정답의 규칙 글(R-H1~H5) ──────────────────────────────────────────────
-R_STYLE1 = "R-H1(가) 제목 스타일 「heading 1」(자동 번호 「N.」) → 1단계(R-H3) → 항목"
-R_STYLE2 = "R-H1(가) 제목 스타일 「heading 2」(자동 번호 「N.N」) → 2단계 — 1단계가 넷 이상이라 접음(R-H3)"
-R_HAND1 = "R-H1(나)② 「{form}」 꼴 · 문단 전체 굵음(글 조각) → 1단계 꼴(R-H3: {why}) → 항목"
-R_HAND_SUB = ("R-H1(나)② 「{form}」 꼴 · {bold} → 제목 후보 → "
-              "{level}단계(R-H3: 꼴이 처음 나온 차례) — 1단계만 항목이라 접음")
-R_BOLD1 = ("R-H1(나)① 번호 없는 짧은 줄 · 문단 전체 굵음({how}) → 제목 후보 → 번호 없는 굵은 줄은 1단계로 본다"
-           "(T1 정한 것) → 항목")
+SUB_REASON = "아래 단계라 접음 — 양식 항목은 1단계 제목만(R-H3b)"   # 싣지 않음(아래 단계)의 까닭 — 두 정답이 같은 말
+LEVEL_RULE = ("level(R-H3c): 제목 스타일 문단은 그 스타일의 단계. 그 밖은 번호 꼴이 문서에서 처음 나온 차례(먼저 나온 꼴이 "
+              "위 단계, 새 꼴은 그때까지의 가장 깊은 단계 + 1). 자동 번호 문단의 꼴은 numbering 의 lvlText 로 센다"
+              "(「%1.」 = 「N.」, 「%1.%2」 = 「N.N」) — 자동 번호 「N.」과 손 번호 「N.」은 같은 꼴. 번호 없는 굵은 한 줄은 "
+              "1단계(R-H3a). 목록으로 본 줄은 단계가 없다(null)이고 꼴 차례 셈에도 넣지 않는다.")
+R_STYLE1 = "R-H1(가) 제목 스타일 「heading 1」 → 1단계(R-H3c) → 항목"
+R_STYLE2 = "R-H1(가) 제목 스타일 「heading 2」 → 2단계(R-H3c) → " + SUB_REASON
+R_HAND1 = "R-H1(나)② 「{form}」 꼴 · 문단 전체 굵음(글 조각) → {why} → 1단계(R-H3c) → 항목"
+R_HAND_SUB = "R-H1(나)② 「{form}」 꼴 · {bold} → 제목 후보 → {level}단계(R-H3c: 꼴이 처음 나온 차례) → " + SUB_REASON
+R_BOLD1 = "R-H1(나)① 번호 없는 짧은 줄 · 문단 전체 굵음({how}) → 제목 후보 → 번호 없는 굵은 한 줄은 1단계(R-H3a) → 항목"
 R_LIST = "R-H1(나)② 「{form}」 꼴 · 굵지 않음 · 같은 꼴 {n}줄이 본문·표 없이 잇달아 나옴 → 목록(R-H2) — 싣지 않음"
 NOT_CANDIDATE = {  # 제목처럼 보이지만 제목 후보가 아닌 줄의 까닭(R-H1) — outline 에 남기지 않는다(R-H4)
     "period": "마침표로 끝남(R-H1 나)", "da": "「다」로 끝남(R-H1 나)", "too_long": "40자 넘음(R-H1 나)",
@@ -501,7 +504,7 @@ def _monthly_10_to_end() -> list[dict]:
               "골조가 늦어지더라도 주공정에는 영향이 없어 준공 전망은 그대로임",
               "- 익월 작업 가운데 선행 조건이 가장 불확실한 것은 외장 패널 도면 승인이며, 4월 2주까지 회신이 없으면 "
               "발주처와 따로 협의해 승인 일정을 확정할 예정임"),
-        hand("14. 안전·품질 특기사항", "N.", "manual_input", "manual_input", "「heading 1」 자동 번호와 같은 「N.」 꼴"),
+        hand("14. 안전·품질 특기사항", "N.", "manual_input", "manual_input", "「N.」 꼴은 heading 1 의 자동 번호(numbering lvlText 「%1.」)와 같은 꼴"),
         raw(_textbox_paragraph(TEXTBOX_TEXT), textbox=1, nc={
             "text": TEXTBOX_TEXT, "why": "textbox", "rule": NOT_CANDIDATE["textbox"]}),
         *body("- 3월 정기 안전 점검(03.18)에서 지적 사항 5건이 나와 모두 시정을 마쳤고, 추락 방지망 보강과 개구부 덮개 "
@@ -512,7 +515,7 @@ def _monthly_10_to_end() -> list[dict]:
               "작업 전에 확인하는 점검표를 운영할 예정임"),
         *body("- 품질 분야 4월 중점: 시스템 거푸집 첫 적용 층(2층)의 수직도 · 수평도 검측을 강화하고, 슬래브 타설 전 "
               "설비 슬리브 위치를 설비 · 전기 담당이 함께 확인하는 합동 검측을 도입함"),
-        hand("15. 발주처 요청사항", "N.", "manual_input", "manual_input", "「heading 1」 자동 번호와 같은 「N.」 꼴"),
+        hand("15. 발주처 요청사항", "N.", "manual_input", "manual_input", "「N.」 꼴은 heading 1 의 자동 번호(numbering lvlText 「%1.」)와 같은 꼴"),
         *body("- 발주처는 물류 동선 검토를 위해 1층 하역장 도크 위치 변경안을 4월 15일까지 검토해 달라고 요청함",
               "- 또한 준공 전 시운전 기간을 2주에서 3주로 늘릴 수 있는지 공정 영향 검토를 요청하여, 4월 보고에 "
               "검토 결과를 싣기로 함"),
@@ -548,7 +551,7 @@ MONTHLY: dict = {
 
 # ── 분기 견본(제목 스타일이 하나도 없다) ─────────────────────────────────────
 def _quarterly_blocks() -> list[dict]:
-    roman = "「Ⅰ.」 꼴이 문서에서 처음 나온 꼴"
+    roman = "「Ⅰ.」 꼴이 문서에서 처음 나온 꼴"  # 1단계
     scenarios = [["안", "예상 준공", "차이", "상태"], ["A안(현행 유지)", "2027.11.26", "-4일", "권장"],
                  ["B안(램프 야간 작업)", "2027.11.21", "-9일", "검토"], ["C안(마감 선행 착수)", "2027.11.19", "-11일", "보류"]]
     return [
@@ -814,7 +817,7 @@ def expected(name: Literal["monthly", "quarterly"]) -> dict:
                 "tables_total": sum("columns" in b for b in blocks[first:]),
                 "tables_with_columns": sum(bool(s["columns"]) for s in sections), "order_kept": True}
     return {
-        "title": spec["title"], "title_rule": spec["title_rule"], "cadence": spec["cadence"],
+        "title": spec["title"], "title_rule": spec["title_rule"], "level_rule": LEVEL_RULE, "cadence": spec["cadence"],
         "sections": sections, "dropped": dropped,
         "not_candidates": [b["nc"] for b in blocks if "nc" in b],
         "counts": {"tables": len(tables), "cover_tables": sum(bool(b.get("cover")) for b in blocks[:first]),

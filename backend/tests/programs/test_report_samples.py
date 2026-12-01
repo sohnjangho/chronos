@@ -45,7 +45,6 @@ def test_samples_are_reproducible():
     for name in ("monthly", "quarterly"):
         assert make_samples.build(name) == report_samples.path(name).read_bytes()
         assert make_samples.expected(name) == report_samples.expected(name)
-    assert report_samples.expected("monthly_resaved") == report_samples.expected("monthly")
 
 
 def test_monthly_has_the_hard_parts():
@@ -70,6 +69,15 @@ def test_monthly_is_long_and_still_extracts():
 def test_resaved_copy_is_a_word_file_with_the_same_sections():
     text = extract(report_samples.path("monthly_resaved"), "doc").text_parts[0][1]
     assert all(_no_auto_number(s["heading"]) in text for s in report_samples.expected("monthly")["sections"])
+
+
+def test_resaved_copy_really_differs_in_xml():
+    """다시 저장한 사본은 같은 문서지만 XML 이 다르다 — 스타일 id · 문단 스타일 명시 · 글 조각 나눔(Task 2 의 시험 거리)."""
+    z = zipfile.ZipFile(report_samples.path("monthly_resaved"))
+    styles, xml = z.read("word/styles.xml").decode(), z.read("word/document.xml").decode()
+    assert 'w:styleId="a3"' not in styles and re.search(r'w:styleId="(\w+)"[^>]*><w:name w:val="강조 문단"/>', styles)
+    assert '<w:pStyle w:val="Normal"/>' in xml and "14. 안전·품질 특기사항" not in xml  # 「14. 」「안전」「·」… 로 나뉨
+    assert z.read("word/document.xml") != zipfile.ZipFile(report_samples.path("monthly")).read("word/document.xml")
 
 
 def test_expected_answers_add_up():
@@ -211,3 +219,199 @@ def test_upload_and_admin(session, monkeypatch):
     admin = report_samples.admin_of(session)
     row = report_samples.upload(session, admin, "monthly")
     assert admin.login_id == "admin" and (row.name, row.kind, row.status) == ("monthly_sample.docx", "doc", "extracted")
+
+
+# ── 정답을 문서에서 다시 세기(시험 도우미 — 제품의 읽개가 아니다. 읽개는 Task 2 가 만든다) ──────────────────
+# R-H1(후보) · R-H2(목록) · R-H3a(번호 없는 굵은 줄 = 1단계) · R-H3b(항목은 1단계만) · R-H3c(단계 = 스타일 단계, 없으면
+# 꼴이 처음 나온 차례 · 자동 번호 「N.」과 손 번호 「N.」은 같은 꼴) · R-T1(머리 줄 「위 · 아래」) · R-T2(자기 절의 표만).
+FORMS = [("N.", r"\d+\. "), ("N)", r"\d+\) "), ("(N)", r"\(\d+\) "), ("①", r"[①-⑳] ?"), ("가.", r"[가-힣]\. "),
+         ("가)", r"[가-힣]\) "), ("Ⅰ.", r"[Ⅰ-Ⅻ]+\. "), ("I.", r"[IVX]+\. "), ("제N장", r"제\d+장"), ("제N절", r"제\d+절"),
+         ("□", r"□ "), ("■", r"■ "), ("○", r"○ "), ("●", r"● "), ("◇", r"◇ "), ("◆", r"◆ "), ("▶", r"▶ "), ("-", r"- ")]
+SUB_WHY = "sub"
+
+
+def _form(text: str) -> str | None:
+    return next((name for name, pat in FORMS if re.match(pat, text)), None)
+
+
+def _on(el: ElementTree.Element | None) -> bool:
+    return el is not None and el.get(f"{W}val", "true") not in ("false", "0")
+
+
+def _styles_of(z: zipfile.ZipFile) -> dict[str, dict]:
+    """스타일 id → {name, bold, level(제목 단계), num(numId, ilvl)} — basedOn 은 한 단계만 따라간다."""
+    root, out = ElementTree.fromstring(z.read("word/styles.xml")), {}
+    for st in root.iter(f"{W}style"):
+        name = st.find(f"{W}name").get(f"{W}val").lower().replace(" ", "")
+        heading = re.fullmatch(r"(?:heading|제목)([1-3])", name)
+        num = st.find(f"{W}pPr/{W}numPr")
+        out[st.get(f"{W}styleId")] = {
+            "name": name, "bold": _on(st.find(f"{W}rPr/{W}b")), "level": int(heading.group(1)) if heading else None,
+            "based": (st.find(f"{W}basedOn").get(f"{W}val") if st.find(f"{W}basedOn") is not None else None),
+            "num": None if num is None else (num.find(f"{W}numId").get(f"{W}val"), num.find(f"{W}ilvl").get(f"{W}val"))}
+    for st in out.values():
+        st["bold"] = st["bold"] or bool(st["based"] and out.get(st["based"], {}).get("bold"))
+    return out
+
+
+def _auto_forms(z: zipfile.ZipFile) -> dict[tuple[str, str], str]:
+    """(numId, ilvl) → 자동 번호의 꼴 이름(lvlText 「%1.」 → 「N.」 · 「%1.%2」 → 「N.N」) — R-H3c."""
+    if "word/numbering.xml" not in z.namelist():
+        return {}
+    root = ElementTree.fromstring(z.read("word/numbering.xml"))
+    abstract = {a.get(f"{W}abstractNumId"): a for a in root.iter(f"{W}abstractNum")}
+    out = {}
+    for num in root.iter(f"{W}num"):
+        a = abstract[num.find(f"{W}abstractNumId").get(f"{W}val")]
+        for lvl in a.iter(f"{W}lvl"):
+            if lvl.find(f"{W}numFmt").get(f"{W}val") == "decimal":
+                out[(num.get(f"{W}numId"), lvl.get(f"{W}ilvl"))] = re.sub(r"%\d", "N", lvl.find(f"{W}lvlText").get(f"{W}val"))
+    return out
+
+
+def _paragraph(p: ElementTree.Element, styles: dict) -> dict:
+    """문단 하나: 글(글상자 밖) · 스타일 · 굵기(run | style | none) · 그림 · 글상자."""
+    inner = {id(e) for tx in p.iter(f"{W}txbxContent") for e in tx.iter()}
+    runs = [r for r in p.iter(f"{W}r") if id(r) not in inner and r.find(f"{W}t") is not None]
+    text = "".join(t.text or "" for r in runs for t in r.findall(f"{W}t")).strip()
+    sid = p.find(f"{W}pPr/{W}pStyle")
+    style = styles.get(sid.get(f"{W}val") if sid is not None else "", {})
+    bold = "run" if runs and all(_on(r.find(f"{W}rPr/{W}b")) for r in runs) else "style" if style.get("bold") else "none"
+    pics = sum(1 for d in p.iter(f"{W}drawing") if id(d) not in inner and d.find(".//{*}pic") is not None)
+    boxes = sum(1 for c in p.iter("{http://schemas.openxmlformats.org/markup-compatibility/2006}Choice")
+                if c.find(f".//{W}txbxContent") is not None)
+    return {"text": text, "style": style, "bold": bold, "pics": pics, "boxes": boxes}
+
+
+def _columns(tbl: ElementTree.Element) -> list[str]:
+    """머리 줄(tblHeader) 의 열 이름 — 여러 줄이면 「위 · 아래」, 세로 병합 칸은 위 칸 글 하나(R-T1)."""
+    rows = [tr for tr in tbl.findall(f"{W}tr") if tr.find(f"{W}trPr/{W}tblHeader") is not None] or tbl.findall(f"{W}tr")[:1]
+    grid: list[list[str]] = []
+    for tr in rows:
+        cells = []
+        for tc in tr.findall(f"{W}tc"):
+            span = tc.find(f"{W}tcPr/{W}gridSpan")
+            cells += [_text(tc).strip()] * (1 if span is None else int(span.get(f"{W}val")))
+        grid.append(cells)
+    return [" · ".join(dict.fromkeys(row[i] for row in grid if row[i])) for i in range(len(grid[0]))]
+
+
+def _why_not(text: str, bold: str, form: str | None) -> str | None:
+    """제목 후보가 아니면 까닭(R-H1 나), 후보면 None. 굵지도 번호도 없는 줄은 「후보 아님」이지만 까닭을 따로 두지 않는다."""
+    if form == "-" and bold == "none":
+        return "dash_not_bold"
+    if bold == "none" and form is None:
+        return "plain"
+    if len(text) > 40:
+        return "too_long"
+    return "period" if text.endswith(".") else "da" if text.endswith("다") else None
+
+
+def _recount(path) -> dict:
+    z = zipfile.ZipFile(path)
+    styles, auto = _styles_of(z), _auto_forms(z)
+    body = ElementTree.fromstring(z.read("word/document.xml")).find(f"{W}body")
+    seq, counts, title, nested = [], {"tables": 0, "cover_tables": 0, "textboxes": 0, "images": 0}, None, 0
+    for el in body:
+        if el.tag == f"{W}tbl":
+            counts["tables"] += 1
+            nested += sum(1 for tc in el.iter(f"{W}tc") for _ in tc.findall(f".//{W}tbl"))
+            seq.append({"table": _columns(el)})
+        elif el.tag == f"{W}p":
+            info = _paragraph(el, styles)
+            counts["images"] += info["pics"]
+            counts["textboxes"] += info["boxes"]
+            if not info["text"]:
+                continue
+            st = info["style"]
+            if st.get("name") == "title" and title is None:
+                title = info["text"]
+                continue
+            if st.get("level"):
+                form = auto.get(st["num"]) if st.get("num") else None
+                seq.append({"text": info["text"], "source": "style", "bold": "style", "form": form, "slevel": st["level"]})
+                continue
+            form = _form(info["text"])
+            why = _why_not(info["text"], info["bold"], form)
+            if why:
+                seq.append({"body": info["text"], "why": why})
+            else:
+                seq.append({"text": info["text"], "source": "hand" if form else "bold", "bold": info["bold"], "form": form})
+    counts["nested_tables"] = nested
+    if title is None:  # 설계 4.1: 제목 스타일이 없으면 첫 제목 줄이 번호 없고 「보고서」로 끝나면 문서 제목
+        first = next(i for i, x in enumerate(seq) if "text" in x)
+        if seq[first]["form"] is None and seq[first]["text"].endswith("보고서"):
+            title = seq.pop(first)["text"]
+    for i, x in enumerate(seq):  # R-H2: 굵지 않은 번호 줄이 같은 꼴로 셋 이상 잇달아 나오면 목록
+        if "text" in x and x["source"] == "hand" and x["bold"] == "none" and "list" not in x:
+            j = i
+            while j < len(seq) and "text" in seq[j] and seq[j]["source"] == "hand" and seq[j]["bold"] == "none" \
+                    and seq[j]["form"] == x["form"]:
+                j += 1
+            if j - i >= 3:
+                for k in range(i, j):
+                    seq[k]["list"] = True
+    rank: dict[str, int] = {}
+    lines, top, sub = [], 0, 0
+    for i, x in enumerate(seq):
+        if "text" not in x:
+            continue
+        if x.get("list"):
+            level = None
+        elif x["source"] == "style":
+            level = x["slevel"]
+            rank.setdefault(x["form"], level)
+        elif x["form"] is None:
+            level = 1  # R-H3a
+        else:
+            level = rank.setdefault(x["form"], max(rank.values(), default=0) + 1)  # R-H3c
+        heading = x["text"]
+        if x["source"] == "style":
+            top, sub = (top + 1, 0) if level == 1 else (top, sub + 1)
+            heading = f"{top}. {heading}" if level == 1 else f"{top}.{sub} {heading}"
+        nxt = next((y for y in seq[i + 1:] if "text" in y or "table" in y), {}) if level == 1 else {}
+        lines.append({"heading": heading, "source": x["source"], "level": level, "form": x["form"], "bold": x["bold"],
+                      "why": "list" if level is None else None if level == 1 else SUB_WHY,  # R-H3b
+                      "columns": nxt.get("table", [])})  # R-T2: 다음 제목 후보 앞의 표만
+    first = next(i for i, x in enumerate(seq) if "text" in x)
+    counts["cover_tables"] = sum("table" in x for x in seq[:first])
+    items = [x for x in lines if x["why"] is None]
+    return {"title": title, "lines": lines, "counts": counts, "not_candidates": {x["body"]: x["why"] for x in seq if "body" in x},
+            "tables_total": sum("table" in x for x in seq[first:]), "items": items}
+
+
+def _compare(path, e: dict) -> None:
+    """정답(e)을 문서(path)에서 다시 센 값과 줄마다 견준다."""
+    got = _recount(path)
+    assert got["title"] == e["title"]
+    want = sorted(e["sections"] + e["dropped"], key=lambda x: x["order"])
+    keys = ("heading", "source", "level", "form", "bold")
+    assert [tuple(x[k] for k in keys) + (x.get("why"),) for x in got["lines"]] == \
+        [tuple(x[k] for k in keys) + (x.get("why"),) for x in want]
+    assert [x["columns"] for x in got["items"]] == [x["columns"] for x in e["sections"]]
+    assert got["counts"] == e["counts"]
+    for nc in e["not_candidates"]:
+        if nc["why"] not in ("in_table", "textbox"):
+            assert got["not_candidates"].get(nc["text"]) == nc["why"], nc["text"]
+    cov = e["coverage"]
+    assert (cov["headings_total"], cov["captured"], cov["dropped"], cov["tables_total"], cov["tables_with_columns"]) == (
+        len(got["items"]), len(got["items"]), len(got["lines"]) - len(got["items"]), got["tables_total"],
+        sum(bool(x["columns"]) for x in got["items"]))
+
+
+def test_answer_key_matches_a_recount_of_the_document():
+    """정답의 source · bold · form · level · why · 표 열 · counts · coverage 를 문서 XML 에서 다시 세어 견준다
+    (「□ 한파 대응」의 굵기를 빼거나 목록 줄 하나를 끊으면 깨진다)."""
+    for name in ("monthly", "quarterly", "monthly_resaved"):
+        _compare(report_samples.path(name), report_samples.expected(name))
+
+
+def test_reasons_say_one_rule_for_sub_levels_and_auto_numbering():
+    """R-H3b: 아래 단계로 접은 줄의 까닭은 두 정답에서 같은 한 마디. R-H3c: 손 번호 「14.」「15.」의 까닭에 자동 번호와 같은 꼴."""
+    subs = [d["rule"] for n in ("monthly", "quarterly") for d in report_samples.expected(n)["dropped"] if d["why"] == "sub"]
+    assert len(subs) == 12 and all(r.endswith(make_samples.SUB_REASON) for r in subs)
+    hands = [s for s in report_samples.expected("monthly")["sections"] if s["source"] == "hand"]
+    assert [s["heading"][:3] for s in hands] == ["14.", "15."] and all("R-H3c" in s["rule"] and "lvlText" in s["rule"]
+                                                                       for s in hands)
+    for n in ("monthly", "quarterly"):
+        assert "R-H3c" in report_samples.expected(n)["level_rule"]
