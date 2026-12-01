@@ -1,0 +1,233 @@
+{
+ "schedule_id": 1,
+ "name": "시험 일정",
+ "version": 2,
+ "data_date": "2027-03-03",
+ "data_date_assumed": false,
+ "span": {
+  "start": "2027-03-01",
+  "finish": "2027-04-09"
+ },
+ "many": false,
+ "summary": {
+  "basis": "promise",
+  "total": 2,
+  "remaining": 2,
+  "keeping": 1,
+  "late": 1,
+  "tight": 1,
+  "done": 0,
+  "done_late": 0,
+  "tone": "late",
+  "headline": "남은 약속 2개 중 1개 지킬 전망",
+  "detail": "▲ 골조 완료가 약속(3월 22일)보다 2일 늦을 전망 — 기초 공사 3일 지연 — 비로 타설 중지",
+  "focus_id": "M2"
+ },
+ "counts": {
+  "all": 3,
+  "late": 2,
+  "tight": 1,
+  "ok": 0,
+  "done": 0
+ },
+ "groups": [
+  {
+   "code": "1",
+   "name": "기초",
+   "total": 1,
+   "late": 1,
+   "tight": 0
+  },
+  {
+   "code": "2",
+   "name": "골조",
+   "total": 1,
+   "late": 1,
+   "tight": 0
+  },
+  {
+   "code": "3",
+   "name": "마감",
+   "total": 1,
+   "late": 0,
+   "tight": 1
+  }
+ ],
+ "rows": [
+  {
+   "id": "M1",
+   "name": "기초 완료",
+   "group": "1",
+   "kind": "plan",
+   "kind_label": "기준 계획",
+   "promise": "2027-03-05",
+   "forecast": "2027-03-10",
+   "done": false,
+   "delta": 3,
+   "days_left": 2,
+   "plan": "2027-03-05",
+   "critical": false,
+   "status": "late",
+   "status_text": "늦을 전망 · 3일",
+   "glyph": "▲",
+   "violated": false,
+   "reason": "기초 공사 3일 지연 — 비로 타설 중지",
+   "reason_full": "기초 공사 3일 지연 — 비로 타설 중지",
+   "why": {
+    "promise": "2027-03-05",
+    "forecast": "2027-03-10",
+    "delta": 3,
+    "plan": "2027-03-05",
+    "violated": false,
+    "plan_note": null,
+    "chain": [
+     {
+      "id": "A",
+      "name": "기초 공사",
+      "start": "2027-03-01",
+      "finish": "2027-03-10",
+      "done": false,
+      "critical": true
+     }
+    ],
+    "delays": [
+     {
+      "activity_id": "A",
+      "name": "기초 공사",
+      "days": 3,
+      "cause": "비로 타설 중지",
+      "date": "2027-03-03"
+     }
+    ],
+    "open_count": 0,
+    "open_names": []
+   }
+  },
+  {
+   "id": "M2",
+   "name": "골조 완료",
+   "group": "2",
+   "kind": "milestone_by",
+   "kind_label": "기한 조건",
+   "promise": "2027-03-22",
+   "forecast": "2027-03-24",
+   "done": false,
+   "delta": 2,
+   "days_left": 19,
+   "plan": "2027-03-19",
+   "critical": false,
+   "status": "late",
+   "status_text": "늦을 전망 · 2일",
+   "glyph": "▲",
+   "violated": true,
+   "reason": "기초 공사 3일 지연 — 비로 타설 중지",
+   "reason_full": "기초 공사 3일 지연 — 비로 타설 중지",
+   "why": {
+    "promise": "2027-03-22",
+    "forecast": "2027-03-24",
+    "delta": 2,
+    "plan": "2027-03-19",
+    "violated": true,
+    "plan_note": null,
+    "chain": [
+     {
+      "id": "B",
+      "name": "골조 공사",
+      "start": "2027-03-11",
+      "finish": "2027-03-24",
+      "done": false,
+      "critical": true
+     },
+     {
+      "id": "A",
+      "name": "기초 공사",
+      "start": "2027-03-01",
+      "finish": "2027-03-10",
+      "done": false,
+      "critical": true
+     }
+    ],
+    "delays": [
+     {
+      "activity_id": "A",
+      "name": "기초 공사",
+      "days": 3,
+      "cause": "비로 타설 중지",
+      "date": "2027-03-03"
+     }
+    ],
+    "open_count": 1,
+    "open_names": [
+     "골조 공사"
+    ]
+   }
+  },
+  {
+   "id": "M3",
+   "name": "준공",
+   "group": "3",
+   "kind": "finish_by",
+   "kind_label": "준공 기한",
+   "promise": "2027-04-09",
+   "forecast": "2027-03-31",
+   "done": false,
+   "delta": -7,
+   "days_left": 37,
+   "plan": "2027-03-26",
+   "critical": true,
+   "status": "tight",
+   "status_text": "빠듯함 · 여유 7일",
+   "glyph": "◐",
+   "violated": false,
+   "reason": "기초 공사 3일 지연 — 비로 타설 중지",
+   "reason_full": "기초 공사 3일 지연 — 비로 타설 중지",
+   "why": {
+    "promise": "2027-04-09",
+    "forecast": "2027-03-31",
+    "delta": -7,
+    "plan": "2027-03-26",
+    "violated": false,
+    "plan_note": null,
+    "chain": [
+     {
+      "id": "C",
+      "name": "마감 공사",
+      "start": "2027-03-25",
+      "finish": "2027-03-31",
+      "done": false,
+      "critical": true
+     },
+     {
+      "id": "B",
+      "name": "골조 공사",
+      "start": "2027-03-11",
+      "finish": "2027-03-24",
+      "done": false,
+      "critical": true
+     },
+     {
+      "id": "A",
+      "name": "기초 공사",
+      "start": "2027-03-01",
+      "finish": "2027-03-10",
+      "done": false,
+      "critical": true
+     }
+    ],
+    "delays": [
+     {
+      "activity_id": "A",
+      "name": "기초 공사",
+      "days": 3,
+      "cause": "비로 타설 중지",
+      "date": "2027-03-03"
+     }
+    ],
+    "open_count": 1,
+    "open_names": [
+     "골조 공사"
+    ]
+   }
+  }
+ ]
+}

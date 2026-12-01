@@ -1,0 +1,35 @@
+{
+ "schedule_id": 1,
+ "name": "시험 일정",
+ "version": 1,
+ "data_date": "2026-12-01",
+ "data_date_assumed": true,
+ "span": {
+  "start": "2027-03-01",
+  "finish": "2027-03-05"
+ },
+ "many": false,
+ "summary": {
+  "basis": "none",
+  "total": 0,
+  "remaining": 0,
+  "keeping": 0,
+  "late": 0,
+  "tight": 0,
+  "done": 0,
+  "done_late": 0,
+  "tone": "none",
+  "headline": "이 일정에는 마일스톤이 없습니다 — 기간 0 인 작업이 마일스톤입니다",
+  "detail": null,
+  "focus_id": null
+ },
+ "counts": {
+  "all": 0,
+  "late": 0,
+  "tight": 0,
+  "ok": 0,
+  "done": 0
+ },
+ "groups": [],
+ "rows": []
+}

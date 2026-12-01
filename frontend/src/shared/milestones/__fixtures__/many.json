@@ -1,0 +1,1491 @@
+{
+ "schedule_id": 1,
+ "name": "시험 일정",
+ "version": 2,
+ "data_date": "2027-03-01",
+ "data_date_assumed": false,
+ "span": {
+  "start": "2027-03-01",
+  "finish": "2027-08-25"
+ },
+ "many": true,
+ "summary": {
+  "basis": "promise",
+  "total": 6,
+  "remaining": 6,
+  "keeping": 4,
+  "late": 2,
+  "tight": 1,
+  "done": 0,
+  "done_late": 0,
+  "tone": "late",
+  "headline": "남은 약속 6개 중 4개 지킬 전망",
+  "detail": "▲ 골조 공사 1 완료가 약속(5월 28일)보다 3일 늦을 전망 — 골조 공사 1 종료가 기준 계획보다 3일 늦음 · 외 1개",
+  "focus_id": "K13"
+ },
+ "counts": {
+  "all": 19,
+  "late": 5,
+  "tight": 1,
+  "ok": 13,
+  "done": 0
+ },
+ "groups": [
+  {
+   "code": "1",
+   "name": "토공",
+   "total": 4,
+   "late": 0,
+   "tight": 0
+  },
+  {
+   "code": "2",
+   "name": "기초",
+   "total": 4,
+   "late": 0,
+   "tight": 0
+  },
+  {
+   "code": "3",
+   "name": "지하",
+   "total": 4,
+   "late": 0,
+   "tight": 0
+  },
+  {
+   "code": "4",
+   "name": "골조",
+   "total": 4,
+   "late": 3,
+   "tight": 1
+  },
+  {
+   "code": "5",
+   "name": "외장",
+   "total": 3,
+   "late": 2,
+   "tight": 0
+  }
+ ],
+ "rows": [
+  {
+   "id": "K13",
+   "name": "골조 공사 1 완료",
+   "group": "4",
+   "kind": "milestone_by",
+   "kind_label": "기한 조건",
+   "promise": "2027-05-28",
+   "forecast": "2027-06-02",
+   "done": false,
+   "delta": 3,
+   "days_left": 88,
+   "plan": "2027-05-28",
+   "critical": false,
+   "status": "late",
+   "status_text": "늦을 전망 · 3일",
+   "glyph": "▲",
+   "violated": true,
+   "reason": "골조 공사 1 종료가 기준 계획보다 3일 늦음",
+   "reason_full": "골조 공사 1 종료가 기준 계획보다 3일 늦음",
+   "why": {
+    "promise": "2027-05-28",
+    "forecast": "2027-06-02",
+    "delta": 3,
+    "plan": "2027-05-28",
+    "violated": true,
+    "plan_note": null,
+    "chain": [
+     {
+      "id": "T13",
+      "name": "골조 공사 1",
+      "start": "2027-05-27",
+      "finish": "2027-06-02",
+      "done": false,
+      "critical": true
+     },
+     {
+      "id": "T12",
+      "name": "지하 공사 4",
+      "start": "2027-05-17",
+      "finish": "2027-05-21",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T11",
+      "name": "지하 공사 3",
+      "start": "2027-05-10",
+      "finish": "2027-05-14",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T10",
+      "name": "지하 공사 2",
+      "start": "2027-05-03",
+      "finish": "2027-05-07",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T09",
+      "name": "지하 공사 1",
+      "start": "2027-04-26",
+      "finish": "2027-04-30",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T08",
+      "name": "기초 공사 4",
+      "start": "2027-04-19",
+      "finish": "2027-04-23",
+      "done": false,
+      "critical": false
+     }
+    ],
+    "delays": [],
+    "open_count": 0,
+    "open_names": []
+   }
+  },
+  {
+   "id": "K14",
+   "name": "골조 공사 2 완료",
+   "group": "4",
+   "kind": "milestone_by",
+   "kind_label": "기한 조건",
+   "promise": "2027-06-04",
+   "forecast": "2027-06-09",
+   "done": false,
+   "delta": 3,
+   "days_left": 95,
+   "plan": "2027-06-04",
+   "critical": false,
+   "status": "late",
+   "status_text": "늦을 전망 · 3일",
+   "glyph": "▲",
+   "violated": true,
+   "reason": "골조 공사 2 종료가 기준 계획보다 3일 늦음",
+   "reason_full": "골조 공사 2 종료가 기준 계획보다 3일 늦음",
+   "why": {
+    "promise": "2027-06-04",
+    "forecast": "2027-06-09",
+    "delta": 3,
+    "plan": "2027-06-04",
+    "violated": true,
+    "plan_note": null,
+    "chain": [
+     {
+      "id": "T14",
+      "name": "골조 공사 2",
+      "start": "2027-06-03",
+      "finish": "2027-06-09",
+      "done": false,
+      "critical": true
+     },
+     {
+      "id": "T13",
+      "name": "골조 공사 1",
+      "start": "2027-05-27",
+      "finish": "2027-06-02",
+      "done": false,
+      "critical": true
+     },
+     {
+      "id": "T12",
+      "name": "지하 공사 4",
+      "start": "2027-05-17",
+      "finish": "2027-05-21",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T11",
+      "name": "지하 공사 3",
+      "start": "2027-05-10",
+      "finish": "2027-05-14",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T10",
+      "name": "지하 공사 2",
+      "start": "2027-05-03",
+      "finish": "2027-05-07",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T09",
+      "name": "지하 공사 1",
+      "start": "2027-04-26",
+      "finish": "2027-04-30",
+      "done": false,
+      "critical": false
+     }
+    ],
+    "delays": [],
+    "open_count": 0,
+    "open_names": []
+   }
+  },
+  {
+   "id": "K16",
+   "name": "골조 공사 4 완료",
+   "group": "4",
+   "kind": "plan",
+   "kind_label": "기준 계획",
+   "promise": "2027-06-18",
+   "forecast": "2027-06-23",
+   "done": false,
+   "delta": 3,
+   "days_left": 109,
+   "plan": "2027-06-18",
+   "critical": false,
+   "status": "late",
+   "status_text": "늦을 전망 · 3일",
+   "glyph": "▲",
+   "violated": false,
+   "reason": "골조 공사 4 종료가 기준 계획보다 3일 늦음",
+   "reason_full": "골조 공사 4 종료가 기준 계획보다 3일 늦음",
+   "why": {
+    "promise": "2027-06-18",
+    "forecast": "2027-06-23",
+    "delta": 3,
+    "plan": "2027-06-18",
+    "violated": false,
+    "plan_note": null,
+    "chain": [
+     {
+      "id": "T16",
+      "name": "골조 공사 4",
+      "start": "2027-06-17",
+      "finish": "2027-06-23",
+      "done": false,
+      "critical": true
+     },
+     {
+      "id": "T15",
+      "name": "골조 공사 3",
+      "start": "2027-06-10",
+      "finish": "2027-06-16",
+      "done": false,
+      "critical": true
+     },
+     {
+      "id": "T14",
+      "name": "골조 공사 2",
+      "start": "2027-06-03",
+      "finish": "2027-06-09",
+      "done": false,
+      "critical": true
+     },
+     {
+      "id": "T13",
+      "name": "골조 공사 1",
+      "start": "2027-05-27",
+      "finish": "2027-06-02",
+      "done": false,
+      "critical": true
+     },
+     {
+      "id": "T12",
+      "name": "지하 공사 4",
+      "start": "2027-05-17",
+      "finish": "2027-05-21",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T11",
+      "name": "지하 공사 3",
+      "start": "2027-05-10",
+      "finish": "2027-05-14",
+      "done": false,
+      "critical": false
+     }
+    ],
+    "delays": [],
+    "open_count": 0,
+    "open_names": []
+   }
+  },
+  {
+   "id": "K17",
+   "name": "외장 공사 1 완료",
+   "group": "5",
+   "kind": "plan",
+   "kind_label": "기준 계획",
+   "promise": "2027-06-25",
+   "forecast": "2027-06-30",
+   "done": false,
+   "delta": 3,
+   "days_left": 116,
+   "plan": "2027-06-25",
+   "critical": false,
+   "status": "late",
+   "status_text": "늦을 전망 · 3일",
+   "glyph": "▲",
+   "violated": false,
+   "reason": "외장 공사 1 종료가 기준 계획보다 3일 늦음",
+   "reason_full": "외장 공사 1 종료가 기준 계획보다 3일 늦음",
+   "why": {
+    "promise": "2027-06-25",
+    "forecast": "2027-06-30",
+    "delta": 3,
+    "plan": "2027-06-25",
+    "violated": false,
+    "plan_note": null,
+    "chain": [
+     {
+      "id": "T17",
+      "name": "외장 공사 1",
+      "start": "2027-06-24",
+      "finish": "2027-06-30",
+      "done": false,
+      "critical": true
+     },
+     {
+      "id": "T16",
+      "name": "골조 공사 4",
+      "start": "2027-06-17",
+      "finish": "2027-06-23",
+      "done": false,
+      "critical": true
+     },
+     {
+      "id": "T15",
+      "name": "골조 공사 3",
+      "start": "2027-06-10",
+      "finish": "2027-06-16",
+      "done": false,
+      "critical": true
+     },
+     {
+      "id": "T14",
+      "name": "골조 공사 2",
+      "start": "2027-06-03",
+      "finish": "2027-06-09",
+      "done": false,
+      "critical": true
+     },
+     {
+      "id": "T13",
+      "name": "골조 공사 1",
+      "start": "2027-05-27",
+      "finish": "2027-06-02",
+      "done": false,
+      "critical": true
+     },
+     {
+      "id": "T12",
+      "name": "지하 공사 4",
+      "start": "2027-05-17",
+      "finish": "2027-05-21",
+      "done": false,
+      "critical": false
+     }
+    ],
+    "delays": [],
+    "open_count": 0,
+    "open_names": []
+   }
+  },
+  {
+   "id": "K18",
+   "name": "외장 공사 2 완료",
+   "group": "5",
+   "kind": "plan",
+   "kind_label": "기준 계획",
+   "promise": "2027-07-02",
+   "forecast": "2027-07-07",
+   "done": false,
+   "delta": 3,
+   "days_left": 123,
+   "plan": "2027-07-02",
+   "critical": false,
+   "status": "late",
+   "status_text": "늦을 전망 · 3일",
+   "glyph": "▲",
+   "violated": false,
+   "reason": "외장 공사 2 종료가 기준 계획보다 3일 늦음",
+   "reason_full": "외장 공사 2 종료가 기준 계획보다 3일 늦음",
+   "why": {
+    "promise": "2027-07-02",
+    "forecast": "2027-07-07",
+    "delta": 3,
+    "plan": "2027-07-02",
+    "violated": false,
+    "plan_note": null,
+    "chain": [
+     {
+      "id": "T18",
+      "name": "외장 공사 2",
+      "start": "2027-07-01",
+      "finish": "2027-07-07",
+      "done": false,
+      "critical": true
+     },
+     {
+      "id": "T17",
+      "name": "외장 공사 1",
+      "start": "2027-06-24",
+      "finish": "2027-06-30",
+      "done": false,
+      "critical": true
+     },
+     {
+      "id": "T16",
+      "name": "골조 공사 4",
+      "start": "2027-06-17",
+      "finish": "2027-06-23",
+      "done": false,
+      "critical": true
+     },
+     {
+      "id": "T15",
+      "name": "골조 공사 3",
+      "start": "2027-06-10",
+      "finish": "2027-06-16",
+      "done": false,
+      "critical": true
+     },
+     {
+      "id": "T14",
+      "name": "골조 공사 2",
+      "start": "2027-06-03",
+      "finish": "2027-06-09",
+      "done": false,
+      "critical": true
+     },
+     {
+      "id": "T13",
+      "name": "골조 공사 1",
+      "start": "2027-05-27",
+      "finish": "2027-06-02",
+      "done": false,
+      "critical": true
+     }
+    ],
+    "delays": [],
+    "open_count": 0,
+    "open_names": []
+   }
+  },
+  {
+   "id": "K15",
+   "name": "골조 공사 3 완료",
+   "group": "4",
+   "kind": "milestone_by",
+   "kind_label": "기한 조건",
+   "promise": "2027-06-23",
+   "forecast": "2027-06-16",
+   "done": false,
+   "delta": -5,
+   "days_left": 114,
+   "plan": "2027-06-11",
+   "critical": false,
+   "status": "tight",
+   "status_text": "빠듯함 · 여유 5일",
+   "glyph": "◐",
+   "violated": false,
+   "reason": "골조 공사 3 종료가 기준 계획보다 3일 늦음",
+   "reason_full": "골조 공사 3 종료가 기준 계획보다 3일 늦음",
+   "why": {
+    "promise": "2027-06-23",
+    "forecast": "2027-06-16",
+    "delta": -5,
+    "plan": "2027-06-11",
+    "violated": false,
+    "plan_note": null,
+    "chain": [
+     {
+      "id": "T15",
+      "name": "골조 공사 3",
+      "start": "2027-06-10",
+      "finish": "2027-06-16",
+      "done": false,
+      "critical": true
+     },
+     {
+      "id": "T14",
+      "name": "골조 공사 2",
+      "start": "2027-06-03",
+      "finish": "2027-06-09",
+      "done": false,
+      "critical": true
+     },
+     {
+      "id": "T13",
+      "name": "골조 공사 1",
+      "start": "2027-05-27",
+      "finish": "2027-06-02",
+      "done": false,
+      "critical": true
+     },
+     {
+      "id": "T12",
+      "name": "지하 공사 4",
+      "start": "2027-05-17",
+      "finish": "2027-05-21",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T11",
+      "name": "지하 공사 3",
+      "start": "2027-05-10",
+      "finish": "2027-05-14",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T10",
+      "name": "지하 공사 2",
+      "start": "2027-05-03",
+      "finish": "2027-05-07",
+      "done": false,
+      "critical": false
+     }
+    ],
+    "delays": [],
+    "open_count": 0,
+    "open_names": []
+   }
+  },
+  {
+   "id": "K01",
+   "name": "토공 공사 1 완료",
+   "group": "1",
+   "kind": "plan",
+   "kind_label": "기준 계획",
+   "promise": "2027-03-05",
+   "forecast": "2027-03-05",
+   "done": false,
+   "delta": 0,
+   "days_left": 4,
+   "plan": "2027-03-05",
+   "critical": false,
+   "status": "ok",
+   "status_text": "지킬 전망",
+   "glyph": "●",
+   "violated": false,
+   "reason": "",
+   "reason_full": "",
+   "why": {
+    "promise": "2027-03-05",
+    "forecast": "2027-03-05",
+    "delta": 0,
+    "plan": "2027-03-05",
+    "violated": false,
+    "plan_note": null,
+    "chain": [
+     {
+      "id": "T01",
+      "name": "토공 공사 1",
+      "start": "2027-03-01",
+      "finish": "2027-03-05",
+      "done": false,
+      "critical": false
+     }
+    ],
+    "delays": [],
+    "open_count": 0,
+    "open_names": []
+   }
+  },
+  {
+   "id": "K03",
+   "name": "토공 공사 3 완료",
+   "group": "1",
+   "kind": "plan",
+   "kind_label": "기준 계획",
+   "promise": "2027-03-19",
+   "forecast": "2027-03-19",
+   "done": false,
+   "delta": 0,
+   "days_left": 18,
+   "plan": "2027-03-19",
+   "critical": false,
+   "status": "ok",
+   "status_text": "지킬 전망",
+   "glyph": "●",
+   "violated": false,
+   "reason": "",
+   "reason_full": "",
+   "why": {
+    "promise": "2027-03-19",
+    "forecast": "2027-03-19",
+    "delta": 0,
+    "plan": "2027-03-19",
+    "violated": false,
+    "plan_note": null,
+    "chain": [
+     {
+      "id": "T03",
+      "name": "토공 공사 3",
+      "start": "2027-03-15",
+      "finish": "2027-03-19",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T02",
+      "name": "토공 공사 2",
+      "start": "2027-03-08",
+      "finish": "2027-03-12",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T01",
+      "name": "토공 공사 1",
+      "start": "2027-03-01",
+      "finish": "2027-03-05",
+      "done": false,
+      "critical": false
+     }
+    ],
+    "delays": [],
+    "open_count": 0,
+    "open_names": []
+   }
+  },
+  {
+   "id": "K04",
+   "name": "토공 공사 4 완료",
+   "group": "1",
+   "kind": "plan",
+   "kind_label": "기준 계획",
+   "promise": "2027-03-26",
+   "forecast": "2027-03-26",
+   "done": false,
+   "delta": 0,
+   "days_left": 25,
+   "plan": "2027-03-26",
+   "critical": false,
+   "status": "ok",
+   "status_text": "지킬 전망",
+   "glyph": "●",
+   "violated": false,
+   "reason": "",
+   "reason_full": "",
+   "why": {
+    "promise": "2027-03-26",
+    "forecast": "2027-03-26",
+    "delta": 0,
+    "plan": "2027-03-26",
+    "violated": false,
+    "plan_note": null,
+    "chain": [
+     {
+      "id": "T04",
+      "name": "토공 공사 4",
+      "start": "2027-03-22",
+      "finish": "2027-03-26",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T03",
+      "name": "토공 공사 3",
+      "start": "2027-03-15",
+      "finish": "2027-03-19",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T02",
+      "name": "토공 공사 2",
+      "start": "2027-03-08",
+      "finish": "2027-03-12",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T01",
+      "name": "토공 공사 1",
+      "start": "2027-03-01",
+      "finish": "2027-03-05",
+      "done": false,
+      "critical": false
+     }
+    ],
+    "delays": [],
+    "open_count": 0,
+    "open_names": []
+   }
+  },
+  {
+   "id": "K05",
+   "name": "기초 공사 1 완료",
+   "group": "2",
+   "kind": "plan",
+   "kind_label": "기준 계획",
+   "promise": "2027-04-02",
+   "forecast": "2027-04-02",
+   "done": false,
+   "delta": 0,
+   "days_left": 32,
+   "plan": "2027-04-02",
+   "critical": false,
+   "status": "ok",
+   "status_text": "지킬 전망",
+   "glyph": "●",
+   "violated": false,
+   "reason": "",
+   "reason_full": "",
+   "why": {
+    "promise": "2027-04-02",
+    "forecast": "2027-04-02",
+    "delta": 0,
+    "plan": "2027-04-02",
+    "violated": false,
+    "plan_note": null,
+    "chain": [
+     {
+      "id": "T05",
+      "name": "기초 공사 1",
+      "start": "2027-03-29",
+      "finish": "2027-04-02",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T04",
+      "name": "토공 공사 4",
+      "start": "2027-03-22",
+      "finish": "2027-03-26",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T03",
+      "name": "토공 공사 3",
+      "start": "2027-03-15",
+      "finish": "2027-03-19",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T02",
+      "name": "토공 공사 2",
+      "start": "2027-03-08",
+      "finish": "2027-03-12",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T01",
+      "name": "토공 공사 1",
+      "start": "2027-03-01",
+      "finish": "2027-03-05",
+      "done": false,
+      "critical": false
+     }
+    ],
+    "delays": [],
+    "open_count": 0,
+    "open_names": []
+   }
+  },
+  {
+   "id": "K02",
+   "name": "토공 공사 2 완료",
+   "group": "1",
+   "kind": "milestone_by",
+   "kind_label": "기한 조건",
+   "promise": "2027-04-09",
+   "forecast": "2027-03-12",
+   "done": false,
+   "delta": -20,
+   "days_left": 39,
+   "plan": "2027-03-12",
+   "critical": false,
+   "status": "ok",
+   "status_text": "지킬 전망",
+   "glyph": "●",
+   "violated": false,
+   "reason": "",
+   "reason_full": "",
+   "why": {
+    "promise": "2027-04-09",
+    "forecast": "2027-03-12",
+    "delta": -20,
+    "plan": "2027-03-12",
+    "violated": false,
+    "plan_note": null,
+    "chain": [
+     {
+      "id": "T02",
+      "name": "토공 공사 2",
+      "start": "2027-03-08",
+      "finish": "2027-03-12",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T01",
+      "name": "토공 공사 1",
+      "start": "2027-03-01",
+      "finish": "2027-03-05",
+      "done": false,
+      "critical": false
+     }
+    ],
+    "delays": [],
+    "open_count": 0,
+    "open_names": []
+   }
+  },
+  {
+   "id": "K06",
+   "name": "기초 공사 2 완료",
+   "group": "2",
+   "kind": "plan",
+   "kind_label": "기준 계획",
+   "promise": "2027-04-09",
+   "forecast": "2027-04-09",
+   "done": false,
+   "delta": 0,
+   "days_left": 39,
+   "plan": "2027-04-09",
+   "critical": false,
+   "status": "ok",
+   "status_text": "지킬 전망",
+   "glyph": "●",
+   "violated": false,
+   "reason": "",
+   "reason_full": "",
+   "why": {
+    "promise": "2027-04-09",
+    "forecast": "2027-04-09",
+    "delta": 0,
+    "plan": "2027-04-09",
+    "violated": false,
+    "plan_note": null,
+    "chain": [
+     {
+      "id": "T06",
+      "name": "기초 공사 2",
+      "start": "2027-04-05",
+      "finish": "2027-04-09",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T05",
+      "name": "기초 공사 1",
+      "start": "2027-03-29",
+      "finish": "2027-04-02",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T04",
+      "name": "토공 공사 4",
+      "start": "2027-03-22",
+      "finish": "2027-03-26",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T03",
+      "name": "토공 공사 3",
+      "start": "2027-03-15",
+      "finish": "2027-03-19",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T02",
+      "name": "토공 공사 2",
+      "start": "2027-03-08",
+      "finish": "2027-03-12",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T01",
+      "name": "토공 공사 1",
+      "start": "2027-03-01",
+      "finish": "2027-03-05",
+      "done": false,
+      "critical": false
+     }
+    ],
+    "delays": [],
+    "open_count": 0,
+    "open_names": []
+   }
+  },
+  {
+   "id": "K08",
+   "name": "기초 공사 4 완료",
+   "group": "2",
+   "kind": "plan",
+   "kind_label": "기준 계획",
+   "promise": "2027-04-23",
+   "forecast": "2027-04-23",
+   "done": false,
+   "delta": 0,
+   "days_left": 53,
+   "plan": "2027-04-23",
+   "critical": false,
+   "status": "ok",
+   "status_text": "지킬 전망",
+   "glyph": "●",
+   "violated": false,
+   "reason": "",
+   "reason_full": "",
+   "why": {
+    "promise": "2027-04-23",
+    "forecast": "2027-04-23",
+    "delta": 0,
+    "plan": "2027-04-23",
+    "violated": false,
+    "plan_note": null,
+    "chain": [
+     {
+      "id": "T08",
+      "name": "기초 공사 4",
+      "start": "2027-04-19",
+      "finish": "2027-04-23",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T07",
+      "name": "기초 공사 3",
+      "start": "2027-04-12",
+      "finish": "2027-04-16",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T06",
+      "name": "기초 공사 2",
+      "start": "2027-04-05",
+      "finish": "2027-04-09",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T05",
+      "name": "기초 공사 1",
+      "start": "2027-03-29",
+      "finish": "2027-04-02",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T04",
+      "name": "토공 공사 4",
+      "start": "2027-03-22",
+      "finish": "2027-03-26",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T03",
+      "name": "토공 공사 3",
+      "start": "2027-03-15",
+      "finish": "2027-03-19",
+      "done": false,
+      "critical": false
+     }
+    ],
+    "delays": [],
+    "open_count": 0,
+    "open_names": []
+   }
+  },
+  {
+   "id": "K09",
+   "name": "지하 공사 1 완료",
+   "group": "3",
+   "kind": "plan",
+   "kind_label": "기준 계획",
+   "promise": "2027-04-30",
+   "forecast": "2027-04-30",
+   "done": false,
+   "delta": 0,
+   "days_left": 60,
+   "plan": "2027-04-30",
+   "critical": false,
+   "status": "ok",
+   "status_text": "지킬 전망",
+   "glyph": "●",
+   "violated": false,
+   "reason": "",
+   "reason_full": "",
+   "why": {
+    "promise": "2027-04-30",
+    "forecast": "2027-04-30",
+    "delta": 0,
+    "plan": "2027-04-30",
+    "violated": false,
+    "plan_note": null,
+    "chain": [
+     {
+      "id": "T09",
+      "name": "지하 공사 1",
+      "start": "2027-04-26",
+      "finish": "2027-04-30",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T08",
+      "name": "기초 공사 4",
+      "start": "2027-04-19",
+      "finish": "2027-04-23",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T07",
+      "name": "기초 공사 3",
+      "start": "2027-04-12",
+      "finish": "2027-04-16",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T06",
+      "name": "기초 공사 2",
+      "start": "2027-04-05",
+      "finish": "2027-04-09",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T05",
+      "name": "기초 공사 1",
+      "start": "2027-03-29",
+      "finish": "2027-04-02",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T04",
+      "name": "토공 공사 4",
+      "start": "2027-03-22",
+      "finish": "2027-03-26",
+      "done": false,
+      "critical": false
+     }
+    ],
+    "delays": [],
+    "open_count": 0,
+    "open_names": []
+   }
+  },
+  {
+   "id": "K10",
+   "name": "지하 공사 2 완료",
+   "group": "3",
+   "kind": "plan",
+   "kind_label": "기준 계획",
+   "promise": "2027-05-07",
+   "forecast": "2027-05-07",
+   "done": false,
+   "delta": 0,
+   "days_left": 67,
+   "plan": "2027-05-07",
+   "critical": false,
+   "status": "ok",
+   "status_text": "지킬 전망",
+   "glyph": "●",
+   "violated": false,
+   "reason": "",
+   "reason_full": "",
+   "why": {
+    "promise": "2027-05-07",
+    "forecast": "2027-05-07",
+    "delta": 0,
+    "plan": "2027-05-07",
+    "violated": false,
+    "plan_note": null,
+    "chain": [
+     {
+      "id": "T10",
+      "name": "지하 공사 2",
+      "start": "2027-05-03",
+      "finish": "2027-05-07",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T09",
+      "name": "지하 공사 1",
+      "start": "2027-04-26",
+      "finish": "2027-04-30",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T08",
+      "name": "기초 공사 4",
+      "start": "2027-04-19",
+      "finish": "2027-04-23",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T07",
+      "name": "기초 공사 3",
+      "start": "2027-04-12",
+      "finish": "2027-04-16",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T06",
+      "name": "기초 공사 2",
+      "start": "2027-04-05",
+      "finish": "2027-04-09",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T05",
+      "name": "기초 공사 1",
+      "start": "2027-03-29",
+      "finish": "2027-04-02",
+      "done": false,
+      "critical": false
+     }
+    ],
+    "delays": [],
+    "open_count": 0,
+    "open_names": []
+   }
+  },
+  {
+   "id": "K07",
+   "name": "기초 공사 3 완료",
+   "group": "2",
+   "kind": "milestone_by",
+   "kind_label": "기한 조건",
+   "promise": "2027-05-14",
+   "forecast": "2027-04-16",
+   "done": false,
+   "delta": -20,
+   "days_left": 74,
+   "plan": "2027-04-16",
+   "critical": false,
+   "status": "ok",
+   "status_text": "지킬 전망",
+   "glyph": "●",
+   "violated": false,
+   "reason": "",
+   "reason_full": "",
+   "why": {
+    "promise": "2027-05-14",
+    "forecast": "2027-04-16",
+    "delta": -20,
+    "plan": "2027-04-16",
+    "violated": false,
+    "plan_note": null,
+    "chain": [
+     {
+      "id": "T07",
+      "name": "기초 공사 3",
+      "start": "2027-04-12",
+      "finish": "2027-04-16",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T06",
+      "name": "기초 공사 2",
+      "start": "2027-04-05",
+      "finish": "2027-04-09",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T05",
+      "name": "기초 공사 1",
+      "start": "2027-03-29",
+      "finish": "2027-04-02",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T04",
+      "name": "토공 공사 4",
+      "start": "2027-03-22",
+      "finish": "2027-03-26",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T03",
+      "name": "토공 공사 3",
+      "start": "2027-03-15",
+      "finish": "2027-03-19",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T02",
+      "name": "토공 공사 2",
+      "start": "2027-03-08",
+      "finish": "2027-03-12",
+      "done": false,
+      "critical": false
+     }
+    ],
+    "delays": [],
+    "open_count": 0,
+    "open_names": []
+   }
+  },
+  {
+   "id": "K11",
+   "name": "지하 공사 3 완료",
+   "group": "3",
+   "kind": "plan",
+   "kind_label": "기준 계획",
+   "promise": "2027-05-14",
+   "forecast": "2027-05-14",
+   "done": false,
+   "delta": 0,
+   "days_left": 74,
+   "plan": "2027-05-14",
+   "critical": false,
+   "status": "ok",
+   "status_text": "지킬 전망",
+   "glyph": "●",
+   "violated": false,
+   "reason": "",
+   "reason_full": "",
+   "why": {
+    "promise": "2027-05-14",
+    "forecast": "2027-05-14",
+    "delta": 0,
+    "plan": "2027-05-14",
+    "violated": false,
+    "plan_note": null,
+    "chain": [
+     {
+      "id": "T11",
+      "name": "지하 공사 3",
+      "start": "2027-05-10",
+      "finish": "2027-05-14",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T10",
+      "name": "지하 공사 2",
+      "start": "2027-05-03",
+      "finish": "2027-05-07",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T09",
+      "name": "지하 공사 1",
+      "start": "2027-04-26",
+      "finish": "2027-04-30",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T08",
+      "name": "기초 공사 4",
+      "start": "2027-04-19",
+      "finish": "2027-04-23",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T07",
+      "name": "기초 공사 3",
+      "start": "2027-04-12",
+      "finish": "2027-04-16",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T06",
+      "name": "기초 공사 2",
+      "start": "2027-04-05",
+      "finish": "2027-04-09",
+      "done": false,
+      "critical": false
+     }
+    ],
+    "delays": [],
+    "open_count": 0,
+    "open_names": []
+   }
+  },
+  {
+   "id": "K12",
+   "name": "지하 공사 4 완료",
+   "group": "3",
+   "kind": "plan",
+   "kind_label": "기준 계획",
+   "promise": "2027-05-21",
+   "forecast": "2027-05-21",
+   "done": false,
+   "delta": 0,
+   "days_left": 81,
+   "plan": "2027-05-21",
+   "critical": false,
+   "status": "ok",
+   "status_text": "지킬 전망",
+   "glyph": "●",
+   "violated": false,
+   "reason": "",
+   "reason_full": "",
+   "why": {
+    "promise": "2027-05-21",
+    "forecast": "2027-05-21",
+    "delta": 0,
+    "plan": "2027-05-21",
+    "violated": false,
+    "plan_note": null,
+    "chain": [
+     {
+      "id": "T12",
+      "name": "지하 공사 4",
+      "start": "2027-05-17",
+      "finish": "2027-05-21",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T11",
+      "name": "지하 공사 3",
+      "start": "2027-05-10",
+      "finish": "2027-05-14",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T10",
+      "name": "지하 공사 2",
+      "start": "2027-05-03",
+      "finish": "2027-05-07",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T09",
+      "name": "지하 공사 1",
+      "start": "2027-04-26",
+      "finish": "2027-04-30",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T08",
+      "name": "기초 공사 4",
+      "start": "2027-04-19",
+      "finish": "2027-04-23",
+      "done": false,
+      "critical": false
+     },
+     {
+      "id": "T07",
+      "name": "기초 공사 3",
+      "start": "2027-04-12",
+      "finish": "2027-04-16",
+      "done": false,
+      "critical": false
+     }
+    ],
+    "delays": [],
+    "open_count": 0,
+    "open_names": []
+   }
+  },
+  {
+   "id": "K19",
+   "name": "준공",
+   "group": "5",
+   "kind": "finish_by",
+   "kind_label": "준공 기한",
+   "promise": "2027-08-25",
+   "forecast": "2027-07-14",
+   "done": false,
+   "delta": -30,
+   "days_left": 177,
+   "plan": "2027-07-09",
+   "critical": true,
+   "status": "ok",
+   "status_text": "지킬 전망",
+   "glyph": "●",
+   "violated": false,
+   "reason": "외장 공사 3 종료가 기준 계획보다 3일 늦음",
+   "reason_full": "외장 공사 3 종료가 기준 계획보다 3일 늦음",
+   "why": {
+    "promise": "2027-08-25",
+    "forecast": "2027-07-14",
+    "delta": -30,
+    "plan": "2027-07-09",
+    "violated": false,
+    "plan_note": null,
+    "chain": [
+     {
+      "id": "T19",
+      "name": "외장 공사 3",
+      "start": "2027-07-08",
+      "finish": "2027-07-14",
+      "done": false,
+      "critical": true
+     },
+     {
+      "id": "T18",
+      "name": "외장 공사 2",
+      "start": "2027-07-01",
+      "finish": "2027-07-07",
+      "done": false,
+      "critical": true
+     },
+     {
+      "id": "T17",
+      "name": "외장 공사 1",
+      "start": "2027-06-24",
+      "finish": "2027-06-30",
+      "done": false,
+      "critical": true
+     },
+     {
+      "id": "T16",
+      "name": "골조 공사 4",
+      "start": "2027-06-17",
+      "finish": "2027-06-23",
+      "done": false,
+      "critical": true
+     },
+     {
+      "id": "T15",
+      "name": "골조 공사 3",
+      "start": "2027-06-10",
+      "finish": "2027-06-16",
+      "done": false,
+      "critical": true
+     },
+     {
+      "id": "T14",
+      "name": "골조 공사 2",
+      "start": "2027-06-03",
+      "finish": "2027-06-09",
+      "done": false,
+      "critical": true
+     }
+    ],
+    "delays": [],
+    "open_count": 0,
+    "open_names": []
+   }
+  }
+ ]
+}

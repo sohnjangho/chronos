@@ -1,0 +1,205 @@
+{
+ "schedule_id": 1,
+ "name": "시험 일정",
+ "version": 2,
+ "data_date": "2027-03-03",
+ "data_date_assumed": false,
+ "span": {
+  "start": "2027-03-01",
+  "finish": "2027-04-12"
+ },
+ "many": false,
+ "summary": {
+  "basis": "promise",
+  "total": 3,
+  "remaining": 3,
+  "keeping": 3,
+  "late": 0,
+  "tight": 0,
+  "done": 0,
+  "done_late": 0,
+  "tone": "ok",
+  "headline": "남은 약속 3개 모두 지킬 전망",
+  "detail": null,
+  "focus_id": null
+ },
+ "counts": {
+  "all": 3,
+  "late": 0,
+  "tight": 0,
+  "ok": 3,
+  "done": 0
+ },
+ "groups": [
+  {
+   "code": "1",
+   "name": "기초",
+   "total": 1,
+   "late": 0,
+   "tight": 0
+  },
+  {
+   "code": "2",
+   "name": "골조",
+   "total": 1,
+   "late": 0,
+   "tight": 0
+  },
+  {
+   "code": "3",
+   "name": "마감",
+   "total": 1,
+   "late": 0,
+   "tight": 0
+  }
+ ],
+ "rows": [
+  {
+   "id": "M1",
+   "name": "기초 완료",
+   "group": "1",
+   "kind": "milestone_by",
+   "kind_label": "기한 조건",
+   "promise": "2027-03-22",
+   "forecast": "2027-03-10",
+   "done": false,
+   "delta": -8,
+   "days_left": 19,
+   "plan": "2027-03-05",
+   "critical": false,
+   "status": "ok",
+   "status_text": "지킬 전망",
+   "glyph": "●",
+   "violated": false,
+   "reason": "기초 공사 종료가 기준 계획보다 3일 늦음",
+   "reason_full": "기초 공사 종료가 기준 계획보다 3일 늦음",
+   "why": {
+    "promise": "2027-03-22",
+    "forecast": "2027-03-10",
+    "delta": -8,
+    "plan": "2027-03-05",
+    "violated": false,
+    "plan_note": null,
+    "chain": [
+     {
+      "id": "A",
+      "name": "기초 공사",
+      "start": "2027-03-01",
+      "finish": "2027-03-10",
+      "done": false,
+      "critical": true
+     }
+    ],
+    "delays": [],
+    "open_count": 0,
+    "open_names": []
+   }
+  },
+  {
+   "id": "M2",
+   "name": "골조 완료",
+   "group": "2",
+   "kind": "milestone_by",
+   "kind_label": "기한 조건",
+   "promise": "2027-04-05",
+   "forecast": "2027-03-24",
+   "done": false,
+   "delta": -8,
+   "days_left": 33,
+   "plan": "2027-03-19",
+   "critical": false,
+   "status": "ok",
+   "status_text": "지킬 전망",
+   "glyph": "●",
+   "violated": false,
+   "reason": "골조 공사 종료가 기준 계획보다 3일 늦음",
+   "reason_full": "골조 공사 종료가 기준 계획보다 3일 늦음",
+   "why": {
+    "promise": "2027-04-05",
+    "forecast": "2027-03-24",
+    "delta": -8,
+    "plan": "2027-03-19",
+    "violated": false,
+    "plan_note": null,
+    "chain": [
+     {
+      "id": "B",
+      "name": "골조 공사",
+      "start": "2027-03-11",
+      "finish": "2027-03-24",
+      "done": false,
+      "critical": true
+     },
+     {
+      "id": "A",
+      "name": "기초 공사",
+      "start": "2027-03-01",
+      "finish": "2027-03-10",
+      "done": false,
+      "critical": true
+     }
+    ],
+    "delays": [],
+    "open_count": 0,
+    "open_names": []
+   }
+  },
+  {
+   "id": "M3",
+   "name": "준공",
+   "group": "3",
+   "kind": "finish_by",
+   "kind_label": "준공 기한",
+   "promise": "2027-04-12",
+   "forecast": "2027-03-31",
+   "done": false,
+   "delta": -8,
+   "days_left": 40,
+   "plan": "2027-03-26",
+   "critical": true,
+   "status": "ok",
+   "status_text": "지킬 전망",
+   "glyph": "●",
+   "violated": false,
+   "reason": "마감 공사 종료가 기준 계획보다 3일 늦음",
+   "reason_full": "마감 공사 종료가 기준 계획보다 3일 늦음",
+   "why": {
+    "promise": "2027-04-12",
+    "forecast": "2027-03-31",
+    "delta": -8,
+    "plan": "2027-03-26",
+    "violated": false,
+    "plan_note": null,
+    "chain": [
+     {
+      "id": "C",
+      "name": "마감 공사",
+      "start": "2027-03-25",
+      "finish": "2027-03-31",
+      "done": false,
+      "critical": true
+     },
+     {
+      "id": "B",
+      "name": "골조 공사",
+      "start": "2027-03-11",
+      "finish": "2027-03-24",
+      "done": false,
+      "critical": true
+     },
+     {
+      "id": "A",
+      "name": "기초 공사",
+      "start": "2027-03-01",
+      "finish": "2027-03-10",
+      "done": false,
+      "critical": true
+     }
+    ],
+    "delays": [],
+    "open_count": 0,
+    "open_names": []
+   }
+  }
+ ]
+}
