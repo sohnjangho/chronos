@@ -223,9 +223,9 @@ def test_upload_and_admin(session, monkeypatch):
 
 # ── 정답을 문서에서 다시 세기(시험 도우미 — 제품의 읽개가 아니다. 읽개는 Task 2 가 만든다) ──────────────────
 # R-H1 · R-H1a(후보 · 글머리 꼴 · 「※」 는 후보 아님) · R-H2(목록) · R-H3a(번호 없는 굵은 줄 = 1단계) · R-H3b(항목은 1단계만) ·
-# R-H3c · R-H3d(단계 = 스타일 단계, 없으면 꼴이 처음 나온 차례 — 처음 꼴은 1단계, 새 꼴은 그때까지 본 꼴 · 스타일 단계 가운데
-# 가장 깊은 단계 + 1, 번호 없는 굵은 줄은 셈에 들지 않음 · 자동 번호 「N.」과 손 번호 「N.」은 같은 꼴) · R-H6(목차 머리와
-# 뒤쪽에 다시 나오는 줄) · R-H7(첫 번호 · 스타일 제목 앞의 번호 없는 굵은 줄 = 표지) · R-T1(머리 줄 「위 · 아래」) · R-T2(자기 절의 표만).
+# R-H3c · R-H3e(단계 = 스타일 단계, 없으면 꼴이 처음 나온 차례 — 새 꼴은 그때까지 본 스타일 단계와 꼴 단계 가운데 가장 깊은
+# 것 + 1, 없었으면 1, 번호 없는 굵은 줄은 셈에서 빠짐 · 자동 번호 「N.」과 손 번호 「N.」은 같은 꼴) · R-H6(목차 머리와
+# 뒤쪽에 다시 나오는 줄) · R-H7 · R-H7a(첫 번호 · 스타일 제목 앞의, 본문이 딸리지 않은 번호 없는 굵은 줄 = 표지) · R-T1(머리 줄 「위 · 아래」) · R-T2(자기 절의 표만).
 FORMS = [("N.", r"\d+\. "), ("N)", r"\d+\) "), ("(N)", r"\(\d+\) "), ("①", r"[①-⑳] ?"), ("가.", r"[가-힣]\. "),
          ("가)", r"[가-힣]\) "), ("Ⅰ.", r"[Ⅰ-Ⅻ]+\. "), ("I.", r"[IVX]+\. "), ("제N장", r"제\d+장"), ("제N절", r"제\d+절"),
          ("□", r"□ "), ("■", r"■ "), ("○", r"○ "), ("●", r"● "), ("◇", r"◇ "), ("◆", r"◆ "), ("▶", r"▶ "), ("-", r"- "),
@@ -333,11 +333,13 @@ def _mark_toc(seq: list[dict]) -> None:
 
 
 def _mark_cover(seq: list[dict]) -> None:
-    """R-H7: 첫 번호 꼴 · 제목 스타일 제목 앞의 번호 없는 굵은 줄은 표지(그런 제목이 없으면 쓰지 않음)."""
+    """R-H7 · R-H7a: 첫 번호 꼴 · 제목 스타일 제목 앞의 번호 없는 굵은 줄 가운데 바로 아래가 본문이 아닌 것(후보 · 표 · 끝)은
+    표지(그런 제목이 없으면 쓰지 않음)."""
     first = next((i for i, x in enumerate(seq) if "text" in x and not (x.get("toc") or x.get("list"))
                   and (x["source"] == "style" or x["form"])), None)
-    for x in [] if first is None else seq[:first]:
-        if "text" in x and "toc" not in x and x["source"] == "bold":
+    for i in range(0 if first is None else first):
+        x = seq[i]
+        if "text" in x and "toc" not in x and x["source"] == "bold" and "body" not in (seq[i + 1:i + 2] or [{}])[0]:
             x["cover"] = True
 
 
@@ -402,8 +404,8 @@ def _recount(path) -> dict:
         elif x["form"] is None:
             level = 1  # R-H3a — 꼴 차례 셈에 들지 않는다(R-H3d ①)
         else:
-            if x["form"] not in rank:  # R-H3c · R-H3d ②
-                rank[x["form"]] = deepest + 1 if rank else 1
+            if x["form"] not in rank:  # R-H3c · R-H3e
+                rank[x["form"]] = deepest + 1
             level = rank[x["form"]]
             deepest = max(deepest, level)
         heading = x["text"]

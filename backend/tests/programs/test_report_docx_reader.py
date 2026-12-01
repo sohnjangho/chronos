@@ -398,16 +398,17 @@ def test_huge_auto_number_values_are_drawn_as_digits_quickly(tmp_path):
 
 
 def test_unnumbered_bold_lines_do_not_push_numbered_sections_down(tmp_path):
-    """R-H3d(I-3): 번호 없는 굵은 줄은 꼴 차례 셈에 들지 않는다 · 처음 나온 꼴은 1단계. 검토의 입력(굵은 「요약」 → 「1. 개요」
-    「2. 현황」)에서 「요약」 은 첫 번호 제목 앞이라 R-H7 로 표지 줄이 되고, 번호 절은 1단계로 남는다."""
+    """R-H3d ① · R-H3e(I-3): 번호 없는 굵은 줄은 꼴 단계 셈에서 빠진다. 새 꼴 = 그때까지 본 스타일 단계와 꼴 단계 가운데 가장
+    깊은 것 + 1(없었으면 1). 검토 입력 — 굵은 「요약」 + 본문(R-H7a: 본문이 딸리면 절) → 「1. 개요」 「2. 현황」 — 은 셋 다 1단계."""
     body = (_p("요약", bold=True) + _p("요약 본문입니다.") + _p("1. 개요", bold=True) + _p("개요 본문입니다.")
             + _p("가. 배경", bold=True) + _p("배경 본문입니다.") + _p("참고", bold=True) + _p("참고 본문입니다.")
             + _p("2. 현황", bold=True) + _p("현황 본문입니다."))
     r = read_docx(_repack(tmp_path, body))
-    assert _outline(r) == [("표지", "요약"), (1, "1. 개요"), (2, "가. 배경"), (1, "참고"), (1, "2. 현황")]
+    assert _outline(r) == [(1, "요약"), (1, "1. 개요"), (2, "가. 배경"), (1, "참고"), (1, "2. 현황")]
+    assert r.counts["cover_lines"] == 0
     body = _p("개요", style="Heading1") + _p("가. 배경", bold=True) + _p("본문입니다.") + _p("나. 범위", bold=True)
     r = read_docx(_repack(tmp_path, body, name="b.docx"))
-    assert _outline(r) == [(1, "개요"), (1, "가. 배경"), (1, "나. 범위")]  # 처음 나온 꼴은 늘 1단계(번호 없는 스타일 뒤라도)
+    assert _outline(r) == [(1, "개요"), (2, "가. 배경"), (2, "나. 범위")]  # 번호 없는 Heading1 뒤 처음 나온 「가.」 는 2단계
 
 
 def test_hand_typed_table_of_contents_is_not_carried(tmp_path):
@@ -422,7 +423,8 @@ def test_hand_typed_table_of_contents_is_not_carried(tmp_path):
 
 
 def test_bold_cover_lines_before_the_first_numbered_heading_are_cover(tmp_path):
-    """R-H7(I-3): 첫 번호 꼴 제목 앞의 번호 없는 굵은 줄은 「(표지)」, 그 뒤의 결재란은 표지 표. 번호 제목이 없는 문서는 그대로 절."""
+    """R-H7 · R-H7a(I-3): 첫 번호 꼴 제목 앞의, 바로 아래에 본문이 없는 번호 없는 굵은 줄은 「(표지)」, 그 뒤의 결재란은 표지 표.
+    번호 제목이 없는 문서는 그대로 절."""
     approval = "<w:tbl><w:tr>" + _tc("담당") + _tc("검토") + "</w:tr><w:tr>" + _tc("김") + _tc("이") + "</w:tr></w:tbl>"
     body = (_p("가람건설 주식회사", bold=True) + _p("물류센터 월간 공정 보고서", bold=True) + approval
             + _p("1. 개요", bold=True) + _p("본문입니다.") + _p("2. 현황", bold=True) + _p("본문입니다."))
@@ -432,6 +434,12 @@ def test_bold_cover_lines_before_the_first_numbered_heading_are_cover(tmp_path):
     assert "첫 제목 앞의 굵은 줄 1개(표지)는 항목으로 삼지 않았습니다" in r.notes
     r = read_docx(_repack(tmp_path, _p("개요", bold=True) + _p("본문입니다.") + _p("현황", bold=True), name="b.docx"))
     assert _outline(r) == [(1, "개요"), (1, "현황")]
+    # R-H7a: 회사 이름 바로 아래가 결재란 표 → 표지 줄 · 표지 표. 본문이 딸린 굵은 줄은 절.
+    body = (_p("가람건설 주식회사", bold=True) + approval + _p("요약", bold=True) + _p("요약 본문입니다.")
+            + _p("1. 개요", bold=True) + _p("본문입니다."))
+    r = read_docx(_repack(tmp_path, body, name="c.docx"))
+    assert _outline(r) == [("표지", "가람건설 주식회사"), (1, "요약"), (1, "1. 개요")]
+    assert (r.counts["cover_lines"], r.counts["cover_tables"], r.title) == (1, 1, None)
 
 
 def test_bullet_forms_and_notes_marks(tmp_path):
