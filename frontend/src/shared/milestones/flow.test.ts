@@ -15,15 +15,27 @@ const sameDay = (n: number): MilestoneRow[] =>
 /** 약속·예상이 모두 day 인 줄. */
 const rowAt = (day: string): MilestoneRow => ({ ...row('M3'), promise: day, forecast: day, delta: 0 });
 
-/** 모든 좌표가 유한하고 [lo, hi] 안. */
-function inRange(marks: Mark[], lo: number, hi: number) {
+/**
+ * 모든 좌표가 유한하고 그릴 수 있는 폭 안(left = 왼쪽 이름 칸 폭, 한 줄은 0): ◇·◆ 는 [left + PAD, w − PAD],
+ * 이름표 글(오른쪽이면 [tx, R], 왼쪽이면 [L, tx])은 [left + PAD, w − 4], 상자 L 은 표식 반폭(8)만큼까지, R ≤ w − 4.
+ */
+function inRange(marks: Mark[], left: number, w: number) {
+  const lo = left + PAD;
   for (const m of marks) {
-    for (const x of [m.xf, m.xp]) {
+    for (const x of [m.xf, m.xp, m.L, m.R, m.tx]) {
       if (x === null) continue;
       expect(Number.isFinite(x)).toBe(true);
-      expect(x).toBeGreaterThanOrEqual(lo);
-      expect(x).toBeLessThanOrEqual(hi);
     }
+    for (const x of [m.xf, m.xp]) {
+      if (x === null) continue;
+      expect(x).toBeGreaterThanOrEqual(lo);
+      expect(x).toBeLessThanOrEqual(w - PAD);
+    }
+    const [a, b] = m.side === 'right' ? [m.tx, m.R] : [m.L, m.tx];
+    expect(a).toBeGreaterThanOrEqual(lo);
+    expect(b).toBeLessThanOrEqual(w - 4);
+    expect(m.L).toBeGreaterThanOrEqual(lo - 8);
+    expect(m.R).toBeLessThanOrEqual(w - 4);
   }
 }
 
@@ -39,7 +51,7 @@ test('a one-day span does not divide by zero', () => { // Review Focus 5
   const one: Span = { start: '2027-03-31', end: '2027-03-31' };
   const { marks, tierGap } = layoutOne(sameDay(2), one, 800);
   expect(marks).toHaveLength(2);
-  inRange(marks, PAD, 800 - PAD);
+  inRange(marks, 0, 800);
   expect(Number.isFinite(tierGap)).toBe(true);
 });
 
@@ -65,7 +77,7 @@ test('overlapping labels step down and from the fifth only the glyph is left', (
   expect(marks.map((m) => m.glyphOnly)).toEqual([false, false, false, false, true, true]); // 빠듯함 — 이름 대신 ◐ 만
   expect(tiers).toBe(MAX_TIERS);
   expect(tierGap).toBe(Math.min(60, (AXIS_Y - TOP - 36) / 3));
-  inRange(marks, PAD, 1028 - PAD);
+  inRange(marks, 0, 1028);
   const calm = layoutOne(sameDay(6).map((r) => ({ ...r, status: 'ok' as const, glyph: '●' })), SPAN, 1028).marks;
   expect(calm.map((m) => m.glyphOnly)).toEqual([false, false, false, false, false, false]); // 위험하지 않으면 점만
 });
@@ -76,6 +88,7 @@ test('labels on the same tier do not overlap', () => {
     const same = marks.filter((m) => m.tier === k).sort((a, b) => a.L - b.L);
     same.slice(1).forEach((m, i) => expect(same[i].R).toBeLessThan(m.L - 12));
   }
+  inRange(marks, 0, 1500);
 });
 
 test('names carry the glyph and the second line is the sub label', () => {
@@ -84,6 +97,7 @@ test('names carry the glyph and the second line is the sub label', () => {
   expect(marks.map((m) => m.name)).toEqual(['▲ 기초 완료', '▲ 골조 완료', '◐ 준공']);
   expect(marks[1].sub).toBe('◇3/22 → ◆3/24 · 2일 늦음');
   expect(marks.map((m) => m.glyphOnly)).toEqual([false, false, false]);
+  inRange(marks, 0, 1200);
 });
 
 test('a mark at the right edge puts its label on the left', () => {
@@ -93,6 +107,7 @@ test('a mark at the right edge puts its label on the left', () => {
   const [r] = layoutOne([rowAt('2027-03-02')], SPAN, 1028).marks;
   expect(r.side).toBe('right');
   expect(r.tx).toBeCloseTo(r.xf + 8 + 4, 6);
+  inRange([l, r], 0, 1028);
 });
 
 test('the axis height is a parameter and the gap shrinks with it', () => { // P5
@@ -111,21 +126,69 @@ test('rows wholly outside the span are not laid out', () => { // Review Focus 5
   const { marks } = layoutOne([far], flowSpan(M, 'all'), 1028);
   expect(marks).toHaveLength(1);
   expect([marks[0].xp, marks[0].xpCut, marks[0].xfCut]).toEqual([1028 - PAD, true, false]);
-  inRange(marks, PAD, 1028 - PAD);
+  inRange(marks, 0, 1028);
 });
 
 test('next three months keeps a row whose promise is inside and cuts its forecast at the edge', () => { // fix 2
   const span = flowSpan({ ...M, data_date: '2027-06-30' }, 'next3'); // 6/1 ~ 9/30
   const slip: MilestoneRow = { ...row('M2'), promise: '2027-09-26', forecast: '2027-10-05', delta: 7 };
   const before: MilestoneRow = { ...row('M3'), promise: '2027-05-20', forecast: '2027-06-10', delta: 15 };
-  const gone: MilestoneRow = { ...row('M1'), promise: '2027-05-20', forecast: '2027-10-05', delta: 99 };
+  // fix round 2 로 바꿈: 창을 가로지르는 줄(5/20 → 10/5)은 이제 놓이므로 「둘 다 밖」은 둘 다 창 뒤인 줄로 본다
+  const gone: MilestoneRow = { ...row('M1'), promise: '2027-10-01', forecast: '2027-10-05', delta: 2 };
   const { marks } = layoutOne([slip, before, gone], span, 1028);
-  expect(marks.map((m) => m.row.id)).toEqual(['M3', 'M2']); // 둘 다 밖인 M1 만 빠짐
+  expect(marks.map((m) => m.row.id)).toEqual(['M3', 'M2']); // 둘 다 창 뒤인 M1 만 빠짐
   const [b, s] = marks;
   expect([s.xpCut, s.xfCut, s.xf]).toEqual([false, true, 1028 - PAD]);
   expect(s.xp).toBeCloseTo(xOf(span, 1028, '2027-09-26'), 6);
   expect([b.xpCut, b.xfCut, b.xp]).toEqual([true, false, PAD]);
-  inRange(marks, PAD, 1028 - PAD);
+  inRange(marks, 0, 1028);
+});
+
+/** 앞으로 3달(6/1 ~ 9/30) — 기준일 6/30. */
+const NEXT3 = flowSpan({ ...M, data_date: '2027-06-30' }, 'next3');
+/** ◐ 예상 6/10 · 약속 10/20(창 뒤로 잘림) — 잘린 ◇ 를 기준으로 이름표를 잡으면 그림 왼쪽 밖으로 나갔다. */
+const CUT: MilestoneRow = { ...row('M3'), promise: '2027-10-20', forecast: '2027-06-10', delta: -95 };
+const AFTER: MilestoneRow = { ...row('M2'), id: 'M9', promise: '2027-07-20', forecast: '2027-07-22', delta: 2 };
+
+test('a cut promise does not push the label out of the picture or block the tier', () => { // fix round 2 — 1
+  const { marks } = layoutOne([CUT, AFTER], NEXT3, 1028);
+  const [c, a] = marks;
+  expect([c.row.id, c.xpCut, c.xp, c.side]).toEqual(['M3', true, 1028 - PAD, 'right']); // 잘리지 않은 ◆ 바로 오른쪽
+  expect(c.tx).toBeCloseTo(c.xf + 8 + 4, 6);
+  expect(c.R).toBeLessThan(a.L - 12); // 상자는 이름표 글까지 — 잘린 ◇ 까지의 선은 단을 막지 않는다
+  expect([c.tier, a.tier]).toEqual([0, 0]);
+  inRange(marks, 0, 1028);
+  const lane = layoutGroups({ ...M, groups: [M.groups[0]] }, [CUT, AFTER].map((r) => ({ ...r, group: '1' })), NEXT3, 1028).lanes[0].marks;
+  expect(lane.map((m) => [m.row.id, m.tier, m.below])).toEqual([['M3', 0, false], ['M9', 0, false]]);
+  inRange(lane, GROUP_NAME_W, 1028);
+});
+
+test('a label with no room on either side is pulled inside the picture', () => { // fix round 2 — 1
+  const long: MilestoneRow = { ...CUT, name: '아주 긴 이름의 마일스톤 '.repeat(4) };
+  const [m] = layoutOne([long], NEXT3, 400).marks;
+  expect(m.tx).toBeGreaterThanOrEqual(PAD);
+  inRange([m], 0, 400);
+  const [g] = layoutGroups({ ...M, groups: [M.groups[0]] }, [{ ...long, group: '1' }], NEXT3, 600).lanes[0].marks;
+  inRange([g], GROUP_NAME_W, 600);
+});
+
+test('an unfinished row whose promise and forecast straddle the window is laid out', () => { // fix round 2 — 2
+  const across: MilestoneRow = { ...row('M2'), promise: '2027-05-20', forecast: '2027-10-05', delta: 99 };
+  const [m] = layoutOne([across], NEXT3, 1028).marks;
+  expect([m.xp, m.xpCut, m.xf, m.xfCut]).toEqual([PAD, true, 1028 - PAD, true]);
+  expect(m.tx).toBeGreaterThan(PAD + 200); // 이름표는 창 안 가운데 쪽
+  inRange([m], 0, 1028);
+  const [g] = layoutGroups({ ...M, groups: [M.groups[0]] }, [{ ...across, group: '1' }], NEXT3, 1028).lanes[0].marks;
+  expect([g.xpCut, g.xfCut, g.tier]).toEqual([true, true, 0]);
+  inRange([g], GROUP_NAME_W, 1028);
+});
+
+test('a finished row is laid out only when its actual date is in the window', () => { // fix round 2 — 3
+  const done = (id: string, forecast: string): MilestoneRow => ({
+    ...row('M1'), id, done: true, status: 'done', glyph: '✓', status_text: '끝남 · 2일 일찍', promise: '2027-06-15', forecast, delta: -2, days_left: null,
+  });
+  const { marks } = layoutOne([done('early', '2027-05-28'), done('in', '2027-06-11')], NEXT3, 1028);
+  expect(marks.map((m) => [m.row.id, m.xpCut, m.xfCut])).toEqual([['in', false, false]]); // 실적이 창 앞이면 놓지 않음
 });
 
 /** 같은 묶음 줄·같은 단(위/아래 · tier)의 이름표가 8px 넘게 떨어져 있는가. */
@@ -151,7 +214,7 @@ test.each([1028, 1500, 1806])('group lanes: every risky row keeps its name or gl
   expect(marks.filter((m) => m.tier === null).map((m) => m.row.id).sort()).toEqual(
     ['K01', 'K02', 'K03', 'K04', 'K05', 'K06', 'K07', 'K08', 'K09', 'K10', 'K11', 'K12', 'K19']);
   lanes.forEach(noLaneOverlap);
-  for (const l of lanes) inRange(l.marks, GROUP_NAME_W + PAD, w - PAD);
+  for (const l of lanes) inRange(l.marks, GROUP_NAME_W, w);
 });
 
 /** MANY · 폭 1028: 골조의 위험 넷 K13 ▲ 6/2 · K14 ▲ 6/9 · K15 ◐ 6/16 · K16 ▲ 6/23 → 위0 · 아래0 · 위1 · 아래1. */
@@ -166,6 +229,7 @@ test('group lanes alternate above and below, two deep, and the busy lane grows',
   expect(frame.marks.filter((m) => m.tier !== null).map((m) => [m.row.id, m.below, m.tier])).toEqual(LANE_1028);
   expect(lanes.map((l) => l.y)).toEqual(Y_1028);
   expect(height).toBe(H_1028);
+  for (const l of lanes) inRange(l.marks, GROUP_NAME_W, 1028);
 });
 
 test('a lane with no room left keeps only the glyph', () => { // fix 1
@@ -174,6 +238,7 @@ test('a lane with no room left keeps only the glyph', () => { // fix 1
   const got = lane(['a', 'b', 'c', 'd', 'e'].map(late));
   expect(got.map((m) => [m.below, m.tier, m.glyphOnly])).toEqual([
     [false, 0, false], [true, 0, false], [false, 1, false], [true, 1, false], [false, null, true]]);
+  inRange(got, GROUP_NAME_W, 1028);
 });
 
 test('the lane height is a parameter', () => { // P5 — PDF 는 묶음 줄을 낮게
@@ -181,7 +246,10 @@ test('the lane height is a parameter', () => { // P5 — PDF 는 묶음 줄을 �
   const flat = layoutGroups(quiet, quiet.rows, flowSpan(MANY, 'all'), 1200, 28);
   expect(flat.lanes.map((l) => l.y)).toEqual([20, 48, 76, 104, 132]); // 늘어난 단이 없으면 20 + i × row
   expect(flat.height).toBe(20 + 5 * 28 + 28);
-  expect(layoutGroups(MANY, MANY.rows, flowSpan(MANY, 'all'), 1028, 28).height).toBe(H_1028 - 5 * (GROUP_ROW - 28));
+  const low = layoutGroups(MANY, MANY.rows, flowSpan(MANY, 'all'), 1028, 28);
+  expect(low.height).toBe(H_1028 - 5 * (GROUP_ROW - 28));
+  for (const l of flat.lanes) inRange(l.marks, GROUP_NAME_W, 1200);
+  for (const l of low.lanes) inRange(l.marks, GROUP_NAME_W, 1028);
 });
 
 test('no milestones lays out nothing', () => {

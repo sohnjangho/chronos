@@ -67,9 +67,9 @@ export interface Mark {
   side: 'right' | 'left';
   name: string;
   sub: string;
-  /** 이름표 글의 x(side right 면 text-anchor start, left 면 end). */
+  /** 이름표 글의 x(side right 면 text-anchor start, left 면 end). 글은 늘 [left + PAD, w − 4] 안 — 오른쪽이면 R − tx, 왼쪽이면 tx − L 폭 안으로 줄여 그린다. */
   tx: number;
-  /** 이름표 상자(표식 포함)의 가로 범위 — 겹침 셈에 쓴 값. */
+  /** 이름표 상자(잘리지 않은 표식 + 이름표 글)의 가로 범위 — 겹침 셈에 쓴 값. 잘린 표식까지의 선은 넣지 않는다. */
   L: number;
   R: number;
   /** 이름표 자리가 없는 위험한 줄(늦을 전망·빠듯함): 점 대신 모양 글자(▲/◐)만 남긴다(이름은 올리면). */
@@ -79,25 +79,44 @@ export interface Mark {
 const inside = (span: Span, d: string) => dayNo(d) >= dayNo(span.start) && dayNo(d) <= dayNo(span.end);
 const risky = (r: MilestoneRow) => r.status === 'late' || r.status === 'tight';
 
+/** 놓을 줄: 끝난 줄은 실적(◆)이 기간 안일 때만 · 안 끝난 줄은 [◇, ◆] 구간이 기간과 겹칠 때(창을 가로질러도). */
+function shownIn(span: Span, r: MilestoneRow): boolean {
+  if (r.done || r.promise === null) return inside(span, r.forecast);
+  const a = dayNo(r.promise), b = dayNo(r.forecast);
+  return Math.min(a, b) <= dayNo(span.end) && Math.max(a, b) >= dayNo(span.start);
+}
+
+type Label = Pick<Mark, 'side' | 'tx' | 'L' | 'R'>;
+
 /**
- * ◇·◆ 가운데 하나라도 기간 안인 줄을 min(◇, ◆) 차례로 놓는다. 기간 밖 표식은 끝으로 자르고 표시한다 —
- * 그래서 좌표는 늘 [left + PAD, w − PAD] 안이다(Review Focus 5). 이름표는 오른쪽에 들어가면 오른쪽, 아니면 왼쪽.
+ * 이름표 자리 — 잘리지 않은 표식 xs(없으면 창 가운데)를 기준으로: 오른쪽에 들어가면 오른쪽, 왼쪽에 들어가면
+ * (글이 left + PAD 안) 왼쪽, 어느 쪽도 아니면 그릴 수 있는 폭 [left + PAD, w − 4] 안으로 조인 오른쪽.
+ * 상자 [L, R] 는 그 표식과 이름표 글만 — 잘린 표식까지의 선은 넣지 않는다(단을 막지 않게).
+ */
+function labelAt(xs: number[], lw: number, w: number, left: number): Label {
+  const min = left + PAD, max = w - 4;
+  const lo = Math.min(...xs) - 8, hi = Math.max(...xs) + 8;
+  if (hi + 4 + lw < max) return { side: 'right', tx: hi + 4, L: lo, R: hi + 4 + lw };
+  if (lo - 4 - lw >= min) return { side: 'left', tx: lo - 4, L: lo - 4 - lw, R: hi };
+  const tx = Math.max(min, Math.min(hi + 4, max - lw));
+  return { side: 'right', tx, L: Math.min(lo, tx), R: Math.min(max, tx + lw) };
+}
+
+/**
+ * 놓을 줄(shownIn)을 min(◇, ◆) 차례로 놓는다. 기간 밖 표식은 끝으로 자르고 xpCut·xfCut 로 표시한다 —
+ * 그래서 좌표는 늘 [left + PAD, w − PAD] 안이다(Review Focus 5). 이름표는 labelAt.
  */
 function place(rows: MilestoneRow[], span: Span, w: number, left: number, width: (name: string, sub: string) => number): Mark[] {
   const clip = (x: number) => Math.min(w - PAD, Math.max(left + PAD, x));
-  const shown = rows.filter((r) => inside(span, r.forecast) || (r.promise !== null && inside(span, r.promise)));
-  const marks = shown.map((row): Mark => {
+  const marks = rows.filter((r) => shownIn(span, r)).map((row): Mark => {
     const rf = xOf(span, w, row.forecast, left);
     const rp = row.promise === null ? null : xOf(span, w, row.promise, left);
     const xf = clip(rf), xp = rp === null ? null : clip(rp);
+    const xfCut = xf !== rf, xpCut = rp !== null && xp !== rp;
+    const kept = [...(xfCut ? [] : [xf]), ...(xp === null || xpCut ? [] : [xp])];
     const name = `${row.glyph} ${row.name}`, sub = subLabel(row);
-    const lw = width(name, sub) + 4;
-    const lo = Math.min(xp ?? xf, xf) - 8, hi = Math.max(xp ?? xf, xf) + 8;
-    const right = hi + 4 + lw < w - 4;
-    return {
-      row, xp, xf, xpCut: rp !== null && xp !== rp, xfCut: xf !== rf, tier: null, side: right ? 'right' : 'left', name, sub,
-      tx: right ? hi + 4 : lo - 4, L: right ? lo : lo - 4 - lw, R: right ? hi + 4 + lw : hi, glyphOnly: false,
-    };
+    const at = labelAt(kept.length ? kept : [(left + PAD + w - PAD) / 2], width(name, sub) + 4, w, left);
+    return { row, xp, xf, xpCut, xfCut, tier: null, name, sub, ...at, glyphOnly: false };
   });
   return marks.sort((a, b) => Math.min(a.xp ?? a.xf, a.xf) - Math.min(b.xp ?? b.xf, b.xf));
 }
