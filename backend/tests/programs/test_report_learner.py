@@ -1,0 +1,361 @@
+"""양식 학습기(learner) — 읽는 길 · 절 목록 초안 · 에이전트(LLM)가 절을 정하고 코드가 검증(판정 R-A2 [T4]) · 응답의 새 칸.
+
+LLM 이 필요한 시험은 대본 LLM(tests/llm_doubles.FakeLiner)을 학습기의 LlmClient 에 끼운다. conftest 는 가짜 LLM 을 켜지 않고
+LLM 연결도 없다 — 그래서 LLM 이 없는 길의 실제 값은 `llm == "failed"`(연결 없음)다(판정 R-X1).
+"""
+
+import json
+
+import httpx
+import pytest
+
+from app.llm import fake as llm_fake
+from app.llm.client import LlmClient
+from app.programs.reports import learner
+from app.programs.reports.docx_reader import DocxRead, DocxUnreadable
+from app.programs.reports.learn_outline import CAP_REASON
+from app.store import files as files_store
+from tests import report_samples, schedules
+from tests.fixtures.reports import make_samples
+from tests.llm_doubles import FakeLiner, add_connection, chat_body
+
+FAILED = "AI 분석을 쓰지 못해 규칙으로만 분석했습니다"
+UP = "에이전트가 항목으로 올렸습니다"
+DOWN = "에이전트가 항목에서 뺐습니다"
+INVENTED = "에이전트가 원본에 없는 제목 {n}개를 내어 버렸습니다"
+DIFF = "에이전트가 초안에서 {up}개를 올리고 {down}개를 뺐습니다"
+KIND = {"summary_prose": "prose", "kpi_summary": "kpi", "s_curve_month": "chart", "spi_trend": "chart",
+        "milestone_table": "table", "wbs_table": "table", "delay_table": "table", "lookahead_3w": "table",
+        "scenario_compare": "table", "manual_input": "manual"}
+
+
+@pytest.fixture
+def admin_user(session):
+    return report_samples.admin_of(session)
+
+
+def _answer(sections: list[dict], **kw) -> dict:
+    return {"suggested_name": kw.get("name", "에이전트 이름"), "suggested_cadence": "monthly",
+            "analysis_summary": kw.get("summary", "에이전트 요약"), "tone": kw.get("tone", "개조식 (~함 · ~완료)"),
+            "date_format": "YYYY.MM.DD", "learned_rules": [], "sections": sections,
+            "not_sections": kw.get("not_sections", [])}
+
+
+def _sec(heading: str, binding: str = "manual_input", prompt: str = "", reason: str = "") -> dict:
+    return {"heading": heading, "block_kind": KIND.get(binding, "manual"), "data_binding": binding,
+            "table_columns": [], "section_prompt": prompt, "reason": reason}
+
+
+def _agree(name: str) -> list[dict]:
+    """초안(=정답)과 같은 답."""
+    return [_sec(x["heading"], x["binding"]) for x in report_samples.expected(name)["sections"]]
+
+
+def scripted(monkeypatch, session, *answers) -> FakeLiner:
+    """학습기의 LlmClient 를 대본 LLM 으로. answers: 답 dict(JSON 글로 보냄) · 응답 본문 · 예외."""
+    liner = FakeLiner()
+    liner.push(*[chat_body(json.dumps(a, ensure_ascii=False)) if isinstance(a, dict) and "sections" in a else a
+                 for a in answers])
+    add_connection(session)
+    monkeypatch.setattr(learner, "LlmClient", lambda s: LlmClient(s, transport=liner.transport))
+    return liner
+
+
+def _sent(liner: FakeLiner) -> tuple[str, str]:
+    msgs = liner.last_body["messages"]
+    return msgs[0]["content"], msgs[1]["content"]
+
+
+def _skeleton_docx(monkeypatch, session, user, skeleton: str, title: str | None = "가람 보고"):
+    """뼈대 글을 정해 둔 docx — 원본은 작은 docx, 읽개의 결과만 바꿔 끼운다."""
+    row = files_store.save_upload(session, make_samples.tiny(headings=["자리"]), "뼈대.docx", user)
+    read = DocxRead(title=title, skeleton=skeleton, notes=(), counts={}, styled=True)
+    monkeypatch.setattr(learner, "read_docx", lambda _path: read)
+    return row
+
+
+def _cov(c) -> tuple:
+    return (c.source, c.llm, c.headings_total, c.captured, c.bound, c.manual, c.dropped, c.tables_total,
+            c.tables_with_columns, c.order_kept)
+
+
+# ── LLM 없는 길 ──────────────────────────────────────────────────────────────
+async def test_docx_is_read_from_the_original_without_llm(session, admin_user):
+    row = report_samples.upload(session, admin_user, "monthly")
+    e = report_samples.expected("monthly")
+    got = await learner.learn_from_file(session, row.id, "monthly")
+    assert got.file_name == "monthly_sample.docx" and got.name == e["title"]
+    assert [s.heading for s in got.sections] == [x["heading"] for x in e["sections"]]
+    # 판정 R-A1: 정답 파일의 수(16/16/7/9/14) · 판정 R-X1: 연결이 없어 실제 값은 failed
+    assert _cov(got.coverage) == ("docx", "failed", 16, 16, 7, 9, 14, 6, 6, True)
+    assert report_samples.summary({"coverage": got.coverage.model_dump()}) == e["summary"]  # 판정 R-X4
+    assert got.style.tone == e["tone"] and got.style.date_format == e["date_format"]
+    assert "표 안의 표 1개는 바깥 칸의 글로만 읽었습니다" in got.notes and got.notes[-1] == FAILED
+    assert got.summary.endswith("자료와 잇지 못한 항목 9개는 직접 입력으로 두었습니다.")
+    assert len(got.outline) == 30 and {i.decided_by for i in got.outline} == {"rule"}
+
+
+async def test_fake_llm_skips_the_agent(session, admin_user, monkeypatch):
+    monkeypatch.setattr(llm_fake, "enabled", lambda: True)
+    row = report_samples.upload(session, admin_user, "quarterly")
+    got = await learner.learn_from_file(session, row.id)
+    assert got.coverage.llm == "skipped" and FAILED not in got.notes
+    assert [s.heading for s in got.sections] == [x["heading"] for x in report_samples.expected("quarterly")["sections"]]
+
+
+async def test_overlapping_chunks_do_not_carry_an_item_twice(session, admin_user):
+    text = "".join(f"{n}. 항목 {n}\n본문 {n} 은 이 절의 짧은 설명 글입니다. 가나다라마바사.\n" for n in range(1, 21))
+    row = files_store.save_upload(session, text.encode(), "긴글.md", admin_user)
+    assert len(files_store.chunks_of(session, row.id)) >= 2
+    got = await learner.learn_from_file(session, row.id)
+    assert [s.heading for s in got.sections] == [f"{n}. 항목 {n}" for n in range(1, 21)]
+
+
+# ── 대본 LLM — 초안과 같은 답 ─────────────────────────────────────────────────
+@pytest.mark.parametrize("name", ["monthly", "quarterly", "monthly_resaved"])
+async def test_samples_still_match_the_answer_key_when_the_agent_agrees(session, admin_user, monkeypatch, name):
+    e = report_samples.expected(name)
+    scripted(monkeypatch, session, _answer(_agree(name), name=e["title"], tone=e["tone"]))
+    row = report_samples.upload(session, admin_user, name)
+    got = await learner.learn_from_file(session, row.id)
+    assert got.name == e["title"] and got.coverage.llm == "used"
+    assert [(s.heading, s.data_binding) for s in got.sections] == [(x["heading"], x["binding"]) for x in e["sections"]]
+    assert got.coverage.model_dump() == {**e["coverage"], "llm": "used"}
+    assert {i.decided_by for i in got.outline} == {"rule"} and not any(n.startswith("에이전트") for n in got.notes)
+    k = e["coverage"]["bound"]
+    assert got.summary == f"에이전트 요약 · 항목 {len(e['sections'])}개 — 자료와 이은 것 {k}개 · 직접 입력 {len(e['sections']) - k}개"
+
+
+async def test_llm_gets_the_title_skeleton_marks_draft_and_registry(session, admin_user, monkeypatch):
+    liner = scripted(monkeypatch, session, _answer(_agree("monthly")))
+    row = report_samples.upload(session, admin_user, "monthly")
+    await learner.learn_from_file(session, row.id, "monthly")
+    system, user = _sent(liner)
+    assert "본문은 뼈대 글이다 — `#` 줄이 절 제목, `|` 줄이 표의 열 이름이다. 절 제목은 글자 그대로 옮기고 새로 만들지 마라." in system
+    assert all(f"- {b} (" in system for b in KIND)  # 연결 자료 등록부
+    assert "문서 제목: 한빛 물류센터 신축공사 월간 공정 보고서" in user
+    assert "# 1. 금월 공정 총평" in user and "(목록) 1. 기초 타설 완료함" in user
+    assert "| 공종 | 비중 | 계획(%) · 금월 | 계획(%) · 누계 | 실적(%) · 금월 | 실적(%) · 누계 | 편차 |" in user  # R-T1 · R-A1
+    for mark in ("`#`", "`(목록) `", "`(목차) `", "`(표지) `", "`(줄 n개)`", "`· `"):
+        assert mark in user
+    draft = user.split("[초안", 1)[1].split("뼈대 글:", 1)[0]
+    assert "- 1. 금월 공정 총평" in draft and "- 붙임 현장 사진 대지" in draft and "3.1 토목 공사" not in draft
+    fmt = liner.last_body["response_format"]["json_schema"]
+    assert fmt["strict"] is True
+    _assert_strict(fmt["schema"])
+
+
+def _assert_strict(schema: dict) -> None:
+    """strict 모드: 모든 객체는 속성이 모두 required 이고 additionalProperties 가 false."""
+    if schema.get("type") == "object":
+        assert schema["additionalProperties"] is False and set(schema["required"]) == set(schema["properties"])
+        for sub in schema["properties"].values():
+            _assert_strict(sub)
+    if schema.get("type") == "array":
+        _assert_strict(schema["items"])
+
+
+# ── 대본 LLM — 올리기 · 빼기 · 지어낸 제목 · 글자 그대로 ───────────────────────
+async def test_agent_promotes_a_lower_heading(session, admin_user, monkeypatch):
+    answer = _agree("monthly")
+    answer.insert(3, _sec("3.1 토목 공사", "wbs_table", reason="토목은 따로 보고한다"))
+    scripted(monkeypatch, session, _answer(answer))
+    row = report_samples.upload(session, admin_user, "monthly")
+    got = await learner.learn_from_file(session, row.id)
+    heads = [s.heading for s in got.sections]
+    assert len(heads) == 17 and heads[2:4] == ["3. 공종별 진도 현황", "3.1 토목 공사"]
+    item = next(i for i in got.outline if i.heading == "3.1 토목 공사")
+    assert (item.status, item.data_binding, item.decided_by, item.reason, item.section_id) == \
+        ("bound", "wbs_table", "agent", f"{UP} — 토목은 따로 보고한다", "s4")
+    assert DIFF.format(up=1, down=0) in got.notes and got.coverage.llm == "used"
+    assert got.coverage.captured == 16 and got.coverage.dropped == 13
+
+
+async def test_agent_promotes_a_cover_line_and_its_table_columns_stay_in_the_prompt(session, admin_user, monkeypatch):
+    skeleton = ("(표지) 3월 공정 보고 요지\n(표지) | 결재 | 담당 | 검토 |\n(줄 1개)\n"
+                "# 1. 개요\n· 글\n# 2. 공종별 진도\n| 공종 | 실적 |\n(줄 2개)\n")
+    row = _skeleton_docx(monkeypatch, session, admin_user, skeleton)
+    scripted(monkeypatch, session, _answer([_sec("3월 공정 보고 요지"), _sec("1. 개요", "summary_prose"),
+                                             _sec("2. 공종별 진도", "wbs_table")]))
+    got = await learner.learn_from_file(session, row.id)
+    first = got.sections[0]
+    assert (first.heading, first.data_binding, first.section_prompt) == \
+        ("3월 공정 보고 요지", "manual_input", "원본 표 열: 결재 · 담당 · 검토")
+    assert got.sections[2].table_columns == ["공종", "실적"]
+    cover = got.outline[0]
+    assert (cover.mark, cover.status, cover.decided_by, cover.reason) == ("cover", "manual", "agent", UP)
+
+
+async def test_agent_removes_a_draft_item_with_a_reason(session, admin_user, monkeypatch):
+    long_reason = "매달 바뀌는 요청이라 양식 항목으로 두지 않는다 " * 4
+    answer = [s for s in _agree("monthly") if s["heading"] != "15. 발주처 요청사항"]
+    scripted(monkeypatch, session, _answer(answer, not_sections=[{"heading": "15. 발주처 요청사항", "reason": long_reason}]))
+    row = report_samples.upload(session, admin_user, "monthly")
+    got = await learner.learn_from_file(session, row.id)
+    assert "15. 발주처 요청사항" not in [s.heading for s in got.sections] and len(got.sections) == 15
+    item = next(i for i in got.outline if i.heading == "15. 발주처 요청사항")
+    assert (item.status, item.decided_by, item.section_id, item.data_binding) == ("dropped", "agent", None, None)
+    assert item.reason == f"{DOWN} — {long_reason.strip()[:80]}"
+    assert DIFF.format(up=0, down=1) in got.notes
+    c = got.coverage
+    assert (c.headings_total, c.captured, c.manual, c.dropped) == (16, 15, 8, 15)
+
+
+async def test_invented_headings_are_discarded_and_said(session, admin_user, monkeypatch):
+    scripted(monkeypatch, session, _answer([*_agree("monthly"), _sec("99. 지어낸 절", "wbs_table")]))
+    row = report_samples.upload(session, admin_user, "monthly")
+    got = await learner.learn_from_file(session, row.id)
+    assert [s.heading for s in got.sections] == [x["heading"] for x in report_samples.expected("monthly")["sections"]]
+    assert INVENTED.format(n=1) in got.notes and "99. 지어낸 절" not in [i.heading for i in got.outline]
+
+
+async def test_verbatim_means_only_outer_spaces_are_ignored(session, admin_user, monkeypatch):
+    answer = _agree("monthly") + [_sec("  3.1 토목 공사\t"), _sec("3.2  건축 공사"), _sec("3.2 건축공사"),
+                                  _sec("## 3.2 건축 공사"), _sec("3.2. 건축 공사")]
+    scripted(monkeypatch, session, _answer(answer))
+    row = report_samples.upload(session, admin_user, "monthly")
+    got = await learner.learn_from_file(session, row.id)
+    heads = [s.heading for s in got.sections]
+    assert "3.1 토목 공사" in heads and "3.2 건축 공사" not in heads
+    assert INVENTED.format(n=4) in got.notes
+
+
+async def test_same_heading_twice_matches_in_order_and_once_each(session, admin_user, monkeypatch):
+    data = make_samples.tiny(headings=["기타 사항", "지연 현황", "기타 사항"])
+    row = files_store.save_upload(session, data, "같은제목.docx", admin_user)
+    # 차례를 바꿔 내도(지연 현황이 먼저) 원본 차례로, 같은 제목은 앞에서부터 하나씩, 남는 셋째는 버림(알림 없음)
+    scripted(monkeypatch, session, _answer([_sec("지연 현황", "delay_table"), _sec("기타 사항", "manual_input"),
+                                             _sec("기타 사항", "summary_prose"), _sec("기타 사항", "kpi_summary")]))
+    got = await learner.learn_from_file(session, row.id)
+    assert [(s.heading, s.data_binding) for s in got.sections] == \
+        [("기타 사항", "manual_input"), ("지연 현황", "delay_table"), ("기타 사항", "summary_prose")]
+    assert not any(n.startswith("에이전트") for n in got.notes)
+
+
+async def test_more_than_the_cap_keeps_the_first_in_original_order(session, admin_user, monkeypatch):
+    lines = sorted(report_samples.expected("monthly")["sections"] + report_samples.expected("monthly")["dropped"],
+                   key=lambda x: x["order"])
+    scripted(monkeypatch, session, _answer([_sec(x["heading"]) for x in reversed(lines)]))
+    row = report_samples.upload(session, admin_user, "monthly")
+    got = await learner.learn_from_file(session, row.id)
+    assert len(got.sections) == 24 and [s.heading for s in got.sections] == [x["heading"] for x in lines[:24]]
+    assert [(i.reason, i.decided_by) for i in got.outline[24:]] == [(CAP_REASON, "rule")] * 6
+    assert DIFF.format(up=12, down=0) in got.notes
+
+
+async def test_a_binding_outside_the_registry_is_not_used(session, admin_user, monkeypatch):
+    answer = _agree("monthly")
+    answer[0] = _sec("1. 금월 공정 총평", "weather_notes")  # 등록부에 없음 → 규칙이 맞춘 것
+    answer[-2] = _sec("15. 발주처 요청사항", "없는_자료")
+    scripted(monkeypatch, session, _answer(answer))
+    row = report_samples.upload(session, admin_user, "monthly")
+    got = await learner.learn_from_file(session, row.id)
+    by = {s.heading: s.data_binding for s in got.sections}
+    assert by["1. 금월 공정 총평"] == "summary_prose" and by["15. 발주처 요청사항"] == "manual_input"
+    assert "에이전트가 등록부에 없는 연결 자료를 2번 골라 쓰지 않았습니다" in got.notes
+
+
+# ── 대본 LLM — 답이 없거나 틀렸거나 실패 ───────────────────────────────────────
+@pytest.mark.parametrize("reply", [
+    _answer([]),                              # 절이 없음
+    chat_body("표가 아닌 글입니다"),             # JSON 이 아님
+    httpx.ConnectError("끊김"),                 # 부르다 실패
+])
+async def test_no_usable_answer_keeps_the_draft_and_says_so(session, admin_user, monkeypatch, reply):
+    scripted(monkeypatch, session, reply)
+    row = report_samples.upload(session, admin_user, "monthly")
+    got = await learner.learn_from_file(session, row.id)
+    assert [s.heading for s in got.sections] == [x["heading"] for x in report_samples.expected("monthly")["sections"]]
+    assert got.coverage.llm == "failed" and got.notes[-1] == FAILED and {i.decided_by for i in got.outline} == {"rule"}
+
+
+async def test_answer_with_only_invented_headings_returns_to_the_draft(session, admin_user, monkeypatch):
+    scripted(monkeypatch, session, _answer([_sec("가짜 절"), _sec("또 가짜 절")]))
+    row = report_samples.upload(session, admin_user, "monthly")
+    got = await learner.learn_from_file(session, row.id)
+    assert len(got.sections) == 16 and got.coverage.llm == "failed"
+    assert got.notes[-2:] == [INVENTED.format(n=2), "에이전트가 고른 절이 원본의 제목과 하나도 맞지 않아 초안을 그대로 썼습니다"]
+
+
+async def test_llm_text_cut_is_noted_and_later_candidates_follow_the_draft(session, admin_user, monkeypatch):
+    monkeypatch.setattr(learner, "LLM_TEXT_MAX", 1500)
+    answer = _agree("monthly")
+    answer[-2] = _sec("15. 발주처 요청사항", "summary_prose")  # 잘린 뒤쪽 — AI 는 보지 못했다
+    answer.append(_sec("□ 한파 대응"))
+    liner = scripted(monkeypatch, session, _answer(answer))
+    row = report_samples.upload(session, admin_user, "monthly")
+    got = await learner.learn_from_file(session, row.id)
+    _, user = _sent(liner)
+    sent = user.split("뼈대 글:\n", 1)[1]
+    assert len(sent) <= 1500 and sent.endswith("\n") and "# 15." not in user
+    cut = next(n for n in got.notes if n.startswith("문서가 길어 AI 에는 앞 "))
+    shown = sum(f"# {x['heading']}\n" in sent for x in report_samples.expected("monthly")["sections"])
+    assert cut == f"문서가 길어 AI 에는 앞 {shown}개 절까지만 보냈습니다 — 나머지는 규칙으로 맞췄습니다" and 0 < shown < 16
+    assert [s.heading for s in got.sections] == [x["heading"] for x in report_samples.expected("monthly")["sections"]]
+    assert {s.heading: s.data_binding for s in got.sections}["15. 발주처 요청사항"] == "manual_input"
+
+
+# ── 읽는 길 ─────────────────────────────────────────────────────────────────
+def _raise(exc):
+    def boom(_path):
+        raise exc
+    return boom
+
+
+async def test_unreadable_docx_falls_back_to_text(session, admin_user, monkeypatch):
+    row = report_samples.upload(session, admin_user, "monthly")
+    monkeypatch.setattr(learner, "read_docx", _raise(DocxUnreadable("암호가 걸린 파일입니다")))
+    got = await learner.learn_from_file(session, row.id)
+    assert got.notes[0] == "Word 구조를 읽지 못해 글만으로 분석했습니다 — 암호가 걸린 파일입니다"
+    assert got.coverage.source in ("text", "builtin")
+    files_store.raw_path(row.sha256).unlink()
+    got = await learner.learn_from_file(session, row.id)
+    assert got.notes[0] == "Word 구조를 읽지 못해 글만으로 분석했습니다 — 원본 파일이 없습니다"
+
+
+@pytest.mark.parametrize("name,data", [
+    ("줄글.txt", "공정은 순조롭게 진행되고 있습니다. 다음 달에도 같은 흐름이 이어질 것입니다.\n".encode()),
+    ("표만.docx", make_samples.tiny(tables=2)),
+])
+async def test_no_headings_says_builtin_was_used(session, admin_user, name, data):
+    row = files_store.save_upload(session, data, name, admin_user)
+    got = await learner.learn_from_file(session, row.id, "monthly")
+    assert (got.coverage.source, got.coverage.headings_total, got.coverage.captured) == ("builtin", 0, 0)
+    assert got.notes[0] == "제목을 찾지 못해 기본 월간 양식으로 초안을 만들었습니다 — 원본의 목차는 반영되지 않았습니다"
+    assert len(got.sections) > 0
+
+
+async def test_text_formats_say_structure_is_docx_only(session, admin_user):
+    md = files_store.save_upload(session, "# 1. 요약\n글\n# 2. 공종별 진도\n글\n".encode(), "견본.md", admin_user)
+    got = await learner.learn_from_file(session, md.id)
+    assert got.coverage.source == "text" and got.notes == [FAILED]
+    pdf = files_store.save_upload(session, (report_samples.FIXTURES.parent / "files" / "spec.pdf").read_bytes(),
+                                  "spec.pdf", admin_user)
+    got = await learner.learn_from_file(session, pdf.id)
+    assert "이 형식은 글만으로 분석합니다 — 제목 스타일과 표 구조는 Word(.docx)에서만 읽습니다" in got.notes
+
+
+async def test_text_path_uses_the_agent_list_and_keeps_what_it_left_out(session, admin_user, monkeypatch):
+    md = files_store.save_upload(session, "## 1. 요약\n글\n## 2. 기타\n글\n".encode(), "견본.md", admin_user)
+    scripted(monkeypatch, session, _answer([_sec("1. 요약", "summary_prose"), _sec("현장 사진", reason="사진 대지가 있다")]))
+    got = await learner.learn_from_file(session, md.id)
+    assert [s.heading for s in got.sections] == ["1. 요약", "현장 사진"]
+    assert [(i.order, i.heading, i.status, i.decided_by, i.reason) for i in got.outline] == [
+        (1, "1. 요약", "bound", "rule", ""), (2, "현장 사진", "manual", "agent", f"{UP} — 사진 대지가 있다"),
+        (3, "2. 기타", "dropped", "agent", DOWN)]
+
+
+# ── API ─────────────────────────────────────────────────────────────────────
+def test_learn_api_returns_the_new_fields(client, session, admin):
+    sid = schedules.store(session, schedules.sample())
+    session.commit()
+    up = client.post("/api/files", headers=admin, files=[("files", ("monthly_sample.docx",
+                     report_samples.path("monthly").read_bytes(), "application/octet-stream"))])
+    assert up.status_code == 200, up.text
+    res = client.post("/api/reports/templates/learn", headers=admin,
+                      json={"file_id": up.json()["items"][0]["file_id"], "schedule_id": sid})
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert isinstance(body["notes"], list) and len(body["outline"]) == 30 and body["saved_template"] is None
+    assert body["coverage"]["captured"] == 16 and body["coverage"]["source"] == "docx"
+    assert {"order", "level", "heading", "status", "reason", "decided_by", "mark"} <= set(body["outline"][0])

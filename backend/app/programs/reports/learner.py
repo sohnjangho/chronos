@@ -3,39 +3,47 @@
 import base64
 import logging
 import re
+from dataclasses import dataclass
+from typing import NamedTuple
 
 from sqlalchemy.orm import Session
 
 from app.errors import ApiError
-from app.files import kinds
+from app.files import chunk, kinds
 from app.llm import fake
 from app.llm.client import LlmClient, LlmFailed, LlmNotReady
-from app.programs.reports.learn_outline import build_outline, infer_binding
+from app.programs.reports.docx_reader import (
+    COVER_MARK,
+    LIST_MARK,
+    TOC_MARK,
+    DocxUnreadable,
+    read_docx,
+)
+from app.programs.reports.learn_outline import (
+    MAX_SECTIONS,
+    VALID_BINDINGS,
+    VALID_BLOCK_KINDS,
+    Outline,
+    agree,
+    build_outline,
+    coverage_of,
+    listed,
+    picks_of,
+    removed_of,
+)
 from app.programs.reports.schemas import (
-    BlockKind,
     Cadence,
+    LearnCoverage,
+    LearnOutlineItem,
     StyleMemory,
     TemplateSection,
 )
 from app.programs.reports.templates_builtin import builtin_template
 from app.store import files as files_store
 from app.store.schedules import NotFound as StoreNotFound
+from app.store.tables import FileRow
 
 logger = logging.getLogger(__name__)
-
-_VALID_BLOCK_KINDS: set[str] = {"prose", "kpi", "table", "chart", "manual"}
-_VALID_BINDINGS: set[str] = {
-    "summary_prose",
-    "kpi_summary",
-    "wbs_table",
-    "milestone_table",
-    "s_curve_month",
-    "spi_trend",
-    "delay_table",
-    "lookahead_3w",
-    "scenario_compare",
-    "manual_input",
-}
 
 LEARN_SCHEMA: dict = {
     "type": "object",
@@ -53,12 +61,22 @@ LEARN_SCHEMA: dict = {
                 "additionalProperties": False,
                 "properties": {
                     "heading": {"type": "string"},
-                    "block_kind": {"type": "string", "enum": sorted(_VALID_BLOCK_KINDS)},
-                    "data_binding": {"type": "string", "enum": sorted(_VALID_BINDINGS)},
+                    "block_kind": {"type": "string", "enum": sorted(VALID_BLOCK_KINDS)},
+                    "data_binding": {"type": "string", "enum": sorted(VALID_BINDINGS)},
                     "table_columns": {"type": "array", "items": {"type": "string"}},
                     "section_prompt": {"type": "string"},
+                    "reason": {"type": "string"},
                 },
-                "required": ["heading", "block_kind", "data_binding", "table_columns", "section_prompt"],
+                "required": ["heading", "block_kind", "data_binding", "table_columns", "section_prompt", "reason"],
+            },
+        },
+        "not_sections": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {"heading": {"type": "string"}, "reason": {"type": "string"}},
+                "required": ["heading", "reason"],
             },
         },
         "learned_rules": {"type": "array", "items": {"type": "string"}},
@@ -70,9 +88,81 @@ LEARN_SCHEMA: dict = {
         "tone",
         "date_format",
         "sections",
+        "not_sections",
         "learned_rules",
     ],
 }
+
+LLM_TEXT_MAX = 10_000  # AI 에 보내는 글(docx 는 뼈대 글)의 길이 상한
+_HEADING_LINE_MAX = 70  # 글 길의 제목 줄 길이(learn_outline._text_candidate 와 같음)
+
+SYSTEM_PROMPT = (
+    "너는 건설·플랜트 공정 보고서 양식 분석기다. 사용자가 올린 기존 월간/분기별 보고서에서 "
+    "목차(sections), 각 항목의 형태(block_kind)와 ChronOS 자료 슬롯(data_binding), 표 열 이름(table_columns), "
+    "문체(tone), 날짜 표기(date_format), 작성 규칙(learned_rules)을 정확히 추출해 JSON으로 답한다.\n\n"
+    "[data_binding 슬롯 매핑 기준 — 해당하는 슬롯이 있으면 반드시 연결하고 manual_input을 남발하지 마라]\n"
+    "- summary_prose (block_kind='prose'): 핵심 요약·경영 요약·총평·개요·금월 추진 요약 서술 문단\n"
+    "- kpi_summary (block_kind='kpi'): 계획/실적 공정률, SPI, 예상 준공일, 잔여일 등 핵심 KPI 지표 카드\n"
+    "- s_curve_month (block_kind='chart'): 월별/누적 공정률 S-커브 추이 그래프\n"
+    "- spi_trend (block_kind='chart'): SPI·공정 효율 추이 그래프\n"
+    "- milestone_table (block_kind='table'): 주요 마일스톤·이정표·준공 전망 표\n"
+    "- wbs_table (block_kind='table'): WBS·공종별 진도/공정률/실적 현황 표\n"
+    "- delay_table (block_kind='table'): 지연 작업·지연 원인 분석·만회 대책·리스크/이슈 표\n"
+    "- lookahead_3w (block_kind='table'): 3주 룩어헤드·차기/익월/향후 착수 예정 작업 표\n"
+    "- scenario_compare (block_kind='table'): 만회안·단축안·시나리오 비교 표\n"
+    "- manual_input (block_kind='manual'): 위 ChronOS 공정 데이터와 무관한 순수 자유 기입란(예: 현장 안전 특기사항, 발주처 일반 전달메모)에만 사용\n\n"
+    f"[절 목록] sections 는 원본 차례대로, 많아야 {MAX_SECTIONS}개. "
+    "reason 과 not_sections 는 [초안]을 받았을 때만 쓴다(받지 않았으면 빈 글 · 빈 목록)."
+)
+
+# Word(.docx) 길에서 시스템 프롬프트 끝에 더한다(판정 R-A2 [T4] — 무엇이 절인지는 에이전트가 고르고 코드가 검증한다)
+DOCX_PROMPT = (
+    "\n\n본문은 뼈대 글이다 — `#` 줄이 절 제목, `|` 줄이 표의 열 이름이다. 절 제목은 글자 그대로 옮기고 새로 만들지 마라.\n"
+    "[할 일] 뼈대 글의 제목 후보 줄(`#` · `(목록) ` · `(목차) ` · `(표지) ` 줄) 가운데 이 문서의 절(양식 항목)이 되는 줄을 고른다. "
+    "[초안]은 규칙이 항목으로 삼은 줄이다 — 초안에서 빼도 되고, 초안이 싣지 않은 후보(`##` 아래 단계 · 목록 · 목차 · 표지 줄)를 "
+    "올려도 된다. 절마다 data_binding · block_kind · section_prompt(그 절을 쓰는 지시, 없으면 빈 글)를 정한다.\n"
+    "- heading 에는 줄의 표시(`#`, `(목록) ` 등)를 뺀 글을 한 글자도 바꾸지 말고 그대로 적는다. 원본에 없는 제목은 버려진다.\n"
+    "- table_columns 는 빈 목록으로 둔다(원본 표 열은 프로그램이 뼈대 글에서 읽는다).\n"
+    "- 초안과 다르게 올린 절은 reason 에 짧은 까닭(80자 안), 초안에서 뺀 줄은 not_sections 에 제목과 까닭을 적는다."
+)
+
+MARKS_GUIDE = (
+    "[뼈대 글의 표시]\n"
+    "- `#` 줄: 제목 후보. `#` 의 수가 단계다(`#` 하나가 가장 큰 제목)\n"
+    "- `(목록) ` 줄: 번호 목록으로 본 줄\n"
+    "- `(목차) ` 줄: 손으로 쓴 목차의 머리와 줄\n"
+    "- `(표지) ` 줄: 첫 제목 앞의 굵은 줄(표지). `(표지) | … |` 는 첫 제목 앞의 표(표지 표 · 결재란)\n"
+    "- `| 열 | … |` 줄: 바로 위 제목 아래 표의 열 이름\n"
+    "- `(줄 n개)` 줄: 그 표의 줄 수\n"
+    "- `· ` 줄: 그 절 본문의 앞 두 줄"
+)
+
+FAILED_NOTE = "AI 분석을 쓰지 못해 규칙으로만 분석했습니다"
+WORD_FAILED_NOTE = "Word 구조를 읽지 못해 글만으로 분석했습니다 — {reason}"
+NO_ORIGINAL = "원본 파일이 없습니다"
+TEXT_ONLY_NOTE = "이 형식은 글만으로 분석합니다 — 제목 스타일과 표 구조는 Word(.docx)에서만 읽습니다"
+BUILTIN_NOTE = "제목을 찾지 못해 기본 {cadence} 양식으로 초안을 만들었습니다 — 원본의 목차는 반영되지 않았습니다"
+CUT_NOTE = "문서가 길어 AI 에는 앞 {n}개 절까지만 보냈습니다 — 나머지는 규칙으로 맞췄습니다"
+INVENTED_NOTE = "에이전트가 원본에 없는 제목 {n}개를 내어 버렸습니다"
+DIFF_NOTE = "에이전트가 초안에서 {up}개를 올리고 {down}개를 뺐습니다"
+BAD_BINDING_NOTE = "에이전트가 등록부에 없는 연결 자료를 {n}번 골라 쓰지 않았습니다"
+NO_MATCH_NOTE = "에이전트가 고른 절이 원본의 제목과 하나도 맞지 않아 초안을 그대로 썼습니다"
+_TEXT_ONLY_EXTS = ("hwpx", "pptx", "pdf")
+
+_Rule = tuple[str, Cadence, list[TemplateSection], StyleMemory, str]  # (이름, 주기, 항목, 말투, 요약)
+
+
+@dataclass(frozen=True)
+class Learned:
+    file_name: str
+    name: str
+    cadence: Cadence
+    sections: list[TemplateSection]
+    style: StyleMemory
+    summary: str
+    notes: list[str]
+    outline: list[LearnOutlineItem]
+    coverage: LearnCoverage
 
 
 def _clean_stem(filename: str) -> str:
@@ -107,14 +197,23 @@ def _detect_date_format(text: str) -> str:
     return "YYYY.MM.DD"
 
 
+def _rule_summary(file_name: str, sections: list[TemplateSection]) -> str:
+    connected = sum(1 for s in sections if s.data_binding != "manual_input")
+    manual = len(sections) - connected
+    tail = f" 자료와 잇지 못한 항목 {manual}개는 직접 입력으로 두었습니다." if manual else ""
+    return f"「{file_name}」에서 항목 {len(sections)}개를 추출하고, ChronOS 일정 자료 {connected}개와 자동 연결했습니다.{tail}"
+
+
 def _heuristic_learn(
     text: str,
     file_name: str,
     cadence_hint: Cadence | None,
     name_hint: str | None,
-) -> tuple[str, Cadence, list[TemplateSection], StyleMemory, str]:
+    outline: Outline | None = None,
+) -> _Rule:
+    """규칙 분석. text 는 말투 · 날짜 표기 · 주기를 재는 글(조각 글 전체), outline 은 절 목록 초안(없으면 text 에서)."""
     cadence = _infer_cadence(file_name, text, cadence_hint)
-    outline = build_outline(text)
+    outline = outline or build_outline(text)
     suggested_name = (
         (name_hint or "").strip()
         or (outline.title or "").strip()[:80]
@@ -127,8 +226,7 @@ def _heuristic_learn(
         sections = base.sections
         summary = f"「{file_name}」에서 표준 {'분기별' if cadence == 'quarterly' else '월간'} 구성을 기반으로 양식 초안을 생성했습니다."
     else:
-        connected = sum(1 for s in sections if s.data_binding != "manual_input")
-        summary = f"「{file_name}」에서 항목 {len(sections)}개를 추출하고, ChronOS 일정 자료 {connected}개와 자동 연결했습니다."
+        summary = _rule_summary(file_name, sections)
 
     style = StyleMemory(
         tone=_detect_tone(text),
@@ -140,92 +238,154 @@ def _heuristic_learn(
     return suggested_name, cadence, sections, style, summary
 
 
-_BINDING_KIND_MAP: dict[str, BlockKind] = {
-    "summary_prose": "prose",
-    "kpi_summary": "kpi",
-    "s_curve_month": "chart",
-    "spi_trend": "chart",
-    "milestone_table": "table",
-    "wbs_table": "table",
-    "delay_table": "table",
-    "lookahead_3w": "table",
-    "scenario_compare": "table",
-    "manual_input": "manual",
-}
-
-
-def _match_fallback_cols(heading: str, fallback_sections: list[TemplateSection]) -> list[str]:
-    norm = heading.lower().replace(" ", "")
-    for sec in fallback_sections:
-        sh = sec.heading.lower().replace(" ", "")
-        if (sh == norm or (len(norm) >= 3 and (norm in sh or sh in norm))) and sec.table_columns:
-            return list(sec.table_columns)
-    return []
-
-
-def _sanitize_llm_result(
-    parsed: dict,
-    file_name: str,
-    cadence_hint: Cadence | None,
-    name_hint: str | None,
-    fallback: tuple[str, Cadence, list[TemplateSection], StyleMemory, str],
-) -> tuple[str, Cadence, list[TemplateSection], StyleMemory, str]:
-    raw_sections = parsed.get("sections") or []
-    sections: list[TemplateSection] = []
-    for i, item in enumerate(raw_sections[:14]):
-        if not isinstance(item, dict):
-            continue
-        heading = str(item.get("heading") or "").strip()
-        if not heading:
-            continue
-        kind = str(item.get("block_kind") or "manual")
-        binding = str(item.get("data_binding") or "manual_input")
-        if kind not in _VALID_BLOCK_KINDS:
-            kind = "manual"
-        if binding not in _VALID_BINDINGS:
-            binding = "manual_input"
-        cols = [str(c).strip() for c in (item.get("table_columns") or []) if str(c).strip()][:8]
-        if not cols:
-            cols = _match_fallback_cols(heading, fallback[2])
-        if binding == "manual_input":
-            inf_kind, inf_binding = infer_binding(heading)
-            if inf_binding != "manual_input":
-                kind, binding = inf_kind, inf_binding
-        else:
-            kind = _BINDING_KIND_MAP.get(binding, kind)
-        sections.append(
-            TemplateSection(
-                id=f"s{i + 1}",
-                heading=heading[:150],
-                block_kind=kind,  # type: ignore[arg-type]
-                data_binding=binding,  # type: ignore[arg-type]
-                table_columns=cols if kind == "table" else [],
-                section_prompt=str(item.get("section_prompt") or "")[:300],
-            )
-        )
-    if not sections:
-        return fallback
-
+def _llm_meta(parsed: dict, file_name: str, cadence_hint: Cadence | None, name_hint: str | None,
+              rule: _Rule) -> tuple[str, Cadence, StyleMemory, str]:
+    """이름 · 주기 · 말투 · 분석 요약(LLM 의 것, 없으면 규칙 결과)."""
     cadence_val = parsed.get("suggested_cadence")
     cadence: Cadence = (
         cadence_hint
         if cadence_hint in ("monthly", "quarterly")
-        else (cadence_val if cadence_val in ("monthly", "quarterly") else fallback[1])
+        else (cadence_val if cadence_val in ("monthly", "quarterly") else rule[1])
     )
-    name = (name_hint or "").strip() or str(parsed.get("suggested_name") or "").strip() or fallback[0]
+    name = (name_hint or "").strip() or str(parsed.get("suggested_name") or "").strip() or rule[0]
     style = StyleMemory(
-        tone=str(parsed.get("tone") or "").strip() or fallback[3].tone,
-        date_format=str(parsed.get("date_format") or "").strip() or fallback[3].date_format,
+        tone=str(parsed.get("tone") or "").strip() or rule[3].tone,
+        date_format=str(parsed.get("date_format") or "").strip() or rule[3].date_format,
         number_precision=1,
         header_note=f"원본 양식: {file_name}",
         learned_rules=[str(r).strip() for r in (parsed.get("learned_rules") or []) if str(r).strip()][:10],
     )
-    connected = sum(1 for s in sections if s.data_binding != "manual_input")
-    summary = (
-        str(parsed.get("analysis_summary") or "").strip()
-        or f"「{file_name}」에서 항목 {len(sections)}개를 추출하고, ChronOS 일정 자료 {connected}개와 자동 연결했습니다."
+    return name[:150], cadence, style, str(parsed.get("analysis_summary") or "").strip()
+
+
+class _Source(NamedTuple):
+    text: str  # 절 목록을 뽑는 글(docx = 읽개의 뼈대 글)
+    full: str  # 조각 글 전체 — 말투 · 날짜 표기 · 주기를 잰다
+    source: str  # docx · text · image
+    notes: list[str]
+    title: str | None  # docx 의 문서 제목
+    word_failed: bool  # Word 구조를 읽지 못해 글로 갔다(그 알림이 notes 맨 앞)
+
+
+def _read_source(session: Session, row: FileRow) -> _Source:
+    """무엇을 읽을지 고른다: docx 는 원본을 읽개로, 그 밖(과 읽개 실패)은 조각 글(chunk.join — 겹친 조각을 한 번만)."""
+    full = chunk.join((c.locator, c.text) for c in files_store.chunks_of(session, row.id))
+    notes: list[str] = []
+    if row.ext == "docx":
+        raw = files_store.raw_path(row.sha256)
+        try:
+            if not raw.exists():
+                raise DocxUnreadable(NO_ORIGINAL)
+            r = read_docx(raw)
+            return _Source(r.skeleton, full, "docx", list(r.notes), r.title, False)
+        except DocxUnreadable as exc:
+            notes.append(WORD_FAILED_NOTE.format(reason=exc.reason))
+    if row.ext in _TEXT_ONLY_EXTS:
+        notes.append(TEXT_ONLY_NOTE)
+    return _Source(full, full, "image" if row.kind == "image" else "text", notes, None, bool(notes) and row.ext == "docx")
+
+
+def _is_line_of(line: str, heading: str, docx: bool) -> bool:
+    if docx:
+        return line.endswith(heading) and line.startswith(("#", LIST_MARK, TOC_MARK, COVER_MARK))
+    return heading in line and len(line) <= _HEADING_LINE_MAX
+
+
+def _for_llm(text: str, draft: Outline, docx: bool) -> tuple[str, int, list[str]]:
+    """AI 에 보낼 글 · 그 안에 든 후보 수(앞에서부터) · 알림. 길면 `LLM_TEXT_MAX` 안의 마지막 제목 줄 앞에서 자른다."""
+    items = draft.items
+    if len(text) <= LLM_TEXT_MAX:
+        return text, len(items), []
+    starts, pos = [], 0
+    for line in ([ln + "\n" for ln in text.split("\n")] if docx else text.splitlines(keepends=True)):
+        if len(starts) < len(items) and _is_line_of(line.strip(), items[len(starts)].heading, docx):
+            starts.append(pos)
+        pos += len(line)
+    cut = max((o for o in starts if 0 < o <= LLM_TEXT_MAX), default=LLM_TEXT_MAX)
+    seen = sum(o < cut for o in starts)
+    shown = sum(i.status != "dropped" for i in items[:seen])
+    return text[:cut], seen, [CUT_NOTE.format(n=shown)]
+
+
+def _messages(row: FileRow, src: _Source, draft: Outline, sent: str, seen: int,
+              cadence_hint: Cadence | None, name_hint: str | None) -> list[dict]:
+    user_text = (
+        f"파일 이름: {row.name}\n"
+        f"희망 주기: {cadence_hint or '자동 판별 (monthly 또는 quarterly)'}\n"
+        f"희망 양식 이름: {name_hint or '파일 내용 기반 추천'}\n\n"
     )
-    return name[:150], cadence, sections, style, summary
+    system = SYSTEM_PROMPT
+    if src.source == "docx":
+        system += DOCX_PROMPT
+        drafted = "\n".join(f"- {i.heading}" for i in draft.items[:seen] if i.status != "dropped") or "- (없음)"
+        user_text += (f"문서 제목: {src.title or '(찾지 못함)'}\n\n{MARKS_GUIDE}\n\n"
+                      f"[초안 — 규칙이 양식 항목으로 삼은 줄]\n{drafted}\n\n뼈대 글:\n{sent}")
+    else:
+        user_text += f"본문 발췌:\n{sent}"
+    user_content: str | list[dict] = user_text
+    if row.kind == "image" and (raw_file := files_store.raw_path(row.sha256)).exists():
+        b64 = base64.b64encode(raw_file.read_bytes()).decode("ascii")
+        media = kinds.MEDIA_TYPES.get(f".{row.ext}", "image/png")
+        user_content = [
+            {"type": "text", "text": user_text},
+            {"type": "image_url", "image_url": {"url": f"data:{media};base64,{b64}"}},
+        ]
+    return [{"role": "system", "content": system}, {"role": "user", "content": user_content}]
+
+
+@dataclass(frozen=True)
+class _Agent:
+    result: _Rule
+    outline: Outline
+    llm: str  # used · skipped · failed
+    notes: list[str]
+
+
+def _merge_llm(parsed: object, file_name: str, docx: bool, draft: Outline, rule: _Rule, seen: int,
+               cadence_hint: Cadence | None, name_hint: str | None) -> _Agent | None:
+    """LLM 의 답을 코드가 검증해 넣는다. 쓸 수 있는 절이 없으면 None(규칙 결과 · 실패)."""
+    if not isinstance(parsed, dict) or not isinstance(parsed.get("sections"), list):
+        return None
+    picks, bad = picks_of(parsed["sections"], rule[2], docx)
+    if not picks:
+        return None
+    removed = removed_of(parsed.get("not_sections"))
+    notes: list[str] = []
+    if docx:
+        outline, invented = agree(draft, picks, removed, seen)
+        notes += [INVENTED_NOTE.format(n=invented)] if invented else []
+        if outline is None:
+            return _Agent(rule, draft, "failed", [*notes, NO_MATCH_NOTE])
+    else:
+        outline = listed(draft, picks, removed, seen)
+    up = sum(i.decided_by == "agent" and i.status != "dropped" for i in outline.items)
+    down = sum(i.decided_by == "agent" and i.status == "dropped" for i in outline.items)
+    notes += [DIFF_NOTE.format(up=up, down=down)] if up or down else []
+    notes += [BAD_BINDING_NOTE.format(n=bad)] if bad else []
+    name, cadence, style, said = _llm_meta(parsed, file_name, cadence_hint, name_hint, rule)
+    sections = outline.sections
+    k = sum(s.data_binding != "manual_input" for s in sections)
+    summary = (f"{said} · 항목 {len(sections)}개 — 자료와 이은 것 {k}개 · 직접 입력 {len(sections) - k}개" if said
+               else _rule_summary(file_name, sections))
+    return _Agent((name, cadence, sections, style, summary), outline, "used", notes)
+
+
+async def _agent_learn(session: Session, row: FileRow, src: _Source, draft: Outline, rule: _Rule,
+                       cadence_hint: Cadence | None, name_hint: str | None) -> tuple[_Agent, list[str]]:
+    """LLM 부분 → (결과, 자름 알림). 가짜 LLM 이면 부르지 않는다(skipped), 연결 없음 · 실패 · 쓸 수 없는 답이면 규칙 결과(failed)."""
+    if fake.enabled():
+        return _Agent(rule, draft, "skipped", []), []
+    docx = src.source == "docx"
+    sent, seen, cut_notes = _for_llm(src.text, draft, docx)
+    messages = _messages(row, src, draft, sent, seen, cadence_hint, name_hint)
+    try:
+        reply = await LlmClient(session).chat("vision" if row.kind == "image" else "normal", messages,
+                                              json_schema=LEARN_SCHEMA, timeout_s=45)
+        got = _merge_llm(reply.parsed, row.name, docx, draft, rule, seen, cadence_hint, name_hint)
+    except (LlmNotReady, LlmFailed, ValueError, KeyError, TypeError) as exc:
+        logger.info("보고서 양식 학습 LLM 생략/폴백(규칙 결과 사용): %s", type(exc).__name__)
+        got = None
+    return got or _Agent(rule, draft, "failed", [FAILED_NOTE]), cut_notes
 
 
 async def learn_from_file(
@@ -233,8 +393,9 @@ async def learn_from_file(
     file_id: int,
     cadence_hint: Cadence | None = None,
     name_hint: str | None = None,
-) -> tuple[str, str, Cadence, list[TemplateSection], StyleMemory, str]:
-    """파일에서 양식 구조·자료 연결·말투를 학습한다. (file_name, suggested_name, cadence, sections, style, summary)"""
+) -> Learned:
+    """파일에서 양식 구조 · 자료 연결 · 말투를 학습한다. 절은 에이전트가 정하고 코드가 검증한다(판정 R-A2) — 원본의 제목 후보마다
+    무엇이 됐는지(outline) · 알림(notes) · 수(coverage)를 함께 돌려준다. 저장하지 않는다."""
     try:
         row = files_store.get(session, file_id)
     except StoreNotFound:
@@ -242,58 +403,17 @@ async def learn_from_file(
     if row.deleted_at is not None:
         raise ApiError(404, "deleted", "삭제된 파일입니다.")
 
-    chunks = files_store.chunks_of(session, row.id)
-    text = "\n".join(c.text for c in chunks)
-    fallback = _heuristic_learn(text, row.name, cadence_hint, name_hint)
-
-    if fake.enabled():
-        return row.name, *fallback
-
-    system_prompt = (
-        "너는 건설·플랜트 공정 보고서 양식 분석기다. 사용자가 올린 기존 월간/분기별 보고서에서 "
-        "목차(sections), 각 항목의 형태(block_kind)와 ChronOS 자료 슬롯(data_binding), 표 열 이름(table_columns), "
-        "문체(tone), 날짜 표기(date_format), 작성 규칙(learned_rules)을 정확히 추출해 JSON으로 답한다.\n\n"
-        "[data_binding 슬롯 매핑 기준 — 해당하는 슬롯이 있으면 반드시 연결하고 manual_input을 남발하지 마라]\n"
-        "- summary_prose (block_kind='prose'): 핵심 요약·경영 요약·총평·개요·금월 추진 요약 서술 문단\n"
-        "- kpi_summary (block_kind='kpi'): 계획/실적 공정률, SPI, 예상 준공일, 잔여일 등 핵심 KPI 지표 카드\n"
-        "- s_curve_month (block_kind='chart'): 월별/누적 공정률 S-커브 추이 그래프\n"
-        "- spi_trend (block_kind='chart'): SPI·공정 효율 추이 그래프\n"
-        "- milestone_table (block_kind='table'): 주요 마일스톤·이정표·준공 전망 표\n"
-        "- wbs_table (block_kind='table'): WBS·공종별 진도/공정률/실적 현황 표\n"
-        "- delay_table (block_kind='table'): 지연 작업·지연 원인 분석·만회 대책·리스크/이슈 표\n"
-        "- lookahead_3w (block_kind='table'): 3주 룩어헤드·차기/익월/향후 착수 예정 작업 표\n"
-        "- scenario_compare (block_kind='table'): 만회안·단축안·시나리오 비교 표\n"
-        "- manual_input (block_kind='manual'): 위 ChronOS 공정 데이터와 무관한 순수 자유 기입란(예: 현장 안전 특기사항, 발주처 일반 전달메모)에만 사용"
-    )
-    user_text = (
-        f"파일 이름: {row.name}\n"
-        f"희망 주기: {cadence_hint or '자동 판별 (monthly 또는 quarterly)'}\n"
-        f"희망 양식 이름: {name_hint or '파일 내용 기반 추천'}\n\n"
-        f"본문 발췌:\n{text[:10000]}"
-    )
-
-    purpose = "vision" if row.kind == "image" else "normal"
-    if row.kind == "image":
-        raw_file = files_store.raw_path(row.sha256)
-        if raw_file.exists():
-            b64 = base64.b64encode(raw_file.read_bytes()).decode("ascii")
-            media = kinds.MEDIA_TYPES.get(f".{row.ext}", "image/png")
-            user_content: str | list[dict] = [
-                {"type": "text", "text": user_text},
-                {"type": "image_url", "image_url": {"url": f"data:{media};base64,{b64}"}},
-            ]
-        else:
-            user_content = user_text
-    else:
-        user_content = user_text
-
-    messages = [{"role": "system", "content": system_prompt}, {"role": "user", "content": user_content}]
-    try:
-        reply = await LlmClient(session).chat(purpose, messages, json_schema=LEARN_SCHEMA, timeout_s=45)
-        if reply.parsed:
-            learned = _sanitize_llm_result(reply.parsed, row.name, cadence_hint, name_hint, fallback)
-            return row.name, *learned
-    except (LlmNotReady, LlmFailed, ValueError, KeyError, TypeError) as exc:
-        logger.info("보고서 양식 학습 LLM 생략/폴백(휴리스틱 사용): %s", type(exc).__name__)
-
-    return row.name, *fallback
+    src = _read_source(session, row)
+    draft = build_outline(src.text, title=src.title, docx=src.source == "docx")
+    rule = _heuristic_learn(src.full, row.name, cadence_hint, name_hint, outline=draft)
+    got, cut_notes = await _agent_learn(session, row, src, draft, rule, cadence_hint, name_hint)
+    name, cadence, sections, style, summary = got.result
+    notes = list(src.notes)
+    source = src.source
+    if not got.outline.sections:  # 초안에도 에이전트 답에도 절이 없다 → 기본 양식
+        source = "builtin"
+        label = "분기" if cadence == "quarterly" else "월간"
+        notes.insert(1 if src.word_failed else 0, BUILTIN_NOTE.format(cadence=label))
+    notes += cut_notes + got.notes
+    coverage = coverage_of(got.outline, sections, source, got.llm)
+    return Learned(row.name, name, cadence, sections, style, summary, notes, got.outline.items, coverage)

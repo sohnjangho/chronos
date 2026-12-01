@@ -123,8 +123,9 @@ def list_templates(session: Session, schedule_id: int, cadence: Cadence | None =
 
 async def learn_template(session: Session, user: User, body: TemplateLearnIn) -> TemplateLearnOut:
     _require_schedule(session, body.schedule_id)
-    file_name, name, cadence, sections, style, summary = await learner.learn_from_file(
-        session, body.file_id, body.cadence, body.name
+    learned = await learner.learn_from_file(session, body.file_id, body.cadence, body.name)
+    file_name, name, cadence, sections, style = (
+        learned.file_name, learned.name, learned.cadence, learned.sections, learned.style
     )
     saved: TemplateOut | None = None
     if body.auto_save:
@@ -147,10 +148,13 @@ async def learn_template(session: Session, user: User, body: TemplateLearnIn) ->
         suggested_cadence=cadence,
         source_file_id=body.file_id,
         source_file_name=file_name,
-        analysis_summary=summary,
+        analysis_summary=learned.summary,
         sections=sections,
         style=style,
         saved_template=saved,
+        notes=learned.notes,
+        outline=learned.outline,
+        coverage=learned.coverage,
     )
 
 

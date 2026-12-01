@@ -290,7 +290,7 @@ async def test_learn_from_file_fixes_llm_manual_input_misbinding(session, monkey
         )
 
     monkeypatch.setattr(LlmClient, "chat", fake_chat)
-    _, _, _, sections, _, _ = await learner.learn_from_file(session, row.id, "monthly")
+    sections = (await learner.learn_from_file(session, row.id, "monthly")).sections  # 돌려주는 꼴이 Learned 로 바뀜(Task 4)
     bindings = {s.heading: s.data_binding for s in sections}
     assert bindings == {
         "1. 금월 프로젝트 핵심 요약": "summary_prose",

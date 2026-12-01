@@ -105,6 +105,9 @@ class TemplateLearnOut(BaseModel):
     sections: list[TemplateSection]
     style: StyleMemory
     saved_template: TemplateOut | None = None
+    notes: list[str] = Field(default_factory=list)  # 읽지 않은 것 · AI 분석의 알림(화면 글 그대로)
+    outline: list[LearnOutlineItem] = Field(default_factory=list)  # 원본의 제목 후보마다 무엇이 됐는지(누가 정했는지)
+    coverage: LearnCoverage | None = None
 
 
 class TemplateCreateIn(BaseModel):
