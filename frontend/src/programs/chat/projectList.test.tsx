@@ -391,6 +391,22 @@ describe('fix round 1', () => {
     expect(await screen.findByText('다른 프로젝트의 대화 · 「5층 사무동 신축」. 고른 프로젝트가 없어 보내도 그 프로젝트에 남습니다.')).toBeVisible();
   });
 
+  test('m3 · the user\'s [새 대화] during new-project creation keeps the creating conversation\'s note hidden when going back to it', async () => {
+    choose(A);
+    renderAt(1560, { session: String(SID) });
+    await screen.findByText('A 의 첫 질문');
+    const live = feedPending();
+    await send('새 공정표 만들어 줘');
+    act(() => useCurrentSchedule.getState().enterNewProjectMode());
+    act(() => live.push([['questionnaire', { id: 7 }], ['done', {}]]));
+    act(() => live.close());
+    await waitFor(() => expect(useChat.getState().threads[SID].streaming).toBe(false));
+    act(() => useChat.getState().newChat()); // 사용자가 누른 [새 대화](생성 모드에 들어가며 부른 newChat(null) 이 아니다)
+    await act(async () => void (await useChat.getState().openSession(SID)));
+    await screen.findByText('A 의 첫 질문');
+    expect(screen.queryByText(/다른 프로젝트의 대화/)).toBeNull();
+  });
+
   test('n3 · a 「다시 짜기」 resumed from the approval inbox goes out with the conversation\'s own project, not the menu-bar one', async () => {
     feed([['text', { text: '다시 짠 계획입니다.' }], ['done', {}]], 12);
     choose(A);
