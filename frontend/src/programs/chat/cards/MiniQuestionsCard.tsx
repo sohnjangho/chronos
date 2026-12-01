@@ -97,7 +97,7 @@ function QuestionRow({
   );
 }
 
-/** 질문 두 개 이하(ask.questionnaire 의 카드 모드). 고르거나 적은 답을 한 번에 대화로 보낸다. */
+/** 질문 세 개 이하(ask.questionnaire 의 카드 모드). 고르거나 적은 답을 한 번에 대화로 보낸다. */
 export default function MiniQuestionsCard({ data, ctx }: CardProps) {
   const questions = asList(data.questions).map(read);
   const closed = asText(data.closed); // 서버가 닫은 질문(현장 관리자의 새 일정 질문 등) — 답을 받지 않는다
