@@ -39,7 +39,7 @@ def _outline(r: DocxRead) -> list[tuple[int | str | None, str]]:
         if m := HEADING.match(ln):
             out.append((len(m.group(1)), m.group(2)))
         for mark, kind in ((LIST_MARK, None), (TOC_MARK, "목차"), (COVER_MARK, "표지")):
-            if ln.startswith(mark):
+            if ln.startswith(mark) and not ln.startswith(mark + "|"):  # 「(표지) | … |」 는 표지 표의 열 줄
                 out.append((kind, ln.removeprefix(mark)))
     return out
 
@@ -90,14 +90,17 @@ def test_tables_give_the_right_column_row():
             in sk)  # 머리 두 줄 · 세로 병합 → 「위 · 아래」(R-T1), 줄 수는 머리 밖
     assert "| 구분 | 작업 | 착수일 | 완료일 | 비고 |" in sk  # 본문에 세로 병합
     assert "| 작업 | 귀책 | 준공 영향 | 조치 |" in sk  # 표 안의 표가 있는 표
-    assert sk.count("\n| ") == 6  # 표지 표 · 결재란은 없다, 안쪽 표의 머리줄도 없다
-    assert "| 단계 | 일자 |" not in sk and "프로젝트명" not in sk
+    assert sk.count("\n| ") == 6  # 절 안의 표 여섯, 안쪽 표의 머리줄은 없다
+    # R-A2(지시서의 「표지 표 · 결재란은 없다」를 바꿈): 표지 표 둘도 열 줄이 남되 「(표지) 」 표시로 — 절의 표가 아니다
+    cover = [ln for ln in sk.splitlines() if ln.startswith(COVER_MARK)]  # 표지 표는 머리 행 표시가 없어 지금의 두 줄 머리 규칙대로
+    assert len(cover) == 2 and cover[0].startswith("(표지) | 프로젝트명 · 발주처 | ") and cover[1] == "(표지) | 결재 | 담당 | 검토 | 승인 |"
+    assert "| 단계 | 일자 |" not in sk
 
 
 def test_what_is_not_read_is_counted_and_said():
     r = read_docx(report_samples.path("monthly"))
     assert r.counts == {"headings": 26, "lists": 4, "tables": 8, "cover_tables": 2, "nested_tables": 1, "textboxes": 1,
-                        "images": 1, "toc_lines": 0, "cover_lines": 0}
+                        "images": 1, "toc_lines": 0, "cover_lines": 0, "styled_in_tables": 0}
     assert r.notes == (
         "첫 제목 앞의 표 2개(표지 · 결재란)는 항목으로 삼지 않았습니다",
         "표 안의 표 1개는 바깥 칸의 글로만 읽었습니다",
@@ -108,8 +111,10 @@ def test_what_is_not_read_is_counted_and_said():
     )
     # R-X4: 머리글 · 바닥글에만 있는 글이 뼈대에 없다(읽개가 header*.xml · footer*.xml 을 열면 깨진다)
     assert make_samples.HEADER_ONLY_TEXT not in r.skeleton and make_samples.FOOTER_ONLY_TEXT not in r.skeleton
-    assert r.skeleton.startswith("# 1. 금월 공정 총평\n")  # 표지(회사 이름 · 가상 안내)와 목차는 앞에 끼지 않는다
-    assert make_samples.COMPANY not in r.skeleton.split("\n# ")[0]
+    head = r.skeleton.split("\n# 1. 금월 공정 총평\n")[0].splitlines()  # 첫 절 앞에는 표지 표 둘(R-A2)만 — 가상 안내 · 목차 없음
+    assert [ln[:7] for ln in head] == ["(표지) | ", "(줄 2개)", "(표지) | ", "(줄 2개)"]
+    # 회사 이름은 이제 표지 표의 열 줄에는 있다(R-A2) — 1절 안(본문 앞 두 줄)에는 없다
+    assert make_samples.COMPANY not in r.skeleton.split("\n# 1. 금월 공정 총평\n")[1].split("\n# ")[0]
     assert "# 붙임 현장 사진 대지" in r.skeleton.splitlines()  # 스타일에서 물려받은 굵기
     assert r.skeleton.count("특기사항 글상자의 글") == 1  # Choice 쪽만 — 두 번 나오지 않는다
     assert "지운 글" not in r.skeleton
@@ -135,6 +140,7 @@ def test_no_heading_styles_falls_back_to_bold_and_numbers():
 def test_tables_only_document(tmp_path):  # Review Focus 1
     r = read_docx(report_samples.tiny_docx(tmp_path, tables=2))
     assert r.counts["headings"] == 0 and r.counts["cover_tables"] == 2 and "# " not in r.skeleton
+    assert r.skeleton.splitlines() == ["(표지) | 항목 | 내용 |", "(줄 1개)"] * 2  # R-A2: 모든 표의 열 줄이 남는다
 
 
 def test_korean_style_names_and_english_headings(tmp_path):  # Review Focus 5
@@ -443,15 +449,100 @@ def test_bold_cover_lines_before_the_first_numbered_heading_are_cover(tmp_path):
 
 
 def test_bullet_forms_and_notes_marks(tmp_path):
-    """R-H1a: 글머리 ㅇ ○ • ◦ ▪ · – * 도 꼴 — 처음 나온 차례로 아래 단계. 「※」 줄은 굵어도 후보가 아니다."""
+    """R-H1a · N-3: 글머리 ㅇ ○ • ◦ ▪ · – * 는 굵을 때만 후보(처음 나온 차례로 아래 단계). 굵지 않으면 본문. 「※」 줄은 굵어도
+    후보가 아니다."""
     body = (_p("1. 개요", bold=True) + _p("ㅇ 주요 내용", bold=True) + _p("본문입니다.") + _p("※ 참고 사항", bold=True)
-            + "".join(_p(f"{b} 점 하나") + _p(f"{b} 점 둘") + _p(f"{b} 점 셋") for b in "•◦▪·–*")
+            + "".join(_p(f"{b} 점 하나") for b in "ㅇ○•◦▪·–*")
             + _p("2. 현황", bold=True) + _p("○ 세부", bold=True) + _p("본문입니다."))
     r = read_docx(_repack(tmp_path, body))
-    out = _outline(r)
-    assert out[:2] == [(1, "1. 개요"), (2, "ㅇ 주요 내용")] and out[-2:] == [(1, "2. 현황"), (3, "○ 세부")]
-    assert [t for k, t in out if k is None] == [f"{b} 점 {n}" for b in "•◦▪·–*" for n in ("하나", "둘", "셋")]
-    assert "※ 참고 사항" not in [t for _, t in out]
+    assert _outline(r) == [(1, "1. 개요"), (2, "ㅇ 주요 내용"), (1, "2. 현황"), (3, "○ 세부")]
+    assert "· ※ 참고 사항" in r.skeleton.splitlines()
+
+
+def test_unbold_bullets_are_body_and_never_the_first_numbered_form(tmp_path):
+    """N-3(재검토 E1 · E3): 번호 없는 굵은 줄로 절을 나눈 문서에서 굵지 않은 글머리 줄은 본문 — 절 제목이 표지가 되지 않는다."""
+    body = (_p("현황", bold=True) + _p("ㅇ 기초 타설 완료") + _p("- 세부 내용입니다") + _p("ㅇ 골조 착수 예정")
+            + _p("계획", bold=True) + _p("ㅇ 내달 골조 진행") + _p("공정률 45%") + _p("* 출처: 공무팀 집계"))
+    r = read_docx(_repack(tmp_path, body))
+    assert _outline(r) == [(1, "현황"), (1, "계획")] and r.counts["cover_lines"] == 0
+    assert "· ㅇ 기초 타설 완료" in r.skeleton and "· ㅇ 내달 골조 진행" in r.skeleton
+    body = _p("현황", bold=True) + _p("ㅇ 굵은 글머리", bold=True) + _p("본문입니다.")
+    r = read_docx(_repack(tmp_path, body, name="b.docx"))
+    assert _outline(r) == [(1, "현황"), (1, "ㅇ 굵은 글머리")]  # 굵은 글머리는 R-H7 의 「첫 번호 꼴」이 아니다 — 「현황」 은 표지가 아님
+
+
+def test_toc_lines_compare_with_their_leading_form(tmp_path):
+    """N-1(재검토 A2): 손으로 친 「목 차」 + Word 목차 필드 + Heading1 「1. 개요」 … Heading2 「2.1 개요」 — 앞 꼴을 남기고 견주므로
+    「1. 개요」 는 목차 줄이 아니라 1단계 절, 그 표도 절의 표다."""
+    field = ('<w:sdt><w:sdtPr><w:docPartObj><w:docPartGallery w:val="Table of Contents"/></w:docPartObj></w:sdtPr>'
+             f"<w:sdtContent>{_p('개요 3')}{_p('현황 5')}</w:sdtContent></w:sdt>")
+    table = "<w:tbl><w:tr>" + _tc("구분") + _tc("금액") + "</w:tr><w:tr>" + _tc("가") + _tc("1") + "</w:tr></w:tbl>"
+    body = (_p("목 차", bold=True) + field + _p("1. 개요", style="Heading1") + _p("본문입니다.") + table
+            + _p("2. 현황", style="Heading1") + _p("2.1 개요", style="Heading2") + _p("본문입니다."))
+    r = read_docx(_repack(tmp_path, body))
+    assert _outline(r) == [("목차", "목 차"), (1, "1. 개요"), (1, "2. 현황"), (2, "2.1 개요")]
+    assert "| 구분 | 금액 |" in r.skeleton.splitlines() and r.counts["cover_tables"] == 0
+
+
+def test_many_toc_heads_are_counted_in_one_pass(tmp_path, monkeypatch):
+    """N-2: 「목차」 줄 200개와 끊는 줄을 엇갈려 넣은 작은 입력(약 25KB) — 목차 셈은 한 번만 걷는다(후보마다 글 한 번), 1초 안."""
+    body = "".join(_p("목차", bold=True) + _p(f"끊는 줄 {n}번", bold=True) for n in range(200))
+    path = _repack(tmp_path, body)
+    calls = []
+    real = docx_reader._toc_key
+    monkeypatch.setattr(docx_reader, "_toc_key", lambda t: calls.append(1) or real(t))
+
+    def stop(*_):
+        raise TimeoutError("목차 셈이 5초를 넘었습니다")
+
+    old = signal.signal(signal.SIGALRM, stop)
+    signal.alarm(5)
+    try:
+        started = time.perf_counter()
+        r = read_docx(path)
+        took = time.perf_counter() - started
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, old)
+    assert took < 1 and len(calls) == 400
+    assert r.counts["toc_lines"] == 200 and r.counts["headings"] == 200
+
+
+def test_cover_tables_keep_their_column_line(tmp_path):
+    """N-4 · R-A2: 표지 줄 아래의 표(결재란 · 요약 표)도 열 줄이 뼈대에 남는다 — 「(표지) | … |」 로, 표지 줄 바로 아래."""
+    body = (_p("요약", bold=True) + "<w:tbl><w:tr>" + _tc("구분") + _tc("계획") + _tc("실적") + "</w:tr></w:tbl>"
+            + _p("1. 개요", bold=True) + _p("본문입니다."))
+    r = read_docx(_repack(tmp_path, body))
+    assert r.skeleton.splitlines()[:4] == ["(표지) 요약", "(표지) | 구분 | 계획 | 실적 |", "(줄 0개)", "# 1. 개요"]
+    assert r.counts["cover_tables"] == 1
+
+
+def test_heading_styles_in_bigger_tables_keep_the_table(tmp_path):
+    """N-5: 1×1 이 아닌 표는 칸 안에 제목 스타일이 있어도 표로 둔다(열 줄 남김) — 알림에 그 수."""
+    head = "".join(f"<w:tc><w:tcPr/>{_p(t, style='Heading2')}</w:tc>" for t in ("구분", "계획", "실적"))
+    table = f"<w:tbl><w:tr>{head}</w:tr><w:tr>" + _tc("토목") + _tc("10") + _tc("12") + "</w:tr></w:tbl>"
+    r = read_docx(_repack(tmp_path, _p("1. 공정 현황", style="Heading1") + table))
+    assert _outline(r) == [(1, "1. 공정 현황")] and "| 구분 | 계획 | 실적 |" in r.skeleton.splitlines()
+    assert r.counts["styled_in_tables"] == 3 and "표 안에 제목 스타일 3곳이 있어 표로 읽었습니다" in r.notes
+
+
+def test_one_cell_box_keeps_bold_and_numbered_lines_as_body(tmp_path):
+    """m-1(R-H8 둘째 문장): 상자(1×1 표) 안의 굵은 줄 · 번호 줄은 제목 후보가 아니다 — 제목 스타일 문단만."""
+    body = _box(_p("1. 개요", style="Heading1"), _p("참고", bold=True), _p("가. 세부", bold=True)) + _p("본문입니다.")
+    r = read_docx(_repack(tmp_path, body))
+    assert _outline(r) == [(1, "1. 개요")] and r.skeleton.splitlines()[1:3] == ["· 참고", "· 가. 세부"]
+
+
+def test_list_and_toc_lines_do_not_rank_forms(tmp_path):
+    """m-2: 목록 · 목차 줄은 꼴 차례 셈에 들지 않는다 — 앞에 「가.」 목록 · 목차 줄이 있어도 「1.」 이 1단계, 「가.」 는 2단계."""
+    body = (_p("가. 하나") + _p("나. 둘") + _p("다. 셋") + _p("1. 서론", bold=True) + _p("본문입니다.")
+            + _p("가. 배경", bold=True) + _p("본문입니다."))
+    r = read_docx(_repack(tmp_path, body))
+    assert _outline(r) == [(None, "가. 하나"), (None, "나. 둘"), (None, "다. 셋"), (1, "1. 서론"), (2, "가. 배경")]
+    body = (_p("목 차", bold=True) + _p("가. 배경 ······ 3") + _p("1. 서론", bold=True) + _p("본문입니다.")
+            + _p("가. 배경", bold=True) + _p("본문입니다."))
+    r = read_docx(_repack(tmp_path, body, name="b.docx"))
+    assert _outline(r) == [("목차", "목 차"), ("목차", "가. 배경 ······ 3"), (1, "1. 서론"), (2, "가. 배경")]
 
 
 def test_unused_names_are_gone_and_unexpected_errors_are_logged(tmp_path, monkeypatch, caplog):

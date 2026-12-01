@@ -231,6 +231,7 @@ FORMS = [("N.", r"\d+\. "), ("N)", r"\d+\) "), ("(N)", r"\(\d+\) "), ("①", r"[
          ("□", r"□ "), ("■", r"■ "), ("○", r"○ "), ("●", r"● "), ("◇", r"◇ "), ("◆", r"◆ "), ("▶", r"▶ "), ("-", r"- "),
          ("ㅇ", r"ㅇ"), ("•", r"•"), ("◦", r"◦"), ("▪", r"▪"), ("·", r"·"), ("–", r"–"), ("*", r"\*")]  # R-H1a
 SUB_WHY = "sub"
+BULLETS = set("ㅇ○•◦▪·–*")  # R-H1a 글머리 — 굵을 때만 후보(N-3), R-H7 의 「첫 번호 꼴」에 들지 않음
 
 
 def _form(text: str) -> str | None:
@@ -303,6 +304,8 @@ def _why_not(text: str, bold: str, form: str | None) -> str | None:
     """제목 후보가 아니면 까닭(R-H1 나), 후보면 None. 굵지도 번호도 없는 줄은 「후보 아님」이지만 까닭을 따로 두지 않는다."""
     if form == "-" and bold == "none":
         return "dash_not_bold"
+    if form in BULLETS and bold == "none":
+        return "bullet_not_bold"
     if bold == "none" and form is None:
         return "plain"
     if len(text) > 40:
@@ -311,9 +314,8 @@ def _why_not(text: str, bold: str, form: str | None) -> str | None:
 
 
 def _toc_key(text: str) -> str:
-    text = re.sub(r"[\s.·…‥_\-]*\d*\s*$", "", text)
-    m = next((m for _, pat in FORMS if (m := re.match(pat, text))), None)
-    return re.sub(r"\s", "", text[m.end():] if m else text).lower()
+    """끝의 점줄 · 쪽 번호만 뗀다 — 앞 꼴은 남긴다(N-1)."""
+    return re.sub(r"\s", "", re.sub(r"[\s.·…‥_\-]*\d*\s*$", "", text)).lower()
 
 
 def _mark_toc(seq: list[dict]) -> None:
@@ -336,7 +338,7 @@ def _mark_cover(seq: list[dict]) -> None:
     """R-H7 · R-H7a: 첫 번호 꼴 · 제목 스타일 제목 앞의 번호 없는 굵은 줄 가운데 바로 아래가 본문이 아닌 것(후보 · 표 · 끝)은
     표지(그런 제목이 없으면 쓰지 않음)."""
     first = next((i for i, x in enumerate(seq) if "text" in x and not (x.get("toc") or x.get("list"))
-                  and (x["source"] == "style" or x["form"])), None)
+                  and (x["source"] == "style" or (x["form"] and x["form"] not in BULLETS))), None)
     for i in range(0 if first is None else first):
         x = seq[i]
         if "text" in x and "toc" not in x and x["source"] == "bold" and "body" not in (seq[i + 1:i + 2] or [{}])[0]:
@@ -374,11 +376,16 @@ def _recount(path) -> dict:
             else:
                 seq.append({"text": info["text"], "source": "hand" if form else "bold", "bold": info["bold"], "form": form})
     counts["nested_tables"] = nested
-    if title is None:  # 설계 4.1: 제목 스타일이 없으면 첫 제목 줄이 번호 없고 「보고서」로 끝나면 문서 제목
-        first = next(i for i, x in enumerate(seq) if "text" in x)
-        if seq[first]["form"] is None and seq[first]["text"].endswith("보고서"):
-            title = seq.pop(first)["text"]
     _mark_toc(seq)  # R-H6(견본에는 없다 — 규칙을 같은 말로 적어 둔다)
+    if title is None:  # 설계 4.1: 제목 스타일이 없으면 첫 번호 · 스타일 제목 앞의 번호 없는 후보 가운데 「보고서」로 끝나는
+        cands = [i for i, x in enumerate(seq) if "text" in x and "toc" not in x]  # 첫 줄(그런 제목이 없으면 첫 후보만)
+        first = next((k for k, i in enumerate(cands) if seq[i]["source"] == "style"
+                      or (seq[i]["form"] and seq[i]["form"] not in BULLETS)), None)
+        pool = cands[:1] if first is None else cands[:first]
+        hit = next((i for i in pool if seq[i]["form"] is None and re.search(r"(보고서|보고|report)$", seq[i]["text"], re.IGNORECASE)),
+                   None)
+        if hit is not None:
+            title = seq.pop(hit)["text"]
     for i, x in enumerate(seq):  # R-H2: 굵지 않은 번호 줄이 같은 꼴로 셋 이상 잇달아 나오면 목록
         if "text" in x and x["source"] == "hand" and x["bold"] == "none" and "list" not in x and "toc" not in x:
             j = i

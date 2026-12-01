@@ -5,12 +5,13 @@
   numbering 의 lvlText · numFmt 로 그린 번호를 앞에 붙인다(글이 이미 번호로 시작하면 붙이지 않는다).
 - 제목 후보였으나 싣지 않는 줄(말없이 사라지지 않게 — R-H4): 목록으로 본 번호 줄 `(목록) `(R-H2) · 목차 머리와 목차 줄
   `(목차) `(R-H6) · 첫 번호 · 스타일 제목 앞의, 본문이 딸리지 않은 굵은 표지 줄 `(표지) `(R-H7 · R-H7a). 표시 뒤는 원본 글 그대로.
-- 표: `| 열 | 열 |` + `(줄 n개)`(머리 밖의 줄 수). 첫 제목 앞의 표(표지 · 결재란)는 적지 않는다.
+- 표: `| 열 | 열 |` + `(줄 n개)`(머리 밖의 줄 수). 모든 표가 남는다(R-A2) — 첫 제목 앞의 표(표지 · 결재란)는 `(표지) | … |`.
 - 본문: 제목마다 앞 두 줄, `· ` + 글(줄마다 200자).
 
 제목 후보(R-H1, 제목 스타일이 있든 없든 같은 규칙): (가) 제목 스타일 문단, 또는 (나) 표 밖의 짧은 한 줄(40자 이하,
 마침표 · 「다」로 끝나지 않음)이면서 ① 문단 전체가 굵거나(스타일 · 글자 스타일에서 물려받은 굵기 포함) ② 번호 · 기호
-꼴로 시작(「-」는 굵을 때만, 「※」 로 시작하면 후보 아님 — R-H1a). 표 칸 안은 제목 스타일 문단만 후보(R-H8).
+꼴로 시작(「-」와 글머리 꼴은 굵을 때만, 「※」 로 시작하면 후보 아님 — R-H1a · N-3). 표 칸 안은 1×1 표의 제목 스타일 문단만
+후보(R-H8 · N-5). 이 규칙의 결과는 초안이다(R-A2) — 절을 가리는 것은 뒤 작업의 LLM, 읽개는 잃는 것이 없게 모두 적는다.
 단계(R-H3c · R-H3e): 제목 스타일의 단계, 없으면 번호 꼴이 문서에서 처음 나온 차례 — 새 꼴은 그때까지 본 제목 스타일 단계와
 꼴 단계 가운데 가장 깊은 것 + 1, 아무것도 없었으면 1(자동 번호 「N.」과 손 번호 「N.」은 같은 꼴). 번호 없는 굵은 줄은
 1단계(R-H3a)이고 이 셈에서 빠진다.
@@ -54,6 +55,7 @@ _TITLE_NAMES = ("title", "제목")
 _TOC_NAMES = ("toc", "목차", "contents")  # Word 「toc 1」·「TOC Heading」 · LibreOffice 「Contents 1」
 _TITLE_END = re.compile(r"(?:보고서|보고|report)$", re.IGNORECASE)  # 설계 4.1 — 스타일이 없을 때의 문서 제목
 _TOC_HEADS = ("목차", "차례", "contents")  # R-H6 목차 머리(빈칸 뺀 글, 소문자)
+_BULLETS = frozenset("ㅇ○•◦▪·–*")  # R-H1a 글머리 꼴 — 굵을 때만 후보, R-H7 의 「첫 번호 꼴」에 들지 않음
 _TOC_TAIL = re.compile(r"[\s.·…‥_\-]*\d*\s*$")  # 목차 줄 끝의 점줄 · 쪽 번호
 _GANADA = "가나다라마바사아자차카타파하"
 _CHOSUNG = "ㄱㄴㄷㄹㅁㅂㅅㅇㅈㅊㅋㅌㅍㅎ"
@@ -79,7 +81,8 @@ class DocxRead:
     title: str | None  # 문서 제목(스타일 Title/제목, 없으면 설계 4.1 의 첫 줄 규칙). 없으면 None
     skeleton: str  # 뼈대 글(모듈 설명의 꼴)
     notes: tuple[str, ...]  # 읽지 않은 것 — 화면 글 그대로
-    counts: dict[str, int]  # headings · lists · toc_lines · cover_lines · tables · cover_tables · nested_tables · textboxes · images
+    counts: dict[str, int]  # headings · lists · toc_lines · cover_lines · tables · cover_tables · nested_tables · textboxes ·
+    # images · styled_in_tables
     styled: bool  # 제목 스타일을 쓴 문단이 하나라도 있는가
 
 
@@ -127,10 +130,8 @@ def _form(text: str) -> str | None:
 
 
 def _toc_key(text: str) -> str:
-    """목차 줄과 본문 제목을 견주는 글: 끝의 점줄 · 쪽 번호와 앞의 번호 · 기호 꼴을 떼고 빈칸을 뺀다(R-H6)."""
-    text = _TOC_TAIL.sub("", text)
-    m = next((m for _, pat in _FORMS if (m := pat.match(text))), None)
-    return re.sub(r"\s", "", text[m.end():] if m else text).lower()
+    """목차 줄과 본문 제목을 견주는 글: 끝의 점줄 · 쪽 번호만 떼고(앞 꼴은 남김 — 「1. 개요」 ≠ 「2.1 개요」) 빈칸을 뺀다(R-H6)."""
+    return re.sub(r"\s", "", _TOC_TAIL.sub("", text)).lower()
 
 
 # ── 스타일 · 자동 번호 ──────────────────────────────────────────────────────
@@ -298,6 +299,7 @@ class _Doc:
     tables: int = 0
     nested: int = 0
     textboxes: int = 0
+    styled_in_tables: int = 0  # 1×1 이 아닌 표 칸 안의 제목 스타일 문단(N-5 — 표로 읽음)
 
 
 def _gather(el: ElementTree.Element, runs: list, boxes: list, doc: _Doc) -> None:
@@ -349,10 +351,10 @@ def _run_bold(run: ElementTree.Element, sid: str | None, styles: _Styles) -> boo
 
 
 def _candidate(text: str, bold: bool, form: str | None) -> bool:
-    """R-H1(나): 표 밖의 짧은 한 줄이면서 굵거나 번호 · 기호 꼴로 시작(「-」는 굵을 때만). 「※」 는 주석(R-H1a)."""
+    """R-H1(나): 표 밖의 짧은 한 줄이면서 굵거나 번호 · 기호 꼴로 시작(「-」 · 글머리 꼴은 굵을 때만). 「※」 는 주석(R-H1a)."""
     if "\n" in text or len(text) > SHORT_LINE or text.endswith((".", "다")) or text.startswith("※"):
         return False
-    return bold if form in (None, "-") else True
+    return bold if form is None or form == "-" or form in _BULLETS else True
 
 
 def _style_level(p: ElementTree.Element, doc: _Doc) -> int | None:
@@ -450,10 +452,14 @@ def _table(tbl: ElementTree.Element, doc: _Doc) -> _Line:
 
 
 def _boxed_headings(tbl: ElementTree.Element, doc: _Doc) -> list[_Line] | None:
-    """R-H8: 칸 안에 제목 스타일 문단이 있는 표(1칸 표로 꾸민 절 제목)는 표가 아니라 그 칸들의 문단으로 읽는다.
-    그런 문단이 없으면 None(보통 표)."""
-    paras = [p for tr in _kids(tbl, "tr") for tc in _kids(tr, "tc") for p in _kids(tc, "p")]
-    if not any(_style_level(p, doc) for p in paras):
+    """R-H8 · N-5: 칸이 하나뿐인 표(1×1)에 제목 스타일 문단이 있으면 표가 아니라 그 칸의 문단으로 읽는다(상자 제목).
+    그 밖의 표는 None(보통 표 — 열 줄을 남긴다). 칸 안 제목 스타일 문단은 그때 세어 알린다."""
+    rows = list(_kids(tbl, "tr"))
+    cells = [tc for tr in rows for tc in _kids(tr, "tc")]
+    paras = [p for tc in cells for p in _kids(tc, "p")]
+    styled = sum(1 for p in paras if _style_level(p, doc))
+    if not styled or len(rows) != 1 or len(cells) != 1:
+        doc.styled_in_tables += styled
         return None
     doc.tables += 1
     doc.nested += sum(1 for x in tbl.iter() if _local(x.tag) == "tbl") - 1
@@ -501,26 +507,25 @@ def _real(x: _Line) -> bool:
 
 def _mark_toc(seq: list[_Line]) -> None:
     """R-H6: 글이 「목차 · 차례 · Contents」 인 후보는 목차 머리. 그 뒤로 이어지는 후보 가운데 글이 뒤쪽 후보로 다시 나오는
-    것은 목차 줄 — 다시 나오지 않는 후보나 표를 만나면 목차가 끝난다(본문 줄은 건너뛴다)."""
-    cands = [x for x in seq if x.kind == "cand"]
-    for at, head in enumerate(cands):
-        if head.toc or re.sub(r"\s", "", head.text).lower() not in _TOC_HEADS:
+    것은 목차 줄 — 다시 나오지 않는 후보나 표를 만나면 목차가 끝난다(본문 줄은 건너뛴다). 문서를 한 번만 걷는다(N-2)."""
+    keys = {id(x): _toc_key(x.text) for x in seq if x.kind == "cand"}
+    later: dict[str, int] = {}
+    for key in keys.values():
+        later[key] = later.get(key, 0) + 1
+    in_toc = False
+    for x in seq:
+        if x.kind == "table":
+            in_toc = False
+        if x.kind != "cand":
             continue
-        head.toc = True
-        later: dict[str, int] = {}
-        for x in cands[at + 1:]:
-            key = _toc_key(x.text)
-            later[key] = later.get(key, 0) + 1
-        start = next(i for i, y in enumerate(seq) if y is head)
-        for x in seq[start + 1:]:
-            if x.kind == "body":
-                continue
-            key = _toc_key(x.text) if x.kind == "cand" else ""
-            if key:
-                later[key] -= 1
-            if not key or not later[key]:
-                break
+        key = keys[id(x)]
+        later[key] -= 1  # 이제 later 는 이 줄 뒤의 후보만 센다
+        if re.sub(r"\s", "", x.text).lower() in _TOC_HEADS:
+            x.toc = in_toc = True
+        elif in_toc and key and later[key]:
             x.toc = True
+        else:
+            in_toc = False
 
 
 def _take_title(seq: list[_Line], doc: _Doc) -> list[_Line]:
@@ -529,7 +534,7 @@ def _take_title(seq: list[_Line], doc: _Doc) -> list[_Line]:
     if doc.title is not None:
         return seq
     cands = [x for x in seq if x.kind == "cand" and not x.toc]
-    first = next((i for i, x in enumerate(cands) if x.source == "style" or x.form), None)
+    first = next((i for i, x in enumerate(cands) if x.source == "style" or (x.form and x.form not in _BULLETS)), None)
     pool = cands[:1] if first is None else cands[:first]
     title = next((x for x in pool if x.form is None and _TITLE_END.search(x.text)), None)
     if title is None:
@@ -557,7 +562,8 @@ def _mark_lists(seq: list[_Line]) -> None:
 def _mark_cover(seq: list[_Line]) -> None:
     """R-H7 · R-H7a: 첫 번호 꼴 · 제목 스타일 제목 앞의 번호 없는 굵은 줄 가운데 바로 아래에 본문 글이 없는 것(다음이 후보 ·
     표 · 문서 끝)은 표지 줄. 본문이 한 줄이라도 딸리면 절이다. 그런 제목이 없는 문서에서는 쓰지 않는다."""
-    first = next((i for i, x in enumerate(seq) if _real(x) and (x.source == "style" or x.form)), None)
+    first = next((i for i, x in enumerate(seq) if _real(x) and (x.source == "style" or (x.form and x.form not in _BULLETS))),
+                 None)
     for i in range(0 if first is None else first):
         x, nxt = seq[i], seq[i + 1] if i + 1 < len(seq) else None
         if _real(x) and x.source == "bold" and (nxt is None or nxt.kind != "body"):
@@ -594,8 +600,12 @@ def _decide(seq: list[_Line], doc: _Doc) -> list[_Line]:
     return seq
 
 
+def _table_lines(x: _Line, mark: str = "") -> list[str]:
+    return [mark + "| " + " | ".join(x.columns or [""]) + " |", f"(줄 {x.rows}개)"]
+
+
 def _skeleton(seq: list[_Line]) -> tuple[str, int]:
-    """(뼈대 글, 첫 제목 앞의 표 수)."""
+    """(뼈대 글, 첫 제목 앞의 표 수). 모든 표의 열 줄이 남는다(R-A2) — 첫 제목 앞의 표는 `(표지) | … |`."""
     lines: list[str] = []
     started, left, cover = False, 0, 0
     for x in seq:
@@ -609,11 +619,11 @@ def _skeleton(seq: list[_Line]) -> tuple[str, int]:
             else:
                 lines.append("#" * (x.level or 1) + " " + text)
                 left = BODY_LINES
-        elif not started:
-            cover += x.kind == "table"
         elif x.kind == "table":
-            if any(x.columns):
-                lines += ["| " + " | ".join(x.columns) + " |", f"(줄 {x.rows}개)"]
+            lines += _table_lines(x) if started else _table_lines(x, COVER_MARK)
+            cover += not started
+        elif not started:
+            continue
         elif left:
             lines.append("· " + text[:BODY_CHARS])
             left -= 1
@@ -641,6 +651,8 @@ def _notes(doc: _Doc, counts: dict[str, int], styled: bool, header_footer: bool,
         notes.append(f"번호 목록으로 본 줄 {counts['lists']}개는 제목으로 보지 않았습니다 — 아래 목록의 「싣지 않음」에 있습니다")
     if counts["toc_lines"]:
         notes.append(f"목차로 본 줄 {counts['toc_lines']}개는 항목으로 삼지 않았습니다")
+    if counts["styled_in_tables"]:
+        notes.append(f"표 안에 제목 스타일 {counts['styled_in_tables']}곳이 있어 표로 읽었습니다")
     if counts["cover_lines"]:
         notes.append(f"첫 제목 앞의 굵은 줄 {counts['cover_lines']}개(표지)는 항목으로 삼지 않았습니다")
     if not styles_ok:
@@ -710,7 +722,7 @@ def _read(path: Path) -> DocxRead:
     counts = {"headings": sum(map(_real, heads)), "lists": sum(x.listed for x in heads),
               "toc_lines": sum(x.toc for x in heads), "cover_lines": sum(x.cover for x in heads),
               "tables": doc.tables, "cover_tables": cover, "nested_tables": doc.nested,
-              "textboxes": doc.textboxes, "images": _pictures(body)}
+              "textboxes": doc.textboxes, "images": _pictures(body), "styled_in_tables": doc.styled_in_tables}
     styled = any(x.source == "style" and not x.toc for x in heads)
     return DocxRead(doc.title, skeleton, _notes(doc, counts, styled, header_footer, styles_ok), counts, styled)
 
