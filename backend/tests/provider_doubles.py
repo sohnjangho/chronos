@@ -242,6 +242,8 @@ class FakeProvider:
         self.inbox: list[Inbound] = []
         self.call_infos: dict[str, dict] = {}
         self.received_flags: dict = {}  # Received 의 truncated·skipped·redated
+        # 조회 시각(fetched_at)의 시계 — 시계를 못 박는 시험이 자기 시계로 갈아 끼운다
+        self.now = lambda: datetime.now(UTC)
         self._ids: dict[str, str] = {}
 
     def _called(self, name: str) -> None:
@@ -269,7 +271,7 @@ class FakeProvider:
         self._called("received")
         floor = since.replace(tzinfo=UTC) if since is not None and since.tzinfo is None else since
         items = sorted((m for m in self.inbox if floor is None or m.at >= floor), key=lambda m: m.at)
-        return Received(items=items, fetched_at=datetime.now(UTC), **self.received_flags)
+        return Received(items=items, fetched_at=self.now(), **self.received_flags)
 
     async def call_info(self, provider_call_id: str) -> dict:
         self._called("call_info")

@@ -20,7 +20,7 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select, text, update
 
 from app.agent import loop
 from app.info.generic import key_survives
@@ -43,7 +43,7 @@ from app.security.passwords import hash_password
 from app.security.tokens import issue_token
 from app.store import outreach_usage
 from app.store.tables import User
-from app.store.tables_outreach import OutreachCall, OutreachMessage, VoiceSettings
+from app.store.tables_outreach import OutreachCall, OutreachMessage, OutreachUsage, VoiceSettings
 from app.tools.notify import list_contacts, send_message
 from tests import schedules
 from tests.helpers import auth
@@ -216,6 +216,8 @@ def _sweep_db(session) -> dict[str, list[str]]:
 async def test_contacts_outreach_flow(client, session, admin, kim, fake_provider, kat, liner, monkeypatch, caplog):
     caplog.set_level(logging.DEBUG)
     clock = Clock(monkeypatch)
+    # 가짜 제공사의 조회 시각이 실제 시계로 찍혀, 실제 시각이 시험 시각(11-27)을 지나면 받은 문자가 since 에 걸러졌다 — 시험 시계에 묶음
+    fake_provider.now = lambda: clock.at
     sid = schedules.store(session, schedules.sample())
     other_sid = schedules.store(session, schedules.sample())
     url = f"/api/schedules/{sid}"
@@ -427,6 +429,9 @@ async def test_contacts_outreach_flow(client, session, admin, kim, fake_provider
         assert health["connected"] and health["test_mode"] and health["inbound_mode"] == "all"
         assert [s["outcome"] for s in health["last_diagnosis"]["steps"]][-1] == "failed"  # 진단 칸이 채워짐
         assert health["voice"]["provider"] == "google"
+        # 사용량 줄의 at 은 실제 시계로 찍혀 14일 창(시험 날짜 기준) 밖으로 밀렸다 — 읽기 전에 시험 시계로 맞춤
+        session.execute(update(OutreachUsage).values(at=clock.at))
+        session.commit()
         usage = console("get", "/usage")["outreach"]
         # 문자 5 = 체크인 · 자동 답(사람이 보내면 kind normal) · 대화 초안 · 위임 · 고정 안내(자동 답 칸에 드는 것은 이것 하나)
         assert (usage["sms"], usage["auto_replies"]) == (5, 1)

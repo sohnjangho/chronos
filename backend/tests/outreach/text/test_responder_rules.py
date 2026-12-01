@@ -119,8 +119,10 @@ async def test_lost_hand_off_is_found_by_the_sweep(session, fake_provider, fake_
     assert reply.status == "accepted"
 
 
+# 넘기기 길의 응대는 실제 시계를 써서, 실제 시각이 시험 시각(11-27)에서 1시간 넘게 지나면 「오래된 문자」로 답이 안 나갔다 — 시험 시각에 묶음
 async def test_enqueue_answers_while_the_worker_runs_and_leaves_nothing_running(session, fake_provider, fake_channel,
-                                                                                 scripted):
+                                                                                 scripted, monkeypatch):
+    monkeypatch.setattr(responder, "_now", lambda: NOW)
     setup(session, agent_sms="delegate")
     scripted(Reply("네 확인했습니다"))
     worker._state.running = True  # 일꾼 고리가 도는 서버
@@ -128,7 +130,7 @@ async def test_enqueue_answers_while_the_worker_runs_and_leaves_nothing_running(
 
     await inbox.idle()
 
-    [reply] = replies(session)  # 넘기기 길은 실제 시각으로 돈다 — 근무 밖이면 문이 예약한다
+    [reply] = replies(session)  # 응대 시계는 시험 시각이지만 문(gate)은 실제 시각으로 돈다 — 근무 밖이면 문이 예약한다
     assert reply.status in ("accepted", "scheduled") and reply.send_mode == "delegated"
     assert inbox._task is None or inbox._task.done()
 

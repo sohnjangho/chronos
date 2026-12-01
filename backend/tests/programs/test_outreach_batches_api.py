@@ -411,6 +411,10 @@ def test_server_dying_mid_batch_leaves_the_rest_as_drafts_and_a_retry_sends_noth
     session.expire_all()
     rows = sorted(session.scalars(select(OutreachMessage)), key=lambda r: r.id)
     assert [r.status for r in rows] == ["accepted", "draft", "draft"]
+    # created_at 은 실제 시계로 찍혀 실제 시각이 시험 시각(11-27)을 지나면 「방금」으로 읽혔다 — 시험 시계 기준으로 첫 요청이 돌 수 있는 때가 지난 나이로 맞춤
+    for row in rows:
+        row.created_at = WORK - timedelta(seconds=batches_service.IN_PROGRESS_S + 1)
+    session.commit()
 
     retry = _post(client, user, sid, ids)
 
