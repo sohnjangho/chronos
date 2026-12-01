@@ -56,7 +56,7 @@ _TOC_NAMES = ("toc", "목차", "contents")  # Word 「toc 1」·「TOC Heading�
 _TITLE_END = re.compile(r"(?:보고서|보고|report)$", re.IGNORECASE)  # 설계 4.1 — 스타일이 없을 때의 문서 제목
 _TOC_HEADS = ("목차", "차례", "contents")  # R-H6 목차 머리(빈칸 뺀 글, 소문자)
 _BULLETS = frozenset("ㅇ○•◦▪·–*")  # R-H1a 글머리 꼴 — 굵을 때만 후보, R-H7 의 「첫 번호 꼴」에 들지 않음
-_TOC_TAIL = re.compile(r"[\s.·…‥_\-]*\d*\s*$")  # 목차 줄 끝의 점줄 · 쪽 번호
+_LEADERS = ".·…‥_-"  # 목차 줄 끝의 점줄 문자
 _GANADA = "가나다라마바사아자차카타파하"
 _CHOSUNG = "ㄱㄴㄷㄹㅁㅂㅅㅇㅈㅊㅋㅌㅍㅎ"
 # R-H1(나)② 번호 · 기호 꼴(이름, 앞머리) — 먼저 맞는 것. 「N.N」·「N.N.N」 은 자동 번호 「%1.%2」 의 꼴(R-H3c).
@@ -129,9 +129,19 @@ def _form(text: str) -> str | None:
     return next((name for name, pat in _FORMS if pat.match(text)), None)
 
 
+def _toc_tail(text: str) -> str:
+    """끝의 빈칸 → 쪽 번호 숫자 → 점줄 · 빈칸을 뒤에서부터 한 번 훑어 뗀다(되돌아가는 정규식 대신 — N-6, 글 길이에 비례)."""
+    end = len(text.rstrip())
+    while end and text[end - 1].isdigit():
+        end -= 1
+    while end and (text[end - 1].isspace() or text[end - 1] in _LEADERS):
+        end -= 1
+    return text[:end]
+
+
 def _toc_key(text: str) -> str:
     """목차 줄과 본문 제목을 견주는 글: 끝의 점줄 · 쪽 번호만 떼고(앞 꼴은 남김 — 「1. 개요」 ≠ 「2.1 개요」) 빈칸을 뺀다(R-H6)."""
-    return re.sub(r"\s", "", _TOC_TAIL.sub("", text)).lower()
+    return "".join(_toc_tail(text).split()).lower()
 
 
 # ── 스타일 · 자동 번호 ──────────────────────────────────────────────────────

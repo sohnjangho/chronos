@@ -508,6 +508,28 @@ def test_many_toc_heads_are_counted_in_one_pass(tmp_path, monkeypatch):
     assert r.counts["toc_lines"] == 200 and r.counts["headings"] == 200
 
 
+def test_long_runs_of_spaces_or_dots_in_a_heading_stay_linear(tmp_path):
+    """N-6: 제목 스타일 문단(길이 제한 없음) 안의 빈칸 5,000개 · 점줄 5,000자 — 목차 대조 글의 끝 떼기가 되돌아가지 않아
+    1초 안(5초 SIGALRM). 입력 약 10KB."""
+    body = (_p("가" + " " * 5000 + "나", style="Heading1") + _p("다" + ". " * 2500 + "라", style="Heading1")
+            + _p("목차 머리 뒤 줄 ······ 12", style="Heading1"))
+
+    def stop(*_):
+        raise TimeoutError("목차 대조 글 만들기가 5초를 넘었습니다")
+
+    old = signal.signal(signal.SIGALRM, stop)
+    signal.alarm(5)
+    try:
+        started = time.perf_counter()
+        r = read_docx(_repack(tmp_path, body))
+        took = time.perf_counter() - started
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, old)
+    assert took < 1 and r.counts["headings"] == 3
+    assert docx_reader._toc_key("1. 개요 ··········· 3") == "1.개요" and docx_reader._toc_key("2. 현황\t15 ") == "2.현황"
+
+
 def test_cover_tables_keep_their_column_line(tmp_path):
     """N-4 · R-A2: 표지 줄 아래의 표(결재란 · 요약 표)도 열 줄이 뼈대에 남는다 — 「(표지) | … |」 로, 표지 줄 바로 아래."""
     body = (_p("요약", bold=True) + "<w:tbl><w:tr>" + _tc("구분") + _tc("계획") + _tc("실적") + "</w:tr></w:tbl>"

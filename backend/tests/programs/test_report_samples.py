@@ -315,7 +315,12 @@ def _why_not(text: str, bold: str, form: str | None) -> str | None:
 
 def _toc_key(text: str) -> str:
     """끝의 점줄 · 쪽 번호만 뗀다 — 앞 꼴은 남긴다(N-1)."""
-    return re.sub(r"\s", "", re.sub(r"[\s.·…‥_\-]*\d*\s*$", "", text)).lower()
+    end = len(text.rstrip())  # 뒤에서부터 한 번 훑음(읽개의 N-6 과 같은 셈)
+    while end and text[end - 1].isdigit():
+        end -= 1
+    while end and (text[end - 1].isspace() or text[end - 1] in ".·…‥_-"):
+        end -= 1
+    return "".join(text[:end].split()).lower()
 
 
 def _mark_toc(seq: list[dict]) -> None:
