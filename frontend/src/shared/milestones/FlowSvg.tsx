@@ -55,10 +55,10 @@ function Diamonds({ m, y, w, big }: { m: Mark; y: number; w: number; big: boolea
   );
 }
 
-interface Pick { focus: string | null; onPick?(id: string): void }
+interface PickProps { focus: string | null; onPick?(id: string): void }
 
 /** 표식 하나(data-ms · data-status · title). 끝난 줄은 옅게, focus 가 있으면 그 줄만 또렷하게. */
-function MarkG({ m, focus, onPick, children }: Pick & { m: Mark; children: ReactNode }) {
+function MarkG({ m, focus, onPick, children }: PickProps & { m: Mark; children: ReactNode }) {
   const r = m.row;
   const opacity = focus ? (r.id === focus ? 1 : 0.28) : r.done ? 0.55 : 1;
   const key = (e: KeyboardEvent) => {
@@ -122,7 +122,7 @@ function Frame({ span, w, left, base, dataDate, lanes, avoid = [] }: { span: Spa
 }
 
 /** 한 줄 흐름의 표식: 이름표가 있으면 그 단에(예상일에서 축까지 가는 점선), 없으면 축 위에(위험한 줄은 모양 글자). */
-function OneMark({ m, y, axisY, w, focus, onPick }: Pick & { m: Mark; y: number; axisY: number; w: number }) {
+function OneMark({ m, y, axisY, w, focus, onPick }: PickProps & { m: Mark; y: number; axisY: number; w: number }) {
   const labelled = m.tier !== null;
   return (
     <MarkG m={m} focus={focus} onPick={onPick}>
@@ -177,7 +177,7 @@ function GroupName({ g, y }: { g: MilestoneGroup; y: number }) {
 }
 
 /** 묶음 한 줄: 줄 · 이름 칸 · 표식(이름표는 위험한 줄만, 자리가 없으면 모양 글자만, 나머지는 표식만). */
-function Lane({ lane, w, focus, onPick }: Pick & { lane: GroupLane; w: number }) {
+function Lane({ lane, w, focus, onPick }: PickProps & { lane: GroupLane; w: number }) {
   const { group, y } = lane;
   return (
     <g className="ms-lane" data-group={group.code}>

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
+import { flowSpan, labelW, layoutOne } from './flow';
 import { FlowSvg, Legend } from './FlowSvg';
-import { labelW } from './flow';
 import type { MilestoneRow } from './milestonesApi';
 import { M, MANY, row } from './testKit';
 
@@ -105,8 +105,24 @@ test('a 80-character name is ellipsised inside the picture', () => {
       expect(x).toBeGreaterThanOrEqual(0);
       expect(x).toBeLessThanOrEqual(width);
     }
+    // 줄인 글의 어림 폭이 flow.ts 가 준 자리(오른쪽이면 R − tx, 왼쪽이면 tx − L) 안 — 그림 밖으로 나가지 않는다
+    const mark = layoutOne([long, row('M3')], flowSpan(M, 'all'), width).marks.find((m) => m.row.id === 'M2')!;
+    const room = mark.side === 'right' ? mark.R - mark.tx : mark.tx - mark.L;
+    for (const t of container.querySelectorAll<SVGTextElement>('[data-ms="M2"] .ms-name, [data-ms="M2"] .ms-sub')) {
+      expect(labelW(t.textContent!, Number(t.getAttribute('font-size')))).toBeLessThanOrEqual(room);
+    }
     unmount();
   }
+});
+
+test('a row with no promise date has no promise diamond and no joining line', () => {
+  const planned: MilestoneRow = { ...row('M1'), promise: null, delta: null, status: 'planned', status_text: '예정', glyph: '○' };
+  const { container } = render(<FlowSvg data={M} rows={[planned, row('M2')]} mode="all" width={1200} />);
+  const g = container.querySelector('[data-ms="M1"]')!;
+  expect(g.querySelector('.ms-promise, [data-cut="promise"]')).toBeNull();
+  expect(g.querySelector('.ms-link')).toBeNull();
+  expect(g.querySelector('.ms-forecast')).not.toBeNull();
+  expect(container.querySelector('[data-ms="M2"] .ms-promise')).not.toBeNull();
 });
 
 test('a marker outside the window is drawn as an arrow at the edge, not a diamond at a false date', () => {

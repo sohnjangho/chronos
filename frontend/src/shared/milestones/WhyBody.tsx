@@ -29,11 +29,13 @@ function dateLine(row: MilestoneRow): string {
 /** 막대 칸 안의 자리(%) — flow.ts 의 xOf 를 폭 100(양끝 PAD 를 뺀)으로 부른다. */
 const pct = (span: Span, d: string) => xOf(span, 100 + 2 * PAD, d) - PAD;
 
-/** 막대 칸의 기간: 사슬의 가장 이른 시작 ~ 가장 늦은 끝·약속일·예상일(날짜 글은 YYYY-MM-DD 라 글 차례가 날 차례). */
-function chainSpan(chain: ChainItem[], why: Why): Span {
-  const starts = chain.map((c) => c.start).sort();
-  const ends = [...chain.map((c) => c.finish), why.forecast, ...(why.promise ? [why.promise] : [])].sort();
-  return { start: starts[0], end: ends[ends.length - 1] };
+/**
+ * 막대 칸의 기간: 사슬의 시작·끝 · 약속일 · 예상일 · 기준일 가운데 가장 이른 날 ~ 가장 늦은 날(날짜 글은 YYYY-MM-DD 라
+ * 글 차례가 날 차례). 사슬이 잘려 약속일이 첫 시작보다 앞이어도 ◇·선이 막대 칸 밖으로 나가지 않는다.
+ */
+function chainSpan(chain: ChainItem[], why: Why, dataDate: string): Span {
+  const days = [...chain.flatMap((c) => [c.start, c.finish]), why.forecast, dataDate, ...(why.promise ? [why.promise] : [])].sort();
+  return { start: days[0], end: days[days.length - 1] };
 }
 
 const Diamond = ({ hollow, mark }: { hollow: boolean; mark: string }) => (
@@ -42,14 +44,13 @@ const Diamond = ({ hollow, mark }: { hollow: boolean; mark: string }) => (
   </svg>
 );
 
-/** 이 날짜에 이르는 작업: 이른 것부터(막대가 ◆ 로 이어지게) 이름 · 「m/d~m/d」 · 작은 막대, 기준일 세로선, 약속일 ◇ · 예상일 ◆. */
+/** 이 날짜에 이르는 작업: 이른 것부터(막대가 ◆ 로 이어지게) 이름 · 「m/d~m/d」 · 작은 막대, 기준일 세로선, 약속일 ◇ · 예상일 ◆(모두 chainSpan 안). */
 function Chain({ row, dataDate, labelId }: { row: MilestoneRow; dataDate: string; labelId: string }) {
   const why = row.why;
   if (!why.chain.length) return <p className="ms-why-empty">선행 작업이 없습니다</p>;
   const items = [...why.chain].reverse(); // 서버는 가까운 것부터 — 그림은 이른 것부터
-  const span = chainSpan(items, why);
+  const span = chainSpan(items, why, dataDate);
   const at = (d: string) => `${pct(span, d)}%`;
-  const inSpan = dataDate >= span.start && dataDate <= span.end;
   const cap = [why.promise ? `◇ ${promiseWord(row)} ${md(why.promise)}` : '', `◆ ${forecastWord(row)} ${md(why.forecast)}`].filter(Boolean).join(' · ');
   return (
     <div className={`ms-chain ms-${row.status}`}>
@@ -66,7 +67,7 @@ function Chain({ row, dataDate, labelId }: { row: MilestoneRow; dataDate: string
       </ul>
       <div className="ms-chain-over" aria-hidden="true">
         <span>
-          {inSpan && <i className="ms-chain-dd" data-mark="data-date" style={{ left: at(dataDate) }} />}
+          <i className="ms-chain-dd" data-mark="data-date" style={{ left: at(dataDate) }} />
           {why.promise && <i className="ms-chain-due" style={{ left: at(why.promise) }} />}
         </span>
       </div>

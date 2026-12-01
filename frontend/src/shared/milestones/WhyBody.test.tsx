@@ -57,6 +57,24 @@ test('a finished row shows its actual date and the plan note', () => {
   expect(screen.getByText('기준 계획이 약속일보다 2일 늦게 잡혀 있습니다')).toBeInTheDocument();
 });
 
+test('a promise before the earliest chain start stays inside the bar column', () => {
+  // 많이 늦어 사슬이 가까운 6개로 잘린 줄: 약속일(2/20)이 보이는 사슬의 첫 시작(3/1)보다 앞
+  const r = row('M2');
+  render(<WhyBody row={{ ...r, why: { ...r.why, promise: '2027-02-20' } }} dataDate="2027-03-03" />);
+  const lefts = [
+    (document.querySelector('.ms-chain [data-mark="promise"]')!.parentElement as HTMLElement).style.left,
+    (document.querySelector('.ms-chain-due') as HTMLElement).style.left,
+    (document.querySelector('.ms-chain [data-mark="forecast"]')!.parentElement as HTMLElement).style.left,
+    (document.querySelector('.ms-chain [data-mark="data-date"]') as HTMLElement).style.left,
+    ...[...document.querySelectorAll<HTMLElement>('.ms-chain-bar')].map((b) => b.style.left),
+  ].map((l) => parseFloat(l));
+  for (const l of lefts) {
+    expect(l).toBeGreaterThanOrEqual(0);
+    expect(l).toBeLessThanOrEqual(100);
+  }
+  expect(lefts[0]).toBe(0); // 약속일이 기간의 시작
+});
+
 test('an empty chain says so', () => {
   const r = row('M2');
   render(<WhyBody row={{ ...r, why: { ...r.why, chain: [] } }} dataDate="2027-03-03" />);
