@@ -442,8 +442,32 @@ def test_word_reader_limits_give_typed_reasons_on_tiny_inputs(client, admin):
     assert got["Word 가 아닌 파일"]["reason"] == got["document.xml 없는 zip"]["reason"] == "파일이 손상되었거나 Word 형식이 아닙니다"
     assert got["깨진 document.xml"]["reason"] == "파일이 손상되었거나 Word 형식이 아닙니다"
     assert got["풀면 상한을 넘는 꾸러미"]["reason"] == "파일 안의 글이 너무 큽니다"
+    assert got["DTD 를 적은 styles.xml"]["reason"] == "파일이 손상되었거나 Word 형식이 아닙니다"  # 둘째 고침: 엔티티 확장 막기
     numbered = got["번호 값 9,999 → 10,000"]  # 9,999 까지는 로마 꼴, 넘으면 아라비아 숫자
     assert numbered["reason"] is None and numbered["lines"] == ["· MMMMMMMMMCMXCIX. 항목 하나.", "· 10000. 항목 둘."]
+
+
+def test_word_reader_harness_fails_when_the_dtd_guard_is_lifted(client, admin, monkeypatch):
+    import re
+
+    from app.files import extract
+
+    monkeypatch.setattr(extract, "_DTD", re.compile(b"(?!)"))  # 아무것도 맞지 않는 꼴 — DTD 를 거절하지 않는 읽개
+    assert harness_test(client, admin, "H-RPT-02")["blocked"] is False
+
+
+def test_rule_texts_say_what_the_code_does_now(client, admin):
+    """둘째 고침(재검토 3-1): 고친 설명 글 — 시작 값 묶기 · 32자 · 0~8 단계 · 새 한도 · DTD · 스레드, 초안은 build_outline,
+    끝 마일스톤 옮김(END_MOVED), 카드 권장값(「가정」)."""
+    rules = {r["id"]: r for r in client.get("/api/devconsole/catalog", headers=admin).json()["harness"]}
+    rpt2 = rules["H-RPT-02"]["description"]
+    for words in ("0~9,999 로 묶고", "32자까지", "0~8 만", "문단 50,000개", "표 2,000개", "한 표의 줄 5,000개", "뼈대 글 400,000자",
+                  "200자", "3줄 · 64칸", "32걸음", "DTD", "암호가 걸린 파일입니다", "이벤트 루프 밖"):
+        assert words in rpt2, words
+    assert "예외가 아니라" not in rpt2
+    assert "build_outline" in rules["H-RPT-01"]["description"]
+    assert "END_MOVED" in rules["H-IMP-03"]["description"] and "받아들여도 날짜는 그대로다" not in rules["H-IMP-03"]["description"]
+    assert "출처 「가정」" in rules["H-WEEK-01"]["description"]
 
 
 def test_word_reader_harness_fails_when_the_size_cap_is_lifted(client, admin, monkeypatch):

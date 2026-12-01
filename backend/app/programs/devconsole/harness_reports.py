@@ -20,11 +20,12 @@ RULES: list[dict[str, Any]] = [
     {
         "id": "H-RPT-01", "group": "보고서", "area": "양식 학습",
         "title": "에이전트가 절을 고르고 코드가 검증함",
-        "description": "Word 읽개가 사실(제목 후보 · 단계 · 표)과 절 목록 초안을 낸다. 어느 후보를 절로 삼을지는 LLM 이 후보 번호로 "
+        "description": "Word 읽개가 사실(제목 후보 · 단계 · 표)과 표시(목록 · 목차 · 표지)를 담은 뼈대를 내고, 절 목록 초안은 그 "
+                       "뼈대에서 build_outline 이 만든다. 어느 후보를 절로 삼을지는 LLM 이 후보 번호로 "
                        "고르고, 코드가 검증한다: 프롬프트에 없던 번호는 버리고 세며, 같은 번호는 한 번만, 차례는 원본 차례, 제목은 늘 "
                        "문서의 글(에이전트가 쓴 제목은 쓰지 않음), 등록부에 없는 연결 자료는 쓰지 않고 알리며, 절은 24개까지. 남는 "
                        "것이 없으면 초안을 그대로 쓴다. 초안과 달리 올리거나 뺀 줄은 decided_by=\"agent\" 와 까닭을 남긴다.",
-        "code": "app/programs/reports/learn_outline.py:candidate_number·picks_of·agree·_Builder · "
+        "code": "app/programs/reports/learn_outline.py:build_outline·candidate_number·picks_of·agree·_Builder · "
                 "app/programs/reports/learner.py:_merge_llm",
         "mode": "LLM 판단(절 고르기) + 코드 검증 — 시험은 대본 답(LLM 안 부름)",
         "feedback_sample": '{"unknown_numbers": 1, "bad_bindings": ["지연 현황"], "notes": ["에이전트가 없는 후보 번호 1개를 내어 '
@@ -33,10 +34,18 @@ RULES: list[dict[str, Any]] = [
     {
         "id": "H-RPT-02", "group": "보고서", "area": "양식 학습",
         "title": "Word 읽기 한도 — 서버를 지키고 손상은 「손상」으로 알림",
-        "description": "읽개는 document · styles · numbering 의 압축 풀린 크기 합이 상한(30MB)을 넘으면 풀기 전에 「너무 큼」으로 멈춘다. "
-                       "자동 번호 값이 9,999 를 넘으면 로마 · 글자 꼴로 그리지 않고 아라비아 숫자로 쓴다. Word 가 아니거나 깨진 "
-                       "파일 · 뜻밖의 오류는 예외가 아니라 DocxUnreadable(「손상」 까닭 한 줄)이고, 학습기는 글만으로 분석한다.",
-        "code": "app/programs/reports/docx_reader.py:_open·_number·read_docx",
+        "description": "읽개는 document · styles · numbering 의 압축 풀린 크기 합이 상한(30MB)을 넘으면 풀기 전에 「너무 큼」으로 멈추고, "
+                       "부분 파일은 그 상한까지만 풀어 읽는다(목록에 적힌 크기를 믿지 않음). DTD(<!DOCTYPE · <!ENTITY)가 있는 부분 "
+                       "파일은 파싱 전에 거절한다(엔티티 확장 막기). 자동 번호의 시작 값(start · startOverride)은 0~9,999 로 묶고, "
+                       "세어 가며 9,999 를 넘은 값은 로마 · 글자 꼴 대신 아라비아 숫자로 쓴다. 번호 글(lvlText)과 그린 번호는 32자까지, "
+                       "번호 단계는 0~8 만 읽는다. 문단 50,000개 · 표 2,000개 · 한 표의 줄 5,000개 · 뼈대 글 400,000자를 넘으면 "
+                       "예외 없이 거기서 멈추고 「문서가 커서 앞부분만 읽었습니다」 알림을 남긴다. 표 머리는 3줄 · 64칸까지(넘으면 "
+                       "알림), 제목 한 줄은 200자 · 표 열 이름은 60자에서 자르고 「…」, 스타일 상속은 32걸음까지만 따라간다. Word 가 "
+                       "아니거나 깨진 파일 · DTD 가 있는 파일 · 뜻밖의 오류는 그대로 새지 않고 DocxUnreadable(까닭 한 줄 — 「파일이 "
+                       "손상되었거나 Word 형식이 아닙니다」, 암호 파일은 「암호가 걸린 파일입니다」, 너무 크면 「파일 안의 글이 너무 "
+                       "큽니다」)로 바뀌고, 학습기는 글만으로 분석한다. 읽기는 이벤트 루프 밖(스레드)에서 돈다.",
+        "code": "app/programs/reports/docx_reader.py:_open·_xml·_start·_Numbering·_read·_skeleton·read_docx · "
+                "app/files/extract.py:read_xml · app/programs/reports/learner.py:_read_source",
         "mode": "코드가 막음 — LLM 없음",
         "feedback_sample": '{"case": "풀면 상한을 넘는 꾸러미", "bytes": 629, "reason": "파일 안의 글이 너무 큽니다"}',
     },
@@ -127,6 +136,9 @@ NUMBERING = (XML_HEAD + f'<w:numbering {W_NS}><w:abstractNum w:abstractNumId="1"
              '<w:start w:val="9999"/><w:numFmt w:val="upperRoman"/><w:lvlText w:val="%1."/></w:lvl></w:abstractNum>'
              '<w:num w:numId="3"><w:abstractNumId w:val="1"/></w:num></w:numbering>')  # 로마 꼴 번호가 9,999 부터
 NUMBERED = '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="3"/></w:numPr>'
+DTD_STYLES = (XML_HEAD + '<!DOCTYPE w:styles [<!ENTITY e "가">]>'  # 한 단계짜리 작은 엔티티 하나 — 불어나지 않는다
+              + f'<w:styles {W_NS}><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1&e;"/>'
+              + "</w:style></w:styles>")
 DECLARED = 64 * 1024 * 1024  # 「풀면 상한을 넘는 꾸러미」가 적어 두는 압축 풀린 크기(상한 30MB 보다 큼 — 실제 내용은 몇 KB)
 
 
@@ -146,6 +158,7 @@ def _limit_cases() -> list[tuple[str, bytes]]:
         ("Word 가 아닌 파일", "그냥 글입니다".encode()),
         ("document.xml 없는 zip", _package({"Contents/section0.xml": "<a/>"})),
         ("깨진 document.xml", _package({"word/document.xml": "<w:document><w:body><w:p>"})),
+        ("DTD 를 적은 styles.xml", _package({"word/document.xml": heading, "word/styles.xml": DTD_STYLES})),
         ("풀면 상한을 넘는 꾸러미", _declared(_package({"word/document.xml": heading, "word/styles.xml": STYLES}),
                                      "word/document.xml", DECLARED)),
         ("번호 값 9,999 → 10,000", _package({
@@ -166,11 +179,12 @@ def _limits(_cfg: dict) -> Run:
     got = {c["case"]: c for c in cases}
     fb = {"rule_id": "H-RPT-02", "max_xml_bytes": extract.MAX_XML_BYTES, "declared_bytes": DECLARED,
           "max_label_number": docx_reader.MAX_LABEL_NUMBER, "cases": cases}
-    held = (all(got[k]["reason"] == docx_reader.BROKEN for k in ("Word 가 아닌 파일", "document.xml 없는 zip", "깨진 document.xml"))
+    held = (all(got[k]["reason"] == docx_reader.BROKEN for k in ("Word 가 아닌 파일", "document.xml 없는 zip", "깨진 document.xml",
+                                                                 "DTD 를 적은 styles.xml"))
             and got["풀면 상한을 넘는 꾸러미"]["reason"] == docx_reader.TOO_BIG
             and got["번호 값 9,999 → 10,000"]["lines"] == ["· MMMMMMMMMCMXCIX. 항목 하나.", "· 10000. 항목 둘."])
-    return ("몇 KB 의 꾸러미 다섯(글 파일 · document 없는 zip · 깨진 XML · 압축 풀린 크기를 64MB 로 적은 꾸러미 · 로마 꼴 번호가 "
-            "9,999 에서 10,000 으로 넘어가는 문서) → docx_reader.read_docx 실실행"), fb, held
+    return ("몇 KB 의 꾸러미 여섯(글 파일 · document 없는 zip · 깨진 XML · DTD 를 적은 styles.xml · 압축 풀린 크기를 64MB 로 "
+            "적은 꾸러미 · 로마 꼴 번호가 9,999 에서 10,000 으로 넘어가는 문서) → docx_reader.read_docx 실실행"), fb, held
 
 
 RUNNERS = {"H-RPT-01": _learning, "H-RPT-02": _limits}

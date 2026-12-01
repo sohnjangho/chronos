@@ -40,7 +40,9 @@ RULES: list[dict[str, Any]] = [
         "description": "선행 칸이 없는 파일(그림 판독 등)의 기간 0 줄은 날짜가 첫 작업(기간 있는 줄의 가장 이른 시작일)과 같거나 "
                        "앞이면 시작 마일스톤, 뒤면 종료 마일스톤이 된다(코드). 선후 관계는 LLM 이 종류만 제안하고 간격은 코드가 날짜에서 "
                        "세며, 작업 → 마일스톤 제안도 남는다. 끝 마일스톤에 선행을 준 제안이 없으면 코드가 후행 없는 작업들 → 끝 "
-                       "마일스톤 FS 제안을 더한다 — 날짜 간격은 가장 늦게 끝나는 작업에만, 나머지는 0. 받아들여도 날짜는 그대로다.",
+                       "마일스톤 FS 제안을 더한다 — 날짜 간격은 가장 늦게 끝나는 작업에만, 나머지는 0. 받아들여도 다른 작업의 날짜는 "
+                       "그대로다 — 끝 마일스톤이 가장 늦게 끝나는 작업보다 앞이면 그 간격을 0 으로 두고 끝 마일스톤 날짜만 그 뒤로 "
+                       "옮기며 까닭(END_MOVED)을 남긴다.",
         "code": "app/files/schedule_import.py:ImportedRow.merged·preds_unread · app/agent/import_proposals.py:_ending·settle_proposals",
         "mode": "코드가 종류·간격·안전망을 정함(LLM 은 관계 종류 제안만)",
         "feedback_sample": '{"kinds": {"1": "start_ms", "4": "finish_ms", "7": "finish_ms"}, '
@@ -72,8 +74,9 @@ RULES: list[dict[str, Any]] = [
         "id": "H-WEEK-01", "group": "가져오기·생성", "area": "생성",
         "title": "주 근무일은 코드가 묻고 코드가 넣음",
         "description": "생성 질문 카드의 주 근무일(주 5·6·7일 고르기) 답을 코드가 대화의 답 글에서 읽어 calendar 입력 조건(출처 「생성 "
-                       "질문」)으로 넣는다 — 모델이 옮기지 않는다. 차례는 답 → 요청 글에서 뽑은 calendar 조건 → 분야 기본 달력. 승인 "
-                       "거부 뒤 다시 만들기(새 질문 없음)는 앞 초안의 주 근무일을 잇는다. 가져오기의 확인 단계는 파일 날짜의 요일로 "
+                       "질문」)으로 넣는다 — 모델이 옮기지 않는다. 차례는 답 → 요청 글에서 뽑은 calendar 조건 → (전문 팩이 없는 분야이거나 "
+                       "분야 기본과 다를 때) 카드가 「답하지 않으면 주 n일」로 보인 권장값을 calendar 조건(출처 「가정」)으로 → 분야 기본 "
+                       "달력. 승인 거부 뒤 다시 만들기(새 질문 없음)는 앞 초안의 주 근무일을 잇는다. 가져오기의 확인 단계는 파일 날짜의 요일로 "
                        "추천값을 센다(calendar_from — 정하는 것은 사용자의 답).",
         "code": "app/agent/must_ask.py:generation_week·drafted_week · app/tools/generate/run.py:_with_week · "
                 "app/files/schedule_import.py:calendar_from",
