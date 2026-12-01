@@ -111,7 +111,7 @@ export function bandSheet<T>(p: Extract<TablePlan<T>, { cols: unknown }>, i: num
   return <TableSheet cols={p.cols} rows={p.rows.slice(b.first, b.last + 1)} k={p.k} idOf={idOf} empty={empty} />;
 }
 
-/** 스케줄표의 칸: 보이는 칸(여는 인자 columns → options.leftColumns, ID·이름은 늘) — 없으면 스케줄표의 기본 칸. 스케줄표 칸 차례. */
+/** 스케줄표의 칸: 보이는 칸(스케줄표 자리의 칸 options.columns.table, ID·이름은 늘) — 없으면 스케줄표의 기본 칸. 스케줄표 칸 차례. */
 export function tableColumns(keys: string[]): ColumnDef[] {
   const want = new Set<string>(keys.length ? [...FIXED, ...keys] : DEFAULT_VISIBLE);
   return COLUMNS.filter((c) => want.has(c.key));
@@ -124,7 +124,7 @@ export function tablePages(view: ScheduleView, s: State): PageSet {
   const o = s.options;
   const texts = cellTexts(view);
   const acts = exportRows(view, { groupBy: 'wbs', collapsed: [], expandAll: true }).flatMap((r) => (r.activity ? [r.activity] : []));
-  const cols: Col<Activity>[] = tableColumns(o.leftColumns).map((c) => ({
+  const cols: Col<Activity>[] = tableColumns(o.columns.table).map((c) => ({
     key: c.key, header: c.header, width: c.width, right: c.align === 'right', text: (a) => c.text({ a, ...(texts.get(a.id) ?? NO_TEXT) }),
   }));
   const sub = sheetSub(o, [`작업 ${acts.length}개`, `v${view.version}`, view.data_date && `기준일 ${dot(view.data_date)}`]);

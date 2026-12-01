@@ -183,6 +183,18 @@ describe('고침 1회차', () => {
     expect(screen.queryByText('대화에서 열 때 기본')).toBeNull(); // 대상이 간트로 바뀌었으니 형식 배지도 없다
   });
 
+  // 최종 검토 F-I1: 스케줄표의 보이는 칸(많다)이 간트 왼쪽 표로 따라가 쪽을 만들 수 없던 것
+  test('스케줄표에서 열고 간트 · 인쇄용 PDF 로 바꾸면 간트의 칸으로 쪽이 만들어진다', async () => {
+    setup();
+    const all = ['id', 'name', 'kind', 'wbs', 'weight', 'od', 'rd', 'plan_start', 'plan_finish', 'actual_start', 'actual_finish', 'progress', 'tf', 'ff', 'preds', 'es', 'ef', 'resources'];
+    await renderExport({ id: '3', target: 'table', format: 'xlsx', step: '1', columns: JSON.stringify(all), from: '스케줄표' });
+    await userEvent.click(within(targets()).getByRole('button', { name: /간트/ }));
+    await userEvent.click(formatCard(/^인쇄용 PDF/));
+    await userEvent.click(chip(3));
+    expect(await screen.findByRole('group', { name: '쪽 넘기기' })).toBeInTheDocument();
+    expect(screen.queryByText('쪽을 만들 수 없습니다')).toBeNull();
+  });
+
   test('「직접 고르기」를 누르면 기간이 일정의 시작·완료일로 채워진다', async () => {
     setup();
     await renderExport({ id: '3', target: 'gantt', format: 'pdf' });

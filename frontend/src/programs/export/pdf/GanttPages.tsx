@@ -57,7 +57,7 @@ export function useGanttPages(view: ScheduleView, s: State): GanttLayout {
   return useMemo(() => {
     const plan = (box: PageBox) =>
       planGantt({
-        rowCount: rows.length, range, box, leftW: leftWidth(o.leftColumns), headH: HEADER_H, rowH: ROW_H, unit: o.barUnit, fitWidth: o.fitWidth,
+        rowCount: rows.length, range, box, leftW: leftWidth(o.columns.tree), headH: HEADER_H, rowH: ROW_H, unit: o.barUnit, fitWidth: o.fitWidth,
         rowCuts: o.rowCuts, dateCuts: o.dateCuts,
       });
     const box0 = pageBox(o.paper, o.landscape, o.marginMm, o.headFoot);
@@ -195,7 +195,7 @@ function contOf(rows: GanttRow[], first: number): string | undefined {
 export function GanttPage({ view, rows, marks, plan, page, box, options, draft, printedAt, today }: PageProps) {
   const m = useMemo(() => pageModel(view, rows, marks, page.span, plan.pxPerDay, today), [view, rows, marks, page.span, plan.pxPerDay, today]);
   const { first, last } = page.rows;
-  const leftW = leftWidth(options.leftColumns);
+  const leftW = leftWidth(options.columns.tree);
   const bodyH = (last - first + 1) * ROW_H;
   const meta: PageMeta = {
     title: `${view.name} — 간트`, sub: subOf(view, page.span, options, draft), n: page.n, total: plan.pages.length, printedAt, legend: <Legend />, draft,
@@ -204,7 +204,7 @@ export function GanttPage({ view, rows, marks, plan, page, box, options, draft, 
   return (
     <PageFrame box={box} meta={meta} mono={options.mono} headFoot={options.headFoot}>
       <svg className="gantt-svg xp-sheet" width={box.innerW} height={HEADER_H + bodyH}>
-        <LeftTable view={view} rows={rows} first={first} last={last} columns={options.leftColumns} />
+        <LeftTable view={view} rows={rows} first={first} last={last} columns={options.columns.tree} />
         <svg x={leftW} y={0} width={m.total} height={HEADER_H} overflow="hidden">
           <Header scale={m.scale} marks={headerMarks(m.vmarks)} sparse />
         </svg>

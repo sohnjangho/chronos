@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_OPTIONS, initial, reduce, type Options, type State } from './exportState';
+import { bookBody } from './exportApi';
+import { columnsOf, DEFAULT_OPTIONS, initial, reduce, type Options, type State } from './exportState';
 import { capsOf, IMPORTED, NOT_IMPORTED } from './testKit';
 
 const SCHEDULE = capsOf({ original: NOT_IMPORTED });
@@ -45,17 +46,19 @@ describe('initial', () => {
     expect(pick(initial({ draft: 7 }, DRAFT))).toEqual([1, 'draft', 'xlsx']);
   });
 
-  it('옵션은 기본값에서 시작하고 연 곳의 보이는 칸을 왼쪽 칸으로 받는다', () => {
+  it('옵션은 기본값에서 시작하고 연 곳의 보이는 칸을 그 대상의 칸으로 받는다', () => {
     // Task 12: 쪽마다 머리·꼬리는 시안 2 의 ② 처럼 켜짐이 기본(Task 9 는 꺼짐)
     // Task 13: 쪽 나눔 보기에서 옮긴 경계(rowCuts·dateCuts)가 더해짐 — 기본 빈 목록
+    // 최종 검토 F-I1: 한 칸(leftColumns)을 간트·스케줄표가 같이 쓰지 않는다 — 대상별 칸(columns.tree · columns.table)
     expect(DEFAULT_OPTIONS).toEqual({
       sheets: null, barUnit: 'week', usePlan: false, fileName: null,
       paper: 'A3', landscape: true, marginMm: 10, mono: false, headFoot: true,
-      range: null, fitWidth: false, expandAll: false, leftColumns: [], cpmMode: 'fit', rowCuts: [], dateCuts: [],
+      range: null, fitWidth: false, expandAll: false, columns: { tree: [], table: [] }, cpmMode: 'fit', rowCuts: [], dateCuts: [],
       append: true, changedOnly: false,
     });
     expect(initial({}, SCHEDULE).options).toEqual(DEFAULT_OPTIONS);
-    expect(initial({ columns: ['id', 'name'] }, SCHEDULE).options.leftColumns).toEqual(['id', 'name']);
+    expect(initial({ columns: ['id', 'name'] }, SCHEDULE).options.columns).toEqual({ tree: ['id', 'name'], table: [] });
+    expect(initial({ target: 'table', columns: ['id', 'name', 'od'] }, SCHEDULE).options.columns).toEqual({ tree: [], table: ['id', 'name', 'od'] });
   });
 });
 
@@ -140,7 +143,7 @@ describe('reduce', () => {
     expect(moved.cleared).toBeNull();
     const patches: Partial<Options>[] = [
       { paper: 'A4' }, { landscape: false }, { marginMm: 5 }, { barUnit: 'day' }, { fitWidth: true }, { headFoot: false }, { expandAll: true },
-      { leftColumns: ['od'] },
+      { columns: { tree: ['od'], table: [] } }, // 최종 검토 F-I1: leftColumns → 대상별 columns
     ];
     for (const patch of patches) {
       const x = reduce(moved, { type: 'options', patch }, SCHEDULE);
@@ -151,7 +154,7 @@ describe('reduce', () => {
       expect(back.cleared).toBeNull();
     }
     // 쪽 나눔이 그대로인 옵션 · 같은 값은 경계를 둔다
-    for (const patch of [{ mono: true }, { paper: 'A3' }, { range: null }, { leftColumns: [] }] as Partial<Options>[]) {
+    for (const patch of [{ mono: true }, { paper: 'A3' }, { range: null }, { columns: { tree: [], table: [] } }] as Partial<Options>[]) {
       const x = reduce(moved, { type: 'options', patch }, SCHEDULE);
       expect([x.options.rowCuts, x.options.dateCuts, x.cleared], JSON.stringify(patch)).toEqual([[12], ['2027-05-24'], null]);
     }
@@ -162,6 +165,21 @@ describe('reduce', () => {
     expect(reduce(next, { type: 'undoCuts' }, SCHEDULE)).toBe(next);
     // 옮긴 경계가 없으면 비울 것도 알릴 것도 없다
     expect(reduce(s, { type: 'options', patch: { paper: 'A4' } }, SCHEDULE).cleared).toBeNull();
+  });
+
+  // 최종 검토 F-I1
+  it('대상을 바꾸면 그 대상의 칸(없으면 그 대상의 기본)을 쓴다 — 다른 화면의 칸이 따라가지 않는다', () => {
+    const tableCols = ['id', 'name', 'wbs', 'kind', 'od', 'rd', 'es', 'ef', 'ls', 'lf', 'tf', 'ff', 'progress', 'resources'];
+    const fromTable = initial({ scheduleId: 3, target: 'table', format: 'xlsx', columns: tableCols }, SCHEDULE);
+    const gantt = reduce(fromTable, { type: 'target', target: 'gantt' }, SCHEDULE);
+    expect(columnsOf(gantt.options, 'gantt')).toEqual([]); // 간트 기본(WBS/ID·이름)
+    expect(columnsOf(reduce(gantt, { type: 'target', target: 'table' }, SCHEDULE).options, 'table')).toEqual(tableCols);
+
+    const fromGantt = initial({ scheduleId: 3, target: 'gantt', format: 'pdf', columns: ['id', 'name', 'od', 'rd', 'tf'] }, SCHEDULE);
+    const table = reduce(reduce(fromGantt, { type: 'target', target: 'table' }, SCHEDULE), { type: 'format', format: 'xlsx' }, SCHEDULE);
+    expect(columnsOf(table.options, 'table')).toEqual([]);
+    expect((bookBody(table) as { options: { columns: unknown } }).options.columns).toBeNull(); // 서버의 스케줄표 기본 칸
+    expect(columnsOf(fromGantt.options, 'draft')).toEqual(['id', 'name', 'od', 'rd', 'tf']); // 초안은 간트와 같은 왼쪽 표
   });
 
   it('기간을 바꾸면 새 범위 밖의 날짜 경계만 버리고 줄 경계는 둔다', () => {

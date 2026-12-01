@@ -42,13 +42,13 @@ export interface BookPreview { token: string; file_name: string; notes: string[]
 
 /**
  * BookIn 모양(target · options · unit · base · other). 초안 길은 target 을 보지 않으므로 'gantt'.
- * 스케줄표의 칸은 여는 인자로 온 보이는 칸(없으면 null = 서버 기본 칸). 공정률 단위는 여는 인자(없으면 주). 비교는 ① 에서 고른 두 안.
+ * 스케줄표의 칸은 스케줄표 자리의 칸(스케줄표에서 연 보이는 칸 · ② 에서 고른 것 — 없으면 null = 서버 기본 칸). 공정률 단위는 여는 인자(없으면 주). 비교는 ① 에서 고른 두 안.
  */
 export function bookBody(s: State, picks: Picks = picksOf(s.open)): object {
   const o = s.options;
   return {
     target: s.target === 'draft' ? 'gantt' : s.target,
-    options: { sheets: o.sheets, bar_unit: o.barUnit, use_plan: o.usePlan, columns: s.target === 'table' && o.leftColumns.length ? o.leftColumns : null, file_name: o.fileName },
+    options: { sheets: o.sheets, bar_unit: o.barUnit, use_plan: o.usePlan, columns: s.target === 'table' && o.columns.table.length ? o.columns.table : null, file_name: o.fileName },
     unit: s.open.unit ?? 'week',
     base: picks.base,
     other: picks.other,

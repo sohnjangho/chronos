@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from 'react';
 import type { Format, Target } from '../../shared/export/open';
 import { COLUMNS } from '../../shared/schedule/columns';
-import { FORMAT_NAME, type Options, type State } from './exportState';
+import { columnsOf, FORMAT_NAME, type Options, type State } from './exportState';
 
 type Patch = (patch: Partial<Options>) => void;
 
@@ -116,12 +116,15 @@ function XlsxOptions({ target, o, set, names }: { target: Target; o: Options; se
   );
 }
 
-function LeftColumns({ o, set }: { o: Options; set: Patch }) {
-  const toggle = (key: string, on: boolean) => set({ leftColumns: on ? [...o.leftColumns, key] : o.leftColumns.filter((k) => k !== key) });
+/** 그 대상 자리의 칸만 바꾼다(간트·초안의 왼쪽 표와 스케줄표의 보이는 칸은 따로 쥔다). */
+function LeftColumns({ target, o, set }: { target: Target; o: Options; set: Patch }) {
+  const mine = columnsOf(o, target);
+  const slot = target === 'table' ? 'table' : 'tree';
+  const toggle = (key: string, on: boolean) => set({ columns: { ...o.columns, [slot]: on ? [...mine, key] : mine.filter((k) => k !== key) } });
   return (
     <span className="xp-checks" role="group" aria-label="왼쪽 표 칸">
       {COLUMNS.map((c) => (
-        <Check key={c.key} on={o.leftColumns.includes(c.key)} onChange={(v) => toggle(c.key, v)}>
+        <Check key={c.key} on={mine.includes(c.key)} onChange={(v) => toggle(c.key, v)}>
           {c.header}
         </Check>
       ))}
@@ -191,8 +194,8 @@ function PdfOptions({ target, o, set, onRange }: { target: Target; o: Options; s
       </Row>
       {LEFT.includes(target) && (
         <Row k={target === 'table' ? '보이는 칸' : '왼쪽 표 칸'}>
-          <LeftColumns o={o} set={set} />
-          <span className="xp-muted xp-hint">{o.leftColumns.length ? '' : target === 'table' ? '고르지 않으면 스케줄표의 기본 칸' : '고르지 않으면 연 화면에 보이던 칸 그대로'}</span>
+          <LeftColumns target={target} o={o} set={set} />
+          <span className="xp-muted xp-hint">{columnsOf(o, target).length ? '' : target === 'table' ? '고르지 않으면 스케줄표의 기본 칸' : '고르지 않으면 WBS/ID·이름만'}</span>
         </Row>
       )}
     </>

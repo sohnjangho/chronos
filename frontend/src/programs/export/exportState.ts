@@ -2,10 +2,17 @@
 import { FORMATS, TARGETS, type ExportOpen, type Format, type Target } from '../../shared/export/open';
 import type { OptionsOut } from './exportApi';
 
+/** 칸 설정을 쥐는 자리: 간트·초안의 왼쪽 표(tree) · 스케줄표의 보이는 칸(table) — 한 값을 같이 쓰지 않는다. */
+export type ColumnSlot = 'tree' | 'table';
+const slotOf = (t: Target): ColumnSlot => (t === 'table' ? 'table' : 'tree');
+/** 그 대상의 칸. 빈 목록 = 그 대상의 기본(간트·초안은 WBS/ID·이름만, 스케줄표는 서버·화면의 기본 칸). */
+export const columnsOf = (o: Options, t: Target): string[] => o.columns[slotOf(t)];
+
 export interface Options {
   sheets: string[] | null; barUnit: 'day' | 'week' | 'month'; usePlan: boolean; fileName: string | null;      // 엑셀
   paper: 'A3' | 'A4'; landscape: boolean; marginMm: number; mono: boolean; headFoot: boolean;                 // PDF 공통
-  range: { start: string; end: string } | null; fitWidth: boolean; expandAll: boolean; leftColumns: string[]; // 간트
+  range: { start: string; end: string } | null; fitWidth: boolean; expandAll: boolean;                        // 간트
+  columns: Record<ColumnSlot, string[]>;                                                                       // 간트·초안 왼쪽 표 · 스케줄표 보이는 칸(대상별)
   cpmMode: 'fit' | 'tile';
   rowCuts: number[]; dateCuts: string[];                                                                       // 쪽 나눔 보기에서 옮긴 경계(간트)
   append: boolean; changedOnly: boolean;                                                                      // 원본 양식
@@ -15,7 +22,7 @@ export interface Options {
 export const DEFAULT_OPTIONS: Options = {
   sheets: null, barUnit: 'week', usePlan: false, fileName: null,
   paper: 'A3', landscape: true, marginMm: 10, mono: false, headFoot: true,
-  range: null, fitWidth: false, expandAll: false, leftColumns: [],
+  range: null, fitWidth: false, expandAll: false, columns: { tree: [], table: [] },
   cpmMode: 'fit',
   rowCuts: [], dateCuts: [],
   append: true, changedOnly: false,
@@ -72,8 +79,9 @@ const selectable = (caps: OptionsOut, t: Target) => firstOn(caps, t) !== null;
  * 대상이 없으면 간트 · 엑셀. 초안 인자가 있으면 대상은 초안. 고를 수 없는 대상(일정의 길의 초안 등)이면 첫 고를 수 있는 대상으로.
  */
 export function initial(open: ExportOpen, caps: OptionsOut): State {
-  const options = open.columns ? { ...DEFAULT_OPTIONS, leftColumns: open.columns } : DEFAULT_OPTIONS;
   const asked: Target = open.draft !== undefined ? 'draft' : (open.target ?? 'gantt');
+  // 여는 인자의 칸은 여는 곳의 대상에만(스케줄표의 보이는 칸이 간트 왼쪽 표로 가지 않게)
+  const options = open.columns ? { ...DEFAULT_OPTIONS, columns: { ...DEFAULT_OPTIONS.columns, [slotOf(asked)]: open.columns } } : DEFAULT_OPTIONS;
   const target = selectable(caps, asked) ? asked : (TARGETS.find((t) => selectable(caps, t)) ?? asked);
   const wanted = open.format ?? 'xlsx';
   const format = isOn(caps, target, wanted) ? wanted : (firstOn(caps, target) ?? wanted);
@@ -83,7 +91,7 @@ export function initial(open: ExportOpen, caps: OptionsOut): State {
 }
 
 /** 쪽 나눔(한 쪽의 줄 수·주 수)이 달라지는 옵션 — 바뀌면 옮긴 경계가 새 나눔과 맞지 않아 모두 비운다. 기간은 한 쪽에 드는 양을 바꾸지 않아 따로(rangeKept). */
-const CUT_KEYS = ['paper', 'landscape', 'marginMm', 'barUnit', 'fitWidth', 'headFoot', 'expandAll', 'leftColumns'] as const;
+const CUT_KEYS = ['paper', 'landscape', 'marginMm', 'barUnit', 'fitWidth', 'headFoot', 'expandAll', 'columns'] as const;
 
 /** 달력에 있는 날의 YYYY-MM-DD 인가(입력 중 중간값을 가린다). */
 function isDay(d: string): boolean {
