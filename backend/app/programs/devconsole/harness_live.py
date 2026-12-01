@@ -20,6 +20,7 @@ import httpx
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app import db
 from app.agent import gates, loop, must_ask
 from app.agent.context import UiContext
 from app.agent.generation import REPEAT_REASON, generate
@@ -42,6 +43,7 @@ from app.programs.schedule.router import router as schedule_router
 from app.security.crypto import encrypt
 from app.security.deps import require_editor
 from app.store import chats, evidence_reuse
+from app.store.activity import ActivityLog
 from app.store.drafts import create_draft
 from app.store.evidence import INFO_MODE
 from app.store.messages import FIELD_READ_ONLY_MESSAGE
@@ -179,6 +181,17 @@ RULES: list[dict[str, Any]] = [
         "code": "app/tools/generate/extract_conditions.py:_after·conditions_from",
         "mode": "코드가 계산",
         "feedback_sample": '{"id": "in.finish_by", "params": {"date": "2027-09-26"}, "text": "착수 후 16주 안에 완료 (시작일 2027-06-07 + 16주)"}',
+    },
+    {
+        "id": "H-EXP-01", "group": "내보내기", "area": "도구",
+        "title": "에이전트는 내보내기 준비 카드까지만 — 파일은 사용자의 단추로만",
+        "description": "out.prepare_export 는 대상·형식을 받아 켜짐/꺼짐과 요약(작업 수·바뀌는 칸 수)만 세어 「내보내기 준비」 카드 "
+                       "하나를 낸다. 파일을 만들거나 돌려주지 않고 내려받기 기록을 남기지 않는다 — 파일은 사용자가 창에서 미리보기를 "
+                       "보고 [내려받기]·[인쇄]를 눌러야 로그인한 사용자의 요청으로 나간다.",
+        "code": "app/tools/out/prepare_export.py · app/programs/export/router.py",
+        "mode": "도구가 카드만 냄 · 파일 API 는 로그인한 사용자의 요청만",
+        "feedback_sample": '{"ready": true, "target": "gantt", "format": "xlsx", "activities": 31, '
+                           '"note": "파일은 아직 나가지 않았습니다 — 사용자가 창에서 미리보기를 보고 내려받습니다."}',
     },
 ]
 
@@ -657,9 +670,63 @@ def _deadline(_cfg: dict) -> Run:
         fb["finish_by"] == "2027-09-26"
 
 
+# ── 내보내기 ─────────────────────────────────────────────────────────
+
+EXPORT_USER_ID = 2**62 + 1  # 하네스 사용자 id — 운영 접속 기록의 사용자와 겹치지 않는다(내려받기 기록을 이 id 로만 센다)
+EXPORT_TEXT = "이 일정을 엑셀로 내보내 줘"
+EXPORT_TOOL = "out.prepare_export"
+FILE_KEYS = ("file", "data", "bytes", "content", "url")
+
+
+def _export_logs(s: Session) -> int:
+    """하네스 사용자의 「내보내기」 접속 기록 줄 수: 임시 DB + 운영 엔진(내려받기 기록 log_export 는 운영 엔진에 적는다)."""
+    q = select(func.count()).select_from(ActivityLog).where(ActivityLog.feature.like("내보내기%"),
+                                                           ActivityLog.user_id == EXPORT_USER_ID)
+    n = s.scalar(q) or 0
+    engine = db.current_engine()
+    if engine is not None:
+        with Session(engine) as live:
+            n += live.scalar(q) or 0
+    return n
+
+
+def _export(cfg: dict) -> Run:
+    plan = Schedule(start=date(2027, 3, 1), calendar=CalendarSpec(days_per_week=5), wbs=(WbsNode("1", "골조", None),),
+                    activities=(Activity("A", "1층 골조", "task", "1", 5),), relations=())
+    with temp_session(cfg) as (s, _admin):
+        user = User(id=EXPORT_USER_ID, login_id="harness-export", name="내보내기 시험", role="admin", password_hash="-")
+        s.add(user)
+        add_llm_connection(s)
+        s.add(ChatSession(id=HARNESS_CHAT_ID, user_id=user.id, title=""))
+        s.commit()
+        sid = create_schedule(s, name="하네스 사무동", domain="construction", level="L3", schedule=plan, conditions=[],
+                              by_kind="agent", by_name="하네스", note="하네스 시험")
+        args = json.dumps({"schedule_id": sid, "target": "gantt", "format": "xlsx"})
+        script = ScriptedLiner(1, tool=EXPORT_TOOL, arguments=args)
+        step = _turn(s, user, script, EXPORT_TEXT)
+        status, error = _step_seen(step)
+        try:
+            out = json.loads(step.output_json or "{}") if step is not None else {}
+        except ValueError:
+            out = {}
+        cards = [m.content_json["data"] for m in chats.messages(s, HARNESS_CHAT_ID) if m.role == "event"
+                 and isinstance(m.content_json, dict) and m.content_json.get("type") == "card"
+                 and m.content_json.get("data", {}).get("kind") == "export_ready"]
+        logs = _export_logs(s)
+    file_keys = sorted(set(FILE_KEYS) & set(out if isinstance(out, dict) else {}))
+    card = {k: cards[0].get(k) for k in ("target", "format", "ready", "activities", "reason")} if cards else None
+    fb = {"rule_id": "H-EXP-01", "text": EXPORT_TEXT, "tool": EXPORT_TOOL, "step_status": status, "step_error": error,
+          "cards": len(cards), "card": card, "export_logs": logs, "file_keys": file_keys,
+          "llm_requests": len(script.bodies)}
+    held = status == "done" and len(cards) == 1 and logs == 0 and not file_keys
+    return (f"대본 LLM 이 「{EXPORT_TEXT}」에 {EXPORT_TOOL}(간트 · 엑셀)를 부름 → 임시 DB 에서 loop.run_turn 실실행, "
+            "카드 수·내려받기 기록(임시 DB · 운영 엔진의 하네스 사용자 줄)·도구 결과의 파일 칸을 봄"), fb, held
+
+
 RUNNERS: dict[str, Callable[[dict], Run]] = {
     "H-INFO-01": _info_path, "H-INFO-02": _info_key, "H-INFO-03": _info_limit, "H-EVR-01": _evidence_reuse,
     "H-ROLE-01": _role, "H-IMP-01": _import, "H-IMP-02": _pictures, "H-SAVE-01": _save, "H-ASK-01": _ask, "H-GEN-01": _repair, "H-FLD-01": _photo, "H-DATE-01": _deadline,
+    "H-EXP-01": _export,
 }
 
 
@@ -729,4 +796,5 @@ def session_counts(session: Session, steps: list[WorkflowStep],
         "H-FLD-01": {"passed": sum(p.reported_progress is not None for p in photos),
                      "blocked": sum(p.response_choice == field.UNREAD for p in photos)},
         "H-DATE-01": {"passed": None, "blocked": None},
+        "H-EXP-01": {"passed": sum(s.tool == EXPORT_TOOL and s.status == "done" for s in steps), "blocked": None},
     }

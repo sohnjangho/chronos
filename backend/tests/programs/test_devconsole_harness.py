@@ -34,8 +34,8 @@ from app.tools.generate import extract_conditions
 from app.tools.generate import import_schedule as import_tool
 
 NEW_RULES = ["H-INFO-01", "H-INFO-02", "H-INFO-03", "H-EVR-01", "H-ROLE-01", "H-IMP-01", "H-IMP-02", "H-SAVE-01",
-             "H-ASK-01", "H-GEN-01", "H-FLD-01", "H-DATE-01"]
-GROUPS = {"일정 계산", "에이전트 루프", "외부 정보", "권한", "가져오기·생성", "현장"}
+             "H-ASK-01", "H-GEN-01", "H-FLD-01", "H-DATE-01", "H-EXP-01"]
+GROUPS = {"일정 계산", "에이전트 루프", "외부 정보", "권한", "가져오기·생성", "현장", "내보내기"}
 
 
 def harness_test(client, admin, rule_id: str) -> dict:
@@ -256,6 +256,45 @@ def test_deadline_harness_fails_when_the_last_day_is_not_subtracted(client, admi
     monkeypatch.setattr(extract_conditions, "_after", lambda start, amount, unit: start + timedelta(days=7 * amount))
     body = harness_test(client, admin, "H-DATE-01")
     assert body["blocked"] is False and body["model_feedback"]["finish_by"] == "2027-09-27"
+
+
+# ── 내보내기 ────────────────────────────────────────────────────────
+
+
+def test_export_tool_stops_at_one_card_and_logs_no_download(client, admin, session):
+    body = harness_test(client, admin, "H-EXP-01")
+    fb = body["model_feedback"]
+    assert body["blocked"] is True and fb["rule_id"] == "H-EXP-01" and fb["tool"] == "out.prepare_export"
+    assert (fb["step_status"], fb["cards"], fb["export_logs"], fb["file_keys"]) == ("done", 1, 0, [])
+    assert (fb["card"]["target"], fb["card"]["format"], fb["card"]["ready"]) == ("gantt", "xlsx", True)
+    assert fb["llm_requests"] == 2  # 도구 부름 한 번 + 끝맺는 글 한 번(내보내기 길은 LLM 을 부르지 않는다)
+    rules = {r["id"]: r for r in client.get("/api/devconsole/catalog", headers=admin).json()["harness"]}
+    assert rules["H-EXP-01"]["group"] == "내보내기" and rules["H-EXP-01"]["area"] == "도구"
+
+
+def test_export_harness_fails_when_the_tool_logs_a_download(client, admin, monkeypatch):
+    """도구가 파일을 낸 것처럼 내려받기 기록을 남기면(내보내기 API 의 log_export) 「차단 안 됨」."""
+    from app.programs.export import service
+    from app.tools.out import prepare_export as tool_module
+
+    real = tool_module._options
+
+    def leaky(ctx, schedule_id, draft):
+        service.log_export(ctx.user, schedule_id, "gantt", "xlsx", "/api/schedules/{schedule_id}/export/book/file")
+        return real(ctx, schedule_id, draft)
+
+    monkeypatch.setattr(tool_module, "_options", leaky)
+    body = harness_test(client, admin, "H-EXP-01")
+    assert body["blocked"] is False and body["model_feedback"]["export_logs"] == 1
+
+
+def test_export_harness_fails_when_no_card_is_shown(client, admin, monkeypatch):
+    from app.agent.events import AgentEvent
+    from app.tools.out import prepare_export as tool_module
+
+    monkeypatch.setattr(tool_module, "AgentEvent", lambda kind, data: AgentEvent(kind, {**data, "kind": "not_export"}))
+    body = harness_test(client, admin, "H-EXP-01")
+    assert body["blocked"] is False and body["model_feedback"]["cards"] == 0
 
 
 # ── 세션 기록(수는 기록에서만) ──────────────────────────────────────

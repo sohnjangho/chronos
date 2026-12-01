@@ -77,6 +77,16 @@ describe('하네스 — 묶음과 찾기', () => {
     expect(within(res).queryByRole('group', { name: '관측값 내용' })).toBeNull();
   });
 
+  test('the export rule (H-EXP-01) has its own 내보내기 group', async () => {
+    mockCatalog((c) => {
+      c.harness = [rule('H-ROLE-01', '권한', '현장 관리자 편집 거절'), rule('H-EXP-01', '내보내기', '내보내기 준비 카드까지만', [3, null])] as never;
+    });
+    show('harness');
+    const table = await screen.findByRole('table', { name: '하네스 규칙 목록' });
+    expect(within(table).getByRole('rowgroup', { name: '내보내기 규칙' })).toBeVisible();
+    expect(within(table).getByText('H-EXP-01')).toBeVisible();
+  });
+
   test('an older server (no group) still groups by area', async () => {
     mockCatalog((c) => {
       c.harness = [{ ...rule('H-LIM-01', '', '한도'), group: undefined, area: '루프' }] as never;
