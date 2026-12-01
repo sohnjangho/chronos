@@ -391,6 +391,25 @@ describe('fix round 1', () => {
     expect(await screen.findByText('다른 프로젝트의 대화 · 「5층 사무동 신축」. 고른 프로젝트가 없어 보내도 그 프로젝트에 남습니다.')).toBeVisible();
   });
 
+  test('n3 · a 「다시 짜기」 resumed from the approval inbox goes out with the conversation\'s own project, not the menu-bar one', async () => {
+    feed([['text', { text: '다시 짠 계획입니다.' }], ['done', {}]], 12);
+    choose(A);
+    renderAt(1560, { session: '12', resume_approval: '5' });
+    await waitFor(() => expect(callsTo('/api/chat/sessions/12/messages', 'POST')).toHaveLength(1));
+    expect(lastBody()).toMatchObject({ approval_id: 5 });
+    expect(lastBody().ui.schedule_id).toBe(B.id);
+    expect(useCurrentSchedule.getState().current).toEqual(A);
+  });
+
+  test('n3 · resuming a conversation without a project sends no schedule, so the server leaves it unbound', async () => {
+    routes['/api/chat/sessions/10'] = detail(10, null, '묶이지 않은 질문 본문');
+    feed([['done', {}]], 10);
+    choose(A);
+    renderAt(1560, { session: '10', resume_approval: '6' });
+    await waitFor(() => expect(callsTo('/api/chat/sessions/10/messages', 'POST')).toHaveLength(1));
+    expect(lastBody().ui.schedule_id).toBeUndefined();
+  });
+
   test('M3 · an older list answer that arrives late does not overwrite a newer one', async () => {
     const answers: ((r: Response) => void)[] = [];
     routes['/api/chat/sessions'] = () => new Promise<Response>((r) => answers.push(r));

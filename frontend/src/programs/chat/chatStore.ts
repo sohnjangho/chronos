@@ -8,7 +8,7 @@ import { useSession } from '../../os/session';
 import { useWindows } from '../../os/windowStore';
 import { ApiError } from '../../shared/api';
 import * as chatApi from './chatApi';
-import type { ChatModel, SessionItem, TurnInput } from './chatApi';
+import type { ChatModel, SessionItem, TurnInput, UiIn } from './chatApi';
 import { followProject, type ListScope } from './projectScope';
 import { currentUi } from './seeing';
 import { applyEvent, dropTransient, emptyThread, fromDetail, isObj, nextKey, stopRunning, submissionFromView, type Item, type Json, type Retry, type ResumeInput, type Thread } from './thread';
@@ -125,8 +125,19 @@ function onEvent(id: number, type: string, data: unknown) {
   patch(id, (t) => applyEvent(t, type, data));
 }
 
+/**
+ * 보낼 ui. scheduleId 를 주면(이어 가기) 그 대화의 일정으로 보낸다 — 다른 일정에서 고른 액티비티는 빼고, 대화에 일정이 없으면
+ * 일정도 뺀다(서버는 ui 의 일정으로 대화를 다시 묶고, 없으면 그대로 둔다).
+ */
+function uiFor(scheduleId: number | null | undefined): UiIn {
+  const ui = currentUi();
+  if (scheduleId === undefined || ui.schedule_id === scheduleId) return ui;
+  const base: UiIn = ui.program ? { program: ui.program } : {};
+  return scheduleId === null ? base : { ...base, schedule_id: scheduleId };
+}
+
 /** 턴 하나를 돌린다. 돌려주는 약속은 "서버가 받았나"만 알린다 — 스트림은 뒤에서 이어진다. */
-function runTurn(id: number, body: TurnInput, item: Item): Promise<boolean> {
+function runTurn(id: number, body: TurnInput, item: Item, scheduleId?: number | null): Promise<boolean> {
   const gen = generation;
   const controller = new AbortController();
   controllers.set(id, controller);
@@ -143,7 +154,7 @@ function runTurn(id: number, body: TurnInput, item: Item): Promise<boolean> {
       onEvent(id, type, data);
     };
     chatApi
-      .postMessage(id, { ...body, ui: currentUi() }, live, controller.signal)
+      .postMessage(id, { ...body, ui: uiFor(scheduleId) }, live, controller.signal)
       .then(() => resolve(gen === generation)) // reset(로그아웃)으로 끊겼으면 보내지 않은 것으로
       .catch((err: unknown) => {
         if (gen !== generation) return resolve(false);
@@ -306,6 +317,17 @@ async function resumeItem(sessionId: number, t: Thread, input: ResumeInput): Pro
   return { content: { kind: 'approval_rejected', approval_id: input.approval_id, title: retry?.title ?? '', note: retry?.note ?? '' }, retry };
 }
 
+/** 그 대화의 일정. 목록에 없으면 대화를 읽어 알아낸다. 못 읽으면 undefined(지금 ui 그대로). */
+async function scheduleOf(id: number): Promise<number | null | undefined> {
+  const item = useChat.getState().sessions.find((s) => s.id === id);
+  if (item) return item.schedule_id;
+  try {
+    return (await chatApi.getSession(id)).schedule_id;
+  } catch {
+    return undefined;
+  }
+}
+
 async function resume(sessionId: number, input: ResumeInput) {
   const key = 'questionnaire_id' in input ? `q:${sessionId}:${input.questionnaire_id}` : `a:${sessionId}:${input.approval_id}`;
   if (handled.has(key)) return;
@@ -321,8 +343,10 @@ async function resume(sessionId: number, input: ResumeInput) {
   }
   patch(sessionId, (x) => ({ ...x, failedResume: null }));
   const { content, retry } = await resumeItem(sessionId, t, input);
+  // 이어 가기는 사용자가 보낼 기회 없이 나가는 턴이라, 지금 프로젝트가 아니라 그 대화의 일정으로 보낸다(엉뚱한 일정으로 다시 짜지 않게).
+  const scheduleId = await scheduleOf(sessionId);
   if (gen !== generation) return;
-  if (await runTurn(sessionId, input, { kind: 'system', key: nextKey(), content })) return;
+  if (await runTurn(sessionId, input, { kind: 'system', key: nextKey(), content }, scheduleId)) return;
   handled.delete(key);
   if (gen !== generation) return;
   // 거절됐다(409·422 등): 다시 짜기 요청 카드를 돌려놓고, 질문지는 [다시 이어 가기]를 보인다.
