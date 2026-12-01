@@ -431,3 +431,54 @@ def test_learn_api_returns_the_new_fields(client, session, admin):
     assert isinstance(body["notes"], list) and len(body["outline"]) == 30 and body["saved_template"] is None
     assert body["coverage"]["captured"] == 16 and body["coverage"]["source"] == "docx"
     assert {"order", "level", "heading", "status", "reason", "decided_by", "mark"} <= set(body["outline"][0])
+
+
+# ── 전체 검토 뒤 고침(final-review I1 · m4 · m8) ────────────────────────────────────
+async def test_word_reading_runs_off_the_event_loop(session, admin_user, monkeypatch):
+    """I1: 학습기는 read_docx 를 asyncio.to_thread 로 부른다 — 이벤트 루프의 스레드에서 Word 를 읽지 않는다."""
+    import threading
+
+    seen: list[int] = []
+    real = learner.read_docx
+    monkeypatch.setattr(learner, "read_docx", lambda path: seen.append(threading.get_ident()) or real(path))
+    row = report_samples.upload(session, admin_user, "quarterly")
+    got = await learner.learn_from_file(session, row.id)
+    assert got.coverage.source == "docx" and seen and seen[0] != threading.get_ident()
+
+
+async def test_reader_counts_say_they_are_the_readers_once_the_agent_decides(session, admin_user, monkeypatch):
+    """m4: 에이전트가 절을 정하면 읽개의 판단 수 알림(첫 제목 앞의 표 · 번호 목록 줄 등)에 「원본 읽기: 」 머리가 붙는다 —
+    에이전트가 그 줄을 올려도 결과와 엇갈려 읽히지 않게. 판단이 아닌 사실 알림과 규칙만의 길은 그대로."""
+    judged = ["첫 제목 앞의 표 2개(표지 · 결재란)는 항목으로 삼지 않았습니다",
+              "번호 목록으로 본 줄 4개는 제목으로 보지 않았습니다 — 아래 목록의 「싣지 않음」에 있습니다"]
+    row = report_samples.upload(session, admin_user, "monthly")
+    rule = await learner.learn_from_file(session, row.id)  # 연결 없음 → 규칙만(failed)
+    assert rule.coverage.llm == "failed" and all(n in rule.notes for n in judged)
+    scripted(monkeypatch, session, _answer(_agree("monthly")))
+    got = await learner.learn_from_file(session, row.id)
+    assert got.coverage.llm == "used" and all(f"원본 읽기: {n}" in got.notes and n not in got.notes for n in judged)
+    assert "표 안의 표 1개는 바깥 칸의 글로만 읽었습니다" in got.notes
+
+
+async def test_agent_tool_saves_the_sections_the_learner_checked(session, admin_user, monkeypatch):
+    """m8: 에이전트 도구 report.learn_template(auto_save)는 새 학습기가 검증한 항목을 그대로 저장한다 — 대본 LLM · 작은 docx.
+    등록부에 없는 연결 자료는 규칙이 맞춘 것으로, 없는 후보 번호는 버려진다."""
+    from app.programs.reports import service
+    from app.tools.context import ToolContext
+    from app.tools.registry import call, load_all
+
+    load_all()
+    sid = schedules.store(session, schedules.sample())
+    session.commit()
+    row = files_store.save_upload(session, make_samples.tiny(headings=["1. 공정 요약", "2. 지연 현황", "3. 현장 메모"]),
+                                  "작은.docx", admin_user)
+    answer = _answer([_sec("c1", "summary_prose"), _sec("c2", "weather_notes"), _sec("c9", "wbs_table"), _sec("c3")])
+    scripted(monkeypatch, session, answer, answer)
+    checked = await learner.learn_from_file(session, row.id)
+    ctx = ToolContext(session=session, user=admin_user, schedule_id=sid, emit=[].append)
+    res = await call("report.learn_template", {"file_id": row.id}, ctx)
+    assert res.ok, res.error
+    saved = next(t for t in service.list_templates(session, sid).current_project if t.id == res.output["template_id"])
+    assert [(s.heading, s.data_binding) for s in saved.sections] == [
+        ("1. 공정 요약", "summary_prose"), ("2. 지연 현황", "delay_table"), ("3. 현장 메모", "manual_input")]
+    assert saved.sections == checked.sections and saved.is_default and res.output["sections_count"] == 3

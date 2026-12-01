@@ -4,6 +4,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+MAX_HEADING_LEVEL = 9  # 제목 단계의 끝 — Word 읽개 · 절 목록(`#{1,9}`) · LearnOutlineItem.level 이 같이 쓴다(최종 검토 I2)
+
 Cadence = Literal["monthly", "quarterly"]
 BlockKind = Literal["prose", "kpi", "table", "chart", "manual"]
 DataBinding = Literal[
@@ -33,7 +35,7 @@ class LearnOutlineItem(BaseModel):
     """원본의 제목 후보 한 줄(양식 항목이 된 것 · 싣지 않은 것) — 원본 차례."""
 
     order: int  # 원본에서의 차례(1부터) = 프롬프트의 후보 번호 c{order}. 글 · 그림 길의 에이전트 결과에서는 그 목록의 차례
-    level: int = Field(ge=1, le=9)  # 제목 단계(목록 줄은 바로 위 제목 + 1, 목차 · 표지 줄은 1)
+    level: int = Field(ge=1, le=MAX_HEADING_LEVEL)  # 제목 단계(목록 줄은 바로 위 제목 + 1, 목차 · 표지 줄은 1)
     heading: str  # 원본 제목(뼈대 글의 번호 포함, 표시는 뺌)
     status: Literal["bound", "manual", "dropped"]
     data_binding: DataBinding | None = None  # bound · manual 일 때

@@ -28,6 +28,12 @@ from tests.programs.test_report_learner import (
 )
 
 
+@pytest.fixture(autouse=True)
+def _no_fake_llm_from_the_shell(monkeypatch):
+    """T5 minor: 셸에 CHRONOS_FAKE_LLM=1 이 있어도 이 시험의 「연결 없음 → failed」 단언이 깨지지 않게."""
+    monkeypatch.delenv("CHRONOS_FAKE_LLM", raising=False)
+
+
 def _schedule(session) -> int:
     sid = schedules.store(session, schedules.sample())
     session.commit()

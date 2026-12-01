@@ -17,6 +17,7 @@ from dataclasses import dataclass
 
 from app.programs.reports.docx_reader import COVER_MARK, LIST_MARK, TOC_MARK
 from app.programs.reports.schemas import (
+    MAX_HEADING_LEVEL,
     BlockKind,
     DataBinding,
     LearnCoverage,
@@ -56,10 +57,11 @@ RULES: tuple[tuple[tuple[str, ...], BlockKind, DataBinding], ...] = (
 )
 
 _HEADING_RE = re.compile(
-    r"^\s*(?:(?:#{1,9})\s+|(?:\d{1,2}|[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ])[\.\)]\s+|\(\d{1,2}\)\s+|\[)([^\]]+?)(?:\])?\s*$"
+    rf"^\s*(?:(?:#{{1,{MAX_HEADING_LEVEL}}})\s+|"
+    r"(?:\d{1,2}|[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ])[\.\)]\s+|\(\d{1,2}\)\s+|\[)([^\]]+?)(?:\])?\s*$"
 )
 _PIPE_LINE_RE = re.compile(r"\|")
-_DOCX_HEADING = re.compile(r"(#{1,9}) (.+)")
+_DOCX_HEADING = re.compile(rf"(#{{1,{MAX_HEADING_LEVEL}}}) (.+)")
 _TABLE_LINE = "| "  # 읽개의 표 줄 머리(docx_reader._table_lines)
 # 손 번호 꼴의 순위(규칙 2): 로마자 → 「1.」 → 「1)」·「(1)」
 _HAND = (re.compile(r"[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ][.)]\s"), re.compile(r"\d{1,2}\.\s"), re.compile(r"\d{1,2}\)\s|\(\d{1,2}\)\s"))
@@ -190,7 +192,7 @@ def _mark_levels(cands: list[_Cand]) -> None:
         if c.mark == "heading":
             parent = c.level
         elif c.mark == "list":
-            c.level = min(parent + 1, 9)
+            c.level = min(parent + 1, MAX_HEADING_LEVEL)
 
 
 def _table_after(lines: list[str], idx: int, stops: set[int], docx: bool) -> list[str] | None:

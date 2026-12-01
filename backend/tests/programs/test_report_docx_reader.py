@@ -12,6 +12,7 @@ import re
 import signal
 import time
 import zipfile
+from xml.etree import ElementTree
 from xml.sax.saxutils import escape
 
 import pytest
@@ -399,7 +400,9 @@ def test_huge_auto_number_values_are_drawn_as_digits_quickly(tmp_path):
         signal.alarm(0)
         signal.signal(signal.SIGALRM, old)
     assert took < 1
-    assert r.skeleton.splitlines() == ["# 개요", "· 20000000. 글자 꼴 문단입니다.", "· 2000000000. 항목 0입니다."]
+    # 최종 검토 C1: start 는 이제 0~MAX_LABEL_NUMBER 로 묶이고(9,999 — 로마 · 글자 꼴로 그림) 그린 번호는 32자에서 잘린다.
+    # 9,999 를 넘는 값을 숫자로 그리는 R-L1 은 카운터가 문단 수만큼 자랄 때 그대로다(아래 _number 단언).
+    assert r.skeleton.splitlines() == ["# 개요", "· " + "O" * 32 + " 글자 꼴 문단입니다.", "· MMMMMMMMMCMXCIX. 항목 0입니다."]
     assert docx_reader._number(9_999, "upperRoman") == "MMMMMMMMMCMXCIX" and docx_reader._number(10_000, "upperRoman") == "10000"
 
 
@@ -579,3 +582,150 @@ def test_unused_names_are_gone_and_unexpected_errors_are_logged(tmp_path, monkey
     with caplog.at_level(logging.WARNING, logger=docx_reader.__name__), pytest.raises(DocxUnreadable):
         read_docx(report_samples.tiny_docx(tmp_path, name="t2.docx", headings=["가"]))
     assert caplog.records[-1].exc_info and caplog.records[-1].exc_info[0] is ValueError
+
+
+# ── 전체 검토 뒤 고침(final-review C1 · C2 · I2 · m1 · m2): 올린 파일의 어떤 값도 걸음 수나 글 길이를 정하지 못한다 ──────────
+# 입력은 모두 수 KB~수십 KB. 한도를 실제 크기로 넘기지 않는다 — 한도 상수를 작게 바꿔(monkeypatch) 걸리는 것을 본다.
+def _quick(fn, what: str):
+    """fn() 을 5초 SIGALRM 아래에서 부르고 (결과, 걸린 초)."""
+    def stop(*_):
+        raise TimeoutError(f"{what}가 5초를 넘었습니다")
+
+    old = signal.signal(signal.SIGALRM, stop)
+    signal.alarm(5)
+    try:
+        started = time.perf_counter()
+        got = fn()
+        return got, time.perf_counter() - started
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, old)
+
+
+def _numbering_xml(abstract: str, num: str = '<w:num w:numId="3"><w:abstractNumId w:val="7"/></w:num>') -> str:
+    return (make_samples.HEAD + f'<w:numbering {make_samples.W_NS}><w:abstractNum w:abstractNumId="7">{abstract}'
+            f"</w:abstractNum>{num}</w:numbering>")
+
+
+def test_long_number_text_and_start_values_draw_at_most_32_characters(tmp_path):
+    """C1: lvlText 는 32자에서 자르고 start · startOverride 는 0~MAX_LABEL_NUMBER 로 묶는다 — 그린 번호는 32자를 넘지 않는다.
+    numbering.xml 약 5KB(lvlText 「%1」×500 · 500자리 start · 글머리 2,000자), 문단 20개씩 · 1초 안."""
+    abstract = ('<w:lvl w:ilvl="0"><w:start w:val="' + "7" * 500 + '"/><w:numFmt w:val="decimal"/>'
+                '<w:lvlText w:val="' + "%1" * 500 + '"/></w:lvl>'
+                '<w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="' + "•" * 2000
+                + '"/></w:lvl>')
+    over = ('<w:num w:numId="3"><w:abstractNumId w:val="7"/></w:num><w:num w:numId="4"><w:abstractNumId w:val="7"/>'
+            '<w:lvlOverride w:ilvl="0"><w:startOverride w:val="' + "9" * 300 + '"/></w:lvlOverride></w:num>')
+    body = (_p("개요", style="Heading1") + "".join(_p(f"가 {n}", ppr=_num(0)) for n in range(20))
+            + "".join(_p(f"나 {n}", ppr=_num(1)) for n in range(20)) + "".join(_p(f"다 {n}", ppr=_num(0, 4)) for n in range(20)))
+    path = _repack(tmp_path, body, numbering=_numbering_xml(abstract, over))
+    r, took = _quick(lambda: read_docx(path), "긴 번호 글 그리기")
+    assert took < 1 and all(len(ln) <= len("· ") + 32 + len(" 가 19") for ln in r.skeleton.splitlines()[1:])
+    numbering = docx_reader._Numbering(ElementTree.fromstring(_numbering_xml(abstract, over)))
+    assert all(len(text) <= 32 and 0 <= start <= docx_reader.MAX_LABEL_NUMBER
+               for lv in numbering.levels.values() for _, text, start in lv.values())
+    assert all(0 <= v <= docx_reader.MAX_LABEL_NUMBER for _, o in numbering.nums.values() for v in o.values())
+    labels = [numbering.label("3", 0) for _ in range(30)] + [numbering.label("3", 1), numbering.label("4", 0)]
+    assert all(len(x) <= 32 for x in labels)
+
+
+def test_table_head_rows_and_grid_cells_are_capped(tmp_path, monkeypatch):
+    """C2-a: 머리 줄은 3줄까지 · 격자 칸은 GRID_COLUMNS(64)개까지 — 넘는 것은 버리고 알림. 칸 한도를 4 로 바꿔 본다."""
+    monkeypatch.setattr(docx_reader, "GRID_COLUMNS", 4)
+    rows = "".join("<w:tr><w:trPr><w:tblHeader/></w:trPr>" + "".join(_tc(f"r{r}c{c}") for c in range(10)) + "</w:tr>"
+                   for r in range(10))
+    body = _p("1. 표", style="Heading1") + f"<w:tbl>{rows}</w:tbl>"
+    r, took = _quick(lambda: read_docx(_repack(tmp_path, body)), "표 머리 읽기")
+    lines = r.skeleton.splitlines()
+    assert took < 1 and lines[1] == "| " + " | ".join(f"r0c{c} · r1c{c} · r2c{c}" for c in range(4)) + " |"
+    assert lines[2] == "(줄 7개)"
+    assert any(n.startswith("머리 줄이 많거나 넓은 표 1개는") for n in r.notes)
+
+
+def test_style_chain_is_capped_and_walked_once_per_style(tmp_path, monkeypatch):
+    """C2-b: basedOn 사슬은 STYLE_CHAIN 걸음까지, 스타일 id 마다 한 번만 걷는다. 사슬 한도를 10 으로 바꿔 본다(스타일 40개 · 약 4KB)."""
+    monkeypatch.setattr(docx_reader, "STYLE_CHAIN", 10)
+    chain = "".join(f'<w:style w:type="paragraph" w:styleId="s{n}"><w:name w:val="고리{n}"/><w:basedOn w:val="s{n - 1}"/>'
+                    "</w:style>" for n in range(1, 40))
+    styles = (make_samples.HEAD + f"<w:styles {make_samples.W_NS}>"
+              '<w:style w:type="paragraph" w:styleId="s0"><w:name w:val="뿌리"/><w:pPr><w:outlineLvl w:val="0"/></w:pPr>'
+              f"</w:style>{chain}</w:styles>")
+    walks = []
+    real = docx_reader._Styles._chain
+    monkeypatch.setattr(docx_reader._Styles, "_chain", lambda self, sid: walks.append(sid) or real(self, sid))
+    body = "".join(_p(f"가까운 {n}", style="s5") + _p(f"먼 {n}입니다", style="s39") for n in range(15))
+    r, took = _quick(lambda: read_docx(_repack(tmp_path, body, styles=styles)), "스타일 사슬 걷기")
+    assert took < 1 and len(walks) == len(set(walks)) <= 2
+    assert "# 가까운 0" in r.skeleton and "· 먼 0입니다" in r.skeleton  # s39 는 10걸음 안에 단계가 없다 — 제목 아닌 본문
+
+
+def test_numbering_levels_outside_0_to_8_are_not_numbered(tmp_path):
+    """C2-c: 번호 단계(ilvl)는 0~8 만 — 그 밖의 lvl · lvlOverride 는 버리고, 그런 단계를 가리키는 문단은 번호 없는 문단."""
+    abstract = ''.join(f'<w:lvl w:ilvl="{i}"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl>'
+                       for i in ("0", "9", "-1", "1000000000", "1" * 40))
+    over = ('<w:num w:numId="3"><w:abstractNumId w:val="7"/>' + "".join(
+        f'<w:lvlOverride w:ilvl="{i}"><w:startOverride w:val="5"/></w:lvlOverride>' for i in range(30)) + "</w:num>")
+    numbering = docx_reader._Numbering(ElementTree.fromstring(_numbering_xml(abstract, over)))
+    assert set(numbering.levels["7"]) == {0} and set(numbering.nums["3"][1]) == set(range(9))
+    assert numbering.label("3", 1000000000) == "" and numbering.label("3", 0) == "5."
+    assert all(len(c) <= 9 for c in numbering.counters.values())
+    body = _p("개요", style="Heading1") + _p("큰 단계 글입니다", ppr=_num(9)) + _p("음수 단계 글입니다", ppr=_num(-1))
+    r = read_docx(_repack(tmp_path, body, numbering=_numbering_xml(abstract, over), name="n.docx"))
+    assert r.skeleton.splitlines() == ["# 개요", "· 큰 단계 글입니다", "· 음수 단계 글입니다"]
+
+
+def test_heading_levels_stop_at_nine_and_every_candidate_reaches_the_outline(tmp_path):
+    """I2: 새 꼴의 단계는 9 를 넘지 않는다 — 10단계가 될 줄도 9단계 `#########` 로 남고 절 목록 초안의 items 에 든다."""
+    from app.programs.reports.learn_outline import build_outline
+    from app.programs.reports.schemas import MAX_HEADING_LEVEL
+
+    styles = (make_samples.HEAD + f"<w:styles {make_samples.W_NS}>"
+              '<w:style w:type="paragraph" w:styleId="H9"><w:name w:val="heading 9"/></w:style></w:styles>')
+    forms = ["가. 하나", "1) 둘", "□ 셋", "(1) 넷"]
+    body = _p("아홉째", style="H9") + "".join(_p(f, bold=True) + _p("본문입니다.") for f in forms)
+    r = read_docx(_repack(tmp_path, body, styles=styles))
+    assert MAX_HEADING_LEVEL == 9 and _outline(r) == [(9, "아홉째")] + [(9, f) for f in forms]
+    assert [i.heading for i in build_outline(r.skeleton, docx=True).items] == ["아홉째", *forms]
+
+
+def test_too_many_paragraphs_stop_the_reading_with_a_note(tmp_path, monkeypatch):
+    """전체 상한(m2): 문단 MAX_PARAGRAPHS 개에서 멈추고 알림. 상한을 20 으로 바꿔 30문단 입력으로 본다."""
+    monkeypatch.setattr(docx_reader, "MAX_PARAGRAPHS", 20)
+    body = "".join(_p(f"{n}. 절 {n}", bold=True) + _p(f"본문 {n}입니다.") for n in range(1, 16))
+    r, took = _quick(lambda: read_docx(_repack(tmp_path, body)), "문단 읽기")
+    assert took < 1 and r.counts["headings"] == 10 and "# 10. 절 10" in r.skeleton and "11. 절 11" not in r.skeleton
+    assert "문서가 커서 앞부분만 읽었습니다(문단 20개까지)" in r.notes
+
+
+def test_too_many_tables_or_rows_stop_with_a_note(tmp_path, monkeypatch):
+    """전체 상한: 표 MAX_TABLES 개 · 한 표의 줄 MAX_TABLE_ROWS 개. 상한을 2 · 5 로 바꿔 본다."""
+    monkeypatch.setattr(docx_reader, "MAX_TABLES", 2)
+    monkeypatch.setattr(docx_reader, "MAX_TABLE_ROWS", 5)
+    table = "<w:tbl>" + "".join(f"<w:tr>{_tc(f'칸{n}')}{_tc('값')}</w:tr>" for n in range(12)) + "</w:tbl>"
+    body = _p("1. 표들", style="Heading1") + table * 4 + _p("2. 뒤 절", style="Heading1")
+    r, took = _quick(lambda: read_docx(_repack(tmp_path, body)), "표 읽기")
+    assert took < 1 and r.counts["tables"] == 2 and r.skeleton.count("(줄 4개)") == 2 and "2. 뒤 절" not in r.skeleton
+    assert "문서가 커서 앞부분만 읽었습니다(표 2개까지 · 한 표의 줄 5개까지)" in r.notes
+
+
+def test_heading_lines_and_title_are_cut_at_200_characters(tmp_path):
+    """m1: 제목 후보 한 줄 · 문서 제목은 200자에서 자르고 「…」. 입력 약 2KB."""
+    long = "가" * 300
+    body = _p("제" + long, style="Title") + _p("1. " + long, style="Heading1") + _p("본문입니다.")
+    r = read_docx(_repack(tmp_path, body))
+    assert r.title == ("제" + long)[:200] + "…" and r.skeleton.splitlines()[0] == "# " + ("1. " + long)[:200] + "…"
+
+
+def test_skeleton_stops_at_its_length_limit_with_a_note(tmp_path, monkeypatch):
+    """전체 상한: 뼈대 글 SKELETON_CHARS 자에서 그 줄 앞에서 멈추고 알림. 상한을 60 으로 바꿔 본다."""
+    monkeypatch.setattr(docx_reader, "SKELETON_CHARS", 60)
+    body = "".join(_p(f"{n}. 절 이름 {n}", style="Heading1") + _p(f"본문 {n}입니다.") for n in range(1, 11))
+    r = read_docx(_repack(tmp_path, body))
+    assert 0 < len(r.skeleton) <= 60 and r.skeleton.startswith("# 1. 절 이름 1\n· 본문 1입니다.")
+    assert "문서가 커서 앞부분만 읽었습니다(뼈대 글 60자까지)" in r.notes
+
+
+def test_toc_tail_keeps_circled_and_superscript_digits():
+    """_toc_tail 은 쪽 번호(십진 숫자)만 뗀다 — ①·² 는 글이다."""
+    assert docx_reader._toc_key("가. 배경 ①") == "가.배경①" and docx_reader._toc_key("면적 m²") == "면적m²"
+    assert docx_reader._toc_key("1. 개요 ····· 12") == "1.개요"

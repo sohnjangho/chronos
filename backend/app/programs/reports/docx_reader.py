@@ -24,11 +24,12 @@ import zipfile
 import zlib
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from itertools import takewhile
+from itertools import islice, takewhile
 from pathlib import Path
 from xml.etree import ElementTree
 
 from app.files import extract
+from app.programs.reports.schemas import MAX_HEADING_LEVEL
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +45,25 @@ BODY_LINES = 2
 BODY_CHARS = 200
 SHORT_LINE = 40
 LIST_RUN = 3
-MAX_LABEL_NUMBER = 9_999  # R-L1: 이보다 큰 자동 번호 값은 로마 · 글자 꼴로 그리지 않고 아라비아 숫자로
+
+# ── 한도(최종 검토 C1 · C2 · I2 · m1 · m2): 올린 파일의 어떤 값도 걸음 수나 글 길이를 정하지 못한다 ─────────────
+# 한도에 걸리면 예외가 아니라 알림(notes)을 남기고 읽은 데까지로 계속한다.
+MAX_LABEL_NUMBER = 9_999  # R-L1: 이보다 큰 자동 번호 값은 로마 · 글자 꼴로 그리지 않고 아라비아 숫자로. start 도 0~이 값
+LABEL_CHARS = 32  # 자동 번호의 lvlText · 그린 번호 글
+MAX_ILVL = 8  # 자동 번호 단계(ilvl)는 0~8 — 그 밖은 번호 없는 문단
+STYLE_CHAIN = 32  # 스타일 basedOn 사슬의 걸음
+HEAD_ROWS = 3  # 표 머리 줄
+GRID_COLUMNS = 64  # 표 머리의 격자 칸(gridSpan · gridBefore 포함)
+MAX_LEVEL = MAX_HEADING_LEVEL  # 제목 단계(9) — 절 목록(learn_outline)의 `#{1,9}` · 스키마의 le=9 와 같은 상수
+MAX_PARAGRAPHS = 50_000  # 본문 문단 — 넘으면 거기서 멈춘다
+MAX_TABLES = 2_000  # 본문 표 — 넘으면 거기서 멈춘다
+MAX_TABLE_ROWS = 5_000  # 한 표의 줄 — 넘는 줄은 세지 않는다
+HEADING_CHARS = 200  # 제목 후보 한 줄 · 문서 제목의 글(넘으면 자르고 「…」)
+SKELETON_CHARS = 400_000  # 뼈대 글 전체 — 넘을 줄 앞에서 멈춘다
+_INT_CHARS = 9  # 이보다 긴 숫자 글은 int() 하지 않는다 — 아주 큰 수(_HUGE)로 본다
+_HUGE = 10**9
+_CUT_WORDS = (("paragraphs", "문단 {MAX_PARAGRAPHS:,}개까지"), ("tables", "표 {MAX_TABLES:,}개까지"),
+              ("rows", "한 표의 줄 {MAX_TABLE_ROWS:,}개까지"), ("skeleton", "뼈대 글 {SKELETON_CHARS:,}자까지"))
 
 _CFB = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"  # 암호 걸린 오피스 · 옛 doc 의 머리(extract._check_office_zip 과 같은 판정)
 _ENCRYPTION_INFO = "EncryptionInfo".encode("utf-16-le")
@@ -84,6 +103,8 @@ class DocxRead:
     counts: dict[str, int]  # headings · lists · toc_lines · cover_lines · tables · cover_tables · nested_tables · textboxes ·
     # images · styled_in_tables
     styled: bool  # 제목 스타일을 쓴 문단이 하나라도 있는가
+    judged: tuple[str, ...] = ()  # notes 가운데 초안의 판단(무엇을 항목으로 삼지 않았나)의 수를 말하는 줄 — 에이전트가 절을
+    # 바꾸면 결과와 어긋날 수 있다(학습기가 「원본 읽기: 」 머리를 붙인다 — 최종 검토 m4)
 
 
 # ── XML 도우미(이름공간은 보지 않는다 — Strict OOXML · 다른 프로그램이 저장한 파일도 같게) ──────────────
@@ -101,10 +122,21 @@ def _val(el: ElementTree.Element | None, name: str = "val") -> str | None:
 
 
 def _int(text: str | None, default: int) -> int:
+    """숫자 글 → 수. 숫자가 아니면 default, `_INT_CHARS` 보다 긴 숫자 글은 int() 하지 않고 ±`_HUGE`(C1)."""
+    if text is None:
+        return default
+    if len(text) > _INT_CHARS:
+        digits = text.strip().removeprefix("-").removeprefix("+")
+        if len(digits) > _INT_CHARS:
+            return (-_HUGE if text.strip().startswith("-") else _HUGE) if digits.isdecimal() else default
     try:
-        return int(text) if text is not None else default
+        return int(text)
     except ValueError:
         return default
+
+
+def _cut(text: str, limit: int = HEADING_CHARS) -> str:
+    return text if len(text) <= limit else text[:limit] + "…"
 
 
 def _on(el: ElementTree.Element | None) -> bool:
@@ -132,7 +164,7 @@ def _form(text: str) -> str | None:
 def _toc_tail(text: str) -> str:
     """끝의 빈칸 → 쪽 번호 숫자 → 점줄 · 빈칸을 뒤에서부터 한 번 훑어 뗀다(되돌아가는 정규식 대신 — N-6, 글 길이에 비례)."""
     end = len(text.rstrip())
-    while end and text[end - 1].isdigit():
+    while end and text[end - 1].isdecimal():  # 쪽 번호(십진 숫자)만 — 「①」·「²」 는 글
         end -= 1
     while end and (text[end - 1].isspace() or text[end - 1] in _LEADERS):
         end -= 1
@@ -157,6 +189,7 @@ class _Style:
 class _Styles:
     def __init__(self, root: ElementTree.Element | None) -> None:
         self.by_id: dict[str, _Style] = {}
+        self._resolved: dict[str, tuple[int | None, bool | None, tuple[str | None, str | None] | None]] = {}
         for st in [] if root is None else root.iter():
             if _local(st.tag) != "style" or _val(st, "styleId") is None:
                 continue
@@ -171,23 +204,34 @@ class _Styles:
 
     def _chain(self, sid: str | None) -> Iterator[_Style]:
         seen: set[str] = set()
-        while sid is not None and sid not in seen and sid in self.by_id:  # basedOn 을 끝까지(고리는 끊는다)
+        # basedOn 을 STYLE_CHAIN 걸음까지(고리는 끊는다 — C2-b). 실제 Word 문서의 상속 깊이는 한 자리 수
+        while sid is not None and sid not in seen and sid in self.by_id and len(seen) < STYLE_CHAIN:
             seen.add(sid)
             yield self.by_id[sid]
             sid = self.by_id[sid].based
+
+    def _resolve(self, sid: str | None) -> tuple[int | None, bool | None, tuple[str | None, str | None] | None]:
+        """(단계, 굵기, 자동 번호) — 사슬에서 처음 적힌 값. 스타일 id 마다 한 번만 걷는다(C2-b)."""
+        if sid is None or sid not in self.by_id:
+            return None, None, None
+        if sid not in self._resolved:
+            chain = list(self._chain(sid))
+            self._resolved[sid] = (next((s.level for s in chain if s.level is not None), None),
+                                   next((s.bold for s in chain if s.bold is not None), None),
+                                   next((s.num for s in chain if s.num is not None), None))
+        return self._resolved[sid]
 
     def name(self, sid: str | None) -> str:
         return self.by_id[sid].name if sid in self.by_id else ""
 
     def level(self, sid: str | None) -> int | None:
-        found = next((s.level for s in self._chain(sid) if s.level is not None), None)
-        return found or None
+        return self._resolve(sid)[0] or None
 
     def bold(self, sid: str | None) -> bool | None:
-        return next((s.bold for s in self._chain(sid) if s.bold is not None), None)
+        return self._resolve(sid)[1]
 
     def num(self, sid: str | None) -> tuple[str | None, str | None] | None:
-        return next((s.num for s in self._chain(sid) if s.num is not None), None)
+        return self._resolve(sid)[2]
 
 
 def _lvl(outline: ElementTree.Element) -> int:
@@ -237,24 +281,27 @@ class _Numbering:
         self.started: set[str] = set()
         self.missing = False  # 문단이 가리키는 번호 정의가 없다
         links, styled = {}, {}
-        for el in [] if root is None else root:
+        for el in [] if root is None else root:  # 단계는 0~MAX_ILVL 만(C2-c) · 글은 LABEL_CHARS 자 · start 는 0~MAX_LABEL_NUMBER(C1)
             if _local(el.tag) == "abstractNum":
                 aid = _val(el, "abstractNumId") or ""
-                self.levels[aid] = {_int(_val(lv, "ilvl"), 0): (
-                    _val(_find(lv, "numFmt")) or "decimal", _val(_find(lv, "lvlText")) or "",
-                    _int(_val(_find(lv, "start")), 1)) for lv in el if _local(lv.tag) == "lvl"}
+                self.levels[aid] = {ilvl: (
+                    _val(_find(lv, "numFmt")) or "decimal", (_val(_find(lv, "lvlText")) or "")[:LABEL_CHARS],
+                    _start(_val(_find(lv, "start")))) for lv in el
+                    if _local(lv.tag) == "lvl" and 0 <= (ilvl := _int(_val(lv, "ilvl"), 0)) <= MAX_ILVL}
                 links[aid] = _val(_find(el, "numStyleLink"))
                 if (name := _val(_find(el, "styleLink"))) is not None:
                     styled[name] = aid
             elif _local(el.tag) == "num":
-                overrides = {_int(_val(o, "ilvl"), 0): _int(_val(_find(o, "startOverride")), 1)
-                             for o in el if _local(o.tag) == "lvlOverride" and _find(o, "startOverride") is not None}
+                overrides = {ilvl: _start(_val(_find(o, "startOverride")))
+                             for o in el if _local(o.tag) == "lvlOverride" and _find(o, "startOverride") is not None
+                             and 0 <= (ilvl := _int(_val(o, "ilvl"), 0)) <= MAX_ILVL}
                 self.nums[_val(el, "numId") or ""] = (_val(_find(el, "abstractNumId")) or "", overrides)
         for num_id, (aid, overrides) in self.nums.items():  # 목록 스타일로 이어진 정의(numStyleLink → styleLink)
             if links.get(aid) in styled:
                 self.nums[num_id] = (styled[links[aid]], overrides)
 
     def label(self, num_id: str | None, ilvl: int) -> str:
+        """그린 번호 글(LABEL_CHARS 자까지). 0~MAX_ILVL 밖의 단계는 번호 없음(levels 에 없다)."""
         if num_id is None or num_id == "0":
             return ""
         if num_id not in self.nums:
@@ -273,14 +320,19 @@ class _Numbering:
         for deeper in [k for k in counters if k > ilvl]:
             del counters[deeper]
         if fmt == "bullet":
-            return _clean(text)
+            return _clean(text)[:LABEL_CHARS]
 
         def one(m: re.Match) -> str:
             k = int(m.group(1)) - 1
             f, _, st = levels.get(k, ("decimal", "", 1))
             return "" if f == "none" else _number(counters.get(k, st), f)
 
-        return _clean(re.sub(r"%([1-9])", one, text))
+        return _clean(re.sub(r"%([1-9])", one, text))[:LABEL_CHARS]
+
+
+def _start(text: str | None) -> int:
+    """자동 번호의 시작 값 — 0~MAX_LABEL_NUMBER 로 묶는다(C1 — 카운터는 문단 수만큼만 자란다)."""
+    return min(max(_int(text, 1), 0), MAX_LABEL_NUMBER)
 
 
 # ── 문단 · 표 읽기 ─────────────────────────────────────────────────────────
@@ -310,6 +362,8 @@ class _Doc:
     nested: int = 0
     textboxes: int = 0
     styled_in_tables: int = 0  # 1×1 이 아닌 표 칸 안의 제목 스타일 문단(N-5 — 표로 읽음)
+    clipped_heads: int = 0  # 머리 줄이 HEAD_ROWS 를 넘거나 격자 칸이 GRID_COLUMNS 를 넘어 앞부분만 읽은 표
+    cut: set[str] = field(default_factory=set)  # 걸린 전체 상한(paragraphs · tables · rows · skeleton)
 
 
 def _gather(el: ElementTree.Element, runs: list, boxes: list, doc: _Doc) -> None:
@@ -398,28 +452,29 @@ def _paragraph(p: ElementTree.Element, doc: _Doc, in_table: bool = False) -> tup
         return None, box_lines
     if sname in _TITLE_NAMES:
         if doc.title is None:
-            doc.title = text.replace("\n", " ")
+            doc.title = _cut(text.replace("\n", " "))
             return None, box_lines
-        return _Line("body", text), box_lines
+        return _Line("body", text[:BODY_CHARS]), box_lines
     display = f"{label} {text}" if label and _form(text) is None else text
     form = _form(display)
     if level := _style_level(p, doc):
-        return _Line("cand", display, "style", form, level=level), box_lines
+        return _Line("cand", _cut(display), "style", form, level=level), box_lines  # 짧은 줄 규칙이 없는 후보 — 200자(m1)
     if in_table:
-        return _Line("body", display), box_lines
+        return _Line("body", display[:BODY_CHARS]), box_lines
     bold = all(_run_bold(r, sid, doc.styles) for t, r in pieces if t.strip())
     if _candidate(display, bold, form):
         return _Line("cand", display, "hand" if form else "bold", form, bold), box_lines
-    return _Line("body", display), box_lines
+    return _Line("body", display[:BODY_CHARS]), box_lines  # 본문 줄은 뼈대에 BODY_CHARS 자만 쓴다 — 보관도 그만큼
 
 
 def _span(tc: ElementTree.Element) -> int:
-    return min(max(_int(_val(_find(tc, "tcPr/gridSpan")), 1), 1), 64)
+    return min(max(_int(_val(_find(tc, "tcPr/gridSpan")), 1), 1), GRID_COLUMNS)
 
 
 def _head_rows(rows: list[ElementTree.Element]) -> list[ElementTree.Element]:
-    """머리 줄: 「머리글 행 반복」 표시가 붙은 앞 줄들. 없으면 첫 줄 — 단 첫 줄에 가로 병합이 있고 둘째 줄의 칸이 더 많으면 두 줄."""
-    marked = list(takewhile(lambda tr: _on(_find(tr, "trPr/tblHeader")), rows))
+    """머리 줄: 「머리글 행 반복」 표시가 붙은 앞 줄들(HEAD_ROWS 줄까지 — C2-a). 없으면 첫 줄 — 단 첫 줄에 가로 병합이 있고
+    둘째 줄의 칸이 더 많으면 두 줄."""
+    marked = list(takewhile(lambda tr: _on(_find(tr, "trPr/tblHeader")), rows[:HEAD_ROWS]))
     if marked or not rows:
         return marked
     first = list(_kids(rows[0], "tc"))
@@ -428,12 +483,18 @@ def _head_rows(rows: list[ElementTree.Element]) -> list[ElementTree.Element]:
     return rows[:1]
 
 
-def _columns(head: list[ElementTree.Element], doc: _Doc) -> list[str]:
-    """열 이름 — 여러 머리 줄은 「위 · 아래」, 세로 병합의 이어지는 칸은 위 칸, 가로 병합은 한 칸 · 글 한 번(R-T1)."""
+def _columns(head: list[ElementTree.Element], doc: _Doc) -> tuple[list[str], bool]:
+    """열 이름 — 여러 머리 줄은 「위 · 아래」, 세로 병합의 이어지는 칸은 위 칸, 가로 병합은 한 칸 · 글 한 번(R-T1).
+    줄마다 격자 칸은 GRID_COLUMNS 개까지(C2-a) — 그 뒤의 칸은 읽지 않는다. (열 이름, 칸을 버렸는가)."""
     grid: list[list[tuple[object, str]]] = []
+    clipped = False
     for r, tr in enumerate(head):
-        row: list[tuple[object, str]] = [(None, "")] * min(max(_int(_val(_find(tr, "trPr/gridBefore")), 0), 0), 64)
+        row: list[tuple[object, str]] = [(None, "")] * min(max(_int(_val(_find(tr, "trPr/gridBefore")), 0), 0),
+                                                            GRID_COLUMNS)
         for c, tc in enumerate(_kids(tr, "tc")):
+            if len(row) >= GRID_COLUMNS:
+                clipped = True
+                break
             merge = _find(tc, "tcPr/vMerge")
             if merge is not None and _val(merge) != "restart" and grid and len(row) < len(grid[-1]):
                 cell = (grid[-1][len(row)][0], "")
@@ -441,7 +502,8 @@ def _columns(head: list[ElementTree.Element], doc: _Doc) -> list[str]:
                 text = " ".join(t for q in _kids(tc, "p") if (t := _text(q, doc)))
                 cell = ((r, c), text.replace("\n", " ").replace("|", "/").strip())
             row += [cell] * _span(tc)
-        grid.append(row)
+        clipped |= len(row) > GRID_COLUMNS
+        grid.append(row[:GRID_COLUMNS])
     names: list[str] = []
     last = None
     for i in range(max(map(len, grid), default=0)):
@@ -450,15 +512,21 @@ def _columns(head: list[ElementTree.Element], doc: _Doc) -> list[str]:
         if key != last:
             names.append(" · ".join(dict.fromkeys(t for _, t in cells if t)))
             last = key
-    return names
+    return names, clipped
 
 
 def _table(tbl: ElementTree.Element, doc: _Doc) -> _Line:
     doc.tables += 1
     doc.nested += sum(1 for x in tbl.iter() if _local(x.tag) == "tbl") - 1
-    rows = list(_kids(tbl, "tr"))
+    rows = list(islice(_kids(tbl, "tr"), MAX_TABLE_ROWS + 1))  # 한 표의 줄은 MAX_TABLE_ROWS 개까지
+    if len(rows) > MAX_TABLE_ROWS:
+        doc.cut.add("rows")
+        rows = rows[:MAX_TABLE_ROWS]
     head = _head_rows(rows)
-    return _Line("table", columns=_columns(head, doc)[:MAX_COLUMNS], rows=len(rows) - len(head))
+    columns, wide = _columns(head, doc)
+    more = len(head) == HEAD_ROWS < len(rows) and _on(_find(rows[HEAD_ROWS], "trPr/tblHeader"))  # 머리 줄 표시가 더 있다
+    doc.clipped_heads += wide or more
+    return _Line("table", columns=columns[:MAX_COLUMNS], rows=len(rows) - len(head))
 
 
 def _boxed_headings(tbl: ElementTree.Element, doc: _Doc) -> list[_Line] | None:
@@ -476,7 +544,7 @@ def _boxed_headings(tbl: ElementTree.Element, doc: _Doc) -> list[_Line] | None:
     out: list[_Line] = []
     for p in paras:
         line, box_lines = _paragraph(p, doc, in_table=True)
-        out += ([line] if line else []) + [_Line("body", t) for t in box_lines]
+        out += ([line] if line else []) + [_Line("body", t[:BODY_CHARS]) for t in box_lines]
     return out
 
 
@@ -596,7 +664,7 @@ def _levels(seq: list[_Line]) -> None:
             x.level = 1
         else:
             if x.form not in rank:
-                rank[x.form] = deepest + 1
+                rank[x.form] = min(deepest + 1, MAX_LEVEL)  # I2: 9단계에서 멈춘다 — 10단계가 될 줄도 사라지지 않는다
             x.level = rank[x.form]
             deepest = max(deepest, x.level)
 
@@ -614,11 +682,13 @@ def _table_lines(x: _Line, mark: str = "") -> list[str]:
     return [mark + "| " + " | ".join(x.columns or [""]) + " |", f"(줄 {x.rows}개)"]
 
 
-def _skeleton(seq: list[_Line]) -> tuple[str, int]:
-    """(뼈대 글, 첫 제목 앞의 표 수). 모든 표의 열 줄이 남는다(R-A2) — 첫 제목 앞의 표는 `(표지) | … |`."""
+def _skeleton(seq: list[_Line], doc: _Doc) -> tuple[str, int]:
+    """(뼈대 글, 첫 제목 앞의 표 수). 모든 표의 열 줄이 남는다(R-A2) — 첫 제목 앞의 표는 `(표지) | … |`.
+    글 전체가 SKELETON_CHARS 자를 넘을 줄 앞에서 멈춘다(알림)."""
     lines: list[str] = []
-    started, left, cover = False, 0, 0
+    started, left, cover, size = False, 0, 0, -1
     for x in seq:
+        n = len(lines)
         text = x.text.replace("\n", " ")
         if x.kind == "cand" and (x.toc or x.cover):
             lines.append((TOC_MARK if x.toc else COVER_MARK) + text)
@@ -631,19 +701,38 @@ def _skeleton(seq: list[_Line]) -> tuple[str, int]:
                 left = BODY_LINES
         elif x.kind == "table":
             lines += _table_lines(x) if started else _table_lines(x, COVER_MARK)
-            cover += not started
         elif not started:
             continue
         elif left:
             lines.append("· " + text[:BODY_CHARS])
             left -= 1
+        size += sum(len(ln) + 1 for ln in lines[n:])
+        if size > SKELETON_CHARS:
+            del lines[n:]
+            doc.cut.add("skeleton")
+            break
+        cover += x.kind == "table" and not started
     return "\n".join(lines), cover
 
 
-def _notes(doc: _Doc, counts: dict[str, int], styled: bool, header_footer: bool, styles_ok: bool) -> tuple[str, ...]:
+def _cut_note(doc: _Doc) -> str | None:
+    """걸린 전체 상한 → 알림 한 줄(상한 값은 부를 때의 상수 — 시험이 바꿔 본다)."""
+    limits = {"MAX_PARAGRAPHS": MAX_PARAGRAPHS, "MAX_TABLES": MAX_TABLES, "MAX_TABLE_ROWS": MAX_TABLE_ROWS,
+              "SKELETON_CHARS": SKELETON_CHARS}
+    hit = [words.format(**limits) for key, words in _CUT_WORDS if key in doc.cut]
+    return f"문서가 커서 앞부분만 읽었습니다({' · '.join(hit)})" if hit else None
+
+
+def _notes(doc: _Doc, counts: dict[str, int], styled: bool, header_footer: bool,
+           styles_ok: bool) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """(알림, 그 가운데 초안의 판단을 세는 줄)."""
     notes = [] if styled else ["제목 스타일이 없어 굵은 글과 번호로 제목을 짐작했습니다"]
+    if cut := _cut_note(doc):
+        notes.insert(0, cut)
+    judged: list[str] = []
     if counts["cover_tables"]:
-        notes.append(f"첫 제목 앞의 표 {counts['cover_tables']}개(표지 · 결재란)는 항목으로 삼지 않았습니다")
+        judged.append(f"첫 제목 앞의 표 {counts['cover_tables']}개(표지 · 결재란)는 항목으로 삼지 않았습니다")
+        notes.append(judged[-1])
     if counts["nested_tables"]:
         notes.append(f"표 안의 표 {counts['nested_tables']}개는 바깥 칸의 글로만 읽었습니다")
     if counts["textboxes"]:
@@ -658,18 +747,24 @@ def _notes(doc: _Doc, counts: dict[str, int], styled: bool, header_footer: bool,
             "지운 글(변경 내용 추적)"
         notes.append(f"{what}은 읽지 않았습니다" if doc.deleted else f"{what}는 읽지 않았습니다")
     if counts["lists"]:
-        notes.append(f"번호 목록으로 본 줄 {counts['lists']}개는 제목으로 보지 않았습니다 — 아래 목록의 「싣지 않음」에 있습니다")
+        judged.append(f"번호 목록으로 본 줄 {counts['lists']}개는 제목으로 보지 않았습니다 — 아래 목록의 「싣지 않음」에 있습니다")
+        notes.append(judged[-1])
     if counts["toc_lines"]:
-        notes.append(f"목차로 본 줄 {counts['toc_lines']}개는 항목으로 삼지 않았습니다")
+        judged.append(f"목차로 본 줄 {counts['toc_lines']}개는 항목으로 삼지 않았습니다")
+        notes.append(judged[-1])
     if counts["styled_in_tables"]:
         notes.append(f"표 안에 제목 스타일 {counts['styled_in_tables']}곳이 있어 표로 읽었습니다")
     if counts["cover_lines"]:
-        notes.append(f"첫 제목 앞의 굵은 줄 {counts['cover_lines']}개(표지)는 항목으로 삼지 않았습니다")
+        judged.append(f"첫 제목 앞의 굵은 줄 {counts['cover_lines']}개(표지)는 항목으로 삼지 않았습니다")
+        notes.append(judged[-1])
+    if doc.clipped_heads:
+        notes.append(f"머리 줄이 많거나 넓은 표 {doc.clipped_heads}개는 앞 {HEAD_ROWS}줄 · {GRID_COLUMNS}칸만 열 이름으로 "
+                     "읽었습니다")
     if not styles_ok:
         notes.append("스타일 정보를 읽지 못해 제목 스타일 없이 읽었습니다")
     if doc.numbering.missing:
         notes.append("자동 번호 정보를 읽지 못해 번호 없이 읽었습니다")
-    return tuple(notes)
+    return tuple(notes), tuple(judged)
 
 
 # ── 열기 ──────────────────────────────────────────────────────────────────
@@ -718,23 +813,32 @@ def _read(path: Path) -> DocxRead:
     body, (styles_root, numbering_root), styles_ok, numbering_ok, header_footer = _open(path)
     doc = _Doc(_Styles(styles_root), _Numbering(numbering_root))
     seq: list[_Line] = []
-    for el in _blocks(body, doc):
+    paragraphs = tables = 0
+    for el in _blocks(body, doc):  # 문단 MAX_PARAGRAPHS · 표 MAX_TABLES 개에서 멈춘다(알림)
         if _local(el.tag) == "tbl":
+            if (tables := tables + 1) > MAX_TABLES:
+                doc.cut.add("tables")
+                break
             boxed = _boxed_headings(el, doc)
             seq += [_table(el, doc)] if boxed is None else boxed
+            paragraphs += len(boxed or [])  # 1×1 표(상자) 안의 줄도 문단 상한에 든다
             continue
+        if (paragraphs := paragraphs + 1) > MAX_PARAGRAPHS:
+            doc.cut.add("paragraphs")
+            break
         line, box_lines = _paragraph(el, doc)
-        seq += ([line] if line else []) + [_Line("body", t) for t in box_lines]
+        seq += ([line] if line else []) + [_Line("body", t[:BODY_CHARS]) for t in box_lines]
     seq = _decide(seq, doc)
     doc.numbering.missing |= not numbering_ok
-    skeleton, cover = _skeleton(seq)
+    skeleton, cover = _skeleton(seq, doc)
     heads = [x for x in seq if x.kind == "cand"]
     counts = {"headings": sum(map(_real, heads)), "lists": sum(x.listed for x in heads),
               "toc_lines": sum(x.toc for x in heads), "cover_lines": sum(x.cover for x in heads),
               "tables": doc.tables, "cover_tables": cover, "nested_tables": doc.nested,
               "textboxes": doc.textboxes, "images": _pictures(body), "styled_in_tables": doc.styled_in_tables}
     styled = any(x.source == "style" and not x.toc for x in heads)
-    return DocxRead(doc.title, skeleton, _notes(doc, counts, styled, header_footer, styles_ok), counts, styled)
+    notes, judged = _notes(doc, counts, styled, header_footer, styles_ok)
+    return DocxRead(doc.title, skeleton, notes, counts, styled, judged)
 
 
 def read_docx(path: Path) -> DocxRead:

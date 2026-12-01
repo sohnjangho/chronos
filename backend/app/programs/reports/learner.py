@@ -1,5 +1,6 @@
 """업로드된 보고서 양식 파일에서 목차·항목·표 열·자료 연결·말투·표기 규칙을 학습한다."""
 
+import asyncio
 import base64
 import logging
 import re
@@ -159,6 +160,7 @@ BAD_BINDING_NOTE = "에이전트가 고른 연결 자료가 등록부에 없어 
 NO_MATCH_NOTE = "에이전트가 고른 후보가 하나도 맞지 않아 초안을 그대로 썼습니다"
 CAP_NOTE = f"항목 수 상한 {MAX_SECTIONS}개를 넘어 {{n}}개를 싣지 않았습니다"
 RULES_NOTE = "에이전트가 낸 작성 규칙(learned_rules)이 목록이 아니어서 쓰지 않았습니다"
+READER_NOTE = "원본 읽기: {note}"  # 에이전트가 절을 정한 뒤의 읽개 판단 수 알림(최종 검토 m4 — 읽개가 본 사실임을 밝힌다)
 _TEXT_ONLY_EXTS = ("hwpx", "pptx", "pdf")
 
 _Rule = tuple[str, Cadence, list[TemplateSection], StyleMemory, str]  # (이름, 주기, 항목, 말투, 요약)
@@ -279,10 +281,12 @@ class _Source(NamedTuple):
     notes: list[str]
     title: str | None  # docx 의 문서 제목
     word_failed: bool  # Word 구조를 읽지 못해 글로 갔다(그 알림이 notes 맨 앞)
+    judged: tuple[str, ...] = ()  # notes 가운데 읽개의 판단 수를 말하는 줄(DocxRead.judged)
 
 
-def _read_source(session: Session, row: FileRow) -> _Source:
-    """무엇을 읽을지 고른다: docx 는 원본을 읽개로, 그 밖(과 읽개 실패)은 조각 글(chunk.join — 겹친 조각을 한 번만)."""
+async def _read_source(session: Session, row: FileRow) -> _Source:
+    """무엇을 읽을지 고른다: docx 는 원본을 읽개로, 그 밖(과 읽개 실패)은 조각 글(chunk.join — 겹친 조각을 한 번만).
+    Word 읽기는 스레드에서 — 이벤트 루프(다른 요청 · 대화 스트림)를 막지 않는다(최종 검토 I1). 세션은 스레드로 넘기지 않는다."""
     full = chunk.join((c.locator, c.text) for c in files_store.chunks_of(session, row.id))
     notes: list[str] = []
     if row.ext == "docx":
@@ -290,8 +294,8 @@ def _read_source(session: Session, row: FileRow) -> _Source:
         try:
             if not raw.exists():
                 raise DocxUnreadable(NO_ORIGINAL)
-            r = read_docx(raw)
-            return _Source(r.skeleton, full, "docx", list(r.notes), r.title, False)
+            r = await asyncio.to_thread(read_docx, raw)
+            return _Source(r.skeleton, full, "docx", list(r.notes), r.title, False, r.judged)
         except DocxUnreadable as exc:
             notes.append(WORD_FAILED_NOTE.format(reason=exc.reason))
     if row.ext in _TEXT_ONLY_EXTS:
@@ -420,12 +424,13 @@ async def learn_from_file(
     if row.deleted_at is not None:
         raise ApiError(404, "deleted", "삭제된 파일입니다.")
 
-    src = _read_source(session, row)
-    draft = build_outline(src.text, title=src.title, docx=src.source == "docx")
-    rule = _heuristic_learn(src.full, row.name, cadence_hint, name_hint, outline=draft)
+    src = await _read_source(session, row)
+    # 절 목록 초안 · 규칙 분석도 글 길이에 비례하는 동기 셈 — 같은 까닭으로 스레드에서(I1)
+    draft = await asyncio.to_thread(build_outline, src.text, title=src.title, docx=src.source == "docx")
+    rule = await asyncio.to_thread(_heuristic_learn, src.full, row.name, cadence_hint, name_hint, draft)
     got, cut_notes = await _agent_learn(session, row, src, draft, rule, cadence_hint, name_hint)
     name, cadence, sections, style, summary = got.result
-    notes = list(src.notes)
+    notes = [READER_NOTE.format(note=n) if got.llm == "used" and n in src.judged else n for n in src.notes]
     source = src.source
     if not got.outline.sections:  # 초안에도 에이전트 답에도 절이 없다 → 기본 양식
         source = "builtin"
