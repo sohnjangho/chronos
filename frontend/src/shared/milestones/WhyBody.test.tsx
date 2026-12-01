@@ -1,8 +1,12 @@
 import { render, screen, within } from '@testing-library/react';
 import { expect, test } from 'vitest';
+import css from './milestones.css?raw';
 import type { MilestoneRow } from './milestonesApi';
 import { M, QUIET, row } from './testKit';
 import { NO_DELAYS, WhyBody } from './WhyBody';
+
+/** 막대 칸 안의 자리(%) — 부품이 CSS 변수 --at(0~1)로 준다. */
+const at = (e: Element) => Number((e as HTMLElement).style.getPropertyValue('--at')) * 100;
 
 test('why: dates, chain, delay facts', () => {
   render(<WhyBody row={row('M2')} dataDate="2027-03-03" />);
@@ -62,17 +66,43 @@ test('a promise before the earliest chain start stays inside the bar column', ()
   const r = row('M2');
   render(<WhyBody row={{ ...r, why: { ...r.why, promise: '2027-02-20' } }} dataDate="2027-03-03" />);
   const lefts = [
-    (document.querySelector('.ms-chain [data-mark="promise"]')!.parentElement as HTMLElement).style.left,
-    (document.querySelector('.ms-chain-due') as HTMLElement).style.left,
-    (document.querySelector('.ms-chain [data-mark="forecast"]')!.parentElement as HTMLElement).style.left,
-    (document.querySelector('.ms-chain [data-mark="data-date"]') as HTMLElement).style.left,
-    ...[...document.querySelectorAll<HTMLElement>('.ms-chain-bar')].map((b) => b.style.left),
-  ].map((l) => parseFloat(l));
+    at(document.querySelector('.ms-chain [data-mark="promise"]')!.parentElement!),
+    at(document.querySelector('.ms-chain-due')!),
+    at(document.querySelector('.ms-chain [data-mark="forecast"]')!.parentElement!),
+    at(document.querySelector('.ms-chain [data-mark="data-date"]')!),
+    ...[...document.querySelectorAll('.ms-chain-bar')].map(at),
+  ];
   for (const l of lefts) {
     expect(l).toBeGreaterThanOrEqual(0);
     expect(l).toBeLessThanOrEqual(100);
   }
   expect(lefts[0]).toBe(0); // 약속일이 기간의 시작
+});
+
+test('a data date far before the chain is left out of the span — the bars spread out', () => {
+  // 후속 판정 (a): 기준일은 기간에 넣지 않는다(「많을 때」 3/1 처럼 한참 앞이면 막대가 오른쪽 끝에 몰렸다)
+  render(<WhyBody row={row('M2')} dataDate="2026-12-31" />); // 사슬 첫 시작 3/1 보다 60일 앞
+  const lefts = [...document.querySelectorAll('.ms-chain-bar')].map(at);
+  expect(lefts[0]).toBeLessThan(30);
+  expect(lefts[lefts.length - 1]).toBeGreaterThan(30);
+  expect(document.querySelector('.ms-chain [data-mark="data-date"]')).toBeNull();
+});
+
+test('a data date inside the span draws its line', () => {
+  render(<WhyBody row={row('M2')} dataDate="2027-03-03" />);
+  const dd = document.querySelector<HTMLElement>('.ms-chain [data-mark="data-date"]')!;
+  expect(at(dd)).toBeGreaterThan(0);
+});
+
+test('the bar column keeps half a mark of inset so marks at 0% and 100% are whole', () => {
+  // 후속 판정 (b): 막대·덮개 선·◇◆ 가 모두 같은 calc(칸 양끝 6px 여백 안의 --at) — 0%·100% 의 표식이 칸 밖으로 넘치지 않는다
+  expect(css).toMatch(/--ms-chain-inset: 6px/);
+  const rule = css.match(/([^}]*)\{ left: calc\(var\(--ms-chain-inset\) \+ \(100% - 2 \* var\(--ms-chain-inset\)\) \* var\(--at, 0\)\); \}/);
+  expect(rule).not.toBeNull();
+  for (const sel of ['.ms-chain-bar', '.ms-chain-dd', '.ms-chain-due', '.ms-chain-marks > span']) expect(rule![1]).toContain(sel);
+  render(<WhyBody row={row('M2')} dataDate="2027-03-03" />);
+  const fc = document.querySelector('.ms-chain [data-mark="forecast"]')!.parentElement!;
+  expect(at(fc)).toBe(100); // 예상일이 칸의 끝 — 여백 덕에 온전히 보인다
 });
 
 test('an empty chain says so', () => {

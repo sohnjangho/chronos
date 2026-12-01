@@ -1,6 +1,6 @@
 // 「왜」 본문 — 창의 「왜」 판과 PDF 상자가 함께 쓴다. 서버가 준 사실(날짜 · 이르는 작업 · 반영된 지연 기록)을 놓기만 한다.
 // 원인을 짐작해 적지 않는다: 지연 기록이 없으면 NO_DELAYS 만(설계 4절).
-import { useId, type ReactNode } from 'react';
+import { useId, type CSSProperties, type ReactNode } from 'react';
 import Badge from '../ui/Badge';
 import { PAD, xOf, type Span } from './flow';
 import { deltaText, md } from './format';
@@ -28,13 +28,16 @@ function dateLine(row: MilestoneRow): string {
 
 /** 막대 칸 안의 자리(%) — flow.ts 의 xOf 를 폭 100(양끝 PAD 를 뺀)으로 부른다. */
 const pct = (span: Span, d: string) => xOf(span, 100 + 2 * PAD, d) - PAD;
+/** 자리를 CSS 변수로(--at 0~1 · 막대는 --len) — 칸 안 여백(표식 반폭)은 milestones.css 의 calc 가 더한다. */
+const place = (at: number, len?: number) => ({ '--at': at / 100, ...(len === undefined ? {} : { '--len': len / 100 }) }) as CSSProperties;
 
 /**
- * 막대 칸의 기간: 사슬의 시작·끝 · 약속일 · 예상일 · 기준일 가운데 가장 이른 날 ~ 가장 늦은 날(날짜 글은 YYYY-MM-DD 라
- * 글 차례가 날 차례). 사슬이 잘려 약속일이 첫 시작보다 앞이어도 ◇·선이 막대 칸 밖으로 나가지 않는다.
+ * 막대 칸의 기간: 사슬의 시작·끝 · 약속일 · 예상일 가운데 가장 이른 날 ~ 가장 늦은 날(날짜 글은 YYYY-MM-DD 라 글 차례가
+ * 날 차례). 사슬이 잘려 약속일이 첫 시작보다 앞이어도 ◇·선이 막대 칸 밖으로 나가지 않는다. 기준일은 넣지 않는다 —
+ * 사슬보다 한참 앞이면 막대가 한쪽 끝에 몰린다(후속 판정). 기준일 선은 이 기간 안일 때만 그린다.
  */
-function chainSpan(chain: ChainItem[], why: Why, dataDate: string): Span {
-  const days = [...chain.flatMap((c) => [c.start, c.finish]), why.forecast, dataDate, ...(why.promise ? [why.promise] : [])].sort();
+function chainSpan(chain: ChainItem[], why: Why): Span {
+  const days = [...chain.flatMap((c) => [c.start, c.finish]), why.forecast, ...(why.promise ? [why.promise] : [])].sort();
   return { start: days[0], end: days[days.length - 1] };
 }
 
@@ -44,13 +47,14 @@ const Diamond = ({ hollow, mark }: { hollow: boolean; mark: string }) => (
   </svg>
 );
 
-/** 이 날짜에 이르는 작업: 이른 것부터(막대가 ◆ 로 이어지게) 이름 · 「m/d~m/d」 · 작은 막대, 기준일 세로선, 약속일 ◇ · 예상일 ◆(모두 chainSpan 안). */
+/** 이 날짜에 이르는 작업: 이른 것부터(막대가 ◆ 로 이어지게) 이름 · 「m/d~m/d」 · 작은 막대, 기준일 세로선, 약속일 ◇ · 예상일 ◆(chainSpan 안, 기준일 선은 안일 때만). */
 function Chain({ row, dataDate, labelId }: { row: MilestoneRow; dataDate: string; labelId: string }) {
   const why = row.why;
   if (!why.chain.length) return <p className="ms-why-empty">선행 작업이 없습니다</p>;
   const items = [...why.chain].reverse(); // 서버는 가까운 것부터 — 그림은 이른 것부터
-  const span = chainSpan(items, why, dataDate);
-  const at = (d: string) => `${pct(span, d)}%`;
+  const span = chainSpan(items, why);
+  const at = (d: string) => place(pct(span, d));
+  const inSpan = dataDate >= span.start && dataDate <= span.end;
   const cap = [why.promise ? `◇ ${promiseWord(row)} ${md(why.promise)}` : '', `◆ ${forecastWord(row)} ${md(why.forecast)}`].filter(Boolean).join(' · ');
   return (
     <div className={`ms-chain ms-${row.status}`}>
@@ -60,22 +64,22 @@ function Chain({ row, dataDate, labelId }: { row: MilestoneRow; dataDate: string
             <span className="ms-chain-name" title={c.name}>{c.done ? `✓ ${c.name}` : c.name}</span>
             <span className="ms-chain-dates">{`${md(c.start)}~${md(c.finish)}`}</span>
             <span className="ms-chain-track">
-              <span className={`ms-chain-bar${c.critical ? ' is-critical' : ''}`} style={{ left: at(c.start), width: `${pct(span, c.finish) - pct(span, c.start)}%` }} />
+              <span className={`ms-chain-bar${c.critical ? ' is-critical' : ''}`} style={place(pct(span, c.start), pct(span, c.finish) - pct(span, c.start))} />
             </span>
           </li>
         ))}
       </ul>
       <div className="ms-chain-over" aria-hidden="true">
         <span>
-          <i className="ms-chain-dd" data-mark="data-date" style={{ left: at(dataDate) }} />
-          {why.promise && <i className="ms-chain-due" style={{ left: at(why.promise) }} />}
+          {inSpan && <i className="ms-chain-dd" data-mark="data-date" style={at(dataDate)} />}
+          {why.promise && <i className="ms-chain-due" style={at(why.promise)} />}
         </span>
       </div>
       <div className="ms-chain-foot">
         <span className="ms-chain-cap">{cap}</span>
         <span className="ms-chain-marks">
-          {why.promise && <span style={{ left: at(why.promise) }}><Diamond hollow mark="promise" /></span>}
-          <span style={{ left: at(why.forecast) }}><Diamond hollow={false} mark="forecast" /></span>
+          {why.promise && <span style={at(why.promise)}><Diamond hollow mark="promise" /></span>}
+          <span style={at(why.forecast)}><Diamond hollow={false} mark="forecast" /></span>
         </span>
       </div>
     </div>

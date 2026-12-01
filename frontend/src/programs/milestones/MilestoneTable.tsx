@@ -1,6 +1,6 @@
 // 마일스톤 표 카드: 위 줄(상태 칩 · 약속 종류 거르기 · 많을 때 모두 펼치기/접기 · 찾기)과 표.
 // 칸 글은 서버 값을 글 꼴(shared/milestones/format)로 바꾸기만 한다. 줄을 누르면 고른다(다시 누르면 푼다).
-import type { KeyboardEvent } from 'react';
+import { useEffect, useRef, type KeyboardEvent } from 'react';
 import { daysLeftText, deltaText, forecastText, mdDot, TONE } from '../../shared/milestones/format';
 import type { MilestoneRow, MilestonesData } from '../../shared/milestones/milestonesApi';
 import Button from '../../shared/ui/Button';
@@ -26,6 +26,11 @@ interface Props {
 const deltaClass = (d: number | null) => (d === null || d === 0 ? '' : d > 0 ? 'is-late' : 'is-early');
 
 function Row({ r, selected, onPick, cols }: { r: MilestoneRow; selected: boolean; onPick: (id: string) => void; cols: number[] }) {
+  const ref = useRef<HTMLTableRowElement>(null);
+  // 고른 줄(표에서든 흐름 그림에서든)을 보이는 곳으로 — 고정 머리 밑에 가리지 않게(scroll-margin-top, milestones-tab.css)
+  useEffect(() => {
+    if (selected) ref.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [selected]);
   const key = (e: KeyboardEvent) => {
     if (e.key !== 'Enter' && e.key !== ' ') return;
     e.preventDefault();
@@ -33,6 +38,7 @@ function Row({ r, selected, onPick, cols }: { r: MilestoneRow; selected: boolean
   };
   return (
     <tr
+      ref={ref}
       data-row={r.id}
       className={`ui-row-click${r.done ? ' is-done' : ''}`}
       tabIndex={0}

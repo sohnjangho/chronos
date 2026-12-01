@@ -61,7 +61,7 @@
 .ms-why .ms-why-open { margin-top: 6px; color: var(--fg-muted); }
 
 /* 이르는 작업: 줄마다 이름 · 날짜 · 작은 막대. 덮개(기준일 선 · 약속일 선)와 밑줄(◇·◆)은 같은 칸 나눔으로 막대 칸에 맞춘다. */
-.ms-chain { --ms-chain-cols: minmax(0, 1fr) 76px minmax(0, 1.2fr); position: relative; }
+.ms-chain { --ms-chain-cols: minmax(0, 1fr) 76px minmax(0, 1.2fr); --ms-chain-inset: 6px; position: relative; }
 .ms-chain-list { margin: 0; padding: 0; list-style: none; }
 .ms-chain-list li,
 .ms-chain-over,
@@ -82,8 +82,15 @@
 .ms-chain-foot { height: 18px; }
 .ms-chain-cap { grid-column: 1 / 3; min-width: 0; overflow: hidden; color: var(--fg-muted); text-overflow: ellipsis; white-space: nowrap; }
 .ms-chain-marks { position: relative; height: 14px; }
-.ms-chain-marks > span { position: absolute; top: 0; }
+.ms-chain-marks > span { position: absolute; top: 0; width: 0; }
 .ms-chain-marks svg { display: block; transform: translateX(-50%); }
+/* 자리: 막대 칸 양끝에 표식 반폭(6px) 여백을 두고 그 안에서 --at(0~1) — 0%·100% 의 ◇◆·선·막대가 칸 안에 온전히 그려진다
+   (칸 밖으로 넘치지 않는다). 막대·덮개·◇◆ 셋이 같은 셈이라 같은 날이 같은 자리다. */
+.ms-chain-bar,
+.ms-chain-dd,
+.ms-chain-due,
+.ms-chain-marks > span { left: calc(var(--ms-chain-inset) + (100% - 2 * var(--ms-chain-inset)) * var(--at, 0)); }
+.ms-chain-bar { width: calc((100% - 2 * var(--ms-chain-inset)) * var(--len, 0)); }
 
 /* 밀린 까닭(지연 기록) */
 .ms-delays { width: 100%; border-collapse: collapse; table-layout: fixed; }

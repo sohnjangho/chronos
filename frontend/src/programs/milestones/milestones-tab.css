@@ -89,6 +89,7 @@
 .ms-table { table-layout: fixed; min-width: 1140px; font-size: var(--fs-13); }
 .ms-table th { height: 30px; font-size: var(--fs-11); z-index: 1; }
 .ms-table td { height: 36px; font-variant-numeric: tabular-nums; }
+.ms-table tbody tr { scroll-margin-top: 32px; } /* 고른 줄로 옮길 때 고정 머리 줄(30px + 테두리) 밑에 가리지 않게 */
 .ms-table.is-many td { height: 30px; }
 .ms-table .is-right { text-align: right; }
 .ms-table td.ms-name { font-weight: 700; }
