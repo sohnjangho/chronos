@@ -130,8 +130,21 @@ export function PreviewBar({ caps, state, label, onFormat, onStep, set, onRange 
 }
 
 /** note: 형식의 미리보기가 아직 놓이지 않은 까닭(읽는 중 · 못 읽음) — 있으면 「준비 중」 대신 그 글. */
+/** 엑셀 ③ 위의 초안 띠 — 원본 양식의 띠(서버 DRAFT_NOTE)와 같은 글·같은 자리·같은 모습. */
+export const DRAFT_BAND = '초안 · 저장 전 — 확정된 일정이 아닙니다';
+
 export default function StepPreview({ state, label, book, note }: { state: State; label: string; book: BookState; note?: string }) {
-  if (state.format === 'xlsx') return <BookPreview state={book} />;
+  if (state.format === 'xlsx')
+    return (
+      <>
+        {state.target === 'draft' && (
+          <p className="xp-og-draft" role="note" aria-label="초안">
+            {DRAFT_BAND}
+          </p>
+        )}
+        <BookPreview state={book} />
+      </>
+    );
   if (note)
     return (
       <div className="xp-pv-empty" role="status" aria-label="미리보기">

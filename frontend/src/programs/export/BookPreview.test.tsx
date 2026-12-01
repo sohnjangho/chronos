@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useCurrentSchedule } from '../../os/currentSchedule';
@@ -193,6 +193,21 @@ describe('엑셀 미리보기(지시서 시험)', () => {
     expect(previewBodies(draftPreview)).toHaveLength(1);
     expect(previewBodies(draftPreview)[0].target).toBe('gantt'); // 초안 길은 target 을 보지 않는다(BookIn 의 값 하나)
     expect(previewBodies()).toHaveLength(0);
+  });
+
+  // 최종 검토 뒤 고침: 엑셀 ③ 에도 원본 양식과 같은 자리·모습의 초안 띠(시트 첫 줄의 글만으로는 창 위에 표시가 없었다)
+  it('초안이면 ③ 위에 초안 띠, 일정이면 없다', async () => {
+    setup(undefined, { 'POST /api/drafts/7/export/book/preview': () => json(200, ganttBook()) });
+    await open({ draft: '7', session: '3', target: 'draft', format: 'xlsx' });
+    await loaded();
+    const band = screen.getByRole('note', { name: '초안' });
+    expect(band).toHaveTextContent('초안 · 저장 전 — 확정된 일정이 아닙니다');
+    expect(band).toHaveClass('xp-og-draft');
+    cleanup();
+    setup(undefined, { [PREVIEW]: () => json(200, ganttBook()) });
+    await open({ id: '3', target: 'gantt', format: 'xlsx' });
+    await loaded();
+    expect(screen.queryByRole('note', { name: '초안' })).toBeNull();
   });
 });
 
