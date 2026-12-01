@@ -34,8 +34,8 @@ from app.tools.generate import extract_conditions
 from app.tools.generate import import_schedule as import_tool
 
 NEW_RULES = ["H-INFO-01", "H-INFO-02", "H-INFO-03", "H-EVR-01", "H-ROLE-01", "H-IMP-01", "H-IMP-02", "H-SAVE-01",
-             "H-ASK-01", "H-GEN-01", "H-FLD-01", "H-DATE-01", "H-EXP-01"]
-GROUPS = {"일정 계산", "에이전트 루프", "외부 정보", "권한", "가져오기·생성", "현장", "내보내기"}
+             "H-ASK-01", "H-GEN-01", "H-FLD-01", "H-DATE-01", "H-EXP-01", "H-MS-01"]
+GROUPS = {"일정 계산", "에이전트 루프", "외부 정보", "권한", "가져오기·생성", "현장", "내보내기", "마일스톤"}
 
 
 def harness_test(client, admin, rule_id: str) -> dict:
@@ -295,6 +295,33 @@ def test_export_harness_fails_when_no_card_is_shown(client, admin, monkeypatch):
     monkeypatch.setattr(tool_module, "AgentEvent", lambda kind, data: AgentEvent(kind, {**data, "kind": "not_export"}))
     body = harness_test(client, admin, "H-EXP-01")
     assert body["blocked"] is False and body["model_feedback"]["cards"] == 0
+
+
+# ── 마일스톤 ────────────────────────────────────────────────────────
+
+
+def test_milestone_rule_counts_only_conditioned_milestones(client, admin):
+    body = harness_test(client, admin, "H-MS-01")
+    fb = body["model_feedback"]
+    assert body["blocked"] is True and (fb["promises"], fb["plan_rows"], fb["llm_requests"]) == (1, 2, 0)
+    assert fb["headline"] == "남은 약속 1개 중 0개 지킬 전망" and fb["reason"].endswith("늦음")
+    rules = {r["id"]: r for r in client.get("/api/devconsole/catalog", headers=admin).json()["harness"]}
+    assert rules["H-MS-01"]["group"] == "마일스톤" and rules["H-MS-01"]["passed_count"] == 0
+
+
+def test_milestone_rule_fails_when_plan_dates_are_counted_as_promises(client, admin, monkeypatch):
+    """계획 날짜까지 약속으로 세면(모든 줄이 milestone_by) 「차단 안 됨」."""
+    from app.programs.milestones import promises as promises_module
+    from app.programs.milestones import service
+
+    real = service.promises
+
+    def everything(bars, relations, conditions):
+        return {i: promises_module.Promise("milestone_by", p.date, "x") for i, p in real(bars, relations, conditions).items()}
+
+    monkeypatch.setattr(service, "promises", everything)
+    body = harness_test(client, admin, "H-MS-01")
+    assert body["blocked"] is False and body["model_feedback"]["promises"] == 3
 
 
 # ── 세션 기록(수는 기록에서만) ──────────────────────────────────────

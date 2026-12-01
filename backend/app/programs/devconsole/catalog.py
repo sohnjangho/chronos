@@ -16,7 +16,12 @@ from app.domains.loader import domains, levels_prompt, load
 from app.errors import ApiError
 from app.harness.checks import check as check_schedule
 from app.harness.conditions import BASE_RULES, Condition
-from app.programs.devconsole import harness_live, outreach_branches, outreach_catalog
+from app.programs.devconsole import (
+    harness_live,
+    harness_milestones,
+    outreach_branches,
+    outreach_catalog,
+)
 from app.programs.devconsole.harness_db import (
     LOOP_TOOL,
     ScriptedLiner,
@@ -120,6 +125,7 @@ HARNESS_RULES: list[dict[str, Any]] = [
         "feedback_sample": '{"content": "...(앞 4,000자)...\\n(뒤는 생략)"}',
     },
     *harness_live.RULES,  # 11-23: 정보 API·근거 다시 쓰기·역할·가져오기·생성·사진 판독·기한
+    harness_milestones.RULE,
 ]
 
 
@@ -149,6 +155,8 @@ def _harness_stats(session: Session) -> tuple[dict[str, dict[str, int | None]], 
         "H-LIM-01": {"passed": len(steps), "blocked": 0},
         "H-IN-01": {"passed": len(steps), "blocked": 0},
         **harness_live.session_counts(session, steps, lambda step: step_signals(step, None)),
+        harness_milestones.RULE["id"]: {
+            "passed": sum(s.tool == "milestones.read" and s.status == "done" for s in steps), "blocked": None},
     }
 
     tool_acc: dict[str, dict[str, Any]] = {}
@@ -460,6 +468,9 @@ def run_harness_test(rule_id: str, session: Session, broken: bool = False) -> di
     t0 = time.perf_counter()
     if rule_id in ("H-LOOP-01", "H-LIM-01"):
         sim_input, feedback, blocked = _run_loop_scenario(rule_id, settings_store.get_agent_config(session))
+        engine = "live_harness"
+    elif rule_id == harness_milestones.RULE["id"]:
+        sim_input, feedback, blocked = harness_milestones.run(settings_store.get_agent_config(session))
         engine = "live_harness"
     elif rule_id in harness_live.RUNNERS:
         sim_input, feedback, blocked = harness_live.run(rule_id, settings_store.get_agent_config(session))
