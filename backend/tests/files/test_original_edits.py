@@ -9,7 +9,7 @@ from itertools import permutations
 
 import pytest
 
-from app.files import schedule_import
+from app.files import original_edits, schedule_import
 from app.files.original_edits import (
     BARS_KEPT,
     DURATION_KEPT,
@@ -19,6 +19,9 @@ from app.files.original_edits import (
     KEPT,
     MERGES_UNREAD,
     NOT_APPENDED,
+    YEAR_CHANGED,
+    YEAR_HIDDEN,
+    YEAR_NOTE,
     OriginalOptions,
     RawCell,
     build_edits,
@@ -334,6 +337,65 @@ def test_unknown_padding_follows_the_same_column(old, new, shown, session, admin
     """그 칸에서 0 채움을 알 수 없으면(월·일이 모두 두 자리) 같은 열의 같은 꼴(3/6 — 안 채움)을 따른다."""
     e = _column(session, {"2": old}, new)
     assert [(x.row, x.col, x.old, x.new) for x in e.edits] == [(5, 4, old, shown)]
+
+
+# ── 연도 없는 꼴의 해(최종 검토 B-I2) ─────────────────────────────────────────────────
+# _column 의 원본: 착수 열(4)은 「M/D」 글, 완료 열(5)은 날짜 칸(2027-03~04) — 연도 없는 칸의 원래 해는 그 표의 날짜 범위로 정한다.
+
+
+def test_a_yearless_cell_moved_exactly_one_year_stays_in_the_list_unwritten(session, admin_user):
+    """「3/2」 → 2028-03-02: 글은 같지만 해가 바뀌었다 — 고칠 목록에 남고(바뀌는 칸 수에도 든다) 칸은 적지 않으며 알림 한 줄."""
+    e = _column(session, {}, date(2028, 3, 2))
+    cell = _at(e, 5, 4)
+    assert (cell.kind, cell.old, cell.new, cell.value, cell.write) == ("change", "3/2", "3/2", None, None)
+    assert cell.note == YEAR_CHANGED.format(2028) and e.counts()["changed"] == 1
+    assert e.notes == (YEAR_NOTE.format("5행 시작", 2028),)
+    assert YEAR_NOTE.format("5행 시작", 2028) == "5행 시작 — 연도가 없는 꼴이라 2028년임이 칸에 드러나지 않습니다"
+
+
+def test_a_yearless_cell_moved_into_the_next_year_is_written_with_a_note(session, admin_user):
+    e = _column(session, {}, date(2028, 1, 5))
+    cell = _at(e, 5, 4)
+    assert (cell.kind, cell.old, cell.new, cell.value, cell.write) == ("change", "3/2", "1/5", "1/5", "text")
+    assert cell.note == YEAR_HIDDEN.format(2028) and e.notes == (YEAR_NOTE.format("5행 시작", 2028),)
+
+
+def test_a_yearless_cell_in_the_same_year_has_no_note(session, admin_user):
+    e = _column(session, {}, date(2027, 3, 9))
+    assert [(x.row, x.col, x.old, x.new, x.note) for x in e.edits] == [(5, 4, "3/2", "3/9", "")] and e.notes == ()
+
+
+def test_yearless_cells_of_the_same_year_share_one_note(session, admin_user):
+    view, origin, path = linked(session)
+    s = _src(path)
+    cells = dict(s.cells)
+    for a in view.activities:
+        cells[(origin.lines[a.id], 4)] = RawCell("text", f"{a.es.month}/{a.es.day}")
+    later = moved(view, **{"2": {"es": date(2028, 3, 2)}, "3": {"es": date(2028, 1, 4)}})
+    e = build_edits(later, origin, replace(s, cells=cells), OriginalOptions())
+    assert e.notes == (YEAR_NOTE.format("5행 시작 · 6행 시작", 2028),)
+
+
+def test_an_appended_yearless_cell_in_another_year_is_noted(session, admin_user):
+    """덧붙는 칸은 마지막 자료 줄의 같은 열 꼴(M/D)을 따른다 — 그 칸의 해(2027)와 새 날짜의 해가 다르면 알림."""
+    view, origin, path = linked(session)
+    s = _src(path)
+    cells = {**s.cells, (11, 4): RawCell("text", "3/30")}
+    added = with_added(view, "9", "준공 청소")
+    added = moved(added, **{"9": {"es": date(2028, 1, 4)}})
+    e = build_edits(added, origin, replace(s, cells=cells), OriginalOptions())
+    cell = _at(e, 12, 4)
+    assert (cell.kind, cell.new, cell.note) == ("append", "1/4", YEAR_HIDDEN.format(2028))
+    assert YEAR_NOTE.format("12행 시작", 2028) in e.notes
+
+
+def test_the_year_of_a_yearless_cell_comes_from_the_table_span():
+    """표의 날짜 범위 ± CELL_SLACK_DAYS 안에 드는 해가 하나뿐이면 그 해, 범위가 없거나 둘 이상이면 모름(None)."""
+    shape = date_shape("12/28", "ymd", date(2028, 1, 5))
+    span = (date(2027, 6, 1), date(2027, 11, 30))  # ± 92일 = 2027-03-01 ~ 2028-03-01
+    assert original_edits._year_of(shape, span) == 2027
+    assert original_edits._year_of(shape, None) is None
+    assert original_edits._year_of(shape, (date(2026, 3, 2), date(2028, 11, 30))) is None
 
 
 def test_padding_follows_a_padded_column(session, admin_user):
