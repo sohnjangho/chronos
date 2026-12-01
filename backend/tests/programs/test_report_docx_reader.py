@@ -1,22 +1,27 @@
 """양식 학습용 Word 읽개(보고서 양식 학습 Task 2) — 원본 docx 를 뼈대 글로.
 
 견본 · 정답은 Task 1(tests/fixtures/reports). 지시서의 단언 가운데 정답 파일과 다른 것은 정답 파일을 따랐다(R-A1):
-제목 수 19 → 26(항목 16 + 아래 단계 10) · bold_skipped 1 → 0(R-H1: 번호 없는 굵은 짧은 줄은 늘 제목 후보, R-H3a 1단계) ·
+제목 수 19 → 26(항목 16 + 아래 단계 10) · bold_skipped 1 → 이름째 지움(R-M1 — 번호 없는 굵은 짧은 줄은 늘 제목 후보) ·
 「(굵은 글) 붙임」 → 「# 붙임 현장 사진 대지」 · 3절 머리줄 5열 → 「위 · 아래」 7열(R-T1) · 굵지 않은 번호 목록은
 「· 」 본문이 아니라 「(목록) 」 줄(R-H2 · R-H4 — 싣지 않은 제목 후보는 까닭과 함께 남는다).
 """
 
 import io
+import logging
 import re
+import signal
+import time
 import zipfile
 from xml.sax.saxutils import escape
 
 import pytest
 
 from app.files import extract
+from app.programs.reports import docx_reader
 from app.programs.reports.docx_reader import (
-    BOLD_MARK,
+    COVER_MARK,
     LIST_MARK,
+    TOC_MARK,
     DocxRead,
     DocxUnreadable,
     read_docx,
@@ -27,14 +32,15 @@ from tests.fixtures.reports import make_samples
 HEADING = re.compile(r"^(#+) (.+)$")
 
 
-def _outline(r: DocxRead) -> list[tuple[int | None, str]]:
-    """뼈대 글의 제목 줄(# 수 = 단계)과 목록 줄(단계 없음)을 차례대로."""
-    out = []
+def _outline(r: DocxRead) -> list[tuple[int | str | None, str]]:
+    """뼈대 글의 제목 줄(# 수 = 단계) · 목록 줄(단계 없음) · 목차 줄(「목차」) · 표지 줄(「표지」)을 차례대로."""
+    out: list[tuple[int | str | None, str]] = []
     for ln in r.skeleton.splitlines():
         if m := HEADING.match(ln):
             out.append((len(m.group(1)), m.group(2)))
-        elif ln.startswith(LIST_MARK):
-            out.append((None, ln.removeprefix(LIST_MARK)))
+        for mark, kind in ((LIST_MARK, None), (TOC_MARK, "목차"), (COVER_MARK, "표지")):
+            if ln.startswith(mark):
+                out.append((kind, ln.removeprefix(mark)))
     return out
 
 
@@ -91,7 +97,7 @@ def test_tables_give_the_right_column_row():
 def test_what_is_not_read_is_counted_and_said():
     r = read_docx(report_samples.path("monthly"))
     assert r.counts == {"headings": 26, "lists": 4, "tables": 8, "cover_tables": 2, "nested_tables": 1, "textboxes": 1,
-                        "images": 1, "bold_skipped": 0}
+                        "images": 1, "toc_lines": 0, "cover_lines": 0}
     assert r.notes == (
         "첫 제목 앞의 표 2개(표지 · 결재란)는 항목으로 삼지 않았습니다",
         "표 안의 표 1개는 바깥 칸의 글로만 읽었습니다",
@@ -104,7 +110,7 @@ def test_what_is_not_read_is_counted_and_said():
     assert make_samples.HEADER_ONLY_TEXT not in r.skeleton and make_samples.FOOTER_ONLY_TEXT not in r.skeleton
     assert r.skeleton.startswith("# 1. 금월 공정 총평\n")  # 표지(회사 이름 · 가상 안내)와 목차는 앞에 끼지 않는다
     assert make_samples.COMPANY not in r.skeleton.split("\n# ")[0]
-    assert "# 붙임 현장 사진 대지" in r.skeleton.splitlines() and BOLD_MARK not in r.skeleton  # 스타일에서 물려받은 굵기
+    assert "# 붙임 현장 사진 대지" in r.skeleton.splitlines()  # 스타일에서 물려받은 굵기
     assert r.skeleton.count("특기사항 글상자의 글") == 1  # Choice 쪽만 — 두 번 나오지 않는다
     assert "지운 글" not in r.skeleton
     assert "(목록) 1. 기초 타설 완료함" in r.skeleton.splitlines()  # 굵지 않은 번호 목록 — 절이 되지 않고 까닭과 남는다
@@ -120,7 +126,7 @@ def test_body_lines_are_two_per_heading_and_marked():
 def test_no_heading_styles_falls_back_to_bold_and_numbers():
     r = read_docx(report_samples.path("quarterly"))
     assert r.styled is False and r.notes[0] == "제목 스타일이 없어 굵은 글과 번호로 제목을 짐작했습니다"
-    assert "# Ⅲ. SPI 추이" in r.skeleton and "# 특기사항" in r.skeleton and BOLD_MARK not in r.skeleton
+    assert "# Ⅲ. SPI 추이" in r.skeleton and "# 특기사항" in r.skeleton
     assert "## 1. 상반기" in r.skeleton and "(목록) 1. 지하 골조 완료함" in r.skeleton
     assert r.title == "한빛 물류센터 신축공사 분기 공정 보고서" and r.title not in r.skeleton  # 설계 4.1 — 항목이 아니다
 
@@ -342,3 +348,113 @@ def test_toc_by_style_name_or_content_control_is_skipped(tmp_path):
            f"<w:sdtContent>{_p('목차 속 굵은 줄', bold=True)}{_p('2. 현황', bold=True)}</w:sdtContent></w:sdt>")
     r = read_docx(_repack(tmp_path, sdt + _p("1. 개요", bold=True), name="sdt.docx"))
     assert _outline(r) == [(1, "1. 개요")] and "자동 목차는 읽지 않았습니다" in r.notes
+
+
+# ── 고침 1회차(task-2-review.md I-1~I-3 · R-H8 · R-L1 · R-H3d · R-H6 · R-H7 · R-H1a · R-M1 · M-3) ─────────────
+def _box(*paras: str) -> str:
+    """1×1 표 — 칸 안에 문단들."""
+    return f"<w:tbl><w:tr><w:tc><w:tcPr/>{''.join(paras)}</w:tc></w:tr></w:tbl>"
+
+
+def test_heading_styles_inside_a_one_cell_table_are_headings(tmp_path):
+    """R-H8(I-1): 1칸 표로 꾸민 제목 스타일 문단은 제목 후보 — 표지 표로 세지 않는다. 표 칸 안의 굵은 · 번호 줄은 후보가 아니다."""
+    body = (_box(_p("1. 추진 배경", style="Heading1")) + _p("배경 본문입니다.")
+            + _box(_p("2. 추진 내용", style="Heading1"), _p("상자 안 설명입니다.")) + _p("내용 본문입니다."))
+    r = read_docx(_repack(tmp_path, body))
+    assert _outline(r) == [(1, "1. 추진 배경"), (1, "2. 추진 내용")] and r.styled is True
+    assert "· 상자 안 설명입니다." in r.skeleton and r.counts["cover_tables"] == 0 and r.counts["tables"] == 2
+    assert not any("표지" in n for n in r.notes)
+    body = (_p("개요", style="Heading1") + _box(_p("2. 추진 내용", style="Heading1"))
+            + _box(_p("굵은 칸 글", bold=True), _p("3. 번호 칸 글", bold=True)))
+    r = read_docx(_repack(tmp_path, body, name="b.docx"))
+    assert _outline(r) == [(1, "개요"), (1, "2. 추진 내용")] and "| 굵은 칸 글 3. 번호 칸 글 |" in r.skeleton
+
+
+def test_huge_auto_number_values_are_drawn_as_digits_quickly(tmp_path):
+    """R-L1(I-2): 9,999 넘는 번호 값은 로마 · 글자 꼴로 그리지 않는다 — 그런 문단 100개가 1초 안(5초가 넘으면 끊는다)."""
+    numbering = (make_samples.HEAD + f'<w:numbering {make_samples.W_NS}><w:abstractNum w:abstractNumId="1">'
+                 '<w:lvl w:ilvl="0"><w:start w:val="2000000000"/><w:numFmt w:val="upperRoman"/><w:lvlText w:val="%1."/></w:lvl>'
+                 '<w:lvl w:ilvl="1"><w:start w:val="20000000"/><w:numFmt w:val="upperLetter"/><w:lvlText w:val="%2."/></w:lvl>'
+                 '</w:abstractNum><w:num w:numId="3"><w:abstractNumId w:val="1"/></w:num></w:numbering>')
+    body = (_p("개요", style="Heading1") + _p("글자 꼴 문단입니다.", ppr=_num(1))
+            + "".join(_p(f"항목 {n}입니다.", ppr=_num(0)) for n in range(100)))
+    path = _repack(tmp_path, body, numbering=numbering)
+
+    def stop(*_):
+        raise TimeoutError("번호 그리기가 5초를 넘었습니다")
+
+    old = signal.signal(signal.SIGALRM, stop)
+    signal.alarm(5)
+    try:
+        started = time.perf_counter()
+        r = read_docx(path)
+        took = time.perf_counter() - started
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, old)
+    assert took < 1
+    assert r.skeleton.splitlines() == ["# 개요", "· 20000000. 글자 꼴 문단입니다.", "· 2000000000. 항목 0입니다."]
+    assert docx_reader._number(9_999, "upperRoman") == "MMMMMMMMMCMXCIX" and docx_reader._number(10_000, "upperRoman") == "10000"
+
+
+def test_unnumbered_bold_lines_do_not_push_numbered_sections_down(tmp_path):
+    """R-H3d(I-3): 번호 없는 굵은 줄은 꼴 차례 셈에 들지 않는다 · 처음 나온 꼴은 1단계. 검토의 입력(굵은 「요약」 → 「1. 개요」
+    「2. 현황」)에서 「요약」 은 첫 번호 제목 앞이라 R-H7 로 표지 줄이 되고, 번호 절은 1단계로 남는다."""
+    body = (_p("요약", bold=True) + _p("요약 본문입니다.") + _p("1. 개요", bold=True) + _p("개요 본문입니다.")
+            + _p("가. 배경", bold=True) + _p("배경 본문입니다.") + _p("참고", bold=True) + _p("참고 본문입니다.")
+            + _p("2. 현황", bold=True) + _p("현황 본문입니다."))
+    r = read_docx(_repack(tmp_path, body))
+    assert _outline(r) == [("표지", "요약"), (1, "1. 개요"), (2, "가. 배경"), (1, "참고"), (1, "2. 현황")]
+    body = _p("개요", style="Heading1") + _p("가. 배경", bold=True) + _p("본문입니다.") + _p("나. 범위", bold=True)
+    r = read_docx(_repack(tmp_path, body, name="b.docx"))
+    assert _outline(r) == [(1, "개요"), (1, "가. 배경"), (1, "나. 범위")]  # 처음 나온 꼴은 늘 1단계(번호 없는 스타일 뒤라도)
+
+
+def test_hand_typed_table_of_contents_is_not_carried(tmp_path):
+    """R-H6(I-3): 「목 차」 머리와 뒤쪽에 다시 나오는 목차 줄은 「(목차)」 — 진짜 절은 1단계로 남는다."""
+    toc = (_p("목 차", bold=True) + _p("1. 개요 ··········· 3") + _p("2. 현황", inner="<w:r><w:tab/><w:t>5</w:t></w:r>") + _p("3. 계획 ....... 7")
+           + _p("작성: 공무팀"))
+    sections = "".join(_p(t, bold=True) + _p("본문입니다.") for t in ("1. 개요", "2. 현황", "3. 계획"))
+    r = read_docx(_repack(tmp_path, toc + sections))
+    assert _outline(r) == [("목차", "목 차"), ("목차", "1. 개요 ··········· 3"), ("목차", "2. 현황 5"),
+                           ("목차", "3. 계획 ....... 7"), (1, "1. 개요"), (1, "2. 현황"), (1, "3. 계획")]
+    assert r.counts["toc_lines"] == 4 and r.counts["lists"] == 0 and "목차로 본 줄 4개는 항목으로 삼지 않았습니다" in r.notes
+
+
+def test_bold_cover_lines_before_the_first_numbered_heading_are_cover(tmp_path):
+    """R-H7(I-3): 첫 번호 꼴 제목 앞의 번호 없는 굵은 줄은 「(표지)」, 그 뒤의 결재란은 표지 표. 번호 제목이 없는 문서는 그대로 절."""
+    approval = "<w:tbl><w:tr>" + _tc("담당") + _tc("검토") + "</w:tr><w:tr>" + _tc("김") + _tc("이") + "</w:tr></w:tbl>"
+    body = (_p("가람건설 주식회사", bold=True) + _p("물류센터 월간 공정 보고서", bold=True) + approval
+            + _p("1. 개요", bold=True) + _p("본문입니다.") + _p("2. 현황", bold=True) + _p("본문입니다."))
+    r = read_docx(_repack(tmp_path, body))
+    assert _outline(r) == [("표지", "가람건설 주식회사"), (1, "1. 개요"), (1, "2. 현황")]
+    assert r.title == "물류센터 월간 공정 보고서" and r.counts["cover_tables"] == 1 and r.counts["cover_lines"] == 1
+    assert "첫 제목 앞의 굵은 줄 1개(표지)는 항목으로 삼지 않았습니다" in r.notes
+    r = read_docx(_repack(tmp_path, _p("개요", bold=True) + _p("본문입니다.") + _p("현황", bold=True), name="b.docx"))
+    assert _outline(r) == [(1, "개요"), (1, "현황")]
+
+
+def test_bullet_forms_and_notes_marks(tmp_path):
+    """R-H1a: 글머리 ㅇ ○ • ◦ ▪ · – * 도 꼴 — 처음 나온 차례로 아래 단계. 「※」 줄은 굵어도 후보가 아니다."""
+    body = (_p("1. 개요", bold=True) + _p("ㅇ 주요 내용", bold=True) + _p("본문입니다.") + _p("※ 참고 사항", bold=True)
+            + "".join(_p(f"{b} 점 하나") + _p(f"{b} 점 둘") + _p(f"{b} 점 셋") for b in "•◦▪·–*")
+            + _p("2. 현황", bold=True) + _p("○ 세부", bold=True) + _p("본문입니다."))
+    r = read_docx(_repack(tmp_path, body))
+    out = _outline(r)
+    assert out[:2] == [(1, "1. 개요"), (2, "ㅇ 주요 내용")] and out[-2:] == [(1, "2. 현황"), (3, "○ 세부")]
+    assert [t for k, t in out if k is None] == [f"{b} 점 {n}" for b in "•◦▪·–*" for n in ("하나", "둘", "셋")]
+    assert "※ 참고 사항" not in [t for _, t in out]
+
+
+def test_unused_names_are_gone_and_unexpected_errors_are_logged(tmp_path, monkeypatch, caplog):
+    """R-M1: BOLD_MARK · bold_skipped 는 없다. M-3: 뜻밖의 오류는 「손상」으로 알리되 로그에 예외를 남긴다."""
+    assert not hasattr(docx_reader, "BOLD_MARK")
+    assert "bold_skipped" not in read_docx(report_samples.tiny_docx(tmp_path, headings=["가"])).counts
+
+    def boom(*_):
+        raise ValueError("읽개 결함")
+
+    monkeypatch.setattr(docx_reader, "_decide", boom)
+    with caplog.at_level(logging.WARNING, logger=docx_reader.__name__), pytest.raises(DocxUnreadable):
+        read_docx(report_samples.tiny_docx(tmp_path, name="t2.docx", headings=["가"]))
+    assert caplog.records[-1].exc_info and caplog.records[-1].exc_info[0] is ValueError

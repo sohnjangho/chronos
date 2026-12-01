@@ -3,14 +3,17 @@
 뼈대 글(한 줄에 하나, 본문 차례 그대로):
 - 제목 후보: `#` × 단계 + 글(`# 1. 금월 공정 총평` · `## 3.1 토목 공사` · `##### □ 한파 대응`). 자동 번호가 걸린 문단은
   numbering 의 lvlText · numFmt 로 그린 번호를 앞에 붙인다(글이 이미 번호로 시작하면 붙이지 않는다).
-- 목록으로 본 번호 줄(R-H2): `(목록) ` + 글 — 제목 후보였으나 싣지 않은 줄이 말없이 사라지지 않게(R-H4).
+- 제목 후보였으나 싣지 않는 줄(말없이 사라지지 않게 — R-H4): 목록으로 본 번호 줄 `(목록) `(R-H2) · 목차 머리와 목차 줄
+  `(목차) `(R-H6) · 첫 번호 · 스타일 제목 앞의 굵은 표지 줄 `(표지) `(R-H7). 표시 뒤는 원본 글 그대로.
 - 표: `| 열 | 열 |` + `(줄 n개)`(머리 밖의 줄 수). 첫 제목 앞의 표(표지 · 결재란)는 적지 않는다.
 - 본문: 제목마다 앞 두 줄, `· ` + 글(줄마다 200자).
 
 제목 후보(R-H1, 제목 스타일이 있든 없든 같은 규칙): (가) 제목 스타일 문단, 또는 (나) 표 밖의 짧은 한 줄(40자 이하,
 마침표 · 「다」로 끝나지 않음)이면서 ① 문단 전체가 굵거나(스타일 · 글자 스타일에서 물려받은 굵기 포함) ② 번호 · 기호
-꼴로 시작(「-」는 굵을 때만). 단계(R-H3c): 제목 스타일의 단계, 없으면 번호 꼴이 문서에서 처음 나온 차례(새 꼴 = 그때까지의
-가장 깊은 단계 + 1, 자동 번호 「N.」과 손 번호 「N.」은 같은 꼴), 번호 없는 굵은 줄은 1단계(R-H3a).
+꼴로 시작(「-」는 굵을 때만, 「※」 로 시작하면 후보 아님 — R-H1a). 표 칸 안은 제목 스타일 문단만 후보(R-H8).
+단계(R-H3c · R-H3d): 제목 스타일의 단계, 없으면 번호 꼴이 문서에서 처음 나온 차례 — 처음 나온 꼴은 1단계, 새 꼴은 그때까지 본
+꼴 · 스타일 단계 가운데 가장 깊은 단계 + 1(자동 번호 「N.」과 손 번호 「N.」은 같은 꼴). 번호 없는 굵은 줄은 1단계(R-H3a)이고
+꼴 차례 셈에 들지 않는다.
 머리글 · 바닥글 · 각주 · 메모 파일은 열지 않는다. 읽지 않은 것은 notes 로 알린다.
 """
 
@@ -31,15 +34,16 @@ logger = logging.getLogger(__name__)
 ENCRYPTED = "암호가 걸린 파일입니다"
 BROKEN = "파일이 손상되었거나 Word 형식이 아닙니다"
 TOO_BIG = "파일 안의 글이 너무 큽니다"
-# 지시서의 이름. R-H1 뒤로 번호 없는 굵은 짧은 줄은 늘 제목 후보(R-H3a 1단계)라 뼈대에 나오지 않고 bold_skipped 는 0 이다.
-BOLD_MARK = "(굵은 글) "
 LIST_MARK = "(목록) "  # 목록으로 본 번호 줄(R-H2) — 학습기가 「싣지 않음(목록으로 봄)」으로 읽는다(R-H4)
+TOC_MARK = "(목차) "  # 손으로 쓴 목차의 머리와 줄(R-H6) — 「싣지 않음(목차)」
+COVER_MARK = "(표지) "  # 첫 번호 · 스타일 제목 앞의 번호 없는 굵은 줄(R-H7) — 「싣지 않음(표지)」
 
 MAX_COLUMNS = 8
 BODY_LINES = 2
 BODY_CHARS = 200
 SHORT_LINE = 40
 LIST_RUN = 3
+MAX_LABEL_NUMBER = 9_999  # R-L1: 이보다 큰 자동 번호 값은 로마 · 글자 꼴로 그리지 않고 아라비아 숫자로
 
 _CFB = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"  # 암호 걸린 오피스 · 옛 doc 의 머리(extract._check_office_zip 과 같은 판정)
 _ENCRYPTION_INFO = "EncryptionInfo".encode("utf-16-le")
@@ -49,6 +53,8 @@ _HEADING_NAME = re.compile(r"(?:heading|제목|개요)([1-9])")  # 이름은 소
 _TITLE_NAMES = ("title", "제목")
 _TOC_NAMES = ("toc", "목차", "contents")  # Word 「toc 1」·「TOC Heading」 · LibreOffice 「Contents 1」
 _TITLE_END = re.compile(r"(?:보고서|보고|report)$", re.IGNORECASE)  # 설계 4.1 — 스타일이 없을 때의 문서 제목
+_TOC_HEADS = ("목차", "차례", "contents")  # R-H6 목차 머리(빈칸 뺀 글, 소문자)
+_TOC_TAIL = re.compile(r"[\s.·…‥_\-]*\d*\s*$")  # 목차 줄 끝의 점줄 · 쪽 번호
 _GANADA = "가나다라마바사아자차카타파하"
 _CHOSUNG = "ㄱㄴㄷㄹㅁㅂㅅㅇㅈㅊㅋㅌㅍㅎ"
 # R-H1(나)② 번호 · 기호 꼴(이름, 앞머리) — 먼저 맞는 것. 「N.N」·「N.N.N」 은 자동 번호 「%1.%2」 의 꼴(R-H3c).
@@ -56,7 +62,8 @@ _FORMS = [(name, re.compile(pat)) for name, pat in (
     ("N.N.N", r"\d{1,2}\.\d{1,2}\.\d{1,2}\.?\s"), ("N.N", r"\d{1,2}\.\d{1,2}\.?\s"), ("N.", r"\d{1,2}\.(?!\d)"),
     ("N)", r"\d{1,2}\)"), ("(N)", r"\(\d{1,2}\)"), ("①", r"[①-⑳]"), ("가.", rf"[{_GANADA}]\."), ("가)", rf"[{_GANADA}]\)"),
     ("Ⅰ.", r"[Ⅰ-Ⅻ]+\."), ("I.", r"[IVX]+\."), ("제N장", r"제\s*\d+\s*장"), ("제N절", r"제\s*\d+\s*절"),
-    ("□", "□"), ("■", "■"), ("○", "○"), ("●", "●"), ("◇", "◇"), ("◆", "◆"), ("▶", "▶"), ("-", r"-\s"))]
+    ("□", "□"), ("■", "■"), ("○", "○"), ("●", "●"), ("◇", "◇"), ("◆", "◆"), ("▶", "▶"), ("-", r"-\s"),
+    ("ㅇ", "ㅇ"), ("•", "•"), ("◦", "◦"), ("▪", "▪"), ("·", "·"), ("–", "–"), ("*", r"\*"))]  # R-H1a 글머리
 
 
 class DocxUnreadable(Exception):
@@ -72,7 +79,7 @@ class DocxRead:
     title: str | None  # 문서 제목(스타일 Title/제목, 없으면 설계 4.1 의 첫 줄 규칙). 없으면 None
     skeleton: str  # 뼈대 글(모듈 설명의 꼴)
     notes: tuple[str, ...]  # 읽지 않은 것 — 화면 글 그대로
-    counts: dict[str, int]  # headings · lists · tables · cover_tables · nested_tables · textboxes · images · bold_skipped
+    counts: dict[str, int]  # headings · lists · toc_lines · cover_lines · tables · cover_tables · nested_tables · textboxes · images
     styled: bool  # 제목 스타일을 쓴 문단이 하나라도 있는가
 
 
@@ -117,6 +124,13 @@ def _kids(el: ElementTree.Element | None, want: str) -> Iterator[ElementTree.Ele
 
 def _form(text: str) -> str | None:
     return next((name for name, pat in _FORMS if pat.match(text)), None)
+
+
+def _toc_key(text: str) -> str:
+    """목차 줄과 본문 제목을 견주는 글: 끝의 점줄 · 쪽 번호와 앞의 번호 · 기호 꼴을 떼고 빈칸을 뺀다(R-H6)."""
+    text = _TOC_TAIL.sub("", text)
+    m = next((m for _, pat in _FORMS if (m := pat.match(text))), None)
+    return re.sub(r"\s", "", text[m.end():] if m else text).lower()
 
 
 # ── 스타일 · 자동 번호 ──────────────────────────────────────────────────────
@@ -180,8 +194,8 @@ def _roman(n: int) -> str:
 
 
 def _number(n: int, fmt: str) -> str:
-    """numFmt 대로 그린 수. 모르는 꼴은 아라비아 숫자."""
-    if n < 1:
+    """numFmt 대로 그린 수. 모르는 꼴 · 1 아래 · 9,999 넘는 값(R-L1)은 아라비아 숫자."""
+    if not 1 <= n <= MAX_LABEL_NUMBER:
         return str(n)
     if fmt in ("upperRoman", "lowerRoman"):
         return _roman(n) if fmt == "upperRoman" else _roman(n).lower()
@@ -268,6 +282,8 @@ class _Line:
     bold: bool = False
     level: int | None = None
     listed: bool = False  # R-H2 목록으로 봄
+    toc: bool = False  # R-H6 목차 머리 · 목차 줄
+    cover: bool = False  # R-H7 표지 줄
     columns: list[str] = field(default_factory=list)
     rows: int = 0
 
@@ -333,14 +349,21 @@ def _run_bold(run: ElementTree.Element, sid: str | None, styles: _Styles) -> boo
 
 
 def _candidate(text: str, bold: bool, form: str | None) -> bool:
-    """R-H1(나): 표 밖의 짧은 한 줄이면서 굵거나 번호 · 기호 꼴로 시작(「-」는 굵을 때만)."""
-    if "\n" in text or len(text) > SHORT_LINE or text.endswith((".", "다")):
+    """R-H1(나): 표 밖의 짧은 한 줄이면서 굵거나 번호 · 기호 꼴로 시작(「-」는 굵을 때만). 「※」 는 주석(R-H1a)."""
+    if "\n" in text or len(text) > SHORT_LINE or text.endswith((".", "다")) or text.startswith("※"):
         return False
     return bold if form in (None, "-") else True
 
 
-def _paragraph(p: ElementTree.Element, doc: _Doc) -> tuple[_Line | None, list[str]]:
-    """본문의 문단 하나 → (줄 또는 None, 그 안 글상자의 문단 글들)."""
+def _style_level(p: ElementTree.Element, doc: _Doc) -> int | None:
+    """제목 스타일의 단계(문단의 outlineLvl 가 앞선다). 제목 스타일이 아니면 None."""
+    ppr = _find(p, "pPr")
+    outline = _find(ppr, "outlineLvl")
+    return (_lvl(outline) or None) if outline is not None else doc.styles.level(_val(_find(ppr, "pStyle")))
+
+
+def _paragraph(p: ElementTree.Element, doc: _Doc, in_table: bool = False) -> tuple[_Line | None, list[str]]:
+    """본문의 문단 하나 → (줄 또는 None, 그 안 글상자의 문단 글들). 표 칸 안은 제목 스타일 문단만 후보(R-H8)."""
     ppr = _find(p, "pPr")
     sid = _val(_find(ppr, "pStyle"))
     sname = doc.styles.name(sid)
@@ -368,10 +391,10 @@ def _paragraph(p: ElementTree.Element, doc: _Doc) -> tuple[_Line | None, list[st
         return _Line("body", text), box_lines
     display = f"{label} {text}" if label and _form(text) is None else text
     form = _form(display)
-    outline = _find(ppr, "outlineLvl")
-    level = (_lvl(outline) or None) if outline is not None else doc.styles.level(sid)
-    if level:
+    if level := _style_level(p, doc):
         return _Line("cand", display, "style", form, level=level), box_lines
+    if in_table:
+        return _Line("body", display), box_lines
     bold = all(_run_bold(r, sid, doc.styles) for t, r in pieces if t.strip())
     if _candidate(display, bold, form):
         return _Line("cand", display, "hand" if form else "bold", form, bold), box_lines
@@ -426,6 +449,21 @@ def _table(tbl: ElementTree.Element, doc: _Doc) -> _Line:
     return _Line("table", columns=_columns(head, doc)[:MAX_COLUMNS], rows=len(rows) - len(head))
 
 
+def _boxed_headings(tbl: ElementTree.Element, doc: _Doc) -> list[_Line] | None:
+    """R-H8: 칸 안에 제목 스타일 문단이 있는 표(1칸 표로 꾸민 절 제목)는 표가 아니라 그 칸들의 문단으로 읽는다.
+    그런 문단이 없으면 None(보통 표)."""
+    paras = [p for tr in _kids(tbl, "tr") for tc in _kids(tr, "tc") for p in _kids(tc, "p")]
+    if not any(_style_level(p, doc) for p in paras):
+        return None
+    doc.tables += 1
+    doc.nested += sum(1 for x in tbl.iter() if _local(x.tag) == "tbl") - 1
+    out: list[_Line] = []
+    for p in paras:
+        line, box_lines = _paragraph(p, doc, in_table=True)
+        out += ([line] if line else []) + [_Line("body", t) for t in box_lines]
+    return out
+
+
 def _blocks(el: ElementTree.Element, doc: _Doc) -> Iterator[ElementTree.Element]:
     """본문의 문단 · 표를 차례대로. 목차 내용 컨트롤은 건너뛰고, 다른 내용 컨트롤 · customXml 은 편다."""
     for ch in el:
@@ -455,18 +493,58 @@ def _pictures(el: ElementTree.Element) -> int:
     return n
 
 
-# ── 판단(R-H2 · R-H3) · 뼈대 쓰기 ────────────────────────────────────────────
-def _decide(seq: list[_Line], doc: _Doc) -> list[_Line]:
-    cands = [x for x in seq if x.kind == "cand"]
-    if doc.title is None and cands and cands[0].form is None and _TITLE_END.search(cands[0].text):
-        doc.title = cands[0].text  # 설계 4.1: 제목 스타일이 없으면 번호 없이 「보고서 · 보고 · Report」로 끝나는 첫 제목 줄
-        seq = [x for x in seq if x is not cands[0]]
+# ── 판단(R-H6 · 설계 4.1 · R-H2 · R-H7 · R-H3) · 뼈대 쓰기 ─────────────────────────────
+def _real(x: _Line) -> bool:
+    """제목으로 남는 후보(목록 · 목차 · 표지가 아닌 것)."""
+    return x.kind == "cand" and not (x.listed or x.toc or x.cover)
 
+
+def _mark_toc(seq: list[_Line]) -> None:
+    """R-H6: 글이 「목차 · 차례 · Contents」 인 후보는 목차 머리. 그 뒤로 이어지는 후보 가운데 글이 뒤쪽 후보로 다시 나오는
+    것은 목차 줄 — 다시 나오지 않는 후보나 표를 만나면 목차가 끝난다(본문 줄은 건너뛴다)."""
+    cands = [x for x in seq if x.kind == "cand"]
+    for at, head in enumerate(cands):
+        if head.toc or re.sub(r"\s", "", head.text).lower() not in _TOC_HEADS:
+            continue
+        head.toc = True
+        later: dict[str, int] = {}
+        for x in cands[at + 1:]:
+            key = _toc_key(x.text)
+            later[key] = later.get(key, 0) + 1
+        start = next(i for i, y in enumerate(seq) if y is head)
+        for x in seq[start + 1:]:
+            if x.kind == "body":
+                continue
+            key = _toc_key(x.text) if x.kind == "cand" else ""
+            if key:
+                later[key] -= 1
+            if not key or not later[key]:
+                break
+            x.toc = True
+
+
+def _take_title(seq: list[_Line], doc: _Doc) -> list[_Line]:
+    """설계 4.1: 제목 스타일이 없으면 첫 번호 · 스타일 제목 앞의 번호 없는 후보 가운데 「보고서 · 보고 · Report」로 끝나는
+    첫 줄(그런 제목이 없는 문서는 첫 후보만 본다)이 문서 제목 — 항목이 아니다."""
+    if doc.title is not None:
+        return seq
+    cands = [x for x in seq if x.kind == "cand" and not x.toc]
+    first = next((i for i, x in enumerate(cands) if x.source == "style" or x.form), None)
+    pool = cands[:1] if first is None else cands[:first]
+    title = next((x for x in pool if x.form is None and _TITLE_END.search(x.text)), None)
+    if title is None:
+        return seq
+    doc.title = title.text
+    return [x for x in seq if x is not title]
+
+
+def _mark_lists(seq: list[_Line]) -> None:
+    """R-H2: 굵지 않은 같은 꼴의 번호 줄이 본문 · 표 없이 셋 이상 잇달면 목록."""
     def listable(x: _Line) -> bool:
-        return x.kind == "cand" and x.source == "hand" and not x.bold
+        return x.kind == "cand" and x.source == "hand" and not x.bold and not x.toc
 
     i = 0
-    while i < len(seq):  # R-H2: 굵지 않은 같은 꼴의 번호 줄이 본문 · 표 없이 셋 이상 잇달면 목록
+    while i < len(seq):
         j = i
         while j < len(seq) and listable(seq[j]) and seq[j].form == seq[i].form:
             j += 1
@@ -474,19 +552,43 @@ def _decide(seq: list[_Line], doc: _Doc) -> list[_Line]:
             for x in seq[i:j]:
                 x.listed = True
         i = max(j, i + 1)
+
+
+def _mark_cover(seq: list[_Line]) -> None:
+    """R-H7: 첫 번호 꼴 · 제목 스타일 제목 앞의 번호 없는 굵은 줄은 표지 줄. 그런 제목이 없는 문서에서는 쓰지 않는다."""
+    first = next((i for i, x in enumerate(seq) if _real(x) and (x.source == "style" or x.form)), None)
+    for x in [] if first is None else seq[:first]:
+        if _real(x) and x.source == "bold":
+            x.cover = True
+
+
+def _levels(seq: list[_Line]) -> None:
+    """R-H3c · R-H3d · R-H3a: 스타일 단계가 앞서고, 처음 나온 꼴은 1단계, 새 꼴은 그때까지 본 꼴 · 스타일 단계 가운데 가장 깊은
+    단계 + 1. 번호 없는 굵은 줄은 1단계이고 꼴 차례 셈에 들지 않는다. 목록 · 목차 · 표지 줄은 셈에 들지 않는다."""
     rank: dict[str, int] = {}
     deepest = 0
-    for x in seq:  # R-H3c · R-H3a
-        if x.kind != "cand" or x.listed:
+    for x in seq:
+        if not _real(x):
             continue
         if x.source == "style":
             if x.form:
                 rank.setdefault(x.form, x.level or 1)
+            deepest = max(deepest, x.level or 1)
         elif x.form is None:
             x.level = 1
         else:
-            x.level = rank.setdefault(x.form, deepest + 1)
-        deepest = max(deepest, x.level or 1)
+            if x.form not in rank:
+                rank[x.form] = deepest + 1 if rank else 1
+            x.level = rank[x.form]
+            deepest = max(deepest, x.level)
+
+
+def _decide(seq: list[_Line], doc: _Doc) -> list[_Line]:
+    _mark_toc(seq)
+    seq = _take_title(seq, doc)
+    _mark_lists(seq)
+    _mark_cover(seq)
+    _levels(seq)
     return seq
 
 
@@ -496,7 +598,9 @@ def _skeleton(seq: list[_Line]) -> tuple[str, int]:
     started, left, cover = False, 0, 0
     for x in seq:
         text = x.text.replace("\n", " ")
-        if x.kind == "cand":
+        if x.kind == "cand" and (x.toc or x.cover):
+            lines.append((TOC_MARK if x.toc else COVER_MARK) + text)
+        elif x.kind == "cand":
             started = True
             if x.listed:
                 lines.append(LIST_MARK + text)
@@ -533,6 +637,10 @@ def _notes(doc: _Doc, counts: dict[str, int], styled: bool, header_footer: bool,
         notes.append(f"{what}은 읽지 않았습니다" if doc.deleted else f"{what}는 읽지 않았습니다")
     if counts["lists"]:
         notes.append(f"번호 목록으로 본 줄 {counts['lists']}개는 제목으로 보지 않았습니다 — 아래 목록의 「싣지 않음」에 있습니다")
+    if counts["toc_lines"]:
+        notes.append(f"목차로 본 줄 {counts['toc_lines']}개는 항목으로 삼지 않았습니다")
+    if counts["cover_lines"]:
+        notes.append(f"첫 제목 앞의 굵은 줄 {counts['cover_lines']}개(표지)는 항목으로 삼지 않았습니다")
     if not styles_ok:
         notes.append("스타일 정보를 읽지 못해 제목 스타일 없이 읽었습니다")
     if doc.numbering.missing:
@@ -588,7 +696,8 @@ def _read(path: Path) -> DocxRead:
     seq: list[_Line] = []
     for el in _blocks(body, doc):
         if _local(el.tag) == "tbl":
-            seq.append(_table(el, doc))
+            boxed = _boxed_headings(el, doc)
+            seq += [_table(el, doc)] if boxed is None else boxed
             continue
         line, box_lines = _paragraph(el, doc)
         seq += ([line] if line else []) + [_Line("body", t) for t in box_lines]
@@ -596,10 +705,11 @@ def _read(path: Path) -> DocxRead:
     doc.numbering.missing |= not numbering_ok
     skeleton, cover = _skeleton(seq)
     heads = [x for x in seq if x.kind == "cand"]
-    counts = {"headings": sum(not x.listed for x in heads), "lists": sum(x.listed for x in heads),
+    counts = {"headings": sum(map(_real, heads)), "lists": sum(x.listed for x in heads),
+              "toc_lines": sum(x.toc for x in heads), "cover_lines": sum(x.cover for x in heads),
               "tables": doc.tables, "cover_tables": cover, "nested_tables": doc.nested,
-              "textboxes": doc.textboxes, "images": _pictures(body), "bold_skipped": 0}
-    styled = any(x.source == "style" for x in heads)
+              "textboxes": doc.textboxes, "images": _pictures(body)}
+    styled = any(x.source == "style" and not x.toc for x in heads)
     return DocxRead(doc.title, skeleton, _notes(doc, counts, styled, header_footer, styles_ok), counts, styled)
 
 
@@ -610,5 +720,5 @@ def read_docx(path: Path) -> DocxRead:
     except DocxUnreadable:
         raise
     except Exception as exc:  # 받은 파일은 무엇이든 될 수 있다 — 뜻밖의 오류도 「손상」으로 알린다(학습기는 글만으로 분석)
-        logger.warning("Word 구조를 읽지 못했습니다 (%s)", type(exc).__name__)
+        logger.warning("Word 구조를 읽지 못했습니다 (%s)", type(exc).__name__, exc_info=True)
         raise DocxUnreadable(BROKEN) from exc

@@ -222,11 +222,14 @@ def test_upload_and_admin(session, monkeypatch):
 
 
 # ── 정답을 문서에서 다시 세기(시험 도우미 — 제품의 읽개가 아니다. 읽개는 Task 2 가 만든다) ──────────────────
-# R-H1(후보) · R-H2(목록) · R-H3a(번호 없는 굵은 줄 = 1단계) · R-H3b(항목은 1단계만) · R-H3c(단계 = 스타일 단계, 없으면
-# 꼴이 처음 나온 차례 · 자동 번호 「N.」과 손 번호 「N.」은 같은 꼴) · R-T1(머리 줄 「위 · 아래」) · R-T2(자기 절의 표만).
+# R-H1 · R-H1a(후보 · 글머리 꼴 · 「※」 는 후보 아님) · R-H2(목록) · R-H3a(번호 없는 굵은 줄 = 1단계) · R-H3b(항목은 1단계만) ·
+# R-H3c · R-H3d(단계 = 스타일 단계, 없으면 꼴이 처음 나온 차례 — 처음 꼴은 1단계, 새 꼴은 그때까지 본 꼴 · 스타일 단계 가운데
+# 가장 깊은 단계 + 1, 번호 없는 굵은 줄은 셈에 들지 않음 · 자동 번호 「N.」과 손 번호 「N.」은 같은 꼴) · R-H6(목차 머리와
+# 뒤쪽에 다시 나오는 줄) · R-H7(첫 번호 · 스타일 제목 앞의 번호 없는 굵은 줄 = 표지) · R-T1(머리 줄 「위 · 아래」) · R-T2(자기 절의 표만).
 FORMS = [("N.", r"\d+\. "), ("N)", r"\d+\) "), ("(N)", r"\(\d+\) "), ("①", r"[①-⑳] ?"), ("가.", r"[가-힣]\. "),
          ("가)", r"[가-힣]\) "), ("Ⅰ.", r"[Ⅰ-Ⅻ]+\. "), ("I.", r"[IVX]+\. "), ("제N장", r"제\d+장"), ("제N절", r"제\d+절"),
-         ("□", r"□ "), ("■", r"■ "), ("○", r"○ "), ("●", r"● "), ("◇", r"◇ "), ("◆", r"◆ "), ("▶", r"▶ "), ("-", r"- ")]
+         ("□", r"□ "), ("■", r"■ "), ("○", r"○ "), ("●", r"● "), ("◇", r"◇ "), ("◆", r"◆ "), ("▶", r"▶ "), ("-", r"- "),
+         ("ㅇ", r"ㅇ"), ("•", r"•"), ("◦", r"◦"), ("▪", r"▪"), ("·", r"·"), ("–", r"–"), ("*", r"\*")]  # R-H1a
 SUB_WHY = "sub"
 
 
@@ -304,7 +307,38 @@ def _why_not(text: str, bold: str, form: str | None) -> str | None:
         return "plain"
     if len(text) > 40:
         return "too_long"
-    return "period" if text.endswith(".") else "da" if text.endswith("다") else None
+    return "period" if text.endswith(".") else "da" if text.endswith("다") else "note" if text.startswith("※") else None
+
+
+def _toc_key(text: str) -> str:
+    text = re.sub(r"[\s.·…‥_\-]*\d*\s*$", "", text)
+    m = next((m for _, pat in FORMS if (m := re.match(pat, text))), None)
+    return re.sub(r"\s", "", text[m.end():] if m else text).lower()
+
+
+def _mark_toc(seq: list[dict]) -> None:
+    """R-H6: 「목차 · 차례 · Contents」 후보 뒤로 이어지는 후보 가운데 글이 뒤쪽 후보로 다시 나오는 것은 목차(표 · 다시 나오지 않는
+    후보에서 끝)."""
+    for i, x in enumerate(seq):
+        if "text" not in x or re.sub(r"\s", "", x["text"]).lower() not in ("목차", "차례", "contents"):
+            continue
+        x["toc"] = True
+        for j in range(i + 1, len(seq)):
+            if "body" in seq[j]:
+                continue
+            key = _toc_key(seq[j]["text"]) if "text" in seq[j] else ""
+            if not key or key not in [_toc_key(y["text"]) for y in seq[j + 1:] if "text" in y]:
+                break
+            seq[j]["toc"] = True
+
+
+def _mark_cover(seq: list[dict]) -> None:
+    """R-H7: 첫 번호 꼴 · 제목 스타일 제목 앞의 번호 없는 굵은 줄은 표지(그런 제목이 없으면 쓰지 않음)."""
+    first = next((i for i, x in enumerate(seq) if "text" in x and not (x.get("toc") or x.get("list"))
+                  and (x["source"] == "style" or x["form"])), None)
+    for x in [] if first is None else seq[:first]:
+        if "text" in x and "toc" not in x and x["source"] == "bold":
+            x["cover"] = True
 
 
 def _recount(path) -> dict:
@@ -342,38 +376,46 @@ def _recount(path) -> dict:
         first = next(i for i, x in enumerate(seq) if "text" in x)
         if seq[first]["form"] is None and seq[first]["text"].endswith("보고서"):
             title = seq.pop(first)["text"]
+    _mark_toc(seq)  # R-H6(견본에는 없다 — 규칙을 같은 말로 적어 둔다)
     for i, x in enumerate(seq):  # R-H2: 굵지 않은 번호 줄이 같은 꼴로 셋 이상 잇달아 나오면 목록
-        if "text" in x and x["source"] == "hand" and x["bold"] == "none" and "list" not in x:
+        if "text" in x and x["source"] == "hand" and x["bold"] == "none" and "list" not in x and "toc" not in x:
             j = i
             while j < len(seq) and "text" in seq[j] and seq[j]["source"] == "hand" and seq[j]["bold"] == "none" \
-                    and seq[j]["form"] == x["form"]:
+                    and seq[j]["form"] == x["form"] and "toc" not in seq[j]:
                 j += 1
             if j - i >= 3:
                 for k in range(i, j):
                     seq[k]["list"] = True
+    _mark_cover(seq)  # R-H7(견본에는 없다)
     rank: dict[str, int] = {}
-    lines, top, sub = [], 0, 0
+    lines, top, sub, deepest = [], 0, 0, 0
     for i, x in enumerate(seq):
         if "text" not in x:
             continue
-        if x.get("list"):
+        if x.get("list") or x.get("toc") or x.get("cover"):
             level = None
         elif x["source"] == "style":
             level = x["slevel"]
-            rank.setdefault(x["form"], level)
+            if x["form"]:
+                rank.setdefault(x["form"], level)
+            deepest = max(deepest, level)
         elif x["form"] is None:
-            level = 1  # R-H3a
+            level = 1  # R-H3a — 꼴 차례 셈에 들지 않는다(R-H3d ①)
         else:
-            level = rank.setdefault(x["form"], max(rank.values(), default=0) + 1)  # R-H3c
+            if x["form"] not in rank:  # R-H3c · R-H3d ②
+                rank[x["form"]] = deepest + 1 if rank else 1
+            level = rank[x["form"]]
+            deepest = max(deepest, level)
         heading = x["text"]
         if x["source"] == "style":
             top, sub = (top + 1, 0) if level == 1 else (top, sub + 1)
             heading = f"{top}. {heading}" if level == 1 else f"{top}.{sub} {heading}"
         nxt = next((y for y in seq[i + 1:] if "text" in y or "table" in y), {}) if level == 1 else {}
         lines.append({"heading": heading, "source": x["source"], "level": level, "form": x["form"], "bold": x["bold"],
-                      "why": "list" if level is None else None if level == 1 else SUB_WHY,  # R-H3b
+                      "why": next((k for k in ("list", "toc", "cover") if x.get(k)), None) if level is None
+                      else None if level == 1 else SUB_WHY,  # R-H3b
                       "columns": nxt.get("table", [])})  # R-T2: 다음 제목 후보 앞의 표만
-    first = next(i for i, x in enumerate(seq) if "text" in x)
+    first = next(i for i, x in enumerate(seq) if "text" in x and not (x.get("toc") or x.get("cover")))
     counts["cover_tables"] = sum("table" in x for x in seq[:first])
     items = [x for x in lines if x["why"] is None]
     return {"title": title, "lines": lines, "counts": counts, "not_candidates": {x["body"]: x["why"] for x in seq if "body" in x},
