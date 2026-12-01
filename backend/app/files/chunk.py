@@ -4,6 +4,7 @@
 창의 뒤쪽 절반에 줄바꿈이 있으면 그 줄 끝에서 자른다. 조각 글은 원문 그대로(앞뒤 공백도) 둔다.
 """
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 SIZE = 800
@@ -46,3 +47,12 @@ def chunks(parts: list[tuple[str, str]], size: int = SIZE, overlap: int = OVERLA
         base = len(out)
         out.extend(Chunk(base + i, locator, piece) for i, piece in enumerate(_split(text, size, overlap)))
     return out
+
+
+def join(pieces: Iterable[tuple[str, str]]) -> str:
+    """[(위치, 글)] → 원문. 같은 위치의 이어진 조각은 겹친 앞 OVERLAP 자를 지우고 잇는다. 위치가 바뀌면 줄을 바꾼다."""
+    out, last = [], None
+    for locator, text in pieces:
+        out.append(text[OVERLAP:] if locator == last else ("\n" if out else "") + text)
+        last = locator
+    return "".join(out)

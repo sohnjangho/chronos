@@ -1,0 +1,280 @@
+"""양식 학습의 절 목록 초안 — 글(또는 Word 뼈대 글)에서 양식 항목과 싣지 않은 제목 후보를 원본 차례로 뽑는다. LLM 없음.
+
+이 결과는 「초안」이자 LLM 을 쓸 수 없을 때의 대비책이다(판정 R-A2) — 절을 가리는 것은 뒤 작업의 LLM 이고 코드는 검증한다.
+그래서 제목 후보였던 줄은 하나도 버리지 않고 `Outline.items` 에 까닭과 함께 남긴다.
+
+- Word 뼈대 글(`docx=True`): 읽개(docx_reader)가 정한 표시를 그대로 읽는다 — `#`×n 은 n 단계 제목, `(목록) `·`(목차) `·`(표지) `
+  는 싣지 않은 후보. 1단계 제목만 항목이다(R-H3b). 단계 · 문서 제목 · 목록 · 목차 · 표지를 여기서 다시 정하지 않는다.
+- 그 밖의 글: 제목 줄(`_HEADING_RE`) → 단계(`#` 수, 손 번호는 문서에 나온 꼴의 순위) → 문서 제목(설계 4.1) → 항목이 될 단계
+  (가장 얕은 단계, 그 단계가 3개 이하이고 더 깊은 제목이 있으면 한 단계 더).
+- 둘 다: 표 열은 제목 다음 5줄 안의 `|` 머리줄이되 다음 제목 후보에서 멈춘다(R-T2). 연결 자료는 `infer_binding`.
+  바로 앞 항목과 같은 제목(`norm_title`)은 한 번만, 항목은 `MAX_SECTIONS` 개까지.
+"""
+
+import re
+from dataclasses import dataclass
+
+from app.programs.reports.docx_reader import COVER_MARK, LIST_MARK, TOC_MARK
+from app.programs.reports.schemas import (
+    BlockKind,
+    DataBinding,
+    LearnCoverage,
+    LearnOutlineItem,
+    TemplateSection,
+)
+
+MAX_SECTIONS = 24
+HEADING_MAX = 150  # 항목 제목의 길이(TemplateSection)
+PROMPT_MAX = 300
+TABLE_WINDOW = 5  # 제목 다음 몇 줄 안에서 표 머리줄을 찾는가
+TABLE_COLUMNS = 8
+
+SUB_REASON = "아래 단계 — 큰 제목만 항목으로 삼고 그 절의 본문으로 접었습니다"
+LIST_REASON = "목록 — 번호 목록으로 보아 제목으로 삼지 않았습니다"
+TOC_REASON = "목차 — 목차 줄이라 항목으로 삼지 않았습니다"
+COVER_REASON = "표지 — 첫 제목 앞의 굵은 줄이라 항목으로 삼지 않았습니다"
+DUP_REASON = "같은 제목이 바로 앞에 있어 한 번만 넣었습니다"
+CAP_REASON = f"항목 수 상한 {MAX_SECTIONS}개를 넘어 싣지 않았습니다"
+MANUAL_REASON = "맞는 연결 자료가 없습니다"
+MANUAL_TABLE_NOTE = " — 원본 표 열을 항목 지시에 남겼습니다"
+_MARK_REASONS = {"list": LIST_REASON, "toc": TOC_REASON, "cover": COVER_REASON}
+_MARKS = ((LIST_MARK, "list"), (TOC_MARK, "toc"), (COVER_MARK, "cover"))
+
+# 제목 → 연결 자료. 위에서부터 먼저 맞는 것(제목은 공백을 빼고 소문자로 본다).
+RULES: tuple[tuple[tuple[str, ...], BlockKind, DataBinding], ...] = (
+    (("s-커브", "s커브", "scurve", "누적곡선", "누적그래프"), "chart", "s_curve_month"),
+    (("spi", "수행지수", "효율추이"), "chart", "spi_trend"),
+    (("요약", "총평", "개요", "경영요약", "종합의견", "summary", "executive"), "prose", "summary_prose"),
+    (("핵심지표", "핵심성과", "kpi", "주요지표", "공정지표"), "kpi", "kpi_summary"),
+    (("시나리오", "만약에", "단축안", "비교안", "대안"), "table", "scenario_compare"),
+    (("지연", "리스크", "위험", "만회", "이슈", "문제점", "delay", "risk"), "table", "delay_table"),
+    (("마일스톤", "주요이정표", "준공전망", "milestone"), "table", "milestone_table"),
+    (("익월", "차월", "차분기", "다음", "추진계획", "주요예정", "예정작업", "lookahead", "룩어헤드", "3주", "향후", "착수예정"),
+     "table", "lookahead_3w"),
+    (("wbs", "공종", "공정률", "진도", "진척", "실적현황", "세부일정"), "table", "wbs_table"),
+)
+
+_HEADING_RE = re.compile(
+    r"^\s*(?:(?:#{1,9})\s+|(?:\d{1,2}|[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ])[\.\)]\s+|\(\d{1,2}\)\s+|\[)([^\]]+?)(?:\])?\s*$"
+)
+_PIPE_LINE_RE = re.compile(r"\|")
+_DOCX_HEADING = re.compile(r"(#{1,9}) (.+)")
+# 손 번호 꼴의 순위(규칙 2): 로마자 → 「1.」 → 「1)」·「(1)」
+_HAND = (re.compile(r"[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ][.)]\s"), re.compile(r"\d{1,2}\.\s"), re.compile(r"\d{1,2}\)\s|\(\d{1,2}\)\s"))
+_NUMBERED = re.compile(r"\d|[Ⅰ-Ⅻ]|\(\d")
+_TITLE_END = re.compile(r"(?:보고서|보고|report)$", re.IGNORECASE)
+_LEAD = re.compile(r"#+|\[|\d{1,2}(?:\.\d{1,2})*[.)](?!\d)|\d{1,2}(?:\.\d{1,2})+(?=\s)|[Ⅰ-Ⅻ]+[.)]|\(\d{1,2}\)")
+
+
+@dataclass(frozen=True)
+class Outline:
+    title: str | None  # 문서 제목(항목이 아니다)
+    sections: list[TemplateSection]  # 초안 항목(id s1…)
+    items: list[LearnOutlineItem]  # 원본의 모든 제목 후보(항목 · 싣지 않은 것) — 원본 차례
+    tables_total: int  # 항목 아래의 표 수
+    tables_with_columns: int  # 그 가운데 열 이름을 읽은 표 수
+
+
+@dataclass
+class _Cand:
+    idx: int  # 줄 번호
+    heading: str
+    mark: str  # heading · list · toc · cover
+    level: int = 1
+    hashes: int = 0  # 「#」 수(글 길)
+    hand: int | None = None  # 손 번호 꼴의 순위(글 길)
+    bracket: bool = False  # 「[제목]」 꼴(글 길)
+
+
+def infer_binding(heading: str) -> tuple[BlockKind, DataBinding]:
+    """제목 → (종류, 연결 자료). 못 맞추면 ("manual", "manual_input") — 표가 있어도 WBS 로 보내지 않는다."""
+    h = heading.lower().replace(" ", "")
+    for words, kind, binding in RULES:
+        if any(w in h for w in words):
+            return kind, binding
+    return "manual", "manual_input"
+
+
+def norm_title(heading: str) -> str:
+    """같은 제목 판정용 — 앞 번호(#, 1., Ⅰ., (1), [ ]) · 공백을 빼고 소문자."""
+    h = heading.strip()
+    while (m := _LEAD.match(h)) is not None:
+        h = h[m.end():].lstrip()
+    return "".join(h.replace("]", "").split()).lower()
+
+
+def _marked(line: str) -> tuple[str, str] | None:
+    """(표시, 글) — 읽개의 「싣지 않은 후보」 줄. `(표지) | … |` 는 표 줄이라 None."""
+    for prefix, mark in _MARKS:
+        if line.startswith(prefix):
+            rest = line[len(prefix):].strip()
+            return None if mark == "cover" and rest.startswith("|") else (mark, rest)
+    return None
+
+
+def _text_candidate(idx: int, line: str) -> _Cand | None:
+    if len(line) > 70 or "|" in line or not _HEADING_RE.match(line):
+        return None
+    hashes = len(line) - len(line.lstrip("#"))
+    if hashes:
+        return _Cand(idx, line.lstrip("#").strip(), "heading", hashes=hashes)
+    if line.startswith("["):
+        return _Cand(idx, line[1:].rstrip().rstrip("]").strip(), "heading", bracket=True)
+    hand = next((rank for rank, form in enumerate(_HAND) if form.match(line)), None)
+    return _Cand(idx, line, "heading", hand=hand)
+
+
+def _candidates(lines: list[str], docx: bool) -> list[_Cand]:
+    out: list[_Cand] = []
+    for idx, raw in enumerate(lines):
+        line = raw.strip()
+        if (marked := _marked(line)) is not None:
+            cand: _Cand | None = _Cand(idx, marked[1], marked[0])
+        elif docx:
+            m = _DOCX_HEADING.fullmatch(line)
+            cand = _Cand(idx, m.group(2).strip(), "heading", level=len(m.group(1))) if m else None
+        else:
+            cand = _text_candidate(idx, line) if line else None
+        if cand is not None and cand.heading:
+            out.append(cand)
+    return out
+
+
+def _take_title(cands: list[_Cand]) -> str | None:
+    """글 길의 문서 제목(설계 4.1): 첫 제목 줄이 ⓐ 문서에 하나뿐인 `#` 한 개짜리 ⓑ 번호 없이 「보고서 · 보고 · Report」로 끝남."""
+    heads = [c for c in cands if c.mark == "heading"]
+    if not heads:
+        return None
+    first = heads[0]
+    only_top = first.hashes == 1 and sum(c.hashes == 1 for c in heads) == 1
+    plain_title = first.hand is None and not _NUMBERED.match(first.heading) and _TITLE_END.search(first.heading)
+    if not (only_top or plain_title):
+        return None
+    cands.remove(first)
+    return first.heading
+
+
+def _text_levels(cands: list[_Cand]) -> None:
+    heads = [c for c in cands if c.mark == "heading"]
+    ranks = sorted({c.hand for c in heads if c.hand is not None})
+    for c in heads:
+        if c.hashes:
+            c.level = c.hashes
+        elif c.hand is not None:
+            c.level = ranks.index(c.hand) + 1
+    top = min((c.level for c in heads if not c.bracket), default=1)
+    for c in heads:
+        if c.bracket:
+            c.level = top
+
+
+def _item_levels(cands: list[_Cand], docx: bool) -> set[int]:
+    if docx:
+        return {1}
+    levels = sorted({c.level for c in cands if c.mark == "heading"})
+    if len(levels) > 1 and sum(c.level == levels[0] for c in cands if c.mark == "heading") <= 3:
+        return set(levels[:2])
+    return set(levels[:1])
+
+
+def _mark_levels(cands: list[_Cand]) -> None:
+    """목록 줄은 바로 위 제목 + 1, 목차 · 표지 줄은 1."""
+    parent = 0
+    for c in cands:
+        if c.mark == "heading":
+            parent = c.level
+        elif c.mark == "list":
+            c.level = min(parent + 1, 9)
+
+
+def _table_after(lines: list[str], idx: int, stops: set[int], docx: bool) -> list[str] | None:
+    """제목 아래의 표 머리줄 → 열(8개까지). 표가 없으면 None, 열을 못 읽으면 []. 다음 제목 후보에서 멈춘다(R-T2)."""
+    for j in range(idx + 1, min(idx + 1 + TABLE_WINDOW, len(lines))):
+        if j in stops:
+            return None
+        line = lines[j].strip()
+        if docx:
+            line = line.removeprefix(COVER_MARK)
+            if not line.startswith("|"):
+                continue
+        elif not line or set(line) <= set("|-: ") or not _PIPE_LINE_RE.search(line):
+            continue
+        cells = [c for c in (c.strip() for c in line.strip("|").split("|")) if c]
+        return cells[:TABLE_COLUMNS] if len(cells) >= 2 else []
+    return None
+
+
+def _section(sid: str, heading: str, cols: list[str] | None) -> TemplateSection:
+    kind, binding = infer_binding(heading)
+    prompt = ("원본 표 열: " + " · ".join(cols))[:PROMPT_MAX] if binding == "manual_input" and cols else ""
+    return TemplateSection(id=sid, heading=heading[:HEADING_MAX], block_kind=kind, data_binding=binding,
+                           table_columns=list(cols) if kind == "table" and cols else [], section_prompt=prompt)
+
+
+def _drop_reason(c: _Cand, keep: set[int], carried: int, last: str | None) -> str:
+    if c.mark != "heading":
+        return _MARK_REASONS[c.mark]
+    if c.level not in keep:
+        return SUB_REASON
+    if norm_title(c.heading) == last:
+        return DUP_REASON
+    return CAP_REASON if carried >= MAX_SECTIONS else ""
+
+
+def build_outline(text: str, *, title: str | None = None, docx: bool = False) -> Outline:
+    """글 → 절 목록 초안. docx=True 는 읽개의 뼈대 글(표시를 그대로 읽는다), 그 밖은 글 길의 규칙(모듈 설명)."""
+    lines = text.splitlines()
+    cands = _candidates(lines, docx)
+    if not docx:
+        if title is None:
+            title = _take_title(cands)
+        _text_levels(cands)
+    _mark_levels(cands)
+    keep, stops = _item_levels(cands, docx), {c.idx for c in cands}
+    sections: list[TemplateSection] = []
+    items: list[LearnOutlineItem] = []
+    tables = [0, 0]
+    last: str | None = None
+    for order, c in enumerate(cands, 1):
+        cols = _table_after(lines, c.idx, stops, docx)
+        common = {"order": order, "level": c.level, "heading": c.heading, "table_columns": cols or [], "mark": c.mark}
+        if reason := _drop_reason(c, keep, len(sections), last):
+            items.append(LearnOutlineItem(status="dropped", reason=reason, **common))
+            continue
+        sec = _section(f"s{len(sections) + 1}", c.heading, cols)
+        sections.append(sec)
+        last = norm_title(c.heading)
+        tables[0] += cols is not None
+        tables[1] += bool(cols)
+        manual = sec.data_binding == "manual_input"
+        items.append(LearnOutlineItem(status="manual" if manual else "bound", data_binding=sec.data_binding,
+                                      section_id=sec.id, reason=(MANUAL_REASON + (MANUAL_TABLE_NOTE if cols else ""))
+                                      if manual else "", **common))
+    return Outline(title, sections, items, tables[0], tables[1])
+
+
+def _order_kept(items: list[LearnOutlineItem], sections: list[TemplateSection]) -> bool:
+    orders: dict[str, list[int]] = {}
+    for i in items:
+        orders.setdefault(i.heading[:HEADING_MAX], []).append(i.order)
+    last = 0
+    for s in sections:
+        later = [o for o in orders.get(s.heading, []) if o > last]
+        if later:
+            last = later[0]
+        elif s.heading in orders:
+            return False
+    return True
+
+
+def coverage_of(outline: Outline, sections: list[TemplateSection], source: str, llm: str) -> LearnCoverage:
+    """초안의 수. headings_total = 항목이 될 단계의 제목(항목 · 같은 제목 · 상한으로 빠진 것), captured = 그 가운데 sections 에 든 것."""
+    items = outline.items
+    level_heads = [i for i in items if i.status != "dropped" or i.reason in (DUP_REASON, CAP_REASON)]
+    top = {i.heading[:HEADING_MAX] for i in level_heads}
+    return LearnCoverage.model_validate({
+        "source": source, "headings_total": len(level_heads), "captured": sum(s.heading in top for s in sections),
+        "bound": sum(i.status == "bound" for i in items), "manual": sum(i.status == "manual" for i in items),
+        "dropped": sum(i.status == "dropped" for i in items), "tables_total": outline.tables_total,
+        "tables_with_columns": outline.tables_with_columns, "order_kept": _order_kept(items, sections), "llm": llm,
+    })

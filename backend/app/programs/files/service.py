@@ -150,12 +150,7 @@ def raw(session: Session, file_id: int) -> FileResponse:
 
 
 def _join(pieces: list[FileChunk]) -> str:
-    """같은 위치의 이어진 조각은 겹친 앞 글을 지우고 잇는다. 위치가 바뀌면 줄을 바꾼다."""
-    out, last = [], None
-    for p in pieces:
-        out.append(p.text[chunk.OVERLAP:] if p.locator == last else ("\n" if out else "") + p.text)
-        last = p.locator
-    return "".join(out)
+    return chunk.join((p.locator, p.text) for p in pieces)
 
 
 def _page_pieces(row: FileRow, pieces: list[FileChunk], page: int) -> list[FileChunk]:

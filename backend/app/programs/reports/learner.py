@@ -10,10 +10,10 @@ from app.errors import ApiError
 from app.files import kinds
 from app.llm import fake
 from app.llm.client import LlmClient, LlmFailed, LlmNotReady
+from app.programs.reports.learn_outline import build_outline, infer_binding
 from app.programs.reports.schemas import (
     BlockKind,
     Cadence,
-    DataBinding,
     StyleMemory,
     TemplateSection,
 )
@@ -22,11 +22,6 @@ from app.store import files as files_store
 from app.store.schedules import NotFound as StoreNotFound
 
 logger = logging.getLogger(__name__)
-
-_HEADING_RE = re.compile(
-    r"^\s*(?:(?:#{1,3})\s+|(?:\d{1,2}|[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ])[\.\)]\s+|\(\d{1,2}\)\s+|\[)([^\]]+?)(?:\])?\s*$"
-)
-_PIPE_LINE_RE = re.compile(r"\|")
 
 _VALID_BLOCK_KINDS: set[str] = {"prose", "kpi", "table", "chart", "manual"}
 _VALID_BINDINGS: set[str] = {
@@ -94,31 +89,6 @@ def _infer_cadence(name: str, text: str, hint: Cadence | None) -> Cadence:
     return "monthly"
 
 
-def _infer_binding(heading: str, has_table: bool) -> tuple[BlockKind, DataBinding]:
-    h = heading.lower().replace(" ", "")
-    if any(k in h for k in ("s-커브", "s커브", "scurve", "누적곡선", "누적그래프")):
-        return "chart", "s_curve_month"
-    if any(k in h for k in ("spi", "수행지수", "효율추이")):
-        return "chart", "spi_trend"
-    if any(k in h for k in ("요약", "총평", "개요", "경영요약", "종합의견", "summary", "executive")):
-        return "prose", "summary_prose"
-    if any(k in h for k in ("핵심지표", "핵심성과", "kpi", "주요지표", "공정지표")):
-        return "kpi", "kpi_summary"
-    if any(k in h for k in ("시나리오", "만약에", "단축안", "비교안", "대안")):
-        return "table", "scenario_compare"
-    if any(k in h for k in ("지연", "리스크", "위험", "만회", "이슈", "문제점", "delay", "risk")):
-        return "table", "delay_table"
-    if any(k in h for k in ("마일스톤", "주요이정표", "준공전망", "milestone")):
-        return "table", "milestone_table"
-    if any(k in h for k in ("익월", "차월", "차분기", "다음", "추진계획", "주요예정", "예정작업", "lookahead", "룩어헤드", "3주", "향후", "착수예정")):
-        return "table", "lookahead_3w"
-    if any(k in h for k in ("wbs", "공종", "공정률", "진도", "진척", "실적현황", "세부일정")):
-        return "table", "wbs_table"
-    if has_table:
-        return "table", "wbs_table"
-    return "manual", "manual_input"
-
-
 def _detect_tone(text: str) -> str:
     formal = len(re.findall(r"(?:습니다|입니다|됩니다|하겠습니다|바랍니다)[.\s\n]", text))
     bullet = len(re.findall(r"(?:함|됨|임|완료|예정|필요|검토)[.\s\n]", text))
@@ -137,20 +107,6 @@ def _detect_date_format(text: str) -> str:
     return "YYYY.MM.DD"
 
 
-def _parse_pipe_header(lines: list[str], start_idx: int) -> list[str]:
-    for j in range(start_idx, min(start_idx + 5, len(lines))):
-        line = lines[j].strip()
-        if not line or set(line) <= set("|-: "):
-            continue
-        if _PIPE_LINE_RE.search(line):
-            cells = [c.strip() for c in line.strip("|").split("|")]
-            cleaned = [c for c in cells if c]
-            if len(cleaned) >= 2:
-                return cleaned[:8]
-            break
-    return []
-
-
 def _heuristic_learn(
     text: str,
     file_name: str,
@@ -158,31 +114,13 @@ def _heuristic_learn(
     name_hint: str | None,
 ) -> tuple[str, Cadence, list[TemplateSection], StyleMemory, str]:
     cadence = _infer_cadence(file_name, text, cadence_hint)
-    suggested_name = (name_hint or "").strip() or f"{_clean_stem(file_name)} ({'분기' if cadence == 'quarterly' else '월간'} 양식)"
-
-    lines = text.splitlines()
-    raw_headings: list[tuple[int, str]] = []
-    for idx, line in enumerate(lines):
-        stripped = line.strip()
-        if not stripped or len(stripped) > 70 or "|" in stripped:
-            continue
-        if _HEADING_RE.match(stripped):
-            raw_headings.append((idx, stripped.lstrip("# ").strip()))
-
-    sections: list[TemplateSection] = []
-    for i, (line_idx, heading) in enumerate(raw_headings[:12]):
-        cols = _parse_pipe_header(lines, line_idx + 1)
-        kind, binding = _infer_binding(heading, bool(cols))
-        sections.append(
-            TemplateSection(
-                id=f"s{i + 1}",
-                heading=heading[:150],
-                block_kind=kind,
-                data_binding=binding,
-                table_columns=cols if kind == "table" else [],
-                section_prompt="",
-            )
-        )
+    outline = build_outline(text)
+    suggested_name = (
+        (name_hint or "").strip()
+        or (outline.title or "").strip()[:80]
+        or f"{_clean_stem(file_name)} ({'분기' if cadence == 'quarterly' else '월간'} 양식)"
+    )
+    sections = outline.sections
 
     if not sections:
         base = builtin_template(cadence)
@@ -250,7 +188,7 @@ def _sanitize_llm_result(
         if not cols:
             cols = _match_fallback_cols(heading, fallback[2])
         if binding == "manual_input":
-            inf_kind, inf_binding = _infer_binding(heading, bool(cols))
+            inf_kind, inf_binding = infer_binding(heading)
             if inf_binding != "manual_input":
                 kind, binding = inf_kind, inf_binding
         else:

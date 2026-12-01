@@ -29,6 +29,34 @@ class TemplateSection(BaseModel):
     section_prompt: str = ""
 
 
+class LearnOutlineItem(BaseModel):
+    """원본의 제목 후보 한 줄(양식 항목이 된 것 · 싣지 않은 것) — 원본 차례."""
+
+    order: int  # 원본에서의 차례(1부터)
+    level: int = Field(ge=1, le=9)  # 제목 단계(목록 줄은 바로 위 제목 + 1, 목차 · 표지 줄은 1)
+    heading: str  # 원본 제목(뼈대 글의 번호 포함, 표시는 뺌)
+    status: Literal["bound", "manual", "dropped"]
+    data_binding: DataBinding | None = None  # bound · manual 일 때
+    section_id: str | None = None  # 초안 항목 id — dropped 면 None
+    table_columns: list[str] = Field(default_factory=list)  # 이 줄 아래의 원본 표 열(싣지 않은 후보도)
+    reason: str = ""  # manual · dropped 의 까닭(화면 글)
+    decided_by: Literal["rule", "agent"] = "rule"
+    mark: Literal["heading", "list", "toc", "cover"] = "heading"  # 읽개의 표시(# · (목록) · (목차) · (표지))
+
+
+class LearnCoverage(BaseModel):
+    source: Literal["docx", "text", "image", "builtin"]  # 무엇으로 초안을 만들었나(builtin = 제목을 못 찾아 기본 양식)
+    headings_total: int  # 원본에서 찾은 「항목이 될 단계」의 제목 수
+    captured: int  # 그 가운데 초안 항목이 된 수
+    bound: int  # outline 의 상태별 수
+    manual: int
+    dropped: int
+    tables_total: int  # 항목 아래의 표 수
+    tables_with_columns: int  # 그 가운데 열 이름을 읽은 표 수
+    order_kept: bool  # 초안 항목의 차례가 원본 차례와 같은가
+    llm: Literal["used", "skipped", "failed"]  # AI 분석을 썼나 / 쓰지 않았나(가짜) / 실패해 규칙만 썼나
+
+
 class StyleMemory(BaseModel):
     tone: str = "~습니다 (간결한 보고서 체)"
     date_format: str = "YYYY.MM.DD"
