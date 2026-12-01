@@ -149,6 +149,23 @@ test('many: grouped, risky groups open, fold and unfold all', async () => {
   expect(dataRows()).toHaveLength(4);
 });
 
+// 최종 검토 F-I2: 흐름에서 고른 줄이 접힌 묶음에 있으면 그 묶음을 펼친다([모두 접기] 뒤에도) — 표에서 고른 줄이 보이게.
+test('picking a mark in the flow opens its folded group in the table', async () => {
+  stubMilestonesApi(MANY);
+  show();
+  await screen.findByRole('table', { name: '마일스톤 표' });
+  const expanded = (name: string) => within(table()).getByRole('button', { name }).getAttribute('aria-expanded');
+  const mark = (id: string) => document.querySelector(`svg [data-ms="${id}"]`)!;
+  expect(expanded('토공')).toBe('false');
+  await userEvent.click(mark('K01'));
+  expect(expanded('토공')).toBe('true');
+  expect(dataRows().find((r) => r.hasAttribute('aria-current'))).toHaveTextContent(MANY.rows.find((r) => r.id === 'K01')!.name);
+  await userEvent.click(screen.getByRole('button', { name: '모두 접기' }));
+  await userEvent.click(mark('K13'));
+  expect(expanded('골조')).toBe('true');
+  expect(dataRows().find((r) => r.hasAttribute('aria-current'))).toHaveTextContent(MANY.rows.find((r) => r.id === 'K13')!.name);
+});
+
 // fix round 1: 다시 읽은 뒤 새로 위험해진 묶음은 펼치고, 손으로 접은 묶음은 그대로 둔다.
 test('a reread opens the groups that became risky and leaves folded ones folded', async () => {
   stubMilestonesApi(MANY);

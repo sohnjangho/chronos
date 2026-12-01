@@ -149,6 +149,12 @@ function Body({ data, scheduleId }: { data: MilestonesData; scheduleId: number }
     );
   }
   const pick = (id: string) => setSelected((s) => (s === id ? null : id));
+  // 흐름에서 고른 줄의 묶음이 표에서 접혀 있으면 펼친다 — 고른 줄이 표에 보이게(최종 검토 F-I2).
+  const pickInFlow = (id: string) => {
+    const group = data.rows.find((r) => r.id === id)?.group;
+    if (data.many && selected !== id && group !== undefined && !table.open.includes(group)) setTable({ ...table, open: [...table.open, group] });
+    pick(id);
+  };
   const picked = selected === null ? null : rows.find((r) => r.id === selected) ?? null;
   // 흐름의 묶음 이름 칸도 지금 범위의 수(표 묶음 머리와 같다).
   const flowData = table.promisedOnly ? { ...data, groups: scopedGroups(data, table) } : data;
@@ -156,7 +162,7 @@ function Body({ data, scheduleId }: { data: MilestonesData; scheduleId: number }
     <>
       <Sentence data={data} />
       <div className="ms-cards">
-        <FlowCard data={flowData} rows={rows} focus={selected} onPick={pick} />
+        <FlowCard data={flowData} rows={rows} focus={selected} onPick={pickInFlow} />
         <div className={`ms-split${picked ? ' has-panel' : ''}`}>
           <MilestoneTable data={data} state={table} onState={setTable} selected={selected} onPick={pick} narrow={!!picked} />
           {picked && <WhyPanel row={picked} scheduleId={scheduleId} dataDate={data.data_date} onClose={() => setSelected(null)} />}
