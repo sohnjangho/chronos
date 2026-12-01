@@ -275,6 +275,19 @@ async def test_milestone_by_and_start_on_need_an_activity_of_the_schedule(cx, ne
     assert (r.ok, r.error) == (False, "조건을 받을 수 없습니다: in.start_on.Q: 일정에 없는 작업입니다(activity_id Q)")
 
 
+async def test_an_old_stored_condition_with_an_odd_field_passes_untouched_but_not_changed(cx, session):
+    """검토 I3: 옛 일정에 모르는 칸이 붙은 조건(r1 의 in.frame_done_by)이 저장돼 있어도, 그 조건을 그대로 두면 다른 조건을
+    바꿀 수 있다. 그 조건의 내용을 바꿔 보내면 검사한다(고칠 길 안내)."""
+    frame = {**finish_by("2027-03-09"), "id": "in.frame_done_by", "params": {"date": "2027-03-09", "activity_id": "B"}}
+    sid = store(session, net(), assembled(crane(1), frame))
+    r = await call("out.submit_change", change(sid, conditions=[frame, crane(2)]), cx)
+    assert r.ok, r.error
+    moved = {**frame, "params": {"date": "2027-03-10", "activity_id": "B"}}
+    r = await call("out.submit_change", change(sid, conditions=[moved, crane(1)]), cx)
+    assert r.ok is False and r.error.startswith("조건을 받을 수 없습니다: in.frame_done_by: finish_by 는 일정 전체의")
+    assert "milestone_by {activity_id, date}" in r.error
+
+
 def test_the_tool_tells_the_four_date_condition_shapes():
     text = {t.name: t for t in list_tools()}["out.submit_change"].description
     for shape in ("finish_by{date}", "start_after{date}", "milestone_by{activity_id, date}",

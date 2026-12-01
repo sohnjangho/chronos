@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.agent.generation_build import MAX_LAG, MAX_OD
 from app.core.model import Activity, Relation, Schedule
-from app.harness.conditions import _PARAMS, Condition, ConditionFormatError
+from app.harness.conditions import PARAM_KEYS, Condition, ConditionFormatError
 
 Od = Annotated[int, Field(ge=0, le=MAX_OD, strict=True)]
 
@@ -129,8 +129,8 @@ _WHOLE = {
 def _params_problem(c: Condition, ids: Collection[str]) -> str | None:
     """새로 받는 입력 조건의 params: 종류마다 정의된 칸만(정의가 없는 종류는 보지 않는다), milestone_by·start_on 의
     activity_id 는 일정의 작업. 저장된 조건을 읽을 때는 보지 않는다(validate_params 는 모르는 칸을 상관하지 않는다)."""
-    known = [k for k, _, _ in _PARAMS.get(c.kind, ())]
-    extra = sorted(set(c.params) - set(known)) if c.kind in _PARAMS else []
+    known = PARAM_KEYS.get(c.kind, ())
+    extra = sorted(set(c.params) - set(known)) if c.kind in PARAM_KEYS else []
     if "activity_id" in extra and c.kind in _WHOLE:
         return _WHOLE[c.kind]
     if extra:
@@ -142,7 +142,10 @@ def _params_problem(c: Condition, ids: Collection[str]) -> str | None:
 
 def with_inputs(stored: list[dict], given: list[dict], ids: Collection[str]) -> list[dict]:
     """저장된 조건에서 입력 겹(layer input)만 given 으로 바꾼다(다른 겹은 그 자리 그대로, 새 입력은 끝에). ids 는 고친 뒤
-    일정의 작업 id — 받는 조건의 칸·대상을 본다(_params_problem)."""
+    일정의 작업 id — 새로 왔거나 내용(종류·params)이 바뀐 조건의 칸·대상을 본다(_params_problem). 저장된 것과 같은 조건은
+    보지 않는다(옛 일정에 모르는 칸이 붙은 조건이 있어도 그대로 두면 다른 조건을 바꿀 수 있게)."""
+    kept = {d.get("id"): (d.get("kind"), d.get("params")) for d in stored
+            if isinstance(d, dict) and d.get("layer") == "input"}
     fresh = []
     for d in given:
         try:
@@ -151,7 +154,7 @@ def with_inputs(stored: list[dict], given: list[dict], ids: Collection[str]) -> 
             raise OpError(f"조건을 읽을 수 없습니다: {e.condition_id}: {e.message}") from None
         if c.layer != "input":
             raise OpError(f"입력 조건(layer input)만 바꿀 수 있습니다: {c.id}")
-        if problem := _params_problem(c, ids):
+        if kept.get(c.id) != (c.kind, c.params) and (problem := _params_problem(c, ids)):
             raise OpError(f"조건을 받을 수 없습니다: {c.id}: {problem}")
         fresh.append(c.to_dict())
     return [d for d in stored if not (isinstance(d, dict) and d.get("layer") == "input")] + fresh

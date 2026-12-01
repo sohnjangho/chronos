@@ -186,6 +186,8 @@ _PARAMS: dict[str, tuple[tuple[str, _Check, bool], ...]] = {
     "max_duration": (("days", _COUNT, True),),
 }
 
+PARAM_KEYS = {kind: tuple(k for k, _, _ in fields) for kind, fields in _PARAMS.items()}  # 종류마다 정의된 params 칸
+
 
 def _dates(kind: str, params: dict) -> list[date]:
     """꼴 검사를 마친 params 의 날짜들(범위 검사용)."""
