@@ -358,3 +358,11 @@ def test_draft_preview_lists_all_sheet_names(client, session, admin):  # 화면�
     p = client.post(draft_url(d, "preview"), json={"target": "gantt", "options": {"sheets": ["선후 관계"]}}, headers=admin).json()
     assert [s["name"] for s in p["sheets"]] == ["선후 관계"]
     assert p["all_sheets"] == ["일정", "선후 관계", "요약"]
+
+
+def test_a_draft_book_of_one_sheet_with_a_typed_name_is_still_stamped(client, session, admin):
+    """최종 검토 B-M3: 「선후 관계」만 고르고 파일 이름을 직접 적어도 시트 첫 줄에 초안 표시가 남는다."""
+    d = make_draft(session)
+    body = {"target": "gantt", "options": {"sheets": ["선후 관계"], "file_name": "공정표"}}
+    p = client.post(draft_url(d, "preview"), json=body, headers=admin).json()
+    assert _sheet(p, "선후 관계")[0] == [draft_stamp(drafts.get_draft(session, d))]

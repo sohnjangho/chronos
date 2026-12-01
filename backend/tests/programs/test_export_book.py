@@ -244,9 +244,9 @@ def test_table_columns_match_the_screen():
 def test_draft_stamp_is_the_first_row(view):
     stamp = "초안 · 저장 전 · 2026-11-30 14:20"
     b = gantt_book(view, BookOptions(), today=T, stamp=stamp)
-    for s in (b.sheets[0], b.sheets[2]):
+    # 최종 검토 B-M3: 「선후 관계」에도 — 초안 책의 모든 시트 첫 줄(전에는 「일정」·「요약」만)
+    for s in b.sheets:
         assert s.rows[0][0].value == stamp and len(s.rows[0]) == 1 and s.head_rows == 2
-    assert b.sheets[1].head_rows == 1
     assert _head(b.sheets[0])[0] == "WBS"
 
 

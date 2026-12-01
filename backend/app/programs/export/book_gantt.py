@@ -205,10 +205,11 @@ def _schedule_sheet(view: ScheduleView, opt: BookOptions, stamp: str | None) -> 
     return Sheet("일정", widths, out, head_rows), notes
 
 
-def _relations_sheet(view: ScheduleView) -> Sheet:
+def _relations_sheet(view: ScheduleView, stamp: str | None) -> Sheet:
     head = tuple(text(h, **HEAD) for h in ("선행", "후행", "종류", "간격"))
     body = [(text(r.pred), text(r.succ), text(r.type), number(r.lag)) for r in view.relations]
-    return Sheet("선후 관계", (12.0, 12.0, 8.0, 8.0), (head, *body))
+    out, head_rows = _with_stamp([head, *body], stamp)
+    return Sheet("선후 관계", (12.0, 12.0, 8.0, 8.0), out, head_rows)
 
 
 def _summary_sheet(view: ScheduleView, opt: BookOptions, stamp: str | None) -> Sheet:
@@ -234,9 +235,9 @@ def _summary_sheet(view: ScheduleView, opt: BookOptions, stamp: str | None) -> S
 
 
 def gantt_book(view: ScheduleView, opt: BookOptions, *, today: date, stamp: str | None = None) -> Book:
-    """「일정」(표 + 막대 칸) · 「선후 관계」 · 「요약」. stamp(초안)가 있으면 「일정」·「요약」 첫 줄이 그 글."""
+    """「일정」(표 + 막대 칸) · 「선후 관계」 · 「요약」. stamp(초안)가 있으면 모든 시트의 첫 줄이 그 글."""
     schedule, notes = _schedule_sheet(view, opt, stamp)
-    sheets = [schedule, _relations_sheet(view), _summary_sheet(view, opt, stamp)]
+    sheets = [schedule, _relations_sheet(view, stamp), _summary_sheet(view, opt, stamp)]
     target: Target = "draft" if stamp else "gantt"
     return Book(_book_name(view, opt, target, today), _pick(sheets, opt), tuple(notes), tuple(s.name for s in sheets))
 
@@ -294,6 +295,6 @@ def table_book(view: ScheduleView, opt: BookOptions, *, today: date) -> Book:
     head = tuple(text(TABLE_COLUMNS[k], **HEAD) for k in keys)
     body = [tuple(_table_cell(k, a, texts) for k in keys) for kind, _, a in ordered(view) if kind == "activity"]
     widths = tuple(round(_SCREEN_PX[k] / 7, 1) for k in keys)
-    sheets = [Sheet("일정", widths, (head, *body)), _relations_sheet(view), _summary_sheet(view, opt, None)]
+    sheets = [Sheet("일정", widths, (head, *body)), _relations_sheet(view, None), _summary_sheet(view, opt, None)]
     notes = (UNKNOWN_COLUMNS.format(", ".join(unknown)),) if unknown else ()
     return Book(_book_name(view, opt, "table", today), _pick(sheets, opt), notes, tuple(s.name for s in sheets))

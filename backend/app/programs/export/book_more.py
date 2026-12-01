@@ -104,7 +104,7 @@ def _with_newer(s: Sheet) -> Sheet:
 
 
 def draft_book(view: ScheduleView, opt: BookOptions, stamp: str, *, today: date, newer: bool = False) -> Book:
-    """간트 책과 같되 「일정」·「요약」 첫 줄이 stamp(초안 · 저장 전 · 만든 때). 파일 이름은 버전 없이 「{초안 이름}_초안_{날짜}」.
+    """간트 책과 같되 모든 시트의 첫 줄이 stamp(초안 · 저장 전 · 만든 때). 파일 이름은 버전 없이 「{초안 이름}_초안_{날짜}」.
     newer(같은 대화에 더 새 초안이 있음)면 「요약」과 책 알림에 NEWER 한 줄 — 막지는 않는다."""
     book = gantt_book(view, opt, today=today, stamp=stamp)
     if not opt.file_name:
