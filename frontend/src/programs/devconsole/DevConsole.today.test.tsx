@@ -87,6 +87,18 @@ describe('하네스 — 묶음과 찾기', () => {
     expect(within(table).getByText('H-EXP-01')).toBeVisible();
   });
 
+  test('the 마일스톤 and 보고서 groups (H-MS-01 · H-RPT-01) are shown', async () => {
+    mockCatalog((c) => {
+      c.harness = [rule('H-MS-01', '마일스톤', '약속한 날짜만 약속으로', [0, null]), rule('H-RPT-01', '보고서', '에이전트가 고르고 코드가 검증', [null, null])] as never;
+    });
+    show('harness');
+    const table = await screen.findByRole('table', { name: '하네스 규칙 목록' });
+    expect(within(table).getByRole('rowgroup', { name: '마일스톤 규칙' })).toBeVisible();
+    expect(within(table).getByRole('rowgroup', { name: '보고서 규칙' })).toBeVisible();
+    expect(within(table).getByText('H-RPT-01')).toBeVisible();
+    expect(screen.getByRole('button', { name: '보고서 1' })).toBeVisible();
+  });
+
   test('an older server (no group) still groups by area', async () => {
     mockCatalog((c) => {
       c.harness = [{ ...rule('H-LIM-01', '', '한도'), group: undefined, area: '루프' }] as never;
