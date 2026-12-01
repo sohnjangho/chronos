@@ -51,8 +51,13 @@ const message = (err: unknown) => (err instanceof ApiError ? err.message : '처�
 const controllers = new Map<number, AbortController>();
 const handled = new Set<string>();
 let generation = 0;
-/** 답이 도는 동안 프로젝트가 바뀌어 미뤄 둔 「그 프로젝트의 대화로 옮기기」. 답이 끝난 뒤 목록을 다시 읽을 때 한다. */
+/**
+ * 미뤄 둔 「그 프로젝트의 대화로 옮기기」. 프로젝트가 바뀌면 목록을 새로 읽은 뒤에 정하고(승인 때 서버가 대화를 새 일정에
+ * 묶은 것을 보고), 답이 도는 대화는 답이 끝난 뒤 목록을 다시 읽을 때 정한다.
+ */
 let followLater = false;
+/** 목록 읽기 차례. 늦게 온 옛 응답이 새 응답을 덮지 않게 마지막 요청의 응답만 쓴다. */
+let listSeq = 0;
 
 const initial = {
   sessions: [],
@@ -153,13 +158,14 @@ function runTurn(id: number, body: TurnInput, item: Item): Promise<boolean> {
 
 async function loadSessions() {
   const gen = generation;
+  const seq = ++listSeq;
   try {
     const sessions = await chatApi.listSessions();
-    if (gen !== generation) return;
+    if (gen !== generation || seq !== listSeq) return;
     useChat.setState({ sessions, listNotice: null });
     if (followLater) followCurrentProject();
   } catch (err) {
-    if (gen === generation) useChat.setState({ listNotice: message(err) });
+    if (gen === generation && seq === listSeq) useChat.setState({ listNotice: message(err) });
   }
 }
 
@@ -375,9 +381,11 @@ useCurrentSchedule.subscribe((s, prev) => {
   if (s.reloadToken !== prev.reloadToken && useChat.getState().sessions.length > 0) void loadSessions();
 });
 
-// 메뉴바에서 프로젝트를 바꾸면 열린 대화도 그 프로젝트의 것으로 맞춘다.
+// 메뉴바에서 프로젝트를 바꾸면 열린 대화도 그 프로젝트의 것으로 맞춘다 — 목록을 새로 읽은 뒤에(읽는 동안은 그대로 둔다).
 useCurrentSchedule.subscribe((s, prev) => {
-  if ((s.current?.id ?? null) !== (prev.current?.id ?? null)) followCurrentProject();
+  if ((s.current?.id ?? null) === (prev.current?.id ?? null)) return;
+  followLater = true;
+  void loadSessions();
 });
 
 // 사용자가 바뀌면(로그아웃 포함) 앞 사람의 대화·도는 답을 지운다.

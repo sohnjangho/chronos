@@ -189,3 +189,47 @@ describe('switching the project while the chat is open', () => {
     expect(within(side).getByRole('button', { name: /제목 없는 대화/ })).toHaveAttribute('aria-current', 'true');
   });
 });
+
+describe('fix round 1', () => {
+  test('C1 · approving in the approval inbox keeps the conversation it rebinds selected (list answers later)', async () => {
+    choose(A);
+    renderAt(1560, { session: String(SID) });
+    await screen.findByText('A 의 첫 질문');
+    await waitFor(() => expect(useChat.getState().sessions).toHaveLength(5));
+    const seen: (number | null)[] = [];
+    const stop = useChat.subscribe((s) => seen.push(s.currentId));
+    // 서버는 승인 때 이 대화를 새 일정 5 에 묶었다. 목록 응답은 늦게 온다.
+    let open = () => {};
+    const gate = new Promise<void>((r) => (open = r));
+    const after = [row(SID, 'A 공정표 만들기', 5), ...(routes['/api/chat/sessions'] as { id: number }[]).filter((s) => s.id !== SID)];
+    routes['/api/chat/sessions'] = () => gate.then(() => new Response(JSON.stringify(after), { status: 200 }));
+    routes['/api/schedules'] = [sched(A), sched(B), sched({ id: 5, name: '새 물류센터' })];
+    // 승인함 decide 와 같은 순서: bumpReload 와 setCurrent 를 같은 틱에.
+    act(() => {
+      useCurrentSchedule.getState().bumpReload();
+      useCurrentSchedule.getState().setCurrent({ id: 5, name: '새 물류센터' });
+    });
+    await act(async () => {});
+    expect(useChat.getState().currentId).toBe(SID);
+    await act(async () => open());
+    await waitFor(() => expect(useChat.getState().sessions.find((s) => s.id === SID)?.schedule_id).toBe(5));
+    await act(async () => {});
+    stop();
+    expect(seen).not.toContain(null);
+    expect(useChat.getState().currentId).toBe(SID);
+    expect(within(await list()).getByRole('button', { name: /A 공정표 만들기/ })).toHaveAttribute('aria-current', 'true');
+  });
+
+  test('M3 · an older list answer that arrives late does not overwrite a newer one', async () => {
+    const answers: ((r: Response) => void)[] = [];
+    routes['/api/chat/sessions'] = () => new Promise<Response>((r) => answers.push(r));
+    const first = useChat.getState().loadSessions();
+    const second = useChat.getState().loadSessions();
+    await waitFor(() => expect(answers).toHaveLength(2));
+    answers[1](new Response(JSON.stringify([row(2, '새 목록', null)]), { status: 200 }));
+    await second;
+    answers[0](new Response(JSON.stringify([row(1, '옛 목록', null)]), { status: 200 }));
+    await first;
+    expect(useChat.getState().sessions.map((s) => s.title)).toEqual(['새 목록']);
+  });
+});
