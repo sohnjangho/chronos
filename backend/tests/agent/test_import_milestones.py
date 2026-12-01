@@ -182,3 +182,28 @@ async def test_turning_every_proposal_off_keeps_the_milestone_start_pins(ctx, ll
     assert (pins["14"].type, pins["14"].date, pins["27"].type, pins["27"].date) == (
         "SNET", D("2027-09-10"), "SNET", D("2027-11-12"))
     assert got.relations == schedule.relations
+
+
+def contract() -> ImportedRows:
+    """계약(기간 0, 02-15) · 착공(기간 0, 첫 작업과 같은 날 03-02) · 터파기 03-02~03-09 · 준공(기간 0, 03-09). 선행 칸 없음."""
+    rows = [(1, "계약", 0, "2027-02-15", "2027-02-15"), (2, "착공", 0, "2027-03-02", "2027-03-02"),
+            (3, "터파기", 7, "2027-03-02", "2027-03-09"), (4, "준공", 0, "2027-03-09", "2027-03-09")]
+    return ImportedRows("공정표_그림.png", tuple(ImportedRow(no, str(no), name, "G1", od, None, D(a), D(b), read_by="llm")
+                                              for no, name, od, a, b in rows), ({"code": "G1", "name": "공사", "parent": None},))
+
+
+async def test_zero_rows_up_to_the_first_task_start_are_start_milestones(ctx, llm):
+    """검토 I2: 「가장 이른 시작일」은 기간 있는 줄에서 센다 — 계약·착공은 start_ms, 준공만 finish_ms. 착공 → 터파기(같은 날
+    시작) 제안은 남는다(착공이 finish_ms 면 간격 −1 로 버려졌다)."""
+    assert kinds(contract()) == {"1": "start_ms", "2": "start_ms", "3": "task", "4": "finish_ms"}
+    schedule, conditions, held = await _draft(ctx, llm, contract())
+    out = settle_proposals(schedule, conditions, held, False, _raw([("2", "3", "FS")]))
+    assert [(x.pred, x.succ, x.type, x.lag) for x in out.relations if x.succ == "3"] == [("2", "3", "FS", 0)]
+    assert out.discarded == 0
+
+
+def test_a_file_of_only_zero_rows_keeps_start_milestones():
+    rows = ImportedRows("표.png", tuple(ImportedRow(k, str(k), f"점 {k}", "0", 0, None, D(day), D(day), read_by="llm")
+                                      for k, day in ((1, "2027-03-02"), (2, "2027-04-01"))),
+                        ({"code": "0", "name": "표", "parent": None},))
+    assert kinds(rows) == {"1": "start_ms", "2": "start_ms"}

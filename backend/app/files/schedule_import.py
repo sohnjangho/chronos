@@ -919,8 +919,9 @@ class ImportedRow:
 
     def merged(self, a: dict, ids: set[str], first: date | None = None) -> dict:
         """LLM 이 낸 한 줄 a 에 파일 값을 덮는다. 추정한 선행은 이 표의 다른 id 만 둔다. 기간 0 줄은 선행이 있으면
-        finish_ms, 없으면 start_ms — 다만 선행 칸이 없던 줄(preds_unread)은 시작일이 일정의 가장 이른 시작일(first)일
-        때만 start_ms 이고 그 밖은 finish_ms(끝 마일스톤이 「선행 없음」으로 시작 마일스톤이 되지 않게)."""
+        finish_ms, 없으면 start_ms — 다만 선행 칸이 없던 줄(preds_unread)은 시작일이 기간 있는 줄의 가장 이른 시작일(first)
+        이하일 때만 start_ms 이고 그 밖은 finish_ms(끝 마일스톤이 「선행 없음」으로 시작 마일스톤이 되지 않게). first 가
+        없으면(기간 있는 줄이 없음) start_ms."""
         if self.preds is not None:
             preds = list(self.preds)
         else:
@@ -929,7 +930,7 @@ class ImportedRow:
         if self.od is None:
             od, kind = a.get("od"), a.get("kind")
         else:
-            ends = bool(preds) or (self.preds_unread and self.start != first)
+            ends = bool(preds) or (self.preds_unread and first is not None and self.start > first)
             od, kind = self.od, "task" if self.od else ("finish_ms" if ends else "start_ms")
         tags = a.get("tags") if isinstance(a.get("tags"), list) else []
         return {"id": self.id, "name": self.name, "kind": kind, "wbs": self.wbs, "od": od, "tags": tags,
@@ -1061,7 +1062,7 @@ class ImportedRows:
         if missing:
             more = f" 외 {len(missing) - 10}개" if len(missing) > 10 else ""
             raise DraftProblem(f"빈 칸('?')을 채울 액티비티가 답에 없습니다: {', '.join(missing[:10])}{more}", len(got))
-        ids, first = {r.id for r in self.rows}, min((r.start for r in self.rows if r.start), default=None)
+        ids, first = {r.id for r in self.rows}, min((r.start for r in self.rows if r.start and r.od), default=None)
         return replace(reply, parsed={"wbs": None,
                                       "activities": [r.merged(got.get(r.id, {}), ids, first) for r in self.rows]})
 
