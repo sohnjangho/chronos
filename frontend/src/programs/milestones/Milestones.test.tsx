@@ -1,0 +1,234 @@
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { useCurrentSchedule } from '../../os/currentSchedule';
+import { useSchedulePreview } from '../../os/schedulePreview';
+import { M, MANY, NONE, QUIET, milestoneUrls, stubMilestonesApi } from '../../shared/milestones/testKit';
+import type { MilestonesData } from '../../shared/milestones/milestonesApi';
+import { forgetSchedules, scheduleStore } from '../../shared/schedule/scheduleStore';
+import { fetchMock, setup } from '../../shared/schedule/testKit';
+import { json } from '../../test-helpers';
+import manifest from './index';
+import Milestones from './Milestones';
+
+beforeEach(() => {
+  localStorage.clear();
+  setup();
+  stubMilestonesApi();
+});
+afterEach(() => {
+  forgetSchedules();
+  useCurrentSchedule.setState({ current: null, delaysToken: 0 });
+  useSchedulePreview.getState().reset();
+  localStorage.clear();
+  vi.unstubAllGlobals();
+});
+
+const show = () => render(<Milestones windowId="w1" params={{ id: '1' }} />);
+const table = () => screen.getByRole('table', { name: '마일스톤 표' });
+/** 마일스톤 줄(묶음 머리 줄은 뺀다). */
+const dataRows = () => [...table().querySelectorAll<HTMLElement>('tr[data-row]')];
+const names = () => dataRows().map((r) => within(r).getAllByRole('cell')[1].textContent);
+const marks = () => document.querySelectorAll('svg [data-ms]');
+
+/** 일정 저장소의 보기 몇 칸을 바꾼다(다른 창이 고친 것처럼). */
+function setView(over: Record<string, unknown>) {
+  const store = scheduleStore(1);
+  store.setState({ view: { ...store.getState().view!, ...over } });
+}
+
+test('the manifest opens 마일스톤 at 1600×900 in the work group', () =>
+  expect(manifest).toMatchObject({ id: 'milestones', name: '마일스톤', kind: 'work', defaultSize: { w: 1600, h: 900 } }));
+
+test('head, sentence, flow and table come from the one response', async () => {
+  show();
+  const head = await screen.findByRole('group', { name: '마일스톤 도구' });
+  expect(head).toHaveTextContent('약속한 날');
+  expect(head).toHaveTextContent('마일스톤 3개');
+  expect(head).toHaveTextContent('기준일 2027.03.03');
+  expect(head).toHaveTextContent('일정 v2');
+  expect(head).not.toHaveTextContent('오늘로 가정');
+  expect(screen.getByRole('status')).toHaveTextContent('남은 약속 2개 중 1개 지킬 전망');
+  expect(screen.getByRole('status')).toHaveTextContent('▲ 골조 완료가 약속(3월 22일)보다 2일 늦을 전망');
+  expect(screen.getByRole('status')).toHaveClass('is-late');
+  const rows = within(table()).getAllByRole('row').slice(1);
+  expect(rows.map((r) => within(r).getAllByRole('cell')[1].textContent)).toEqual(['기초 완료', '골조 완료', '준공']);
+  expect(within(rows[1]).getAllByRole('cell').map((c) => c.textContent)).toEqual([
+    '▲ 늦을 전망 · 2일', '골조 완료', '기한 조건', '03.22', '03.24', '+2일 늦음', '19일', '03.19', expect.any(String), M.rows[1].reason,
+  ]);
+  expect(within(rows[2]).getAllByRole('cell')[8]).toHaveTextContent('크리티컬');
+  expect(screen.getByRole('heading', { name: '한 줄 흐름 — 2027년 3월 ~ 4월' })).toBeVisible();
+  expect(marks()).toHaveLength(3);
+  expect(screen.queryByText(/여유\(TF\)|그림 내보내기|처음 계획/)).toBeNull(); // 설계가 뺀 것
+});
+
+test('an assumed data date says so in the head', async () => {
+  stubMilestonesApi({ ...M, data_date_assumed: true });
+  show();
+  expect(await screen.findByRole('group', { name: '마일스톤 도구' })).toHaveTextContent('기준일 2027.03.03오늘로 가정');
+});
+
+test('status chips carry counts and filter', async () => {
+  show();
+  await screen.findByRole('table', { name: '마일스톤 표' });
+  expect(screen.getByRole('button', { name: '모두 3' })).toHaveAttribute('aria-pressed', 'true');
+  await userEvent.click(screen.getByRole('button', { name: '▲ 늦을 전망 2' }));
+  expect(screen.getByRole('button', { name: '▲ 늦을 전망 2' })).toHaveAttribute('aria-pressed', 'true');
+  expect(names()).toEqual(['기초 완료', '골조 완료']);
+  expect(marks()).toHaveLength(2);
+  // 0 개인 칩은 고를 것이 없어 보이지 않는다(모두 지킬 때 빨간 ▲ 칩이 없게).
+  expect(screen.queryByRole('button', { name: /지킬 전망 0/ })).toBeNull();
+});
+
+test('「조건으로 약속한 것만」 hides plan rows; the default is 「모두」', async () => {
+  show();
+  await screen.findByRole('table', { name: '마일스톤 표' });
+  const seg = screen.getByRole('group', { name: '약속 종류로 거르기' });
+  expect(within(seg).getByRole('button', { name: '모두' })).toHaveAttribute('aria-pressed', 'true');
+  await userEvent.click(within(seg).getByRole('button', { name: '조건으로 약속한 것만' }));
+  expect(within(seg).getByRole('button', { name: '조건으로 약속한 것만' })).toHaveAttribute('aria-pressed', 'true');
+  expect(names()).toEqual(['골조 완료', '준공']);
+});
+
+test('search matches name or group', async () => {
+  show();
+  const box = await screen.findByRole('searchbox', { name: '마일스톤 찾기' });
+  expect(box).toHaveAttribute('placeholder', '이름·묶음으로 찾기');
+  await userEvent.type(box, '마감');
+  expect(names()).toEqual(['준공']);
+  await userEvent.clear(box);
+  await userEvent.type(box, '없는 이름');
+  expect(dataRows()).toHaveLength(0);
+  expect(within(table()).getByText('맞는 마일스톤이 없습니다')).toBeVisible();
+});
+
+test('many: grouped, risky groups open, fold and unfold all', async () => {
+  stubMilestonesApi(MANY);
+  show();
+  await screen.findByRole('table', { name: '마일스톤 표' });
+  expect(screen.getByRole('heading', { name: '한 줄 흐름 — 묶음마다 한 줄(19개)' })).toBeVisible();
+  const heads = () => within(table()).getAllByRole('button', { expanded: undefined }).filter((b) => b.hasAttribute('aria-expanded'));
+  expect(heads().map((b) => [b.textContent, b.getAttribute('aria-expanded')])).toEqual([
+    ['골조', 'true'], ['외장', 'true'], ['토공', 'false'], ['기초', 'false'], ['지하', 'false'],
+  ]);
+  expect(within(table()).getByText('4개 · 늦을 전망 3 · 빠듯함 1')).toBeVisible();
+  expect(dataRows()).toHaveLength(7);
+  expect(marks()).toHaveLength(19); // 흐름은 접기와 상관없이 보이는 줄 모두
+  await userEvent.click(screen.getByRole('button', { name: '모두 펼치기' }));
+  expect(dataRows()).toHaveLength(19);
+  await userEvent.click(screen.getByRole('button', { name: '모두 접기' }));
+  expect(dataRows()).toHaveLength(0);
+  await userEvent.click(within(table()).getByRole('button', { name: '토공' }));
+  expect(dataRows()).toHaveLength(4);
+});
+
+test('few milestones have no fold buttons', async () => {
+  show();
+  await screen.findByRole('table', { name: '마일스톤 표' });
+  expect(screen.queryByRole('button', { name: '모두 펼치기' })).toBeNull();
+});
+
+test('quiet schedule is calm', async () => {
+  stubMilestonesApi(QUIET);
+  show();
+  const status = await screen.findByRole('status');
+  expect(status).toHaveClass('is-ok');
+  expect(status).toHaveTextContent('남은 약속 3개 모두 지킬 전망');
+  await screen.findByRole('table', { name: '마일스톤 표' });
+  expect(screen.queryByText(/▲/)).toBeNull();
+});
+
+test('no milestones', async () => {
+  stubMilestonesApi(NONE);
+  show();
+  expect(await screen.findByText('이 일정에는 마일스톤이 없습니다 — 기간 0 인 작업이 마일스톤입니다')).toBeVisible();
+  expect(screen.queryByRole('table', { name: '마일스톤 표' })).toBeNull();
+  expect(screen.queryByRole('heading', { name: /한 줄 흐름/ })).toBeNull();
+});
+
+test('server error shows the message', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).startsWith('/api/schedules/1/milestones')
+        ? Promise.resolve(json(422, { code: 'unprocessable', message: '일정을 계산할 수 없습니다 — 순환 관계', detail: null }))
+        : fetchMock(input, init),
+    ),
+  );
+  show();
+  expect(await screen.findByRole('alert')).toHaveTextContent('일정을 계산할 수 없습니다 — 순환 관계');
+  expect(screen.queryByRole('table', { name: '마일스톤 표' })).toBeNull();
+});
+
+test('reading shows a quiet line first', async () => {
+  let answer: (r: Response) => void = () => {};
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).startsWith('/api/schedules/1/milestones') ? new Promise<Response>((ok) => (answer = ok)) : fetchMock(input, init),
+    ),
+  );
+  show();
+  expect(await screen.findByText('마일스톤을 읽는 중…')).toBeVisible();
+  expect(screen.getByRole('group', { name: '마일스톤 도구' })).toHaveTextContent('약속한 날');
+  act(() => answer(json(200, M)));
+  await screen.findByRole('table', { name: '마일스톤 표' });
+  expect(screen.queryByText('마일스톤을 읽는 중…')).toBeNull();
+});
+
+test('rereads when the version or the delay token changes', async () => {
+  show();
+  await screen.findByRole('table', { name: '마일스톤 표' });
+  expect(milestoneUrls()).toHaveLength(1);
+  act(() => setView({ version: 3 }));
+  await waitFor(() => expect(milestoneUrls()).toHaveLength(2));
+  act(() => useCurrentSchedule.getState().bumpDelays());
+  await waitFor(() => expect(milestoneUrls()).toHaveLength(3));
+});
+
+test('preview band says the window shows the saved schedule', async () => {
+  show();
+  await screen.findByRole('table', { name: '마일스톤 표' });
+  expect(screen.queryByRole('note')).toBeNull();
+  act(() => useSchedulePreview.getState().set({ scheduleId: 1, view: {} as never, moved: [], source: 'conditions' }));
+  expect(screen.getByRole('note')).toHaveTextContent('미리 보기 중입니다 — 이 창은 저장된 일정을 보입니다');
+  expect(milestoneUrls()).toHaveLength(1); // 미리 보기 일정으로 다시 읽지 않는다
+});
+
+test('a long reason and name are ellipsised with the full text in title', async () => {
+  const name = '가'.repeat(80);
+  const full = '나'.repeat(120);
+  const long: MilestonesData = { ...M, rows: M.rows.map((r) => (r.id === 'M2' ? { ...r, name, reason: `${'나'.repeat(59)}…`, reason_full: full } : r)) };
+  stubMilestonesApi(long);
+  show();
+  await screen.findByRole('table', { name: '마일스톤 표' });
+  const cells = within(dataRows()[1]).getAllByRole('cell');
+  expect(cells[1]).toHaveAttribute('title', name);
+  expect(cells[9]).toHaveTextContent(`${'나'.repeat(59)}…`);
+  expect(cells[9]).toHaveAttribute('title', full);
+});
+
+test('a row click picks the milestone in the flow; a second click lets go', async () => {
+  show();
+  await screen.findByRole('table', { name: '마일스톤 표' });
+  const mark = (id: string) => document.querySelector(`svg [data-ms="${id}"]`)!;
+  await userEvent.click(dataRows()[1]);
+  expect(dataRows()[1]).toHaveAttribute('aria-current', 'true');
+  expect(mark('M2')).toHaveAttribute('opacity', '1');
+  expect(mark('M1')).toHaveAttribute('opacity', '0.28');
+  await userEvent.click(dataRows()[1]);
+  expect(dataRows()[1]).not.toHaveAttribute('aria-current');
+  expect(mark('M1')).toHaveAttribute('opacity', '1');
+  await userEvent.click(mark('M3'));
+  expect(dataRows()[2]).toHaveAttribute('aria-current', 'true');
+});
+
+test('the flow switches between the whole span and the next three months', async () => {
+  show();
+  await screen.findByRole('table', { name: '마일스톤 표' });
+  const seg = screen.getByRole('group', { name: '흐름 기간' });
+  expect(within(seg).getByRole('button', { name: '전체 기간' })).toHaveAttribute('aria-pressed', 'true');
+  await userEvent.click(within(seg).getByRole('button', { name: '앞으로 3달' }));
+  expect(within(seg).getByRole('button', { name: '앞으로 3달' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('heading', { name: '한 줄 흐름 — 2027년 3월 ~ 6월' })).toBeVisible();
+});

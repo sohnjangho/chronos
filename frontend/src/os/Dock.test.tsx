@@ -43,9 +43,10 @@ afterEach(() => {
   useSession.getState().logout();
 });
 
+// 마일스톤 창(일정 도구)이 공정률 다음에 들어왔다.
 test('the Dock is a toolbar: 앱 목록 first, programs, a separator between system and work programs', () => {
   render(<Desktop />);
-  expect(order()).toEqual(['앱 목록', '에이전트 대화', '질문지', '워크플로우', '승인함', '탐색기', '설정', '개발 콘솔', '|', '스케줄', '간트차트', 'CPM', '공정률', '비교판', '조건·규칙', '지연 기록', '관리 포인트', '보고서', '프로젝트 관리', '연락처', '자료함']);
+  expect(order()).toEqual(['앱 목록', '에이전트 대화', '질문지', '워크플로우', '승인함', '탐색기', '설정', '개발 콘솔', '|', '스케줄', '간트차트', 'CPM', '공정률', '마일스톤', '비교판', '조건·규칙', '지연 기록', '관리 포인트', '보고서', '프로젝트 관리', '연락처', '자료함']);
   expect(icon('스케줄')).not.toHaveAttribute('title');
 });
 

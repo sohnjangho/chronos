@@ -34,11 +34,12 @@ afterEach(() => {
   useSession.getState().logout();
 });
 
+// 마일스톤 창이 더해져 프로그램이 18 → 19.
 test('the logo menu opens the drawer with every program and a focused search box', async () => {
   render(<Desktop />);
   await userEvent.click(screen.getByRole('button', { name: 'ChronOS 메뉴' }));
   await userEvent.click(screen.getByRole('menuitem', { name: '앱 목록' }));
-  expect(within(drawer()).getAllByRole('button', { name: /^.+ 열기$/ })).toHaveLength(18);
+  expect(within(drawer()).getAllByRole('button', { name: /^.+ 열기$/ })).toHaveLength(19);
   const search = within(drawer()).getByRole('searchbox', { name: '프로그램 찾기' });
   expect(search).toHaveFocus();
   await userEvent.type(search, '스케줄');

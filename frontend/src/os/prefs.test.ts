@@ -40,10 +40,11 @@ test('theme, Dock and zoom work in memory when storage throws', () => {
 });
 
 // 일정판(schedule)은 스케줄·간트차트·CPM·공정률로 나뉘었다. 저장된 Dock 차례의 그 자리에 넷이 들어간다(이미 있는 것은 그대로).
+// 마일스톤 창이 일정 도구(SCHEDULE_TABS)에 더해져 그 자리에 마일스톤도 들어간다.
 test('a stored Dock order with the old schedule board gets its four tool programs in that place, once', () => {
   localStorage.setItem('chronos.dock.1', JSON.stringify(['chat', 'schedule', 'conditions', 'gantt']));
   useDock.getState().load(1);
-  const migrated = ['chat', 'schedule-table', 'cpm', 'progress', 'conditions', 'gantt'];
+  const migrated = ['chat', 'schedule-table', 'cpm', 'progress', 'milestones', 'conditions', 'gantt'];
   expect(useDock.getState().pinned).toEqual(migrated);
   expect(JSON.parse(localStorage.getItem('chronos.dock.1')!)).toEqual(migrated);
   useDock.getState().load(1);

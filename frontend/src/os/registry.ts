@@ -29,7 +29,7 @@ export interface ProgramMenu {
 }
 
 /** 아이콘 타일 색(tokens.css 의 --tile-<tone>-from/to). */
-export type IconTone = 'blue' | 'violet' | 'teal' | 'indigo' | 'amber' | 'sky' | 'green' | 'rose' | 'orange' | 'fuchsia' | 'lime' | 'brown' | 'cyan' | 'emerald' | 'graphite' | 'slate' | 'red' | 'navy' | 'gold';
+export type IconTone = 'blue' | 'violet' | 'teal' | 'indigo' | 'amber' | 'sky' | 'green' | 'rose' | 'orange' | 'fuchsia' | 'lime' | 'brown' | 'cyan' | 'emerald' | 'graphite' | 'slate' | 'red' | 'navy' | 'gold' | 'plum';
 
 export interface ProgramManifest {
   id: string;
@@ -72,7 +72,7 @@ export function getProgram(id: string): ProgramManifest | undefined {
 }
 
 // 옛 일정판(schedule)은 탭마다 프로그램으로 나뉘었다(Task 16b). 옛 대화 기록의 open_window·옛 Dock 설정이 계속 되도록.
-const SCHEDULE_TABS: Record<string, string> = { table: 'schedule-table', gantt: 'gantt', cpm: 'cpm', progress: 'progress' };
+const SCHEDULE_TABS: Record<string, string> = { table: 'schedule-table', gantt: 'gantt', cpm: 'cpm', progress: 'progress', milestones: 'milestones' };
 
 /** 일정판이 나뉜 도구 프로그램, Dock 차례대로. */
 export const SCHEDULE_TOOLS = Object.values(SCHEDULE_TABS);

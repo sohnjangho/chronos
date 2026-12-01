@@ -1,0 +1,164 @@
+// 「마일스톤」 화면(ScheduleFrame 의 children): 머리 → 한 문장 띠 → 흐름 카드 → 표 카드(위에서 아래로, 시안 2).
+// 모든 값은 마일스톤 읽기 API 한 응답(서버 계산)이다 — 화면은 다시 세지 않는다. 일정 버전이나 지연 기록(delaysToken)이
+// 바뀌면 다시 읽는다. 미리 보기 중에도 저장된 일정을 보인다(자료가 서버 계산이라 — 공정률 창과 같다).
+import { useEffect, useRef, useState } from 'react';
+import { useCurrentSchedule } from '../../os/currentSchedule';
+import { useSchedulePreview } from '../../os/schedulePreview';
+import { ApiError } from '../../shared/api';
+import { flowSpan, type Span } from '../../shared/milestones/flow';
+import { FlowSvg, Legend } from '../../shared/milestones/FlowSvg';
+import { getMilestones, type MilestonesData } from '../../shared/milestones/milestonesApi';
+import { dot } from '../../shared/schedule/format';
+import { useSchedule, useScheduleStore } from '../../shared/schedule/scope';
+import MilestoneTable from './MilestoneTable';
+import { initialTable, visibleRows, type TableState } from './tableState';
+import './milestones-tab.css';
+
+function useMilestones(id: number, version: number | undefined, delaysToken: number) {
+  const [state, setState] = useState<{ data: MilestonesData | null; error: string | null }>({ data: null, error: null });
+  useEffect(() => {
+    let live = true;
+    getMilestones(id).then(
+      (data) => live && setState({ data, error: null }),
+      (e: unknown) => live && setState({ data: null, error: e instanceof ApiError ? e.message : '마일스톤을 읽을 수 없습니다.' }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [id, version, delaysToken]);
+  return state;
+}
+
+/** 흐름 그림 칸의 안쪽 폭(창 크기를 바꾸면 다시). ResizeObserver 가 없으면(시험 환경) 처음 값. */
+function useWidth(fallback: number) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(fallback);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const measure = () => setWidth(Math.max(Math.floor(el.clientWidth), 200));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return { ref, width };
+}
+
+/** 창 머리: 약속한 날 · 마일스톤 수 · 기준일(오늘로 가정) · 일정 버전. 오른쪽 끝은 [내보내기…] 자리(Task 10). */
+function Head({ data }: { data: MilestonesData | null }) {
+  return (
+    <div role="group" aria-label="마일스톤 도구" className="ms-head">
+      <span className="ms-head-title">약속한 날</span>
+      {data && (
+        <>
+          <span className="ms-head-n">{`마일스톤 ${data.counts.all}개`}</span>
+          <span className="ms-head-date">{`기준일 ${dot(data.data_date)}`}</span>
+          {data.data_date_assumed && <span className="ms-assumed">오늘로 가정</span>}
+          <span className="ms-head-ver">{`일정 v${data.version}`}</span>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** 한 문장 띠: 서버 headline + detail(한 줄 말줄임, title 에 전체) + 범례. tone 이 색(late 는 detail 만 빨강). */
+function Sentence({ data }: { data: MilestonesData }) {
+  const { headline, detail, tone } = data.summary;
+  return (
+    <div role="status" className={`ms-sum is-${tone}`}>
+      <span className="ms-sum-head">{headline}</span>
+      {detail && (
+        <span className="ms-sum-detail" title={detail}>
+          {detail}
+        </span>
+      )}
+      <span className="ms-gap" />
+      <Legend />
+    </div>
+  );
+}
+
+/** 2027-03-01 ~ 2027-04-30 → 「2027년 3월 ~ 4월」(해가 바뀌면 끝에도 해). */
+function periodText(span: Span): string {
+  const [y0, m0] = span.start.split('-').map(Number);
+  const [y1, m1] = span.end.split('-').map(Number);
+  return `${y0}년 ${m0}월 ~ ${y1 !== y0 ? `${y1}년 ` : ''}${m1}월`;
+}
+
+const MODES = [['all', '전체 기간'], ['next3', '앞으로 3달']] as const;
+
+/** 흐름 카드: 제목 · 기간 전환 · FlowSvg(폭은 카드 안쪽 폭, 높이는 그림이 정한다). */
+function FlowCard({ data, rows, focus, onPick }: { data: MilestonesData; rows: MilestonesData['rows']; focus: string | null; onPick: (id: string) => void }) {
+  const [mode, setMode] = useState<'all' | 'next3'>('all');
+  const { ref, width } = useWidth(1500);
+  const title = data.many ? `한 줄 흐름 — 묶음마다 한 줄(${data.counts.all}개)` : `한 줄 흐름 — ${periodText(flowSpan(data, mode))}`;
+  return (
+    <section className="ms-card ms-flow-card">
+      <div className="ms-card-head">
+        <h3 className="ms-card-title">{title}</h3>
+        <span className="ms-gap" />
+        <div role="group" aria-label="흐름 기간" className="ms-seg">
+          {MODES.map(([m, label]) => (
+            <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div ref={ref} className="ms-flow-box">
+        <FlowSvg data={data} rows={rows} mode={mode} width={width} focus={focus} onPick={onPick} />
+      </div>
+    </section>
+  );
+}
+
+/** 읽은 뒤의 본문: 한 문장 띠 → 흐름 → 표. 마일스톤이 없으면 그 한 문장만. */
+function Body({ data }: { data: MilestonesData }) {
+  const [table, setTable] = useState<TableState>(() => initialTable(data));
+  const [selected, setSelected] = useState<string | null>(null);
+  if (data.summary.basis === 'none') {
+    return (
+      <p role="status" className="ms-none">
+        {data.summary.headline}
+      </p>
+    );
+  }
+  const pick = (id: string) => setSelected((s) => (s === id ? null : id));
+  return (
+    <>
+      <Sentence data={data} />
+      <div className="ms-cards">
+        <FlowCard data={data} rows={visibleRows(data, table)} focus={selected} onPick={pick} />
+        <MilestoneTable data={data} state={table} onState={setTable} selected={selected} onPick={pick} />
+      </div>
+    </>
+  );
+}
+
+export default function MilestonesTab() {
+  const scheduleId = useScheduleStore().getState().scheduleId;
+  const version = useSchedule((s) => s.view?.version);
+  const delaysToken = useCurrentSchedule((s) => s.delaysToken);
+  const previewing = useSchedulePreview((s) => !!s.previews[scheduleId]);
+  const { data, error } = useMilestones(scheduleId, version, delaysToken);
+  return (
+    <div className="ms-tab">
+      <Head data={data} />
+      {previewing && (
+        <p role="note" className="ms-preview">
+          미리 보기 중입니다 — 이 창은 저장된 일정을 보입니다
+        </p>
+      )}
+      {error ? (
+        <p className="ms-empty" role="alert">
+          {error}
+        </p>
+      ) : data ? (
+        <Body data={data} />
+      ) : (
+        <p className="ms-empty">마일스톤을 읽는 중…</p>
+      )}
+    </div>
+  );
+}

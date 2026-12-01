@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { getProgram, launcherPrograms, programs } from '../os/registry';
 import { registerPrograms } from './index';
 
+// 마일스톤 창이 공정률 다음에 등록됐다.
 test('every program is registered with its id, name, kind and size', () => {
   registerPrograms();
   const rows = programs('user').map((p) => [p.id, p.name, p.kind, p.defaultSize.w, p.defaultSize.h]);
@@ -20,6 +21,7 @@ test('every program is registered with its id, name, kind and size', () => {
     ['gantt', '간트차트', 'work', 1600, 900],
     ['cpm', 'CPM', 'work', 1600, 900],
     ['progress', '공정률', 'work', 1400, 860],
+    ['milestones', '마일스톤', 'work', 1600, 900],
     ['compare', '비교판', 'work', 1600, 900],
     ['conditions', '조건·규칙', 'work', 1400, 860],
     ['delays', '지연 기록', 'work', 1400, 860],
@@ -43,12 +45,13 @@ test('the schedule board is gone: its four tool programs each have their own ico
   expect(drawings.every((d) => d.startsWith('<svg'))).toBe(true);
 });
 
+// 마일스톤 창이 공정률 다음에 등록됐다.
 test('devconsole is registered after settings and shows for admins only', () => {
   registerPrograms();
   const ids = (role: 'admin' | 'user') => programs(role).map((p) => p.id);
   expect(ids('admin')).toEqual([
     'chat', 'questionnaire', 'draft-review', 'export', 'workflow', 'approvals', 'explorer', 'settings', 'devconsole',
-    'schedule-table', 'gantt', 'cpm', 'progress', 'compare', 'conditions', 'delays', 'points', 'reports', 'projects', 'contacts', 'library',
+    'schedule-table', 'gantt', 'cpm', 'progress', 'milestones', 'compare', 'conditions', 'delays', 'points', 'reports', 'projects', 'contacts', 'library',
   ]);
   expect(ids('user')).not.toContain('devconsole');
   const dev = getProgram('devconsole')!;

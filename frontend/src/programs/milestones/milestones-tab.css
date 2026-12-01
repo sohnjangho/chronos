@@ -1,0 +1,98 @@
+/* 「마일스톤」 창(시안 2): 머리 → 한 문장 띠 → 흐름 카드 → 표 카드. 색·글꼴은 tokens.css 변수만(두 테마).
+   창·카드는 가로로 밀리지 않는다 — 표 몸통 상자만 세로로 스크롤한다(좁은 창에서는 그 상자만 가로로 밀린다).
+   상태 색은 늘 모양(▲◐●✓○)·글과 함께 간다. */
+.ms-tab { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; background: var(--bg-app); }
+.ms-gap { flex: 1; }
+.ms-empty { margin: 0; padding: 16px; color: var(--fg-muted); }
+
+/* 창 머리 */
+.ms-head {
+  flex: none; display: flex; align-items: center; gap: 12px; min-width: 0; padding: 8px 16px;
+  background: var(--bg-panel); border-bottom: 1px solid var(--border); white-space: nowrap; overflow: hidden;
+}
+.ms-head-title { font-size: var(--fs-15); font-weight: 700; }
+.ms-head-n, .ms-head-ver { color: var(--fg-muted); font-size: var(--fs-13); }
+.ms-head-date { font-size: var(--fs-13); font-weight: 500; font-variant-numeric: tabular-nums; }
+.ms-assumed { font-size: var(--fs-12); color: var(--warning-text); background: var(--tone-warning-bg); border-radius: 999px; padding: 1px 8px; }
+.ms-preview { flex: none; margin: 0; padding: 6px 16px; background: var(--tone-info-bg); color: var(--tone-info-fg); font-size: var(--fs-12); }
+
+/* 한 문장 띠 */
+.ms-sum {
+  flex: none; display: flex; align-items: center; gap: 16px; min-width: 0; padding: 10px 18px;
+  background: var(--bg-panel); border-bottom: 1px solid var(--border); white-space: nowrap;
+}
+.ms-sum-head { flex: none; font-size: calc(var(--fs-16) * 1.125); font-weight: 700; }
+.ms-sum-detail { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-14); }
+.ms-sum.is-late .ms-sum-detail { color: var(--danger-text); }
+.ms-sum.is-tight .ms-sum-detail { color: var(--warning-text); }
+.ms-sum.is-ok .ms-sum-head, .ms-sum.is-done .ms-sum-head,
+.ms-sum.is-ok .ms-sum-detail, .ms-sum.is-done .ms-sum-detail { color: var(--success-text); }
+.ms-sum .ms-legend { flex: none; }
+.ms-none { margin: 16px; padding: 16px 18px; border: 1px solid var(--border); border-radius: var(--radius-4); background: var(--bg-panel); color: var(--fg-muted); font-size: var(--fs-15); }
+
+/* 카드 */
+.ms-cards { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 12px 16px; display: flex; flex-direction: column; gap: 12px; }
+.ms-card { min-width: 0; display: flex; flex-direction: column; background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--radius-4); overflow: hidden; }
+.ms-card-head { flex: none; display: flex; align-items: center; gap: 12px; min-width: 0; padding: 10px 14px 6px; white-space: nowrap; }
+.ms-card-title { margin: 0; font-size: var(--fs-13); font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
+.ms-flow-card { flex: none; }
+.ms-flow-box { min-width: 0; overflow: hidden; padding: 0 0 6px; }
+
+/* 둘 가운데 하나(흐름 기간 · 약속 종류) */
+.ms-seg { flex: none; display: inline-flex; }
+.ms-seg button {
+  font: inherit; font-size: var(--fs-12); color: var(--fg); background: var(--bg-panel);
+  border: 1px solid var(--border-strong); padding: 3px 12px; cursor: pointer; white-space: nowrap;
+}
+.ms-seg button + button { border-left: 0; }
+.ms-seg button:first-child { border-radius: var(--radius-2) 0 0 var(--radius-2); }
+.ms-seg button:last-child { border-radius: 0 var(--radius-2) var(--radius-2) 0; }
+.ms-seg button[aria-pressed="true"] { background: var(--tone-info-bg); border-color: var(--accent); color: var(--tone-info-fg); font-weight: 700; }
+.ms-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* 표 카드 */
+.ms-table-card { flex: 1 0 240px; min-height: 240px; }
+.ms-tools { flex: none; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px 14px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.ms-chips { flex: none; display: inline-flex; gap: 6px; }
+.ms-chip {
+  font: inherit; font-size: var(--fs-12); height: 28px; padding: 0 11px; color: var(--fg); background: var(--bg-panel);
+  border: 1px solid var(--border-strong); border-radius: 999px; cursor: pointer; white-space: nowrap;
+}
+.ms-chip[aria-pressed="true"] { background: var(--tone-info-bg); border-color: var(--accent); color: var(--tone-info-fg); font-weight: 700; }
+.ms-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ms-search {
+  flex: 0 1 220px; min-width: 120px; height: 28px; box-sizing: border-box; padding: 0 10px; font: inherit; font-size: var(--fs-12);
+  color: var(--fg); background: var(--bg-panel); border: 1px solid var(--border-strong); border-radius: var(--radius-2);
+}
+.ms-search:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.ms-table-box { flex: 1; min-height: 0; overflow: auto; }
+
+.ms-table { table-layout: fixed; min-width: 1140px; font-size: var(--fs-13); }
+.ms-table th { height: 30px; font-size: var(--fs-11); z-index: 1; }
+.ms-table td { height: 36px; font-variant-numeric: tabular-nums; }
+.ms-table.is-many td { height: 30px; }
+.ms-table .is-right { text-align: right; }
+.ms-table td.ms-name { font-weight: 700; }
+.ms-table tr.is-done td { color: var(--fg-muted); }
+.ms-table td.is-late { color: var(--danger-text); font-weight: 700; }
+.ms-table td.is-early { color: var(--success-text); }
+
+.ms-st { display: inline-block; max-width: 100%; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; padding: 1px 10px 1px 8px; border-radius: 999px; font-weight: 700; font-size: var(--fs-12); line-height: 20px; }
+.ms-st.is-late { background: var(--tone-danger-bg); color: var(--danger-text); }
+.ms-st.is-tight { background: var(--tone-warning-bg); color: var(--warning-text); }
+.ms-st.is-ok { background: var(--tone-success-bg); color: var(--success-text); }
+.ms-st.is-done, .ms-st.is-planned { background: var(--bg-app); color: var(--fg-muted); }
+.ms-kind { display: inline-block; font-size: var(--fs-11); padding: 0 6px; border: 1px solid var(--border-strong); border-radius: 4px; color: var(--fg-muted); line-height: 17px; }
+.ms-kind.is-promise { border-color: var(--accent); color: var(--tone-info-fg); background: var(--tone-info-bg); }
+.ms-crit { display: inline-block; font-size: var(--fs-11); padding: 0 6px; border-radius: 4px; line-height: 17px; color: var(--danger-text); border: 1px solid var(--danger); }
+
+/* 묶음 머리 줄(많을 때) */
+.ms-table tr.ms-group-row th {
+  position: static; height: 30px; padding: 0 8px; text-align: left; background: var(--bg-panel-alt);
+  color: var(--fg); font-size: var(--fs-13); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ms-group-btn { font: inherit; font-weight: 700; color: var(--fg); background: none; border: 0; padding: 0 4px 0 0; cursor: pointer; }
+.ms-group-btn::before { content: "▸ "; color: var(--fg-muted); }
+.ms-group-btn[aria-expanded="true"]::before { content: "▾ "; }
+.ms-group-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ms-group-note { margin-left: 6px; color: var(--fg-muted); font-size: var(--fs-12); font-weight: 400; }

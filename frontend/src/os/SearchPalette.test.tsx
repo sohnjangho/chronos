@@ -67,14 +67,15 @@ test('Ctrl+K opens the palette; / opens it from the desktop but not while typing
   expect(palette()).toBeVisible();
 });
 
+// 마일스톤 창이 더해져 프로그램 결과가 19 → 20.
 test('results are grouped by kind with counts and filtered by the query', async () => {
   render(<Desktop />);
   act(() => useShell.getState().setPalette(true));
   expect(within(await within(palette()).findByRole('group', { name: '액티비티' })).getAllByRole('option')).toHaveLength(2);
-  expect(within(group('프로그램')).getAllByRole('option')).toHaveLength(19);
+  expect(within(group('프로그램')).getAllByRole('option')).toHaveLength(20);
   expect(within(group('일정')).getAllByRole('option')).toHaveLength(2);
   expect(within(group('승인 대기')).getAllByRole('option')).toHaveLength(2);
-  expect(within(palette()).getByText('19')).toBeInTheDocument();
+  expect(within(palette()).getByText('20')).toBeInTheDocument();
   await userEvent.type(box(), '터파기');
   expect(within(palette()).getAllByRole('group').map((g) => g.getAttribute('aria-label'))).toEqual(['액티비티']);
 });
