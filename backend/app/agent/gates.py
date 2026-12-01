@@ -10,11 +10,16 @@
 (FIT_BUTTON)로 온 턴의 generate.run 에는 루프가 그 글의 초안 id 를 base_draft_id 로 채운다(모델이 빼거나 다른 값을 넣어도 —
 loop.record_calls) — 그래서 맞춰 달라는 요청이 두 질문 문에 걸려 되돌아가지 않는다.
 
+기준일: `schedule.record_actual` 의 data_date 가 일정의 지금 기준일과 다르면, 이번 턴의 사용자 글에 기준일을 가리키는 말
+(DATA_DATE_WORDS)이 있을 때만 실행한다 — 실적 날짜가 기준일보다 뒤라는 거절을 받고 에이전트가 기준일을 스스로 옮기지 않게.
+일정에 기준일이 아직 없으면(처음 정하는 것) 보지 않는다. 스케줄표에서 직접 고치는 길(API)은 이 문을 지나지 않는다.
+
 단추 글(저장 요청 · 맞춰 달라고 하기)과 두 질문 카드의 답 글(CARD_ANSWER)은 사용자가 쓴 요청이 아니다 — 승인 건의 「요청」
 글을 고를 때 건너뛴다(is_not_a_request).
 """
 
 import re
+from datetime import date
 
 from app.agent.must_ask import GENERATE_NEEDS_ASK, GENERATE_SAME_TURN
 
@@ -32,6 +37,10 @@ SAVE_NEEDS_BUTTON = ("초안은 사용자가 [초안 검토]에서 확인하거�
 # 문이 거절한 호출을 모델이 같은 턴에 또 불러 턴을 끝낼 때 사용자에게 보이는 말(실패가 아니다 — 도구 이름 없이 이 글만)
 SAVE_STOPPED = "초안은 [초안 검토]에서 확인하거나 [이대로 저장 요청]을 눌러 저장을 요청합니다."
 GENERATE_STOPPED = "일정을 만들기 전에 꼭 넣을 작업과 꼭 지킬 날짜를 먼저 여쭙니다."
+# 기준일을 가리키는 말(띄어쓰기를 빼고 소문자로 견준다)
+DATA_DATE_WORDS = ("기준일", "datadate", "데이터데이트")
+ACTUAL_NEEDS_WORD = "기준일을 {} 에서 {} 으로 옮기는 것은 사용자가 말했을 때만 합니다 — 사용자에게 기준일을 옮길지 물어보세요"
+ACTUAL_STOPPED = "기준일을 옮길지 먼저 여쭙니다 — 옮기려면 「기준일 날짜」를 말씀해 주세요."
 
 
 def save_draft_of(text: str | None) -> str | None:
@@ -64,11 +73,30 @@ def save_refusal(button_draft: str | None, name: str, arguments: object) -> str 
     return None if str(arguments["draft_id"]) == button_draft else SAVE_NEEDS_BUTTON
 
 
+def actual_refusal(name: str, arguments: object, current: date | None, text: str | None) -> str | None:
+    """실적 입력(schedule.record_actual)의 data_date 가 일정의 지금 기준일(current)과 다른데 이번 턴의 사용자 글(text)에
+    기준일을 가리키는 말이 없으면 실행하지 않을 까닭. 기준일이 아직 없거나 data_date 가 없거나 날짜가 아니면 None."""
+    if name != "schedule.record_actual" or not isinstance(arguments, dict) or current is None:
+        return None
+    try:
+        asked = date.fromisoformat(str(arguments.get("data_date")))
+    except ValueError:
+        return None
+    said = re.sub(r"\s+", "", text or "").lower()
+    if asked == current or any(w in said for w in DATA_DATE_WORDS):
+        return None
+    return ACTUAL_NEEDS_WORD.format(current.isoformat(), asked.isoformat())
+
+
 def refused_by_gate(tool: str, error: object) -> bool:
-    """기록된 단계(도구 이름 · 오류 글)가 문(save_refusal · generate_refusal)이 실행하지 않은 호출인가 — 개발 콘솔의 신호
-    save_refused · generate_refused 와 같은 판정. 화면은 이 단계를 실패가 아닌 「거절」로 보인다(loop 가 사건에 refused)."""
+    """기록된 단계(도구 이름 · 오류 글)가 문(save_refusal · generate_refusal · actual_refusal)이 실행하지 않은 호출인가 —
+    개발 콘솔의 신호 save_refused · generate_refused 와 같은 판정(기준일 문은 신호가 없다). 화면은 이 단계를 실패가 아닌
+    「거절」로 보인다(loop 가 사건에 refused)."""
+    moved = ACTUAL_NEEDS_WORD.split("{}")
     return ((tool == "out.submit_change" and error == SAVE_NEEDS_BUTTON)
-            or (tool == "generate.run" and error in (GENERATE_NEEDS_ASK, GENERATE_SAME_TURN)))
+            or (tool == "generate.run" and error in (GENERATE_NEEDS_ASK, GENERATE_SAME_TURN))
+            or (tool == "schedule.record_actual" and isinstance(error, str) and error.startswith(moved[0])
+                and error.endswith(moved[-1])))
 
 
 def generate_refusal(name: str, arguments: object, *, asked: bool, asked_this_turn: bool, exempt: bool) -> str | None:

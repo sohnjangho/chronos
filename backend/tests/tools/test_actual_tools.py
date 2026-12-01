@@ -70,7 +70,9 @@ async def test_actual_input_is_auto_applied_with_undo(ctx_ab, session):
 
 async def test_actual_after_data_date_is_refused(ctx_ab, session, sid_ab):
     r = await call("schedule.record_actual", {"activity_id": "A", "actual_finish": "2027-03-10", "data_date": DD}, ctx_ab)
-    assert r.error == "실적 날짜가 Data Date(2027-03-03)보다 뒤일 수 없습니다."
+    # 까닭: 전체 흐름 r1 결함 4 — 거절 글이 기준일을 스스로 옮기지 말라고 덧붙인다
+    assert r.error == ("실적 날짜가 Data Date(2027-03-03)보다 뒤일 수 없습니다. 기준일을 옮기려면 사용자에게 확인하세요 — "
+                       "스스로 data_date 를 바꿔 다시 부르지 않습니다.")
     assert current_version(session, sid_ab) == 1
 
 

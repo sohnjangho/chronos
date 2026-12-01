@@ -148,7 +148,7 @@ def date_helper(rows: list[ChatMessage], base: date) -> list[str]:
 _GUIDE_RULES: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = (
     ("delay", ("지연", "늦어", "밀렸", "밀림", "늦음"), ("delays",)),
     ("shorten", ("만회", "단축", "앞당", "압축", "병행", "복구"), ("compare",)),
-    ("actuals", ("실적", "진도", "공정률", "착수", "완료", "data date"), ("progress", "schedule-table")),
+    ("actuals", ("실적", "진도", "공정률", "착수", "완료", "data date", "시작했", "끝났"), ("progress", "schedule-table")),
     ("scenario", ("복사본", "만약에", "시나리오", "비교"), ("compare",)),
     ("rules", ("규칙", "조건", "제약", "크레인", "금지"), ("conditions",)),
     ("evidence", ("근거", "기준", "법규", "법령", "인허가", "검색", "다시 찾", "납기", "출처", "리드타임", "조달", "통관", "인증", "시험", "r&d", "연구", "공급"), ()),

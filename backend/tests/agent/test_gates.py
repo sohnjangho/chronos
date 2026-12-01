@@ -1,14 +1,19 @@
 """루프의 문(app.agent.gates): 초안 저장 요청은 저장 단추 글로 온 턴에서만, 일정 생성은 두 질문을 물은 다음 턴부터."""
 
+from datetime import date
+
 import pytest
 
 from app.agent.gates import (
+    ACTUAL_NEEDS_WORD,
     SAVE_NEEDS_BUTTON,
     SAVE_STOPPED,
+    actual_refusal,
     fit_draft_of,
     generate_refusal,
     is_button_text,
     is_not_a_request,
+    refused_by_gate,
     save_draft_of,
     save_refusal,
 )
@@ -116,3 +121,34 @@ def test_is_button_text_knows_the_save_and_fit_buttons(text, button):
 def test_is_not_a_request_skips_buttons_and_card_answers(text, skipped):
     """승인 건의 「요청」 칸은 단추 글과 질문 카드의 답 글을 건너뛴다(사용자가 쓴 요청 글만)."""
     assert is_not_a_request(text) is skipped
+
+
+# 전체 흐름 r1 결함 4: 「터파기가 3월 29일에 시작했어」에 에이전트가 기준일을 03-08 → 03-29 로 스스로 옮겼다
+MOVED = ACTUAL_NEEDS_WORD.format("2027-03-08", "2027-03-29")
+NOW = date(2027, 3, 8)
+
+
+@pytest.mark.parametrize(("text", "args", "current", "refused"), [
+    ("터파기가 3월 29일에 시작했어", {"activity_id": "6", "actual_start": "2027-03-29", "data_date": "2027-03-29"}, NOW, True),
+    ("기준일 2027-03-29. 터파기가 3월 29일에 시작했어", {"activity_id": "6", "data_date": "2027-03-29"}, NOW, False),
+    ("기 준 일은 3월 29일로", {"activity_id": "6", "data_date": "2027-03-29"}, NOW, False),  # 띄어쓰기 무관
+    ("DATA date 3/29 로 진도 30%", {"activity_id": "6", "data_date": "2027-03-29"}, NOW, False),  # 대소문자 무관
+    ("데이터 데이트는 29일", {"activity_id": "6", "data_date": "2027-03-29"}, NOW, False),
+    ("터파기가 3월 29일에 시작했어", {"activity_id": "6", "data_date": "2027-03-29"}, None, False),  # 처음 정하는 것
+    ("터파기 진도 30%", {"activity_id": "6", "progress": 0.3, "data_date": "2027-03-08"}, NOW, False),  # 같은 날
+    ("터파기 진도 30%", {"activity_id": "6", "progress": 0.3}, NOW, False),  # 인자 없음(일정 기준일)
+    ("터파기 진도 30%", {"activity_id": "6", "data_date": "3월 29일"}, NOW, False),  # 날짜가 아니면 도구가 거절한다
+    (None, {"activity_id": "6", "data_date": "2027-03-29"}, NOW, True),
+])
+def test_actual_refusal(text, args, current, refused):
+    assert actual_refusal("schedule.record_actual", args, current, text) == (MOVED if refused else None)
+
+
+def test_actual_refusal_guards_only_record_actual_and_reads_as_a_gate():
+    args = {"activity_id": "6", "data_date": "2027-03-29"}
+    assert actual_refusal("schedule.read", args, NOW, "시작했어") is None
+    assert actual_refusal("schedule.record_actual", None, NOW, "시작했어") is None
+    assert MOVED == ("기준일을 2027-03-08 에서 2027-03-29 으로 옮기는 것은 사용자가 말했을 때만 합니다 — 사용자에게 기준일을 "
+                     "옮길지 물어보세요")
+    assert refused_by_gate("schedule.record_actual", MOVED) and not refused_by_gate("schedule.record_actual", "없는 액티비티입니다: Z")
+    assert len(MOVED) <= devconsole._ERROR_LIMIT

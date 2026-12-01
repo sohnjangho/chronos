@@ -133,7 +133,8 @@ def _filled(a: Activity, args: RecordActualIn, es: date, dd: date) -> tuple[Acti
 def _checked(a: Activity, dd: date) -> None:
     """실적 날짜는 Data Date 뒤일 수 없고, 종료는 시작보다 앞설 수 없다."""
     if any(d is not None and d > dd for d in (a.actual_start, a.actual_finish)):
-        raise ToolError(f"실적 날짜가 Data Date({dd.isoformat()})보다 뒤일 수 없습니다.")
+        raise ToolError(f"실적 날짜가 Data Date({dd.isoformat()})보다 뒤일 수 없습니다. 기준일을 옮기려면 사용자에게 "
+                        "확인하세요 — 스스로 data_date 를 바꿔 다시 부르지 않습니다.")
     if a.actual_start and a.actual_finish and a.actual_finish < a.actual_start:
         raise ToolError(ORDER_MESSAGE)
 

@@ -22,7 +22,7 @@ import traceback
 from collections.abc import AsyncIterator, Coroutine, Sequence
 from contextlib import aclosing
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import select
@@ -47,6 +47,7 @@ from app.store import approvals, chats, questionnaires, skills
 from app.store import settings as settings_store
 from app.store.llm_usage import UsageSum, last_call_id, usage_since
 from app.store.messages import FIELD_READ_ONLY_MESSAGE
+from app.store.schedules import NotFound, load
 from app.store.tables import (
     FileRow,
     QuestionnaireRecord,
@@ -264,6 +265,7 @@ class _Turn:
         button = IMPORT_BUTTON.fullmatch((text or "").strip())
         self.import_file = button.group(1) if button else None
         self.save_draft = gates.save_draft_of(text)
+        self.text = text  # 이번 턴의 사용자 글(기준일 문 — gates.actual_refusal)
         self.fit_draft = gates.fit_draft_of(text)
         self.retry_turn = approval_id is not None
         chat = chats.get_chat(self.session, self.chat_id)
@@ -672,11 +674,21 @@ class _Turn:
         why = gates.save_refusal(self.save_draft, call.name, call.arguments)
         if why is not None:
             return why, gates.SAVE_STOPPED
+        if call.name == "schedule.record_actual":  # 기준일을 말하지 않은 턴의 기준일 옮김(gates.actual_refusal)
+            why = gates.actual_refusal(call.name, call.arguments, self._data_date(), self.text)
+            return None if why is None else (why, gates.ACTUAL_STOPPED)
         if call.name != "generate.run" or self.user.role == "field":  # 현장 관리자는 도구가 역할로 거절한다(F4)
             return None
         why = gates.generate_refusal(call.name, call.arguments, asked=must_ask.asked(self.session, self.chat_id),
                                      asked_this_turn=self.asked_questionnaire, exempt=self.retry_turn)
         return None if why is None else (why, gates.GENERATE_STOPPED)
+
+    def _data_date(self) -> date | None:
+        """대화 일정의 지금 기준일(일정이 없거나 찾지 못하면 None)."""
+        try:
+            return None if self.schedule_id is None else load(self.session, self.schedule_id)[0].data_date
+        except NotFound:
+            return None
 
     def _gate_refused(self, gate: tuple[str, str] | None) -> str | None:
         """문이 거절한 까닭(없으면 None). 거절했다고 적어 둔다 — 같은 문에 걸리는 호출이 이 턴에 또 오면(제목만 바꾼 저장
