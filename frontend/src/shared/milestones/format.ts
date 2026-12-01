@@ -1,6 +1,9 @@
 // 마일스톤 화면 글: 서버 값(날짜·근무일·상태 글)을 글로 바꾸기만 한다(계산 없음).
 import type { MilestoneRow, Status } from './milestonesApi';
 
+/** 약속일이 무엇인가 — 창 머리와 PDF 상태 범례가 같은 낱말로 쓴다(최종 검토 F-M). */
+export const PROMISE_DAY_NOTE = '약속일 = 날짜 조건이 있으면 그 날, 없으면 기준 계획';
+
 /** 2027-03-22 → 3/22(흐름·「왜」). */
 export const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
 

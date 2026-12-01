@@ -4,7 +4,7 @@
 import type { CSSProperties } from 'react';
 import { flowSpan, layoutGroups } from '../../../shared/milestones/flow';
 import { FlowSvg, Legend } from '../../../shared/milestones/FlowSvg';
-import { daysLeftText, deltaText, forecastText, mdDot, TONE } from '../../../shared/milestones/format';
+import { daysLeftText, deltaText, forecastText, mdDot, PROMISE_DAY_NOTE, TONE } from '../../../shared/milestones/format';
 import type { MilestoneRow, MilestonesData } from '../../../shared/milestones/milestonesApi';
 import { WhyBody } from '../../../shared/milestones/WhyBody';
 import { dot } from '../../../shared/schedule/format';
@@ -29,7 +29,7 @@ const BOX_EDGE = 1 + 8, BOX_TITLE = 18 + 6;
 export const MS_WHY_H = 2 * BOX_EDGE + BOX_TITLE + MS_WHY_LINE + 2 + Math.max(CHAIN_MAX + 1, 1 + DELAYS_MAX + 1) * MS_WHY_LINE;
 
 /** 쪽 끝의 상태 범례(R1: 빠듯함은 약속에만). */
-export const STATUS_LEGEND = '▲ 늦을 전망 · ◐ 빠듯함(약속까지 여유 7근무일 이하) · ● 지킬 전망 · ✓ 끝남 — 약속일 = 날짜 조건이 있으면 그 날, 없으면 기준 계획';
+export const STATUS_LEGEND = `▲ 늦을 전망 · ◐ 빠듯함(약속까지 여유 7근무일 이하) · ● 지킬 전망 · ✓ 끝남 — ${PROMISE_DAY_NOTE}`;
 export const MS_EMPTY = '넣을 마일스톤이 없습니다';
 
 /** 쪽에 넣을 줄: 「계획 마일스톤도 넣기」를 끄면 기준 계획 줄을, 「끝난 것 넣기」를 끄면 끝난 줄을 뺀다(서버 차례 그대로). */
@@ -81,7 +81,7 @@ const COLS: Col<MilestoneRow>[] = [
 const TABLE_W = COLS.reduce((n, c) => n + c.width, 0);
 
 /** 머리의 흐름 범례(FlowSvg Legend — 12px 글 + 견본 + 사이 5 · 칸 사이 14)의 폭 어림(머리 한 줄에 드는지 셈). */
-const LEGEND_W = ([['약속일', 16], ['지금 예상일(끝났으면 실적)', 14], ['약속보다 늦음', 26], ['약속까지 여유', 26]] as const)
+const LEGEND_W = ([['약속일(없으면 기준 계획)', 16], ['지금 예상일(끝났으면 실적)', 14], ['약속보다 늦음', 26], ['약속까지 여유', 26]] as const)
   .reduce((n, [t, w]) => n + w + 5 + textW(t, 12), 0) + 3 * 14;
 
 /** 한 문장 띠: 서버 headline + detail(한 줄 말줄임). */
@@ -112,14 +112,16 @@ export function milestonePages(d: MilestonesData, s: State): PageSet {
   const rows = pdfRows(d, o);
   const focus = o.msWhy ? whyRow(d, rows) : null;
   const sub = sheetSub(o, [`기준일 ${dot(d.data_date)}${d.data_date_assumed ? ' (오늘로 가정)' : ''}`, `v${d.version}`]);
-  const box = headBox(o, sub, LEGEND_W);
+  // 놓을 줄이 없으면 흐름을 그리지 않으니 머리의 흐름 범례도 없다(최종 검토 F-M)
+  const legendOn = rows.length > 0;
+  const box = headBox(o, sub, legendOn ? LEGEND_W : 0);
   // 놓을 줄이 없으면 흐름을 그리지 않는다(빈 축만 남은 그림 — 창도 한 문장만 보인다)
   const flowH = rows.length === 0 ? 0 : d.many ? layoutGroups(d, rows, flowSpan(d, 'all'), box.innerW, MS_LANE_H).height : MS_FLOW_H;
   if (MS_SENT_H + MS_GAP + flowH > box.innerH) return { total: 0, box, render: () => null, cannot: 'narrow', why: STOP_OTHER.narrow };
   const p = planMilestonePages({ rows: rows.length, innerH: box.innerH, flowH, why: focus !== null });
   const k = Math.min(1, box.innerW / TABLE_W);
   const meta = (n: number, printedAt: string): PageMeta => ({
-    title: `${d.name} — 약속한 날(마일스톤) 현황`, sub, n, total: p.total, printedAt, legend: n === 1 ? <Legend /> : undefined,
+    title: `${d.name} — 약속한 날(마일스톤) 현황`, sub, n, total: p.total, printedAt, legend: n === 1 && legendOn ? <Legend /> : undefined,
   });
   const table = (n: number) => {
     const b = p.bands[n - 1];

@@ -8,6 +8,7 @@ import { ApiError } from '../../shared/api';
 import { openExport, PREVIEW_NO_EXPORT } from '../../shared/export/open';
 import { flowSpan, type Span } from '../../shared/milestones/flow';
 import { FlowSvg, Legend } from '../../shared/milestones/FlowSvg';
+import { PROMISE_DAY_NOTE } from '../../shared/milestones/format';
 import { getMilestones, type MilestonesData } from '../../shared/milestones/milestonesApi';
 import { dot } from '../../shared/schedule/format';
 import { useSchedule, useScheduleStore } from '../../shared/schedule/scope';
@@ -49,7 +50,7 @@ function useWidth(fallback: number) {
 }
 
 /**
- * 창 머리: 약속한 날 · 마일스톤 수 · 일정 버전. 기준일은 일정 틀 띠(Data Date)에 있어 쓰지 않는다 — 서버가 오늘로 가정한
+ * 창 머리: 약속한 날 · 마일스톤 수 · 일정 버전 · 약속일 설명 한 줄(PDF 상태 범례와 같은 글, 좁으면 말줄임). 기준일은 일정 틀 띠(Data Date)에 있어 쓰지 않는다 — 서버가 오늘로 가정한
  * 때만 그 알림(fix round 1 판정). 오른쪽 끝 [내보내기…]: 대상 「마일스톤」 · 인쇄용 PDF 로(③ 미리보기에서 열림) — 미리 보기 중에는 꺼짐.
  */
 function Head({ data, scheduleId, previewing }: { data: MilestonesData | null; scheduleId: number; previewing: boolean }) {
@@ -63,6 +64,7 @@ function Head({ data, scheduleId, previewing }: { data: MilestonesData | null; s
             <span className="ms-assumed" title="일정에 Data Date 가 없어 오늘 날짜로 계산했습니다">{`오늘로 가정 ${dot(data.data_date)}`}</span>
           )}
           <span className="ms-head-ver">{`일정 v${data.version}`}</span>
+          <span className="ms-head-note" title={PROMISE_DAY_NOTE}>{PROMISE_DAY_NOTE}</span>
         </>
       )}
       <span className="ms-gap" />

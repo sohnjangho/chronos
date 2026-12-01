@@ -141,9 +141,10 @@ test('the data date line is not drawn outside the window', () => {
   expect(screen.queryByText(/오늘\(기준일\)/)).toBeNull();
 });
 
+// 최종 검토 F-M: 기준 계획 줄도 같은 ◇ 로 그리므로 범례가 「약속일(없으면 기준 계획)」이라고 밝힌다.
 test('legend says each mark in words', () => {
   render(<Legend />);
-  for (const t of ['약속일', '지금 예상일(끝났으면 실적)', '약속보다 늦음', '약속까지 여유']) expect(screen.getByText(t)).toBeInTheDocument();
+  for (const t of ['약속일(없으면 기준 계획)', '지금 예상일(끝났으면 실적)', '약속보다 늦음', '약속까지 여유']) expect(screen.getByText(t)).toBeInTheDocument();
 });
 
 // Task 8 화면 확인: 묶음 줄 그림에서 「오늘(기준일)」 글이 첫 줄의 ◇ 위에 겹쳤다(MANY — 기준일 3/1, 토공 3/2 표식).

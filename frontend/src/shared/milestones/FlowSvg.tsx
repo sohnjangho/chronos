@@ -238,11 +238,11 @@ export function FlowSvg({ data, rows, mode, width, height, laneH = GROUP_ROW, fo
   );
 }
 
-/** 범례: ◇ 약속일 · ◆ 지금 예상일(끝났으면 실적) · 빨간 실선 = 약속보다 늦음 · 초록 점선 = 약속까지 여유. 모양과 글이 함께. */
+/** 범례: ◇ 약속일(없으면 기준 계획 — 기준 계획 줄도 ◇ 로 그린다) · ◆ 지금 예상일(끝났으면 실적) · 빨간 실선 = 약속보다 늦음 · 초록 점선 = 약속까지 여유. 모양과 글이 함께. */
 export function Legend(): ReactNode {
   return (
     <span className="ms-legend">
-      <span className="ms-legend-item"><svg width={16} height={16} aria-hidden="true"><path className="ms-promise" d={diamond(8, 8, 7)} /></svg>약속일</span>
+      <span className="ms-legend-item"><svg width={16} height={16} aria-hidden="true"><path className="ms-promise" d={diamond(8, 8, 7)} /></svg>약속일(없으면 기준 계획)</span>
       <span className="ms-legend-item"><svg width={14} height={14} aria-hidden="true"><path className="ms-forecast" d={diamond(7, 7, 6)} /></svg>지금 예상일(끝났으면 실적)</span>
       <span className="ms-legend-item"><svg width={26} height={8} aria-hidden="true"><line className="ms-link ms-late" x1={0} x2={26} y1={4} y2={4} /></svg>약속보다 늦음</span>
       <span className="ms-legend-item"><svg width={26} height={8} aria-hidden="true"><line className="ms-link ms-ok" x1={0} x2={26} y1={4} y2={4} /></svg>약속까지 여유</span>

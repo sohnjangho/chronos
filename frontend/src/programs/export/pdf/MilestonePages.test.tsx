@@ -120,6 +120,7 @@ describe('milestonePages', () => {
   test('the quiet schedule has no box', () => {
     const set = milestonePages(QUIET, stateFor('milestones'));
     render(<>{set.render(1, AT)}</>);
+    expect(document.querySelector('.ms-legend')).not.toBeNull(); // 흐름이 있으면 머리에 흐름 범례
     expect(set.total).toBe(1);
     expect(screen.queryByText(/왜 .*인가/)).toBeNull();
     expect(screen.getByText('남은 약속 3개 모두 지킬 전망')).toBeInTheDocument();
@@ -134,6 +135,8 @@ describe('milestonePages', () => {
     expect(screen.getByText('기준일 2026.12.01 (오늘로 가정) · v1 · A4 가로')).toBeInTheDocument();
     // 화면 확인: 놓을 표식이 없는 흐름은 빈 축만 남아 깨진 그림처럼 보인다 — 그리지 않는다(창도 한 문장만)
     expect(document.querySelector('svg.ms-svg')).toBeNull();
+    // 최종 검토 F-M(PDF): 흐름이 없으면 머리의 흐름 범례도 없다
+    expect(document.querySelector('.ms-legend')).toBeNull();
   });
 
   // 화면 확인(A4 세로): 표를 폭에 맞춰 줄이면(transform) 자리는 줄지 않아 표와 상자 사이가 빈다 — 표 자리도 같은 배율로

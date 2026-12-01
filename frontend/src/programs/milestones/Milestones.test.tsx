@@ -48,6 +48,8 @@ test('head, sentence, flow and table come from the one response', async () => {
   expect(head).toHaveTextContent('약속한 날');
   expect(head).toHaveTextContent('마일스톤 3개');
   expect(head).toHaveTextContent('일정 v2');
+  // 최종 검토 F-M: PDF 상태 범례와 같은 낱말로 약속일이 무엇인지 밝힌다
+  expect(head).toHaveTextContent('약속일 = 날짜 조건이 있으면 그 날, 없으면 기준 계획');
   // fix round 1(판정): 기준일은 일정 틀 띠(Data Date)에 이미 있어 머리에서 뺐다.
   expect(head).not.toHaveTextContent('기준일');
   expect(head).not.toHaveTextContent('오늘로 가정');
