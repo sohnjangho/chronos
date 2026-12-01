@@ -85,6 +85,7 @@ def why(l: Line, bars: dict[str, Bar], relations: list[dict], names: dict[str, s
         ],
         "open_count": sum(1 for f in delays if f.status == "open" and f.activity_id in on),
         "open_names": [names[i] for i in ids if i in opened],
+        "_chain_ids": ids,  # 안쪽 칸: 사슬 전체(까닭 한 줄이 쓴다). 응답(WhyOut)에는 싣지 않는다
     }
 
 
@@ -96,27 +97,27 @@ def _done_reason(l: Line) -> str:
     when = _md(l.bar.finish)
     if l.delta is None:
         return f"끝남({when})"
-    word = "기준 계획" if l.promise.kind == "plan" else "약속"
+    word = "계획" if l.promise.kind == "plan" else "약속"  # controller 판정(fix round 1)
     if l.delta == 0:
         return f"{word}한 날에 끝남({when})"
     return f"{word}보다 {l.delta}일 늦게 끝남({when})" if l.delta > 0 else f"{word}보다 {-l.delta}일 일찍 끝남({when})"
 
 
 def reason(l: Line, w: dict, bars: dict[str, Bar], names: dict[str, str], cal: WorkCalendar) -> str:
-    """까닭 한 줄(자르지 않은 글). 안 끝난 줄의 기준 계획 대비는 w["chain"](보이는 사슬)에서 고른다."""
+    """까닭 한 줄(자르지 않은 글). 안 끝난 줄의 기준 계획 대비는 w["_chain_ids"](사슬 전체)에서 고른다."""
     if l.done:
         return _done_reason(l)
     if w["delays"]:
         d = w["delays"][0]
         return f"{d['name']} {d['days']}일 지연 — {d['cause']}" if d["cause"] else f"{d['name']} {d['days']}일 지연"
     best, gap = None, 0
-    for c in w["chain"]:
-        b = bars[c["id"]]
+    for i in w["_chain_ids"]:
+        b = bars[i]
         if b.plan_finish is None:
             continue
         g = cal.workdays_between(b.plan_finish, b.finish, b.tags)
         if g > gap:
-            best, gap = c["id"], g
+            best, gap = i, g
     return f"{names[best]} 종료가 기준 계획보다 {gap}일 늦음" if best else ""
 
 

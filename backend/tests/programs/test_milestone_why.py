@@ -131,6 +131,16 @@ def test_the_plan_gap_takes_the_largest():
     assert reason(L2, w, bars, NAMES, CAL) == "기초 공사 종료가 기준 계획보다 5일 늦음"
 
 
+def test_the_plan_gap_is_chosen_from_the_whole_chain():
+    """보이는 사슬 밖의(둘째 이후의 끝난) 작업이 가장 크게 늦었으면 그 작업이 까닭에 나온다(fix round 1)."""
+    bars = {**BARS, "A": replace(BARS["A"], finish=D(3, 12), actual_start=D(3, 1), actual_finish=D(3, 12), progress=1.0),
+            "B": replace(BARS["B"], actual_start=D(3, 11), actual_finish=D(3, 24), progress=1.0)}
+    l3 = line(bars["M3"], Promise("finish_by", D(4, 9), "in.finish_by"), CAL, DATA_DATE)
+    w = why(l3, bars, RELS, NAMES, set(), [], CAL, False)
+    assert [c["id"] for c in w["chain"]] == ["C", "B"]  # A 는 보이지 않는다(C 3일 · B 3일 · A 5일)
+    assert reason(l3, w, bars, NAMES, CAL) == "기초 공사 종료가 기준 계획보다 5일 늦음"
+
+
 def test_nothing_late_gives_an_empty_reason():
     bars = {**BARS, "A": replace(BARS["A"], finish=D(3, 5)), "B": replace(BARS["B"], start=D(3, 8), finish=D(3, 19))}
     w = why(L2, bars, RELS, NAMES, set(), [], CAL, False)
@@ -146,10 +156,11 @@ def test_done_reasons():
 
     assert done(Promise("milestone_by", D(3, 5), "c"), D(3, 5), D(3, 5)) == "약속한 날에 끝남(3/5)"
     assert done(Promise("milestone_by", D(3, 5), "c"), D(3, 5), D(3, 10)) == "약속보다 3일 늦게 끝남(3/10)"
-    assert done(Promise("plan", D(3, 5), None), D(3, 5), D(3, 3)) == "기준 계획보다 2일 일찍 끝남(3/3)"
     assert done(Promise("plan", None, None), None, D(3, 3)) == "끝남(3/3)"
-    # 지시서 규칙(계획 줄은 「약속」 자리에 「기준 계획」)을 글자 그대로 따른 글
-    assert done(Promise("plan", D(3, 5), None), D(3, 5), D(3, 5)) == "기준 계획한 날에 끝남(3/5)"
+    # controller 판정(fix round 1): 기준 계획 줄은 「약속」 자리에 「계획」(지시서의 「기준 계획보다」를 고침)
+    assert done(Promise("plan", D(3, 5), None), D(3, 5), D(3, 3)) == "계획보다 2일 일찍 끝남(3/3)"
+    assert done(Promise("plan", D(3, 5), None), D(3, 5), D(3, 10)) == "계획보다 3일 늦게 끝남(3/10)"
+    assert done(Promise("plan", D(3, 5), None), D(3, 5), D(3, 5)) == "계획한 날에 끝남(3/5)"
 
 
 def test_plan_note_when_the_plan_is_already_past_the_promise():
