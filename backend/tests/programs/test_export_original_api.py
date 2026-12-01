@@ -527,9 +527,36 @@ def test_a_long_other_sheet_and_hidden_sheets(client, session, admin):
     p = _preview(client, admin, sid, sheet="큰 시트")
     assert [r["n"] for r in p["rows"]] == list(range(1, original.OTHER_ROWS + 1))
     assert p["rows"][-1]["cells"] == ["200", "줄 200"]
-    assert original.CUT_NOTE.format("2300줄") in p["notes"]
+    # 다른 시트는 앞 200줄·60열만 읽는다(최종 검토 B-I1) — 정확한 줄 수를 세지 않는 알림
+    assert original.OTHER_CUT_NOTE in p["notes"]
     r = client.post(url(sid, "original/preview"), json={"sheet": "숨김"}, headers=admin)
     assert r.status_code == 422 and r.json()["code"] == "export_sheets"
+
+
+def test_a_wide_and_tall_other_sheet_is_read_only_up_to_the_preview_bounds(client, session, admin):
+    """줄마다 먼 열(XFD)에 칸이 있는 2만 줄 다른 시트 — 앞 200줄·60열만 읽어 1초 안, 알림은 수를 세지 않는다(최종 검토 B-I1)."""
+    import time
+
+    wb = form()
+    far = wb.create_sheet("넓은 시트")
+    for n in range(1, 20_001):
+        far.cell(n, 1, f"줄 {n}")
+        far.cell(n, 16_384, "끝")
+    fid, sha = _put_workbook(session, wb, "wide.xlsx")
+    sid, _ = _linked_sid(session, origin_change=lambda o: replace(o, file_id=fid, sha256=sha))
+    started = time.perf_counter()
+    width, rows, _, cut = original._other(raw_path(sha), raw_path(sha).read_bytes(), "넓은 시트")
+    assert time.perf_counter() - started < 1.0
+    assert (width, len(rows), rows[-1]["cells"][0]) == (1, original.OTHER_ROWS, "줄 200")
+    assert cut == original.OTHER_CUT_NOTE == "앞 200줄 · 60열까지만 보입니다"
+    p = _preview(client, admin, sid, sheet="넓은 시트")
+    assert original.OTHER_CUT_NOTE in p["notes"] and len(p["rows"]) == original.OTHER_ROWS
+
+
+def test_a_small_other_sheet_has_no_cut_note(client, session, admin):
+    sid, _ = _linked_sid(session, sched=LONGER)
+    p = _preview(client, admin, sid, sheet="공종별 집계")
+    assert original.OTHER_CUT_NOTE not in p["notes"]
 
 
 # ── 자료 시작 줄(화면의 「바뀐 줄만 보기」가 그 위 줄을 머리로 남긴다) ─────────────────────────────

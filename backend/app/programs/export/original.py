@@ -79,6 +79,7 @@ CSV_TYPE = "text/csv"
 # 미리보기 상한: 연결된 시트는 1행부터 「마지막 자료 줄·덧붙는 줄 + MARGIN」까지(최대 MAX_ROWS), 다른 시트는 앞 OTHER_ROWS 줄.
 # 열은 MAX_COLS 까지, 칸 글은 MAX_TEXT 자까지. 파일(사본)은 원본 바이트에서 만들므로 잘리지 않는다.
 MARGIN, MAX_ROWS, OTHER_ROWS, MAX_COLS, MAX_TEXT = 20, 2200, 200, 60, 200
+OTHER_CUT_NOTE = f"앞 {OTHER_ROWS}줄 · {MAX_COLS}열까지만 보입니다"  # 다른 시트 탭 — 그 밖은 읽지 않아 수를 세지 않는다
 
 GROUP = {"gantt": "일정", "table": "일정", "cpm": "일정", "progress": "진행·보고", "report": "진행·보고",
          "compare": "검토", "draft": "검토"}
@@ -317,27 +318,26 @@ def _grid(texts: dict[tuple[int, int], str], last: int, merges, after: int,
 
 
 def _other(path, data: bytes, sheet: str) -> tuple[int, list[dict], list, str | None]:
-    """다른 시트 탭: 앞 OTHER_ROWS 줄(값만 흘려 읽고 그 밖은 세기만) + 병합(가져오기와 같은 거르개를 지나면)."""
+    """다른 시트 탭: 앞 OTHER_ROWS 줄 · MAX_COLS 열만 읽는다(가져오기의 검사를 지나지 않은 시트라 끝까지 훑지 않는다 — 한 줄·한 열을
+    더 읽어 그 밖에 내용이 있는지만 본다. 그래서 알림은 수를 세지 않는다) + 병합(가져오기와 같은 거르개를 지나면)."""
     texts: dict[tuple[int, int], str] = {}
-    after = far = 0
+    more = False
     wb = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
     try:
         ws = wb[sheet]
         ws.reset_dimensions()
-        for n, raw in enumerate(ws.iter_rows(values_only=True), start=1):
+        rows = ws.iter_rows(max_row=OTHER_ROWS + 1, max_col=MAX_COLS + 1, values_only=True)
+        for n, raw in enumerate(rows, start=1):
             got = [(c, t) for c, v in enumerate(raw, start=1) if v is not None and (t := _text(v))]
-            if not got:
-                continue
-            far = max(far, got[-1][0])
-            if n <= OTHER_ROWS:
-                texts |= {(n, c): t for c, t in got}
-            else:
-                after += 1
+            inside = [(c, t) for c, t in got if n <= OTHER_ROWS and c <= MAX_COLS]
+            more = more or len(inside) < len(got)
+            texts |= {(n, c): t for c, t in inside}
     finally:
         wb.close()
     styles = _read_styles(path, sheet) if _full_load(path) else None
     last = max((n for n, _ in texts), default=0)
-    return _grid(texts, last, (styles or {}).get("merges", ()), after, far)
+    width, rows_out, merges, _ = _grid(texts, last, (styles or {}).get("merges", ()), 0)
+    return width, rows_out, merges, OTHER_CUT_NOTE if more else None
 
 
 def _data_start(origin: Origin, source: SourceSheet) -> int:
