@@ -139,7 +139,7 @@ describe('switching the project while the chat is open', () => {
     await act(async () => {});
     expect(useChat.getState().currentId).toBe(SID);
     expect(screen.getByRole('button', { name: '중단' })).toBeVisible();
-    expect(screen.getByText('다른 프로젝트의 대화 · 5층 사무동 신축 — 보내면 지금 프로젝트(부품 공장 3라인)의 대화가 됩니다')).toBeVisible();
+    expect(screen.getByText('다른 프로젝트의 대화 · 「5층 사무동 신축」. 보내면 「부품 공장 3라인」의 대화가 됩니다.')).toBeVisible();
     act(() => live.push([['text', { text: 'A 의 답' }]]));
     expect(await screen.findByText('A 의 답')).toBeVisible();
     act(() => live.close());
@@ -268,7 +268,7 @@ describe('fix round 1', () => {
     await userEvent.click(within(side).getByRole('button', { name: /모든 대화/ }));
     await userEvent.click(await within(side).findByRole('button', { name: /B 공장 라인 일정/ }));
     expect(await screen.findByText('B 의 새 질문')).toBeVisible();
-    expect(await screen.findByText('다른 프로젝트의 대화 · 부품 공장 3라인 — 보내면 지금 프로젝트(5층 사무동 신축)의 대화가 됩니다')).toBeVisible();
+    expect(await screen.findByText('다른 프로젝트의 대화 · 「부품 공장 3라인」. 보내면 「5층 사무동 신축」의 대화가 됩니다.')).toBeVisible();
     await act(async () => {});
     expect(useCurrentSchedule.getState().current).toEqual(A);
     expect(useChat.getState().currentId).toBe(12);
@@ -282,7 +282,7 @@ describe('fix round 1', () => {
     await userEvent.click(within(side).getByRole('button', { name: /모든 대화/ }));
     await userEvent.click(await within(side).findByRole('button', { name: /묶이지 않은 질문/ }));
     expect(await screen.findByText('묶이지 않은 질문 본문')).toBeVisible();
-    expect(await screen.findByText('다른 프로젝트의 대화 · 프로젝트 없음 — 보내면 지금 프로젝트(5층 사무동 신축)의 대화가 됩니다')).toBeVisible();
+    expect(await screen.findByText('다른 프로젝트의 대화 · 프로젝트 없음. 보내면 「5층 사무동 신축」의 대화가 됩니다.')).toBeVisible();
     expect(useCurrentSchedule.getState().current).toEqual(A);
     expect(useChat.getState().currentId).toBe(10);
   });
@@ -290,14 +290,14 @@ describe('fix round 1', () => {
   test('I3(나) · with no project selected, the note says a reply keeps the conversation where it is', async () => {
     renderAt(1560, { session: '12' });
     expect(await screen.findByText('B 의 새 질문')).toBeVisible();
-    expect(await screen.findByText('다른 프로젝트의 대화 · 부품 공장 3라인 — 고른 프로젝트가 없어 보내도 그 프로젝트에 남습니다')).toBeVisible();
+    expect(await screen.findByText('다른 프로젝트의 대화 · 「부품 공장 3라인」. 고른 프로젝트가 없어 보내도 그 프로젝트에 남습니다.')).toBeVisible();
     expect(useCurrentSchedule.getState().current).toBeNull();
   });
 
   test('I3(나) · after a reply the server binds the conversation to the current project: its row joins this project and the note goes', async () => {
     choose(A);
     renderAt(1560, { session: '12' });
-    expect(await screen.findByText(/다른 프로젝트의 대화 · 부품 공장 3라인/)).toBeVisible();
+    expect(await screen.findByText(/다른 프로젝트의 대화 · 「부품 공장 3라인」/)).toBeVisible();
     // 서버는 턴마다 보낸 ui 의 일정(지금 프로젝트 A)으로 대화를 다시 묶는다(backend agent/loop.py).
     routes['POST /api/chat/sessions/12/messages'] = () => {
       routes['/api/chat/sessions'] = (routes['/api/chat/sessions'] as { id: number }[]).map((s) => (s.id === 12 ? { ...s, schedule_id: A.id } : s));
@@ -373,9 +373,22 @@ describe('fix round 1', () => {
     await waitFor(() => expect(useChat.getState().threads[SID].streaming).toBe(false));
     expect(screen.queryByText(/다른 프로젝트의 대화/)).toBeNull();
     await act(async () => void (await useChat.getState().openSession(12)));
-    expect(await screen.findByText('다른 프로젝트의 대화 · 부품 공장 3라인 — 고른 프로젝트가 없어 보내도 그 프로젝트에 남습니다')).toBeVisible();
+    expect(await screen.findByText('다른 프로젝트의 대화 · 「부품 공장 3라인」. 고른 프로젝트가 없어 보내도 그 프로젝트에 남습니다.')).toBeVisible();
     await act(async () => void (await useChat.getState().openSession(SID)));
     await waitFor(() => expect(screen.queryByText(/다른 프로젝트의 대화/)).toBeNull());
+  });
+
+  test('n1 · starting an AI project from a new chat does not hide the note of the conversation that was open before', async () => {
+    choose(A);
+    renderAt(1560, { session: String(SID) });
+    await screen.findByText('A 의 첫 질문');
+    // 빠른 시작 「AI 일정 생성」: 생성 격리에 들어간 뒤 새 대화(newChat(null))에서 시작한다.
+    act(() => {
+      useCurrentSchedule.getState().enterNewProjectMode();
+      useChat.getState().newChat(null);
+    });
+    await act(async () => void (await useChat.getState().openSession(SID)));
+    expect(await screen.findByText('다른 프로젝트의 대화 · 「5층 사무동 신축」. 고른 프로젝트가 없어 보내도 그 프로젝트에 남습니다.')).toBeVisible();
   });
 
   test('M3 · an older list answer that arrives late does not overwrite a newer one', async () => {

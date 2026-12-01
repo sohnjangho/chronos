@@ -72,8 +72,11 @@ export function OtherProjectNote() {
   const projects = useProjects(other);
   if (!other || !projects) return null;
   // 서버는 턴마다 보낸 ui 의 일정(지금 프로젝트)으로 대화를 다시 묶고, 일정이 없으면 그대로 둔다(backend agent/loop.py).
-  const reply = current ? ` — 보내면 지금 프로젝트(${current.name})의 대화가 됩니다` : ' — 고른 프로젝트가 없어 보내도 그 프로젝트에 남습니다';
-  return <p className="ch-proj-note ch-ellipsis">{`다른 프로젝트의 대화 · ${projectLabel(open.schedule_id, projects)}${reply}`}</p>;
+  // 프로젝트 이름은 낫표로 묶는다(이름 안의 「—」 등과 섞이지 않게). 「프로젝트 없음」·「지워진 프로젝트」는 그대로.
+  const named = projects.some((p) => p.id === open.schedule_id);
+  const label = projectLabel(open.schedule_id, projects);
+  const reply = current ? `보내면 「${current.name}」의 대화가 됩니다.` : '고른 프로젝트가 없어 보내도 그 프로젝트에 남습니다.';
+  return <p className="ch-proj-note ch-ellipsis">{`다른 프로젝트의 대화 · ${named ? `「${label}」` : label}. ${reply}`}</p>;
 }
 
 function ThreadButton({ s, current, project, onPick }: { s: SessionItem; current: boolean; project?: string; onPick(): void }) {

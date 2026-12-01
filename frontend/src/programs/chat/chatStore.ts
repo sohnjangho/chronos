@@ -358,6 +358,8 @@ export const useChat = create<ChatState>((set) => ({
   newChat: (explicitScheduleId) =>
     set({
       currentId: null,
+      // 빠른 시작 「AI 일정 생성」처럼 생성 격리에 들어간 뒤 새 대화로 시작하면, 앞에 열려 있던 대화는 생성하는 대화가 아니다.
+      creatingChatId: null,
       pendingModel: null,
       notice: null,
       pendingScheduleId: explicitScheduleId,

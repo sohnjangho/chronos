@@ -43,7 +43,12 @@ from app.security.passwords import hash_password
 from app.security.tokens import issue_token
 from app.store import outreach_usage
 from app.store.tables import User
-from app.store.tables_outreach import OutreachCall, OutreachMessage, OutreachUsage, VoiceSettings
+from app.store.tables_outreach import (
+    OutreachCall,
+    OutreachMessage,
+    OutreachUsage,
+    VoiceSettings,
+)
 from app.tools.notify import list_contacts, send_message
 from tests import schedules
 from tests.helpers import auth
