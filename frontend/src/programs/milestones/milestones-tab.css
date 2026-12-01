@@ -56,8 +56,9 @@
 
 /* 표 + 「왜」 판: 판이 열리면 가로로 나뉜다(표 44% · 판 56%). 표는 좁은 칸만 남겨 가로로 밀리지 않고, 판은 안쪽만 세로로 스크롤한다. */
 .ms-split { flex: 1 0 auto; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
-.ms-split.has-panel { flex-direction: row; gap: 12px; flex: 1 0 420px; }
+.ms-split.has-panel { flex-direction: row; gap: 12px; flex: 1 0 340px; }
 .ms-split.has-panel .ms-table-card { flex: 0 0 44%; min-width: 0; min-height: 0; }
+.ms-split.has-panel .ms-tools { flex-wrap: wrap; }  /* 좁은 표 카드: 위 줄 도구가 줄을 바꾼다 */
 .ms-table.is-narrow { min-width: 0; }
 .ms-why-panel {
   flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden;

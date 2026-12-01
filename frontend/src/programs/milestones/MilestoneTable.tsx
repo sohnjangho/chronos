@@ -11,7 +11,7 @@ const COLS = ['상태', '마일스톤', '약속 종류', '약속일', '지금 �
 const WIDTHS = [170, 220, 96, 70, 104, 96, 70, 76, 76];
 /** 「왜」 판이 열렸을 때 남기는 칸(상태 ~ 약속 대비 + 크리티컬)과 그 폭 — 표가 가로로 밀리지 않는다. */
 const NARROW = [0, 1, 2, 3, 4, 5, 8];
-const NARROW_WIDTHS: Record<number, number> = { 0: 132, 1: 124, 2: 78, 3: 58, 4: 62, 5: 82, 8: 70 };
+const NARROW_WIDTHS: Record<number, number> = { 0: 132, 1: 120, 2: 78, 3: 54, 4: 88, 5: 82, 8: 70 };
 
 interface Props {
   data: MilestonesData;
