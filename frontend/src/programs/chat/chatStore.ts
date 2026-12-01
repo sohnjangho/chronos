@@ -53,9 +53,10 @@ const handled = new Set<string>();
 let generation = 0;
 /**
  * 미뤄 둔 「그 프로젝트의 대화로 옮기기」. 프로젝트가 바뀌면 목록을 새로 읽은 뒤에 정하고(승인 때 서버가 대화를 새 일정에
- * 묶은 것을 보고), 답이 도는 대화는 답이 끝난 뒤 목록을 다시 읽을 때 정한다.
+ * 묶은 것을 보고), 답이 도는 대화는 답이 끝난 뒤 목록을 다시 읽을 때 정한다. id 는 그때 열려 있던 대화(새 대화면 null) —
+ * 그 사이 사용자가 다른 대화를 열었으면 미룬 것을 버린다(사용자가 고른 대화가 우선).
  */
-let followLater = false;
+let followFor: { id: number | null } | null = null;
 /** 목록 읽기 차례. 늦게 온 옛 응답이 새 응답을 덮지 않게 마지막 요청의 응답만 쓴다. */
 let listSeq = 0;
 
@@ -163,7 +164,8 @@ async function loadSessions() {
     const sessions = await chatApi.listSessions();
     if (gen !== generation || seq !== listSeq) return;
     useChat.setState({ sessions, listNotice: null });
-    if (followLater) followCurrentProject();
+    if (followFor && followFor.id === useChat.getState().currentId) followCurrentProject();
+    else followFor = null;
   } catch (err) {
     if (gen === generation && seq === listSeq) useChat.setState({ listNotice: message(err) });
   }
@@ -176,10 +178,10 @@ async function loadSessions() {
  */
 function followCurrentProject() {
   const cs = useCurrentSchedule.getState();
-  if (cs.creatingNewProject) return;
   const { sessions, currentId, threads } = useChat.getState();
-  followLater = currentId !== null && !!threads[currentId]?.streaming;
-  if (followLater) return;
+  const streaming = currentId !== null && !!threads[currentId]?.streaming;
+  followFor = streaming && !cs.creatingNewProject ? { id: currentId } : null;
+  if (streaming || cs.creatingNewProject) return;
   const next = followProject(sessions, currentId, cs.current?.id ?? null);
   if (next === null) useChat.getState().newChat();
   else if (next !== undefined) void openSession(next);
@@ -338,7 +340,7 @@ async function stop() {
 
 function reset() {
   generation += 1;
-  followLater = false;
+  followFor = null;
   controllers.forEach((c) => c.abort());
   controllers.clear();
   handled.clear();
@@ -384,7 +386,7 @@ useCurrentSchedule.subscribe((s, prev) => {
 // 메뉴바에서 프로젝트를 바꾸면 열린 대화도 그 프로젝트의 것으로 맞춘다 — 목록을 새로 읽은 뒤에(읽는 동안은 그대로 둔다).
 useCurrentSchedule.subscribe((s, prev) => {
   if ((s.current?.id ?? null) === (prev.current?.id ?? null)) return;
-  followLater = true;
+  followFor = { id: useChat.getState().currentId };
   void loadSessions();
 });
 

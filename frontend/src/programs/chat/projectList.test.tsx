@@ -220,6 +220,27 @@ describe('fix round 1', () => {
     expect(within(await list()).getByRole('button', { name: /A 공정표 만들기/ })).toHaveAttribute('aria-current', 'true');
   });
 
+  test('I1 · a move put off for an answering conversation is dropped when the user opens another one meanwhile', async () => {
+    routes['/api/chat/sessions/10'] = detail(10, null, '묶이지 않은 질문 본문');
+    choose(A);
+    renderAt(1560, { session: String(SID) });
+    await screen.findByText('A 의 첫 질문');
+    const live = feedPending();
+    await send('A 에 묻기');
+    choose(B);
+    await act(async () => {});
+    expect(useChat.getState().currentId).toBe(SID);
+    const side = await list();
+    await userEvent.click(within(side).getByRole('button', { name: /모든 대화/ }));
+    await userEvent.click(await within(side).findByRole('button', { name: /묶이지 않은 질문/ }));
+    expect(await screen.findByText('묶이지 않은 질문 본문')).toBeVisible();
+    act(() => live.close());
+    await waitFor(() => expect(useChat.getState().threads[SID].streaming).toBe(false));
+    await act(async () => {});
+    expect(useChat.getState().currentId).toBe(10);
+    expect(screen.getByText('묶이지 않은 질문 본문')).toBeVisible();
+  });
+
   test('M3 · an older list answer that arrives late does not overwrite a newer one', async () => {
     const answers: ((r: Response) => void)[] = [];
     routes['/api/chat/sessions'] = () => new Promise<Response>((r) => answers.push(r));
