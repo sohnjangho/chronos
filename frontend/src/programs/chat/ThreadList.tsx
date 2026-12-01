@@ -69,9 +69,8 @@ export function OtherProjectNote() {
   const other = !!open && open.schedule_id !== projectId && !creating;
   const projects = useProjects(other);
   if (!other || !projects) return null;
-  // 프로젝트 없는·지워진 프로젝트의 대화는 지금 프로젝트를 따라가지 않는다 — 보내면 서버가 지금 프로젝트로 묶는다.
-  const stays = open.schedule_id === null || !projects.some((p) => p.id === open.schedule_id);
-  const reply = stays && current ? ` — 보내면 지금 프로젝트(${current.name})의 대화가 됩니다` : '';
+  // 서버는 턴마다 보낸 ui 의 일정(지금 프로젝트)으로 대화를 다시 묶고, 일정이 없으면 그대로 둔다(backend agent/loop.py).
+  const reply = current ? ` — 보내면 지금 프로젝트(${current.name})의 대화가 됩니다` : ' — 고른 프로젝트가 없어 보내도 그 프로젝트에 남습니다';
   return <p className="ch-proj-note ch-ellipsis">{`다른 프로젝트의 대화 · ${projectLabel(open.schedule_id, projects)}${reply}`}</p>;
 }
 
@@ -159,7 +158,6 @@ export default function ThreadList({ popover = false, onPicked }: { popover?: bo
   const Wrap = popover ? 'div' : 'aside';
   const pick = (id: number) => {
     void useChat.getState().openSession(id);
-    void useChat.getState().adoptProject(id);
     onPicked?.();
   };
   return (

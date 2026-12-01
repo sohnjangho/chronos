@@ -6,7 +6,7 @@ import { useAiChat } from '../../os/aiChat';
 import { useCurrentSchedule } from '../../os/currentSchedule';
 import { useUiContext } from '../../os/uiContext';
 import { useChat } from './chatStore';
-import { callsTo, feed, feedPending, registerFakePrograms, renderAt, routes, send, SESSION, setup, SID } from './testKit';
+import { callsTo, feed, feedPending, lastBody, registerFakePrograms, renderAt, routes, send, SESSION, setup, SID, sse } from './testKit';
 
 const now = new Date().toISOString();
 const A = { id: 1, name: '5층 사무동 신축' };
@@ -139,7 +139,7 @@ describe('switching the project while the chat is open', () => {
     await act(async () => {});
     expect(useChat.getState().currentId).toBe(SID);
     expect(screen.getByRole('button', { name: '중단' })).toBeVisible();
-    expect(screen.getByText('다른 프로젝트의 대화 · 5층 사무동 신축')).toBeVisible();
+    expect(screen.getByText('다른 프로젝트의 대화 · 5층 사무동 신축 — 보내면 지금 프로젝트(부품 공장 3라인)의 대화가 됩니다')).toBeVisible();
     act(() => live.push([['text', { text: 'A 의 답' }]]));
     expect(await screen.findByText('A 의 답')).toBeVisible();
     act(() => live.close());
@@ -261,38 +261,20 @@ describe('fix round 1', () => {
     expect(screen.queryByText(/다른 프로젝트의 대화/)).toBeNull();
   });
 
-  test('I3 · picking another project\'s conversation in 「모든 대화」 switches the current project to it and keeps it open', async () => {
+  test('I3(나) · picking another project\'s conversation opens it but keeps the menu-bar project, and the note says where a reply goes', async () => {
     choose(A);
     renderAt(1560);
     const side = await list();
     await userEvent.click(within(side).getByRole('button', { name: /모든 대화/ }));
     await userEvent.click(await within(side).findByRole('button', { name: /B 공장 라인 일정/ }));
     expect(await screen.findByText('B 의 새 질문')).toBeVisible();
-    await waitFor(() => expect(useCurrentSchedule.getState().current).toEqual(B));
+    expect(await screen.findByText('다른 프로젝트의 대화 · 부품 공장 3라인 — 보내면 지금 프로젝트(5층 사무동 신축)의 대화가 됩니다')).toBeVisible();
     await act(async () => {});
-    expect(useChat.getState().currentId).toBe(12);
-    expect(screen.queryByText(/다른 프로젝트의 대화/)).toBeNull();
-  });
-
-  test('I3 · a conversation opened from elsewhere brings its project along', async () => {
-    choose(A);
-    renderAt(1560, { session: '12' });
-    expect(await screen.findByText('B 의 새 질문')).toBeVisible();
-    await waitFor(() => expect(useCurrentSchedule.getState().current).toEqual(B));
-    await act(async () => {});
+    expect(useCurrentSchedule.getState().current).toEqual(A);
     expect(useChat.getState().currentId).toBe(12);
   });
 
-  test('I3 · an ask sent into another project\'s conversation goes out with that conversation\'s project', async () => {
-    feed([['done', {}]], 12);
-    choose(A);
-    renderAt(1560, { session: '12', ask: '이번 주 위험은?' });
-    await waitFor(() => expect(callsTo('/api/chat/sessions/12/messages', 'POST')).toHaveLength(1));
-    expect(JSON.parse(String(callsTo('/api/chat/sessions/12/messages', 'POST')[0][1]!.body)).ui.schedule_id).toBe(B.id);
-    expect(useCurrentSchedule.getState().current).toEqual(B);
-  });
-
-  test('I3 · picking a conversation without a project keeps the current project and says where a reply goes', async () => {
+  test('I3(나) · picking a conversation without a project keeps the current project and says where a reply goes', async () => {
     routes['/api/chat/sessions/10'] = detail(10, null, '묶이지 않은 질문 본문');
     choose(A);
     renderAt(1560);
@@ -303,6 +285,61 @@ describe('fix round 1', () => {
     expect(await screen.findByText('다른 프로젝트의 대화 · 프로젝트 없음 — 보내면 지금 프로젝트(5층 사무동 신축)의 대화가 됩니다')).toBeVisible();
     expect(useCurrentSchedule.getState().current).toEqual(A);
     expect(useChat.getState().currentId).toBe(10);
+  });
+
+  test('I3(나) · with no project selected, the note says a reply keeps the conversation where it is', async () => {
+    renderAt(1560, { session: '12' });
+    expect(await screen.findByText('B 의 새 질문')).toBeVisible();
+    expect(await screen.findByText('다른 프로젝트의 대화 · 부품 공장 3라인 — 고른 프로젝트가 없어 보내도 그 프로젝트에 남습니다')).toBeVisible();
+    expect(useCurrentSchedule.getState().current).toBeNull();
+  });
+
+  test('I3(나) · after a reply the server binds the conversation to the current project: its row joins this project and the note goes', async () => {
+    choose(A);
+    renderAt(1560, { session: '12' });
+    expect(await screen.findByText(/다른 프로젝트의 대화 · 부품 공장 3라인/)).toBeVisible();
+    // 서버는 턴마다 보낸 ui 의 일정(지금 프로젝트 A)으로 대화를 다시 묶는다(backend agent/loop.py).
+    routes['POST /api/chat/sessions/12/messages'] = () => {
+      routes['/api/chat/sessions'] = (routes['/api/chat/sessions'] as { id: number }[]).map((s) => (s.id === 12 ? { ...s, schedule_id: A.id } : s));
+      return sse([['text', { text: '네' }], ['done', {}]]);
+    };
+    await send('이어서 물어볼게');
+    expect(lastBody().ui.schedule_id).toBe(A.id);
+    await waitFor(() => expect(screen.queryByText(/다른 프로젝트의 대화/)).toBeNull());
+    const side = await list();
+    expect(within(side).getByRole('button', { name: 'B 공장 라인 일정' })).toHaveAttribute('aria-current', 'true');
+    expect(useCurrentSchedule.getState().current).toEqual(A);
+  });
+
+  test('item 2 · a 「다시 짜기」 opened from the approval inbox into another project\'s conversation runs there and is not pushed out when it ends', async () => {
+    feed([['text', { text: '다시 짠 계획입니다.' }], ['done', {}]], 12);
+    choose(A);
+    renderAt(1560, { session: '12', resume_approval: '5' });
+    expect(await screen.findByText('다시 짠 계획입니다.')).toBeVisible();
+    await waitFor(() => expect(useChat.getState().threads[12].streaming).toBe(false));
+    await act(async () => {});
+    expect(useChat.getState().currentId).toBe(12);
+    expect(useCurrentSchedule.getState().current).toEqual(A);
+    expect(within(await list()).getByRole('button', { name: /B 공장 라인 일정/ })).toHaveAttribute('aria-current', 'true');
+  });
+
+  test('item 2 · a conversation another window opens while a project switch is still reading the list is not pushed out', async () => {
+    choose(A);
+    renderAt(1560, { session: String(SID) });
+    await screen.findByText('A 의 첫 질문');
+    let open = () => {};
+    const gate = new Promise<void>((r) => (open = r));
+    const now = routes['/api/chat/sessions'];
+    routes['/api/chat/sessions'] = () => gate.then(() => new Response(JSON.stringify(now), { status: 200 }));
+    choose(B);
+    await act(async () => {});
+    // 다른 창이 params.session 으로 연 것과 같다(useFollowParams 가 openSession 을 부른다).
+    routes['/api/chat/sessions/13'] = detail(13, 7, '옛 현장 질문 본문');
+    await act(async () => void (await useChat.getState().openSession(13)));
+    await act(async () => open());
+    await act(async () => {});
+    expect(useChat.getState().currentId).toBe(13);
+    expect(screen.getByText('옛 현장 질문 본문')).toBeVisible();
   });
 
   test('M1 · a stale schedule list never shows a new project\'s conversation as 「지워진 프로젝트」', async () => {
