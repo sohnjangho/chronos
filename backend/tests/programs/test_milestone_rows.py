@@ -60,6 +60,13 @@ def test_finish_by_needs_a_terminal_finish_milestone():
     assert [x.kind for x in p.values()] == ["plan", "plan", "plan"]
 
 
+def test_finish_by_skips_a_terminal_start_milestone_and_a_predecessor():
+    """후행 없는 start_ms · 어느 관계의 pred 인 finish_ms(M1·M2)는 준공 기한을 받지 않는다."""
+    s = ms("S", D(3, 1), D(3, 1), kind="start_ms")
+    p = promises([s, *BARS], RELS, assemble_all([FB]))
+    assert {i: x.kind for i, x in p.items()} == {"S": "plan", "M1": "plan", "M2": "plan", "M3": "finish_by"}
+
+
 def test_earliest_condition_wins_and_ties_go_to_finish_by():
     early = Condition("in.ms.M3", "input", "milestone_by", {"activity_id": "M3", "date": "2027-04-02"}, "준공 앞당김", "프롬프트")
     p = promises(BARS, RELS, assemble_all([FB, early]))
@@ -117,6 +124,10 @@ def _line(kind, promise, now, done):
     ("plan", D(3, 31), D(3, 31), None, 0, "ok", "지킬 전망"),
     ("plan", D(4, 9), D(3, 31), None, -7, "ok", "지킬 전망"),
     ("plan", D(3, 5), D(3, 10), None, 3, "late", "늦을 전망 · 3일"),
+    # R3: 「약속대로」는 약속 줄에만. 끝난 기준 계획 줄은 「계획대로」(늦게·일찍 글은 같다)
+    ("plan", D(3, 5), D(3, 5), D(3, 5), 0, "done", "끝남 · 계획대로"),
+    ("plan", D(3, 5), D(3, 10), D(3, 10), 3, "done", "끝남 · 3일 늦게"),
+    ("plan", D(3, 5), D(3, 3), D(3, 3), -2, "done", "끝남 · 2일 일찍"),
 ])
 def test_delta_status_and_text(kind, promise, now, done, delta, status, text):
     m = _line(kind, promise, now, done)

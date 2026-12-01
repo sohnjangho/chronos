@@ -2,6 +2,7 @@
 
 상태: 끝났으면 done · 약속일이 없으면 planned · 약속 대비 > 0 이면 late · 약속(기준 계획이 아닌 것)이고
 여유(= −약속 대비) ≤ 7근무일이면 tight · 그 밖 ok. 「빠듯함」은 약속(날짜 조건)에만 쓴다(controller 판정 R1).
+끝난 기준 계획 줄의 약속 대비 0 은 「계획대로」, 「약속대로」는 약속 줄에만(R3).
 """
 
 from dataclasses import dataclass
@@ -56,7 +57,7 @@ def status_text(l: Line) -> str:
         if l.delta is None:
             return "끝남"
         if l.delta == 0:
-            return "끝남 · 약속대로"
+            return "끝남 · 계획대로" if l.promise.kind == "plan" else "끝남 · 약속대로"  # R3
         return f"끝남 · {l.delta}일 늦게" if l.delta > 0 else f"끝남 · {-l.delta}일 일찍"
     if l.status == "late":
         return f"늦을 전망 · {l.delta}일"
