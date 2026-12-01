@@ -12,10 +12,15 @@ function Summary({ info }: { info: LearnInfo }) {
   if (!c) return null;
   const text = headline(c);
   const warn = c.source === 'builtin';
+  const agent = info.outline.filter((it) => it.decided_by === 'agent').length;
+  // 기본 양식으로 대신했으면 표 수(「표 0개 중 0개」)는 뜻이 없다 — 보이지 않는다
+  const small = [LLM_TEXT[c.llm], warn ? '' : `표 ${c.tables_total}개 중 ${c.tables_with_columns}개의 열 이름을 읽음`, agent > 0 ? `에이전트 판단 ${agent}건` : '']
+    .filter(Boolean)
+    .join(' · ');
   return (
     <>
       <p className={warn ? 'rp-learn-head-line is-warn' : 'rp-learn-head-line'}>{warn ? `▲ ${text}` : text}</p>
-      <p className="rp-learn-sub">{`${LLM_TEXT[c.llm]} · 표 ${c.tables_total}개 중 ${c.tables_with_columns}개의 열 이름을 읽음`}</p>
+      <p className="rp-learn-sub">{small}</p>
       {c.manual > 0 && <p className="rp-learn-sub">{`자료와 잇지 못한 항목 ${c.manual}개 — 직접 입력으로 두었습니다`}</p>}
     </>
   );
@@ -38,7 +43,7 @@ function Notes({ notes }: { notes: string[] }) {
 function Filters({ outline, filter, setFilter }: { outline: LearnOutlineItem[]; filter: OutlineFilter; setFilter: (f: OutlineFilter) => void }) {
   const count = (f: OutlineFilter) => filterOutline(outline, f, '').length;
   const buttons: { f: OutlineFilter; label: string }[] = [
-    { f: 'all', label: '전체' },
+    { f: 'all', label: '원본 줄' },
     { f: 'bound', label: '이음' },
     { f: 'manual', label: '직접 입력' },
     { f: 'dropped', label: '싣지 않음' },
@@ -61,14 +66,15 @@ function Row({ it }: { it: LearnOutlineItem }) {
   const st = STATUS[it.status];
   const second = it.status === 'bound' ? bindingLabel(it.data_binding) : it.reason;
   const cols = it.table_columns.length > 0 ? `표 열: ${it.table_columns.join(' · ')}` : '';
+  const classes = ['rp-sec-card', 'rp-learn-row', it.level > 1 && 'is-sub', it.status === 'dropped' && 'is-dropped'].filter(Boolean).join(' ');
   return (
-    <li className={it.level > 1 ? 'rp-sec-card rp-learn-row is-sub' : 'rp-sec-card rp-learn-row'}>
+    <li className={classes}>
       <div className="rp-sec-top">
         <span className="rp-learn-heading" title={it.heading}>
           {it.heading}
         </span>
         {it.decided_by === 'agent' && <Badge tone="info">에이전트 판단</Badge>}
-        <Badge tone={it.status === 'bound' ? 'success' : 'neutral'}>{`${st.glyph} ${st.text}`}</Badge>
+        <Badge tone={it.status === 'bound' ? 'success' : 'neutral'} className="rp-learn-status">{`${st.glyph} ${st.text}`}</Badge>
       </div>
       {second && <span className="rp-learn-sub">{second}</span>}
       {cols && (

@@ -82,10 +82,12 @@ test('learnInfoOf reads the new fields and leaves them empty on an old response'
   expect(fresh.notes).toBe(NOTES);
 });
 
+// 최종 고침 U2: 싣지 않은 줄이 있으면 머리 문장 끝에 그 수 — 「전체」 단추(원본 줄 수)와 이어지게. 아래 기대값은 그래서 바뀌었다.
 test('headline says the counts as the server gave them', () => {
-  expect(headline(COV)).toBe('원본의 절 4개 가운데 4개를 항목으로 — 자료와 이음 2 · 직접 입력 2');
-  expect(headline({ ...COV, headings_total: 5, captured: 3 })).toMatch(/ · 빠진 절 2개$/);
-  expect(headline({ ...COV, order_kept: false })).toMatch(/직접 입력 2 · 순서가 원본과 다릅니다$/);
+  expect(headline(COV)).toBe('원본의 절 4개 가운데 4개를 항목으로 — 자료와 이음 2 · 직접 입력 2 · 소제목·목록 등 2줄은 싣지 않음');
+  expect(headline({ ...COV, dropped: 0 })).toBe('원본의 절 4개 가운데 4개를 항목으로 — 자료와 이음 2 · 직접 입력 2');
+  expect(headline({ ...COV, dropped: 0, headings_total: 5, captured: 3 })).toMatch(/ · 빠진 절 2개$/);
+  expect(headline({ ...COV, dropped: 0, order_kept: false })).toMatch(/직접 입력 2 · 순서가 원본과 다릅니다$/);
   expect(headline({ ...COV, source: 'builtin' })).toBe('원본에서 제목을 찾지 못했습니다 — 기본 양식으로 초안을 만들었습니다');
   expect(headline(null)).toBe('');
 });
@@ -104,7 +106,7 @@ test('filterOutline narrows by kind, by agent decision, and by text in heading �
 // ── 화면 ──
 test('says how many of the original sections were kept, and shows every section with a shape and a word', () => {
   render(<LearnReport info={INFO} />);
-  expect(screen.getByText('원본의 절 4개 가운데 4개를 항목으로 — 자료와 이음 2 · 직접 입력 2')).toBeVisible();
+  expect(screen.getByText('원본의 절 4개 가운데 4개를 항목으로 — 자료와 이음 2 · 직접 입력 2 · 소제목·목록 등 2줄은 싣지 않음')).toBeVisible();
   expect(screen.getByText('자료와 잇지 못한 항목 2개 — 직접 입력으로 두었습니다')).toBeVisible();
   // 알림 목록도 <li> 라서 원본 절 목록 안에서만 센다(preflight 표 1 #18)
   const rows = outlineRows();
@@ -133,7 +135,7 @@ test('filters by kind and finds by text when the list is long', async () => {
   expect(screen.queryByRole('button', { name: /에이전트 판단/ })).toBeNull();
   await userEvent.click(screen.getByRole('button', { name: /싣지 않음 3/ }));
   expect(outlineRows()).toHaveLength(3);
-  await userEvent.click(screen.getByRole('button', { name: /전체 14/ }));
+  await userEvent.click(screen.getByRole('button', { name: /원본 줄 14/ })); // 최종 고침 U2: 「전체」 → 「원본 줄」
   await userEvent.type(screen.getByLabelText('원본 절 찾기'), '기상');
   expect(outlineRows()).toHaveLength(1);
 });
@@ -154,11 +156,12 @@ test('says so when no heading was found, when sections are missing, and when the
   expect(screen.getByText(/원본에서 제목을 찾지 못했습니다 — 기본 양식으로 초안을 만들었습니다/)).toHaveTextContent(/^▲/);
   // 판정(preflight-rulings [T7]): 계획의 「AI 분석 실패 — 규칙으로만」 대신 이 글
   expect(screen.getByText(/AI 분석을 쓰지 못함 — 규칙으로만/)).toBeVisible();
-  expect(headline({ ...COV, headings_total: 5, captured: 3, order_kept: false })).toMatch(/빠진 절 2개 · 순서가 원본과 다릅니다$/);
+  // 최종 고침 U2: 싣지 않은 줄의 수가 머리 문장 끝에 붙으므로 그 수가 없는(dropped 0) 응답으로 본다
+  expect(headline({ ...COV, dropped: 0, headings_total: 5, captured: 3, order_kept: false })).toMatch(/빠진 절 2개 · 순서가 원본과 다릅니다$/);
 });
 
 test('skipped AI says rules only, without calling it a demo', () => {
-  render(<LearnReport info={{ ...INFO, coverage: { ...COV, llm: 'skipped' } }} />);
+  render(<LearnReport info={{ ...MANY, coverage: { ...COV, llm: 'skipped' } }} />); // 에이전트 판단 줄이 없는 목록(U6 글이 붙지 않게)
   expect(screen.getByText('AI 분석 없이 규칙으로 · 표 2개 중 2개의 열 이름을 읽음')).toBeVisible();
   expect(screen.queryByText(/시연용/)).toBeNull();
 });
@@ -233,4 +236,42 @@ test('with notes only, just the folded notes line shows', () => {
   expect(screen.getByText('알림 3가지')).toBeVisible();
   expect(screen.queryByRole('group', { name: '원본 절 분류' })).toBeNull();
   expect(screen.queryByRole('list', { name: '원본 절 목록' })).toBeNull();
+});
+
+// ── 최종 고침(FHD 사진 확인 — U1~U6 · builtin) ──
+test('the all button names the original lines, and the headline says how many were left out', () => {
+  render(<LearnReport info={INFO} />);
+  const group = screen.getByRole('group', { name: '원본 절 분류' });
+  expect(group).toHaveClass('rp-learn-seg');
+  expect(within(group).getByRole('button', { name: '원본 줄 6' })).toHaveAttribute('aria-pressed', 'true');
+  expect(within(group).queryByRole('button', { name: /^전체/ })).toBeNull();
+  expect(screen.getByText(/ · 소제목·목록 등 2줄은 싣지 않음$/)).toBeVisible();
+});
+
+test('lines left out are dimmed with a dashed badge, the rest are not', () => {
+  render(<LearnReport info={INFO} />);
+  const rows = outlineRows();
+  expect(rows[5]).toHaveClass('is-dropped');
+  expect(within(rows[5]).getByText('× 싣지 않음')).toHaveClass('rp-learn-status');
+  expect(rows[0]).not.toHaveClass('is-dropped');
+  expect(rows[2]).not.toHaveClass('is-dropped');
+  expect(within(rows[2]).getByText('○ 직접 입력')).toHaveClass('rp-learn-status');
+});
+
+test('headings and column lines keep their full text in a tooltip', () => {
+  render(<LearnReport info={INFO} />);
+  const rows = outlineRows();
+  expect(within(rows[0]).getByText('3. 공종별 진도 현황')).toHaveClass('rp-learn-heading');
+  expect(within(rows[0]).getByText('표 열: 공종 · 비중 · 계획(%) · 실적(%) · 편차')).toHaveAttribute('title', '표 열: 공종 · 비중 · 계획(%) · 실적(%) · 편차');
+});
+
+test('the small print counts the agent decisions when there are any', () => {
+  render(<LearnReport info={INFO} />);
+  expect(screen.getByText('AI 분석 사용 · 표 2개 중 2개의 열 이름을 읽음 · 에이전트 판단 1건')).toBeVisible();
+});
+
+test('the built-in fallback does not show a table count', () => {
+  render(<LearnReport info={{ ...INFO, outline: [], coverage: { ...COV, source: 'builtin', tables_total: 0, tables_with_columns: 0, llm: 'failed' } }} />);
+  expect(screen.queryByText(/표 0개 중 0개/)).toBeNull();
+  expect(screen.getByText('AI 분석을 쓰지 못함 — 규칙으로만')).toBeVisible();
 });

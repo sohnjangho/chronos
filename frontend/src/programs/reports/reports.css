@@ -768,13 +768,22 @@
 .rp-learn-toggle b {
   flex: none;
 }
-.rp-learn-file,
-.rp-learn-heading,
-.rp-learn-cols {
+.rp-learn-file {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* 제목 · 표 열 줄은 두 줄까지 보이고 그 뒤는 말줄임(전체는 title) */
+.rp-learn-heading,
+.rp-learn-cols {
+  min-width: 0;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow-wrap: anywhere;
 }
 .rp-learn-file {
   flex: 1;
@@ -805,14 +814,26 @@
   display: block;
   overflow-wrap: anywhere;
 }
-/* 단추가 다섯이어도 330px 패널을 넘지 않게: 칸은 똑같이 나누고 글은 칸 안에서 줄을 바꾼다 */
+/* 단추가 다섯이어도 330px 패널을 넘지 않게: 단추 안의 글은 끊지 않고, 넘치면 단추가 다음 줄로 간다(이 패널만 — .rp-seg 는 그대로) */
 .rp-learn-seg {
-  grid-auto-columns: minmax(0, 1fr);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
 }
 .rp-learn-seg button {
-  min-width: 0;
-  word-break: keep-all;
-  overflow-wrap: anywhere;
+  flex: 1 1 auto;
+  white-space: nowrap;
+}
+.rp-learn-seg button + button {
+  border-left: 1px solid var(--border-strong);
+}
+.rp-learn-seg button,
+.rp-learn-seg button:first-child,
+.rp-learn-seg button:last-child {
+  border-radius: var(--radius-2);
+}
+.rp-learn-seg button[aria-pressed="true"] {
+  border-color: var(--accent);
 }
 .rp-learn-search {
   width: 100%;
@@ -829,7 +850,7 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  max-height: 280px;
+  max-height: min(52vh, 460px);
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -852,4 +873,13 @@
 .rp-learn-cols {
   color: var(--fg-muted);
   font-size: var(--fs-11);
+}
+/* 싣지 않은 줄: 글 색 한 단계 옅게 · 상태 배지는 점선 테두리 — 「직접 입력」과 색 없이도 갈린다(기호 × 와 글은 그대로) */
+.rp-learn-row.is-dropped .rp-learn-heading {
+  color: var(--fg-muted);
+}
+.rp-learn-row.is-dropped .rp-learn-status {
+  border: 1px dashed var(--fg-muted);
+  padding: 0 7px;
+  background: transparent;
 }
