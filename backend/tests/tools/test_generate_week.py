@@ -63,13 +63,13 @@ async def generated(cx, liner, session, conditions=()) -> tuple[list[dict], dict
 
 
 async def test_the_three_code_questions_come_as_a_card_with_the_domain_week_recommended(cx, events):
-    r = await call("ask.questionnaire", ask(must_prefill={"must_week_days": "주 5일"}), cx)
+    r = await call("ask.questionnaire", ask(), cx)
     assert r.ok, r.error
     assert r.output["mode"] == "card"
     [card] = [e.data for e in events if e.type == "card"]
     assert [q["id"] for q in card["questions"]] == ["must_activities", "must_dates", "must_week_days"]
     week = card["questions"][2]
-    assert (week["question"], week["allow_free"], week["prefill"]) == (WEEK, True, "주 5일")
+    assert (week["question"], week["allow_free"], week["prefill"]) == (WEEK, False, None)  # 고르기만(검토 I1)
     assert [(o["label"], o["recommended"]) for o in week["options"]] == [("주 5일", False), ("주 6일", True), ("주 7일", False)]
 
 
@@ -105,6 +105,29 @@ async def test_the_answer_wins_over_the_request(cx, liner, session):
 
 
 def test_week_answers_after_the_last_draft_only_are_read(cx, session):
-    assert must_ask.generation_week(session, cx.chat_session_id) is None
+    assert must_ask.generation_week(session, cx.chat_session_id).days is None
     said(session, cx, "주 6일")
-    assert must_ask.generation_week(session, cx.chat_session_id) == 6
+    assert must_ask.generation_week(session, cx.chat_session_id).days == 6
+
+
+@pytest.mark.parametrize(("text", "days"), [
+    ("주 5일", 5), ("주 7일", 7), ("6", 6), (" 주 6일 ", 6),
+    ("주 5일이 아니라 6일", None), ("6일", None), ("주5일", None), ("격주 토요일", None), ("주 4일", None),
+    ("답하지 않음 (가정: 분야 기본 주 6일)", None),
+])
+def test_only_the_exact_option_label_or_value_is_read(text, days):
+    """검토 I1: 첫 숫자만 집지 않는다 — 선택지 이름표·값과 정확히 같은 글만."""
+    assert must_ask.week_of(text) == days
+
+
+async def test_an_unreadable_answer_is_told_not_dropped(cx, liner, session):
+    """옛 카드·손으로 친 글처럼 읽지 못한 답: 조건은 그대로(요청 → 분야 기본) 두고 가정 줄로 알린다."""
+    said(session, cx, "주 5일이 아니라 6일")
+    script(liner, WBS_OK, SCHED_OK)
+    r = await call("generate.run", {"domain": "construction", "level": "L3", "request": "5층 사무동", "facts": [START_FACT],
+                                    "conditions": [], "assumptions": []}, cx)
+    assert r.ok, r.error
+    assert {"label": "주 근무일", "value": "주 근무일 답을 읽지 못해 주 6일(분야 기본)로 했습니다 — 바꾸려면 말씀해 주세요",
+            "source": "생성 질문", "evidence_ids": []} in r.output["assumptions"]
+    draft = get_draft(session, r.output["draft_id"])
+    assert [c for c in draft.conditions_json if c["kind"] == "calendar" and c["layer"] == "input"] == []

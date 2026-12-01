@@ -6,8 +6,8 @@
 답으로 무엇을 하는지(필수 작업·못 박는 날짜)는 생성 쪽이 정한다.
 """
 
-import re
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 
 from sqlalchemy import func, select
@@ -34,7 +34,8 @@ WEEK_QUESTION = "이 일정은 한 주에 며칠 일하나요?"  # 답 글의 �
 # 줄들)과 질문지 제출(questionnaire_submitted 의 answers)에서 코드가 읽는다 — 모델이 옮기지 않는다
 CARD_HEAD = "카드 질문에 답합니다."
 WEEK_DAYS = (5, 6, 7)
-_WEEK = re.compile(r"주\s*([5-7])\s*일")
+WEEK_LABELS = {f"주 {n}일": n for n in WEEK_DAYS}  # 선택지 이름표 — 답은 이 글과 정확히 같을 때만 읽는다
+WEEK_UNREAD = "주 근무일 답을 읽지 못해 주 {}일({})로 했습니다 — 바꾸려면 말씀해 주세요"
 
 # 루프가 generate.run 을 실행하지 않고 모델에게 돌려주는 글(gates.generate_refusal)
 GENERATE_NEEDS_ASK = ("새 일정을 만들기 전에 ask__questionnaire(purpose \"generate\")로 꼭 넣을 작업·꼭 지킬 날짜를 물어야 합니다. "
@@ -51,18 +52,19 @@ def without_must(questions: Sequence[Question]) -> list[Question]:
 
 
 def week_question(days: int | None) -> Question:
-    """주 근무일 질문: 주 5·6·7일(분야 기본 days 에 권장). 직접 적는 칸을 두어 요청에서 읽은 값을 미리 채울 수 있다."""
+    """주 근무일 질문: 주 5·6·7일 가운데 고르기만(직접 적는 칸 없음 — 특별한 경우는 사용자가 따로 요청한다), 분야 기본 days 에
+    권장."""
     return Question(id=MUST_WEEK, group="꼭 지킬 것", question=WEEK_QUESTION,
                     why="일하는 요일로 작업 달력을 정합니다 — 공휴일 같은 특별한 경우는 따로 말씀해 주세요",
                     options=[QuestionOption(value=str(n), label=f"주 {n}일", recommended=n == days) for n in WEEK_DAYS],
-                    allow_free=True, assumption=f"분야 기본 주 {days}일" if days else "분야 기본 달력")
+                    allow_free=False, assumption=f"분야 기본 주 {days}일" if days else "분야 기본 달력")
 
 
 def with_must(questions: Sequence[Question], prefill: Mapping[str, str] = {}, days: int | None = None) -> list[Question]:
-    """같은 id 의 질문은 버리고 두 상수 질문과 주 근무일 질문(days = 분야 기본 주 근무일 — 권장)을 끝에 붙인다. prefill 을
-    넣는다(빈 글은 없는 것)."""
-    return without_must(questions) + [q.model_copy(update={"prefill": prefill.get(q.id) or None})
-                                      for q in (*MUST_QUESTIONS, week_question(days))]
+    """같은 id 의 질문은 버리고 두 상수 질문(prefill 을 넣은 것 — 빈 글은 없는 것)과 주 근무일 질문(days = 분야 기본 주
+    근무일 — 권장)을 끝에 붙인다."""
+    return without_must(questions) + [q.model_copy(update={"prefill": prefill.get(q.id) or None}) for q in MUST_QUESTIONS] + [
+        week_question(days)]
 
 
 def _has_both(questions: object) -> bool:
@@ -93,31 +95,39 @@ def asked(session: Session, chat_session_id: int | None) -> bool:
     return False
 
 
-def generation_week(session: Session, chat_session_id: int | None) -> int | None:
-    """이 대화의 가장 최근 초안 뒤에 주 근무일 질문(생성)에 답한 값. 없거나 「답하지 않음」이면 None."""
+@dataclass(frozen=True)
+class WeekReply:
+    """주 근무일 질문의 답: days = 읽은 주 근무일, text = 답 칸의 글(답 줄·제출 값이 없으면 None)."""
+
+    days: int | None = None
+    text: str | None = None
+
+    @property
+    def unread(self) -> bool:
+        """답을 적어 보냈는데 주 5·6·7일 이름표(또는 값)로 읽지 못했다(「답하지 않음」은 아니다)."""
+        return self.days is None and self.text is not None and not self.text.startswith("답하지 않음")
+
+
+def generation_week(session: Session, chat_session_id: int | None) -> WeekReply:
+    """이 대화의 가장 최근 초안 뒤에 주 근무일 질문(생성)에 한 답."""
     if chat_session_id is None:
-        return None
+        return WeekReply()
     drafted = session.scalar(select(func.max(ScheduleDraft.created_at)).where(ScheduleDraft.chat_session_id == chat_session_id))
     return week_answer(session, chat_session_id, MUST_WEEK, WEEK_QUESTION, after=drafted)
 
 
 def week_of(answer: object) -> int | None:
-    """답 하나(선택지 value·이름 또는 직접 적은 글)의 주 근무일. 「답하지 않음」이거나 읽지 못하면 None."""
+    """답 하나의 주 근무일: 선택지 이름표(「주 5일」)나 값(「5」)과 정확히 같을 때만. 그 밖(「주 5일이 아니라 6일」 등)은 None."""
     text = str(answer).strip() if isinstance(answer, str | int) else ""
-    if text.startswith("답하지 않음"):
-        return None
-    if text in {str(n) for n in WEEK_DAYS}:
-        return int(text)
-    found = _WEEK.search(text)
-    return int(found.group(1)) if found else None
+    return WEEK_LABELS.get(text) or (int(text) if text in {str(n) for n in WEEK_DAYS} else None)
 
 
 def week_answer(session: Session, chat_session_id: int | None, qid: str, question: str,
-                after: datetime | None = None) -> int | None:
-    """이 대화에서 그 주 근무일 질문(id·글)에 가장 나중에 한 답의 주 근무일(after 뒤의 사용자 메시지만). 그 답이 「답하지
-    않음」이거나 읽지 못하면 None — 더 앞의 답으로 거슬러 가지 않는다."""
+                after: datetime | None = None) -> WeekReply:
+    """이 대화에서 그 주 근무일 질문(id·글)에 가장 나중에 한 답(after 뒤의 사용자 메시지만). 그 답이 「답하지 않음」이거나
+    읽지 못해도 더 앞의 답으로 거슬러 가지 않는다."""
     if chat_session_id is None:
-        return None
+        return WeekReply()
     line = f"- {question}: "
     for message in reversed(chats.messages(session, chat_session_id)):
         content = message.content_json if isinstance(message.content_json, dict) else {}
@@ -127,10 +137,10 @@ def week_answer(session: Session, chat_session_id: int | None, qid: str, questio
         if isinstance(text, str) and text.startswith(CARD_HEAD):
             got = [x[len(line):] for x in text.splitlines() if x.startswith(line)]
             if got:
-                return week_of(got[0])
+                return WeekReply(week_of(got[0]), got[0])
         if content.get("kind") == "questionnaire_submitted":
             got = [a.get("value") for a in content.get("answers") or [] if isinstance(a, dict) and a.get("question_id") == qid]
             assumed = any(isinstance(a, dict) and a.get("question_id") == qid for a in content.get("assumed") or [])
             if got or assumed:
-                return week_of(got[0]) if got else None
-    return None
+                return WeekReply(week_of(got[0]), str(got[0])) if got else WeekReply(text="답하지 않음")
+    return WeekReply()

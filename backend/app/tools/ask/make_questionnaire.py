@@ -38,12 +38,11 @@ class AskIn(BaseModel):
         description="물을 질문 0~15개. 꼭 넣을 작업·꼭 지킬 날짜·주 근무일 세 질문은 코드가 붙이므로 넣지 않는다",
     )
     must_prefill: dict[
-        Literal["must_activities", "must_dates", "must_week_days"],
+        Literal["must_activities", "must_dates"],
         Annotated[str, StringConstraints(strip_whitespace=True, max_length=store.MAX_FREE_TEXT)],  # 직접 적는 답과 같은 한도
     ] = Field(
         default_factory=dict,
-        description="코드가 붙이는 질문에 미리 채울 답 — 요청에서 이미 읽은 꼭 넣을 작업(must_activities)·꼭 지킬 날짜(must_dates)"
-                    "·주 근무일(must_week_days, 예: 「주 5일」)",
+        description="코드가 붙이는 두 질문에 미리 채울 답 — 요청에서 이미 읽은 꼭 넣을 작업(must_activities)·꼭 지킬 날짜(must_dates)",
     )
     prefilled: list[Prefilled] = Field(
         default_factory=list, max_length=30, description="이미 채운 정보와 출처(질문지 위에 보인다)"

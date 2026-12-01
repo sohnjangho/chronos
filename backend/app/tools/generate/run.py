@@ -125,13 +125,26 @@ def _inputs(stored: list[dict]) -> list[Condition]:
         raise ToolError(f"조건을 읽을 수 없습니다: {e.condition_id}: {e.message}") from None
 
 
-def _with_week(ctx: ToolContext, args: RunIn) -> list[dict]:
-    """입력 조건에 주 근무일 질문의 답(코드가 대화에서 읽는다 — must_ask.generation_week)을 calendar 조건(출처 「생성 질문」)
-    으로 넣는다 — 요청 글에서 뽑은 calendar 조건보다 앞선다(그 조건을 바꾼다). 답이 없으면 넘긴 조건 그대로(요청의 calendar
-    조건 → 없으면 분야 기본 달력). 공휴일은 건드리지 않는다: 요청의 calendar 조건 것, 없으면 분야 기본."""
-    week = must_ask.generation_week(ctx.session, ctx.chat_session_id)
-    if week is None:
-        return args.conditions
+def _week_days(conditions: list[dict]) -> int | None:
+    """넘어온 입력 calendar 조건(요청 글에서 뽑은 것)의 주 근무일."""
+    olds = [d for d in conditions if isinstance(d, dict) and d.get("layer") == "input" and d.get("kind") == "calendar"]
+    days = olds[-1].get("params", {}).get("days_per_week") if olds and isinstance(olds[-1].get("params"), dict) else None
+    return days if days in must_ask.WEEK_DAYS else None
+
+
+def _with_week(ctx: ToolContext, args: RunIn) -> tuple[list[dict], list[dict]]:
+    """(입력 조건, 더할 가정 줄). 주 근무일 질문의 답(코드가 대화에서 읽는다 — must_ask.generation_week)을 calendar 조건(출처
+    「생성 질문」)으로 넣는다 — 요청 글에서 뽑은 calendar 조건보다 앞선다(그 조건을 바꾼다). 답이 없으면 넘긴 조건 그대로(요청의
+    calendar 조건 → 없으면 분야 기본 달력). 읽지 못한 답이면 그대로 두되 가정 줄로 알린다(WEEK_UNREAD). 공휴일은 건드리지
+    않는다: 요청의 calendar 조건 것, 없으면 분야 기본."""
+    reply = must_ask.generation_week(ctx.session, ctx.chat_session_id)
+    if reply.unread:
+        said = _week_days(args.conditions)
+        n, word = (said, "추천값") if said else (_domain_week(args.domain), "분야 기본")
+        return args.conditions, [{"label": "주 근무일", "value": must_ask.WEEK_UNREAD.format(n, word), "source": PIN_SOURCE}]
+    if reply.days is None:
+        return args.conditions, []
+    week = reply.days
     olds = [d for d in args.conditions if isinstance(d, dict) and d.get("layer") == "input" and d.get("kind") == "calendar"]
     try:
         holidays = olds[-1]["params"]["holidays"] if olds else resolve_pack(args.domain).default_calendar.holidays
@@ -139,7 +152,14 @@ def _with_week(ctx: ToolContext, args: RunIn) -> list[dict]:
         holidays = "KR"
     kept = [d for d in args.conditions if not any(d is old for old in olds)]
     params = {"days_per_week": week, "holidays": holidays}
-    return [*kept, Condition("in.calendar", "input", "calendar", params, f"주 {week}일 근무", PIN_SOURCE).to_dict()]
+    return [*kept, Condition("in.calendar", "input", "calendar", params, f"주 {week}일 근무", PIN_SOURCE).to_dict()], []
+
+
+def _domain_week(domain: str) -> int | None:
+    try:
+        return resolve_pack(domain).default_calendar.days_per_week
+    except UnknownDomain:
+        return None
 
 
 def _pins(pins: list[PinIn]) -> list[dict]:
@@ -206,7 +226,8 @@ async def run(args: RunIn, ctx: ToolContext) -> RunOut:
     if base is not None and review_of(base)["import"]:  # 가져온 초안: 파일의 기간을 LLM 이 고치지 않는다
         raise ToolError(IMPORTED_NOT_FIT)
     # 바탕 초안이 있으면 조건·못 박을 날짜는 그 초안의 것 — 모델이 넘긴 것은 읽지 않는다
-    inputs, pins = ([], []) if base is not None else (_inputs(_with_week(ctx, args)), _pins(args.pins))
+    given, week_notes = ([], []) if base is not None else _with_week(ctx, args)
+    inputs, pins = ([], []) if base is not None else (_inputs(given), _pins(args.pins))
     max_rounds = int(settings_store.get_agent_config(ctx.session)["max_check_retries"]) if ctx.session is not None else 5
     try:
         result = await generate(
@@ -217,7 +238,7 @@ async def run(args: RunIn, ctx: ToolContext) -> RunOut:
             request=args.request,
             facts=[f.model_dump() for f in args.facts],
             inputs=inputs,
-            assumptions=[a.model_dump() for a in args.assumptions],
+            assumptions=[*(a.model_dump() for a in args.assumptions), *week_notes],
             max_rounds=max_rounds,
             required=args.required,
             pins=pins,

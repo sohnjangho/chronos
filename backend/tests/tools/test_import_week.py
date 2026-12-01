@@ -107,5 +107,17 @@ async def test_importing_without_an_answer_uses_the_recommendation_and_says_so(c
 def test_the_answer_reader_takes_only_this_files_question(session, cx):
     answer(session, cx, 7, "주 7일")
     answer(session, cx, 8, "답하지 않음 (가정: 추천값 주 5일로 가져옵니다)")
-    assert import_tool.week_answered(cx, 7) == 7
-    assert import_tool.week_answered(cx, 8) is None and import_tool.week_answered(cx, 9) is None
+    assert import_tool.week_answered(cx, 7).days == 7
+    assert import_tool.week_answered(cx, 8).days is None and import_tool.week_answered(cx, 9).days is None
+
+
+async def test_an_unreadable_answer_imports_the_recommendation_and_says_so(cx, events, llm, session):
+    """검토 I1: 옛 카드·손으로 친 글 「주 5일이 아니라 6일」은 5 로 읽지 않는다 — 추천값으로 가져오고 알린다."""
+    fid = put(session, WEEKDAYS_CSV.encode(), "평일_공정.csv", "table")
+    r = await check(cx, llm, fid)
+    answer(session, cx, fid, "주 5일이 아니라 6일")
+    llm.push(no_proposals())
+    done = await call("schedule.import", importing(fid, reading_id=r.output["reading_id"]), cx)
+    assert done.ok, done.error
+    assert get_draft(session, done.output["draft"]["draft_id"]).schedule_json["calendar"]["days_per_week"] == 5
+    assert "주 근무일 답을 읽지 못해 주 5일(추천값)로 했습니다 — 바꾸려면 말씀해 주세요" in done.output["notes"]

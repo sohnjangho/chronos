@@ -692,17 +692,18 @@ def _calendar(domain: str) -> CalendarSpec:
         raise ToolError(f"올바르지 않은 분야입니다: {domain}") from None
 
 
-def week_answered(ctx: ToolContext, file_id: int) -> int | None:
-    """이 대화에서 그 파일의 주 근무일 질문에 가장 나중에 답한 값(코드가 답 글에서 읽는다). 없거나 「답하지 않음」이면 None."""
+def week_answered(ctx: ToolContext, file_id: int) -> must_ask.WeekReply:
+    """이 대화에서 그 파일의 주 근무일 질문에 가장 나중에 한 답(코드가 답 글에서 읽는다)."""
     return must_ask.week_answer(ctx.session, ctx.chat_session_id, WEEK_ID, WEEK_QUESTION.format(file_id))
 
 
 def _week(ctx: ToolContext, row: FileRow, rows: ImportedRows, domain: str) -> tuple[CalendarSpec, str, bool]:
-    """확인 단계의 달력(분야 달력의 주 근무일을 답 → 추천값으로)·추천의 까닭·답했는가."""
+    """확인 단계의 달력(분야 달력의 주 근무일을 읽은 답 → 추천값으로)·추천의 까닭·답이 왔는가(읽지 못한 답도 — 다시 묻지
+    않는다. 그 알림은 가져올 때)."""
     base = _calendar(domain)
     recommended, why = imports.calendar_from(rows, base)
     got = week_answered(ctx, row.id)
-    return (recommended if got is None else replace(base, days_per_week=got)), why, got is not None
+    return (recommended if got.days is None else replace(base, days_per_week=got.days)), why, got.text is not None
 
 
 def _ask_week(ctx: ToolContext, row: FileRow, days: int, why: str) -> None:
@@ -716,14 +717,15 @@ def _ask_week(ctx: ToolContext, row: FileRow, days: int, why: str) -> None:
 def _import_calendar(ctx: ToolContext, row: FileRow, rows: ImportedRows, domain: str,
                      stored: ImportReading | None) -> tuple[CalendarSpec, list[str]]:
     """가져오기의 달력과 알림: 답한 값, 아니면 확인 때 읽기에 실은 추천값(읽기에 없거나 확인 카드와 분야가 다르면 같은 함수로
-    다시 셈 — 날짜 없는 파일의 추천은 분야 기본값이다) + WEEK_UNANSWERED."""
+    다시 셈 — 날짜 없는 파일의 추천은 분야 기본값이다) + WEEK_UNANSWERED(읽지 못한 답이면 WEEK_UNREAD)."""
     base = _calendar(domain)
-    if (got := week_answered(ctx, row.id)) is not None:
-        return replace(base, days_per_week=got), []
+    got = week_answered(ctx, row.id)
+    if got.days is not None:
+        return replace(base, days_per_week=got.days), []
     shown = (stored.payload_json or {}) if stored is not None else {}
     kept = shown.get("days_per_week") if shown.get("domain") == domain else None  # 분야가 바뀌었으면 그 분야로 다시 센다
     n = kept if kept in must_ask.WEEK_DAYS else imports.calendar_from(rows, base)[0].days_per_week
-    return replace(base, days_per_week=n), [WEEK_UNANSWERED.format(n)]
+    return replace(base, days_per_week=n), [must_ask.WEEK_UNREAD.format(n, "추천값") if got.unread else WEEK_UNANSWERED.format(n)]
 
 
 def _compared(rows: ImportedRows, schedule: Schedule, conditions: list) -> tuple[dict | None, list[str]]:
