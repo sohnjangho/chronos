@@ -457,3 +457,14 @@ grep -rnE "약속|지킬 전망|늦을 전망|빠듯|기준 계획|남은 날|�
 3. **좁은 너비의 차트** — 추천: 1/2 · 1/3 은 모양만 있는 띠, 1/4(360px 미만)은 차트 없이 표만. 다른 길: 1/3 부터 차트를 뺀다(표가 세 줄 더 보인다) · 1/4 에도 띠를 남긴다(표식이 겹쳐 읽기 어렵다).
 4. **창 배치 기억에 남은 옛 마일스톤 창** — 추천: 공정률 창이 함께 저장돼 있으면 버리고, 없으면 그 자리 · 크기로 공정률 창을 연다(위젯은 건드리지 않는다). 다른 길: 늘 버린다(단순하지만 마일스톤 창만 열어 두던 사용자는 빈 바탕을 본다).
 5. **「못 박기」를 어디까지 바꿀지** — 추천: 이번에는 조건 **종류 이름**(마일스톤 화면 · 조건 창 · 그 옆의 위반 글)만 「시작 지정일」로 바꾸고, 초안 검토 창의 동작 「못 박기」와 승인 요약 · 생성 안내의 글은 다음 묶음으로 미룬다(고칠 곳이 스무 군데가 넘고 이 일과 화면이 다르다). 다른 길: 함께 바꾼다(「날짜 지정」 · 「지정 풀기」 — 말은 맞춰지지만 범위가 초안 검토 · 생성 · 승인까지 넓어진다).
+
+## 부록 — 검토(「이 문서만으로 계획을 세울 수 있는가」)에서 나온 것과 판정
+
+본문과 어긋나면 이 부록이 앞선다. 모두 **[제안]**(controller 가 정함 — PM 이 바꿀 수 있다).
+
+1. **「옛 말이 한 군데도 남지 않는다」의 범위(3-14절의 grep 완료 기준)**: grep 대상은 **마일스톤이 보이는 자리**로 한정한다 — `shared/milestones` · 위젯으로 옮겨지는 `programs/milestones` 의 것 · `backend/app/programs/milestones/*.py` · `tools/data/read_milestones.py` · `programs/export/book_milestones.py` · `programs/export/pdf/MilestonePages.tsx` · `StepOptions.tsx` 의 마일스톤 옵션 · `devconsole/harness_milestones.py` · `agent/prompts/guides/milestones.md` · `tools/ui/open_window.py` · `system.md` 의 마일스톤 줄 · `agent/context.py` 의 마일스톤 규칙 · 조건 종류 이름(`conditions/words.py` · `conditions/labels.ts`) · 스케줄표의 「선행 n일」(`shared/schedule/format.ts` · `book_gantt.py`). `programs/progress` 를 통째로 훑지 않는다 — 사진 판독의 「까닭」(`HumanRead.tsx`)과 일정 틀 띠의 「기록된 지연 n건 · 지연 일수 합 n일 · 승인 전」(`shared/schedule/ScheduleFrame.tsx`)은 **이번 범위 밖**이다(지연 기능의 말이고 간트·보고서·안내로 번진다). 알려진 한계에 더한다: 공정률 창에서 띠의 「기록된 지연」과 위젯의 「열린 지연 사건」이 같은 것을 다른 말로 부른다.
+2. **9절의 3번·4번 묶음을 하나로 합친다**(위젯으로 옮기기 + 창 없애기): `frontend/eslint.config.js` 가 `src/programs/<a>` → `src/programs/<b>` import 를 막아, 본문을 `programs/progress` 로 옮기면 `programs/milestones` 창이 그것을 쓸 수 없다. 「위젯과 창이 같은 부품으로 함께 있는」 중간 상태는 두지 않는다.
+3. **스케줄표의 「선행 -2일」 → 「앞섬 2일」**: 부호를 뗀다(「부호만으로 말하지 않는다」 — 낱말이 방향을 말한다). `shared/schedule/format.ts` · `backend/app/programs/export/book_gantt.py` 와 그 시험(`TableTab.test.tsx` 등)을 함께 고친다. 「지연 n일」도 같은 꼴(부호 없음)인지 확인하고 맞춘다.
+4. **옛 주소의 별칭**: `milestones` 프로그램 이름뿐 아니라 옛 기록의 `schedule?tab=milestones` 도 공정률 창 + `show=milestones` 로 보낸다(`os/registry.ts` 의 `resolveProgram`). `show` 는 창 배치 기억(`ui_state` 의 `ParamKey`)에 넣지 않는다 — 서버가 거절한다. 위젯을 보이게 하는 것은 그 자리에서 한 번 하는 동작이다.
+5. **용어 표에 더한다**: 접근 이름(aria-label)의 「마일스톤 흐름」·「흐름 기간」 → 「마일스톤 차트」·「차트 기간」(`shared/milestones/FlowSvg.tsx` · 위젯으로 옮겨지는 `MilestonesTab.tsx`). 설정 화면의 「Plan (기준 계획)」(`programs/settings/SchedulePrefsSection.tsx`)은 **그대로 둔다** — 「Plan」이 무엇인지 풀어 주는 한 곳이다.
+6. 주석·docstring 의 「못 박」과 생성 쪽(`system.md` 의 생성 대목 · `extract_conditions.py`)의 「못 박기」는 본문 11절 5번대로 이번 범위 밖.
