@@ -404,8 +404,10 @@
 .xp-brk-cut.is-after { opacity: 0.3; }
 .xp-brk-guide { position: absolute; z-index: 2; background: var(--accent); pointer-events: none; }
 
-/* 쪽(종이)은 테마와 상관없이 밝다(인쇄와 같은 색) — 어두운 테마에서는 쪽 안에서만 tokens.css 의 밝은 테마 값을 다시 준다(쪽이 쓰는 토큰만). */
-:root[data-theme='dark'] .xp-page {
+/* 쪽(종이)은 테마와 상관없이 밝다(인쇄와 같은 색) — 어두운 테마에서는 쪽 안에서만 tokens.css 의 밝은 테마 값을 다시 준다(쪽이 쓰는 토큰만).
+   쪽 나눔 보기의 판(.xp-brk-sheet)도 종이를 펼친 것이라 같다. */
+:root[data-theme='dark'] .xp-page,
+:root[data-theme='dark'] .xp-brk-sheet {
   color-scheme: light;
   --bg-app: #edf2f8;
   --bg-panel: #ffffff;

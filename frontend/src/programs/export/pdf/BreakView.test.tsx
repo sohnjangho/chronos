@@ -10,6 +10,7 @@ import { makeView } from '../../../shared/schedule/testKit';
 import Export from '../Export';
 import StepOptions from '../StepOptions';
 import { pdfState, setup } from '../testKit';
+import exportCss from '../export.css?raw';
 import { BreakView } from './BreakView';
 import { exportRows, leftWidth } from './ganttModel';
 import { planGantt, type GanttPages, type PageBox } from './paginate';
@@ -312,5 +313,15 @@ describe('쪽 나눔 보기 · 창', () => {
     await userEvent.type(box, '40{Enter}');
     expect(set).toHaveBeenLastCalledWith({ marginMm: 30 }); // 0~30 으로 자른다
     expect(box).toHaveValue(30);
+  });
+});
+
+// Task 18 전체 확인: 어두운 테마에서 쪽별 미리보기의 종이는 밝은데 쪽 나눔 보기의 그림은 어두웠다 — 쪽 나눔 보기도 종이(인쇄와 같은 색)를 보인다.
+describe('쪽 나눔 보기 · 어두운 테마', () => {
+  it('쪽 나눔 보기의 판(.xp-brk-sheet)도 쪽(.xp-page)과 같은 밝은 토큰을 받는다', () => {
+    const rule = /:root\[data-theme='dark'\] \.xp-page,\s*:root\[data-theme='dark'\] \.xp-brk-sheet \{([^}]*)\}/.exec(exportCss);
+    expect(rule).not.toBeNull();
+    expect(rule![1]).toContain('--bg-panel: #ffffff;');
+    expect(rule![1]).toContain('color-scheme: light;');
   });
 });
