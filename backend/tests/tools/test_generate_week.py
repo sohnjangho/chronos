@@ -107,10 +107,14 @@ async def test_the_answer_wins_over_the_request(cx, liner, session):
     assert [(c["params"]["days_per_week"], c["source"]) for c in got] == [(7, "생성 질문")]
 
 
-def test_week_answers_after_the_last_draft_only_are_read(cx, session):
+# 까닭: 검토 I4 — 이름대로 초안을 만든 뒤를 본다
+async def test_week_answers_after_the_last_draft_only_are_read(cx, liner, session):
     assert must_ask.generation_week(session, cx.chat_session_id).days is None
     said(session, cx, "주 6일")
     assert must_ask.generation_week(session, cx.chat_session_id).days == 6
+    got, _ = await generated(cx, liner, session)  # 그 답으로 초안을 만든다
+    assert got[0]["params"]["days_per_week"] == 6
+    assert must_ask.generation_week(session, cx.chat_session_id).days is None  # 다음 일정에는 앞 답을 쓰지 않는다
 
 
 @pytest.mark.parametrize(("text", "days"), [
