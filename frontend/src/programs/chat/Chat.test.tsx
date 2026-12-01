@@ -409,6 +409,8 @@ test('the thread list lists sessions by day, searches, and starts a new chat wit
   ];
   renderAt(1560);
   const list = await screen.findByRole('complementary', { name: '대화 목록' });
+  // 두 대화는 서로 다른 프로젝트(일정 1 · 없음)라서 「모든 대화」에서 함께 보인다.
+  await userEvent.click(within(list).getByRole('button', { name: '모든 대화' }));
   expect(await within(list).findByRole('button', { name: /5층 사무동 공정표 만들기/ })).toBeVisible();
   expect(within(list).getByText('오늘')).toBeVisible();
   expect(within(list).getByText('이전')).toBeVisible();
@@ -430,6 +432,7 @@ test('a project approved elsewhere re-reads the session list so the chat shows i
 test('a small window picks a conversation from the top button', async () => {
   routes['/api/chat/sessions'] = [{ id: 4, title: '5층 사무동 공정표 만들기', schedule_id: 1, created_at: new Date().toISOString(), pending_retries: 0 }];
   routes['/api/chat/sessions/4'] = { ...SESSION, id: 4, running: false, pending_retries: [], messages: [{ id: 1, role: 'user', content: { kind: 'text', text: '공정표 만들어 줘' }, created_at: 'x' }] };
+  useCurrentSchedule.getState().setCurrent({ id: 1, name: '5층 사무동 신축' });
   renderAt(480);
   await userEvent.click(screen.getByRole('button', { name: /대화 고르기/ }));
   await userEvent.click(await screen.findByRole('button', { name: /5층 사무동 공정표 만들기/ }));

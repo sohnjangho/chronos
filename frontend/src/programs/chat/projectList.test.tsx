@@ -1,0 +1,191 @@
+// 대화 목록을 지금 프로젝트로 거르기(PM: 「프로젝트를 고르면 그 프로젝트 대화만」). 사람·현장은 모두 가상이다.
+import { act, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
+import { useAiChat } from '../../os/aiChat';
+import { useCurrentSchedule } from '../../os/currentSchedule';
+import { useUiContext } from '../../os/uiContext';
+import { useChat } from './chatStore';
+import { callsTo, feed, feedPending, registerFakePrograms, renderAt, routes, send, SESSION, setup, SID } from './testKit';
+
+const now = new Date().toISOString();
+const A = { id: 1, name: '5층 사무동 신축' };
+const B = { id: 2, name: '부품 공장 3라인' };
+const sched = (s: { id: number; name: string }) => ({ ...s, domain: 'construction', level: 'L3', version: 1, finish: null });
+const row = (id: number, title: string, schedule_id: number | null, pending_retries = 0) => ({ id, title, schedule_id, created_at: now, pending_retries });
+const detail = (id: number, schedule_id: number | null, text: string) => ({
+  id,
+  title: text,
+  schedule_id,
+  created_at: now,
+  running: false,
+  pending_retries: [],
+  messages: [{ id: 1, role: 'user', content: { kind: 'text', text }, created_at: 'x' }],
+});
+
+// 서버는 새것부터 준다: B 의 대화 2개, A 의 대화 1개(SID), 프로젝트 없는 대화 1개, 지워진 프로젝트(7)의 대화 1개.
+function seed() {
+  routes['/api/schedules'] = [sched(A), sched(B)];
+  routes['/api/chat/sessions'] = [
+    row(12, 'B 공장 라인 일정', B.id),
+    row(11, 'B 고장 대응', B.id, 2),
+    row(SID, 'A 공정표 만들기', A.id),
+    row(10, '묶이지 않은 질문', null),
+    row(13, '옛 현장 질문', 7),
+  ];
+  routes[`/api/chat/sessions/${SID}`] = detail(SID, A.id, 'A 의 첫 질문');
+  routes['/api/chat/sessions/12'] = detail(12, B.id, 'B 의 새 질문');
+}
+
+const list = () => screen.findByRole('complementary', { name: '대화 목록' });
+const titles = (el: HTMLElement) => within(el).queryAllByRole('button', { name: /질문|공정표|대응|일정/ }).map((b) => b.textContent);
+const choose = (p: { id: number; name: string } | null) => act(() => useCurrentSchedule.getState().setCurrent(p));
+
+beforeAll(() => registerFakePrograms());
+beforeEach(() => {
+  localStorage.clear();
+  useCurrentSchedule.getState().setCurrent(null);
+  setup();
+  seed();
+});
+afterEach(() => {
+  useChat.getState().reset();
+  useAiChat.getState().reset();
+  useUiContext.getState().reset();
+  useCurrentSchedule.setState({ creatingNewProject: false });
+  vi.unstubAllGlobals();
+});
+
+describe('the conversation list follows the current project', () => {
+  test('with a project selected only that project\'s conversations are listed', async () => {
+    choose(A);
+    renderAt(1560);
+    const side = await list();
+    expect(await within(side).findByRole('button', { name: /A 공정표 만들기/ })).toBeVisible();
+    expect(titles(side)).toEqual(['A 공정표 만들기']);
+    expect(within(side).getByRole('button', { name: '이 프로젝트' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('「모든 대화」 lists everything and names each row\'s project', async () => {
+    choose(A);
+    renderAt(1560);
+    const side = await list();
+    await within(side).findByRole('button', { name: /A 공정표 만들기/ });
+    await userEvent.click(within(side).getByRole('button', { name: /모든 대화/ }));
+    expect(within(side).getByRole('button', { name: /모든 대화/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(await within(side).findByRole('button', { name: 'B 공장 라인 일정 부품 공장 3라인' })).toBeVisible();
+    expect(within(side).getByRole('button', { name: 'A 공정표 만들기 5층 사무동 신축' })).toBeVisible();
+    expect(within(side).getByRole('button', { name: '묶이지 않은 질문 프로젝트 없음' })).toBeVisible();
+    expect(within(side).getByRole('button', { name: '옛 현장 질문 지워진 프로젝트' })).toBeVisible();
+    await userEvent.click(within(side).getByRole('button', { name: '이 프로젝트' }));
+    expect(titles(side)).toEqual(['A 공정표 만들기']);
+  });
+
+  test('with no project selected the list shows conversations without a project', async () => {
+    renderAt(1560);
+    const side = await list();
+    expect(await within(side).findByRole('button', { name: /묶이지 않은 질문/ })).toBeVisible();
+    expect(titles(side)).toEqual(['묶이지 않은 질문']);
+    expect(within(side).getByRole('button', { name: /모든 대화/ })).toBeVisible();
+  });
+
+  test('a project without conversations says so in one line', async () => {
+    choose({ id: 3, name: '빈 현장' });
+    renderAt(1560);
+    const side = await list();
+    expect(await within(side).findByText('이 프로젝트의 대화가 없습니다. 요청을 적으면 새 대화가 시작됩니다.')).toBeVisible();
+  });
+
+  test('a pending 「다시 짜기」 in a hidden conversation shows as a count on 「모든 대화」', async () => {
+    choose(A);
+    renderAt(1560);
+    const side = await list();
+    expect(await within(side).findByRole('button', { name: '모든 대화, 다른 프로젝트 다시 짜기 대기 2건' })).toBeVisible();
+    choose(B);
+    expect(within(side).getByRole('button', { name: /B 고장 대응/ })).toHaveTextContent('다시 짜기 2');
+    expect(within(side).getByRole('button', { name: '모든 대화' })).toBeVisible();
+  });
+
+  test('the small window\'s picker shows the same filtered list', async () => {
+    choose(B);
+    renderAt(480);
+    await userEvent.click(screen.getByRole('button', { name: /대화 고르기/ }));
+    expect(await screen.findByRole('button', { name: /B 고장 대응/ })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /A 공정표 만들기/ })).toBeNull();
+  });
+});
+
+describe('switching the project while the chat is open', () => {
+  test('opens the new project\'s newest conversation, or the empty new chat when it has none', async () => {
+    choose(A);
+    renderAt(1560, { session: String(SID) });
+    expect(await screen.findByText('A 의 첫 질문')).toBeVisible();
+    choose(B);
+    expect(await screen.findByText('B 의 새 질문')).toBeVisible();
+    expect(useChat.getState().currentId).toBe(12);
+    expect(screen.queryByText('A 의 첫 질문')).toBeNull();
+    choose({ id: 3, name: '빈 현장' });
+    await waitFor(() => expect(useChat.getState().currentId).toBeNull());
+    expect(screen.getByRole('heading', { name: '무엇을 도와드릴까요?' })).toBeVisible();
+  });
+
+  test('a conversation that is still answering stays on screen with its project named, and moves after the turn ends', async () => {
+    choose(A);
+    renderAt(1560, { session: String(SID) });
+    await screen.findByText('A 의 첫 질문');
+    const live = feedPending();
+    await send('A 에 묻기');
+    choose(B);
+    await act(async () => {});
+    expect(useChat.getState().currentId).toBe(SID);
+    expect(screen.getByRole('button', { name: '중단' })).toBeVisible();
+    expect(screen.getByText('다른 프로젝트의 대화 · 5층 사무동 신축')).toBeVisible();
+    act(() => live.push([['text', { text: 'A 의 답' }]]));
+    expect(await screen.findByText('A 의 답')).toBeVisible();
+    act(() => live.close());
+    expect(await screen.findByText('B 의 새 질문')).toBeVisible();
+    expect(useChat.getState().currentId).toBe(12);
+  });
+
+  test('a conversation rebound to a newly created project stays selected without flicking to a new chat', async () => {
+    choose(A);
+    renderAt(1560, { session: String(SID) });
+    await screen.findByText('A 의 첫 질문');
+    const seen: (number | null)[] = [];
+    const stop = useChat.subscribe((s) => seen.push(s.currentId));
+    const live = feedPending();
+    await send('새 프로젝트로 만들어 줘');
+    // 생성 도구가 돌면 새 프로젝트 생성 격리(지금 프로젝트 없음)로 들어간다.
+    act(() => useCurrentSchedule.getState().enterNewProjectMode());
+    routes['/api/chat/sessions'] = [row(SID, 'A 공정표 만들기', 5), ...(routes['/api/chat/sessions'] as { id: number }[]).filter((s) => s.id !== SID)];
+    routes['/api/schedules'] = [sched(A), sched(B), sched({ id: 5, name: '새 물류센터' })];
+    act(() => live.push([['card', { kind: 'project_created', schedule_id: 5, name: '새 물류센터' }]]));
+    await waitFor(() => expect(useCurrentSchedule.getState().current?.id).toBe(5));
+    act(() => live.push([['done', {}]]));
+    act(() => live.close());
+    await waitFor(() => expect(useChat.getState().threads[SID].streaming).toBe(false));
+    await act(async () => {});
+    stop();
+    expect(seen).not.toContain(null);
+    expect(useChat.getState().currentId).toBe(SID);
+    const side = await list();
+    expect(within(side).getByRole('button', { name: /A 공정표 만들기/ })).toHaveAttribute('aria-current', 'true');
+    expect(screen.queryByText(/다른 프로젝트의 대화/)).toBeNull();
+  });
+
+  test('「새 대화」 creates the conversation in the current project and lists it there', async () => {
+    choose(B);
+    routes['POST /api/chat/sessions'] = () => {
+      routes['/api/chat/sessions'] = [row(20, '', B.id), ...(routes['/api/chat/sessions'] as object[])];
+      return new Response(JSON.stringify({ ...SESSION, id: 20, title: '', schedule_id: B.id }), { status: 200 });
+    };
+    feed([['done', {}]], 20);
+    renderAt(1560);
+    const side = await list();
+    await within(side).findByRole('button', { name: /B 고장 대응/ });
+    await userEvent.click(within(side).getByRole('button', { name: '새 대화' }));
+    await send('B 에 새로 묻기');
+    expect(JSON.parse(String(callsTo('/api/chat/sessions', 'POST')[0][1]!.body))).toEqual({ schedule_id: B.id });
+    expect(within(side).getByRole('button', { name: /제목 없는 대화/ })).toHaveAttribute('aria-current', 'true');
+  });
+});

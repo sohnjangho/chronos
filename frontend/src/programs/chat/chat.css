@@ -68,6 +68,32 @@
 .ch-th[aria-current='true'] { background: var(--bg-selected); color: var(--tone-info-fg); font-weight: 500; }
 .ch-th > .ch-ellipsis { flex: 1; }
 .ch-th-badge { flex: none; }
+/* 「모든 대화」에서 줄마다 붙는 프로젝트 이름(제목 아래 한 줄) */
+.ch-th-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ch-th-proj { color: var(--fg-muted); font-size: var(--fs-12); font-weight: 400; }
+/* 목록 범위: 이 프로젝트 | 모든 대화 */
+.ch-scope { display: flex; margin-top: 8px; padding: 2px; gap: 2px; border: 1px solid var(--border-strong); border-radius: var(--radius-3); background: var(--bg-panel); }
+.ch-scope > button {
+  flex: 1 1 0;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--radius-3);
+  background: none;
+  color: var(--fg-muted);
+  font: inherit;
+  font-size: var(--fs-12);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ch-scope > button:hover { background: var(--menu-hover-bg); }
+.ch-scope > button[aria-pressed='true'] { background: var(--bg-selected); color: var(--tone-info-fg); font-weight: 500; }
+/* 열린 대화가 지금 프로젝트의 것이 아닐 때 대화 위 한 줄 */
+.ch-proj-note { flex: none; margin: 0; padding: 6px 20px; border-bottom: 1px solid var(--border); background: var(--bg-panel-alt); color: var(--fg-muted); font-size: var(--fs-12); }
 .ch-user { padding: 10px 10px 0; border-top: 1px solid var(--border); color: var(--fg-muted); font-size: var(--fs-12); }
 
 /* ── 가운데 ── */

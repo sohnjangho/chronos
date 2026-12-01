@@ -1,9 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useCurrentSchedule } from '../../os/currentSchedule';
 import { useSession } from '../../os/session';
 import Badge from '../../shared/ui/Badge';
 import Button from '../../shared/ui/Button';
-import type { SessionItem } from './chatApi';
+import { listSchedules, type ScheduleItem, type SessionItem } from './chatApi';
 import { useChat } from './chatStore';
+import { hiddenRetries, projectLabel, sessionsInScope } from './projectScope';
 
 /** 목록·제목 줄에 보일 대화 이름. 대화가 없으면 빈 글. */
 export function sessionTitle(sessions: SessionItem[], id: number | null): string {
@@ -34,11 +36,46 @@ function grouped(sessions: SessionItem[]): [string, SessionItem[]][] {
   return [...groups];
 }
 
-function ThreadButton({ s, current, onPick }: { s: SessionItem; current: boolean; onPick(): void }) {
+/** 프로젝트 이름을 붙일 때만 일정 목록을 읽는다(프로젝트가 생기거나 승인되면 다시). 읽기 전·못 읽으면 null. */
+function useProjects(enabled: boolean): ScheduleItem[] | null {
+  const reload = useCurrentSchedule((s) => s.reloadToken);
+  const [list, setList] = useState<ScheduleItem[] | null>(null);
+  useEffect(() => {
+    if (!enabled) return;
+    let live = true;
+    listSchedules().then(
+      (l) => live && setList(l),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [enabled, reload]);
+  return list;
+}
+
+/** 열린 대화가 지금 프로젝트의 것이 아니면(답이 도는 중이라 남겨 두었거나 다른 곳에서 열었을 때) 어느 프로젝트의 대화인지 알린다. */
+export function OtherProjectNote() {
+  const projectId = useCurrentSchedule((s) => s.current?.id ?? null);
+  const open = useChat((s) => s.sessions.find((x) => x.id === s.currentId));
+  const other = !!open && open.schedule_id !== projectId;
+  const projects = useProjects(other);
+  if (!other || !projects) return null;
+  return <p className="ch-proj-note ch-ellipsis">{`다른 프로젝트의 대화 · ${projectLabel(open.schedule_id, projects)}`}</p>;
+}
+
+function ThreadButton({ s, current, project, onPick }: { s: SessionItem; current: boolean; project?: string; onPick(): void }) {
   const retries = s.pending_retries ?? 0;
   return (
     <button type="button" className="ch-th" aria-current={current ? 'true' : undefined} onClick={onPick}>
-      <span className="ch-ellipsis">{s.title || '제목 없는 대화'}</span>
+      {project ? (
+        <span className="ch-th-text">
+          <span className="ch-ellipsis">{s.title || '제목 없는 대화'}</span>{' '}
+          <span className="ch-th-proj ch-ellipsis">{project}</span>
+        </span>
+      ) : (
+        <span className="ch-ellipsis">{s.title || '제목 없는 대화'}</span>
+      )}
       {retries > 0 && (
         <Badge tone="warning" className="ch-th-badge">
           다시 짜기 {retries}
@@ -48,17 +85,54 @@ function ThreadButton({ s, current, onPick }: { s: SessionItem; current: boolean
   );
 }
 
+/** 목록 범위 단추: 「이 프로젝트」(고른 프로젝트가 없으면 「프로젝트 없음」) | 「모든 대화」. 가려진 다시 짜기 대기는 수로 보인다. */
+function ScopeSwitch({ hidden }: { hidden: number }) {
+  const scope = useChat((s) => s.listScope);
+  const hasProject = useCurrentSchedule((s) => s.current !== null);
+  const setScope = useChat((s) => s.setListScope);
+  const showHidden = scope === 'project' && hidden > 0;
+  return (
+    <div className="ch-scope" role="group" aria-label="대화 범위">
+      <button type="button" aria-pressed={scope === 'project'} onClick={() => setScope('project')}>
+        {hasProject ? '이 프로젝트' : '프로젝트 없음'}
+      </button>
+      <button
+        type="button"
+        aria-pressed={scope === 'all'}
+        aria-label={showHidden ? `모든 대화, 다른 프로젝트 다시 짜기 대기 ${hidden}건` : undefined}
+        onClick={() => setScope('all')}
+      >
+        모든 대화
+        {showHidden && (
+          <Badge tone="warning" className="ch-th-badge">
+            {hidden}
+          </Badge>
+        )}
+      </button>
+    </div>
+  );
+}
+
+function emptyText(query: string, scope: string, hasProject: boolean): string {
+  if (query) return '찾는 대화가 없습니다.';
+  if (scope === 'all') return '아직 대화가 없습니다.';
+  return `${hasProject ? '이 프로젝트의' : '프로젝트 없는'} 대화가 없습니다. 요청을 적으면 새 대화가 시작됩니다.`;
+}
+
 /**
- * 대화 목록: [새 대화] · 찾기 · 날짜 묶음. 큰 화면의 왼쪽(268px), 작은 화면에서는 위쪽 [대화 고르기]의 펼침.
+ * 대화 목록: [새 대화] · 범위(이 프로젝트 | 모든 대화) · 찾기 · 날짜 묶음. 큰 화면의 왼쪽(268px), 작은 화면에서는 위쪽 [대화 고르기]의 펼침.
  * '다시 짜기 요청'이 기다리는 대화에는 배지가 붙는다.
  */
 export default function ThreadList({ popover = false, onPicked }: { popover?: boolean; onPicked?(): void }) {
   const sessions = useChat((s) => s.sessions);
   const currentId = useChat((s) => s.currentId);
   const listNotice = useChat((s) => s.listNotice);
+  const scope = useChat((s) => s.listScope);
+  const projectId = useCurrentSchedule((s) => s.current?.id ?? null);
+  const projects = useProjects(scope === 'all');
   const user = useSession((s) => s.session?.user);
   const [query, setQuery] = useState('');
-  const shown = sessions.filter((s) => s.title.toLowerCase().includes(query.trim().toLowerCase()));
+  const shown = sessionsInScope(sessions, scope, projectId).filter((s) => s.title.toLowerCase().includes(query.trim().toLowerCase()));
   const Wrap = popover ? 'div' : 'aside';
   const pick = (id: number) => {
     void useChat.getState().openSession(id);
@@ -76,15 +150,22 @@ export default function ThreadList({ popover = false, onPicked }: { popover?: bo
       >
         <span aria-hidden="true">+</span> 새 대화
       </Button>
+      <ScopeSwitch hidden={hiddenRetries(sessions, projectId)} />
       <input type="search" className="ch-search" aria-label="대화 검색" placeholder="대화 검색" value={query} onChange={(e) => setQuery(e.target.value)} />
       <div className="ch-threads">
         {listNotice && <p className="ch-muted">{listNotice}</p>}
-        {!listNotice && shown.length === 0 && <p className="ch-muted">{query ? '찾는 대화가 없습니다.' : '아직 대화가 없습니다.'}</p>}
+        {!listNotice && shown.length === 0 && <p className="ch-muted">{emptyText(query, scope, projectId !== null)}</p>}
         {grouped(shown).map(([group, items]) => (
           <div key={group} role="group" aria-label={group}>
             <div className="ch-grp">{group}</div>
             {items.map((s) => (
-              <ThreadButton key={s.id} s={s} current={s.id === currentId} onPick={() => pick(s.id)} />
+              <ThreadButton
+                key={s.id}
+                s={s}
+                current={s.id === currentId}
+                project={scope === 'all' && projects ? projectLabel(s.schedule_id, projects) : undefined}
+                onPick={() => pick(s.id)}
+              />
             ))}
           </div>
         ))}

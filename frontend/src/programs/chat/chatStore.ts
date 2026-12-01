@@ -9,6 +9,7 @@ import { useWindows } from '../../os/windowStore';
 import { ApiError } from '../../shared/api';
 import * as chatApi from './chatApi';
 import type { ChatModel, SessionItem, TurnInput } from './chatApi';
+import { followProject, type ListScope } from './projectScope';
 import { currentUi } from './seeing';
 import { applyEvent, dropTransient, emptyThread, fromDetail, isObj, nextKey, stopRunning, submissionFromView, type Item, type Json, type Retry, type ResumeInput, type Thread } from './thread';
 
@@ -25,10 +26,13 @@ interface ChatState {
   pendingScheduleId: number | null | undefined;
   /** 아직 대화가 없을 때(새 대화)의 알림. */
   notice: string | null;
+  /** 대화 목록 범위(보는 사람의 편의, 서버에 두지 않는다). */
+  listScope: ListScope;
   loadSessions(): Promise<void>;
   openSession(id: number): Promise<void>;
   newChat(explicitScheduleId?: number | null): void;
   bindSessionSchedule(sessionId: number, scheduleId: number): void;
+  setListScope(scope: ListScope): void;
   /** 글을 보낸다. 서버가 받아 첫 사건이 오면 true, 보내기 전에 거절되면 false(글을 입력창에 돌려줄 수 있게). */
   send(text: string, fileIds?: number[], fileNames?: string[]): Promise<boolean>;
   setModel(model: ChatModel): Promise<void>;
@@ -47,6 +51,8 @@ const message = (err: unknown) => (err instanceof ApiError ? err.message : '처�
 const controllers = new Map<number, AbortController>();
 const handled = new Set<string>();
 let generation = 0;
+/** 답이 도는 동안 프로젝트가 바뀌어 미뤄 둔 「그 프로젝트의 대화로 옮기기」. 답이 끝난 뒤 목록을 다시 읽을 때 한다. */
+let followLater = false;
 
 const initial = {
   sessions: [],
@@ -56,6 +62,7 @@ const initial = {
   pendingModel: null,
   pendingScheduleId: undefined as number | null | undefined,
   notice: null,
+  listScope: 'project' as ListScope,
 };
 
 /** 그 대화가 아직 있을 때만 고친다(로그아웃 뒤 늦게 온 사건은 버린다). */
@@ -148,10 +155,28 @@ async function loadSessions() {
   const gen = generation;
   try {
     const sessions = await chatApi.listSessions();
-    if (gen === generation) useChat.setState({ sessions, listNotice: null });
+    if (gen !== generation) return;
+    useChat.setState({ sessions, listNotice: null });
+    if (followLater) followCurrentProject();
   } catch (err) {
     if (gen === generation) useChat.setState({ listNotice: message(err) });
   }
+}
+
+/**
+ * 지금 프로젝트가 바뀌면, 열린 대화가 다른 프로젝트의 것일 때 그 프로젝트의 가장 새 대화(없으면 새 대화)로 옮긴다.
+ * 답이 도는 대화는 끊지 않고 남겨 두었다가 답이 끝난 뒤 옮긴다. 새 프로젝트를 만드는 중(지금 프로젝트 없음)에는
+ * 그 대화가 곧 새 프로젝트에 묶이므로 옮기지 않는다.
+ */
+function followCurrentProject() {
+  const cs = useCurrentSchedule.getState();
+  if (cs.creatingNewProject) return;
+  const { sessions, currentId, threads } = useChat.getState();
+  followLater = currentId !== null && !!threads[currentId]?.streaming;
+  if (followLater) return;
+  const next = followProject(sessions, currentId, cs.current?.id ?? null);
+  if (next === null) useChat.getState().newChat();
+  else if (next !== undefined) void openSession(next);
 }
 
 /** 대화를 고르고 저장된 메시지를 읽는다. 답이 도는 대화는 다시 읽지 않는다(도는 상태를 덮지 않게). */
@@ -307,6 +332,7 @@ async function stop() {
 
 function reset() {
   generation += 1;
+  followLater = false;
   controllers.forEach((c) => c.abort());
   controllers.clear();
   handled.clear();
@@ -329,6 +355,7 @@ export const useChat = create<ChatState>((set) => ({
     set((s) => ({
       sessions: s.sessions.map((item) => (item.id === sessionId ? { ...item, schedule_id: scheduleId } : item)),
     })),
+  setListScope: (listScope) => set({ listScope }),
   send,
   setModel,
   clearModel,
@@ -346,6 +373,11 @@ useAiChat.subscribe((s, prev) => {
 // 다른 곳(승인함 등)에서 프로젝트가 승인되면 서버가 묶은 대화의 일정을 목록에 다시 읽어 온다.
 useCurrentSchedule.subscribe((s, prev) => {
   if (s.reloadToken !== prev.reloadToken && useChat.getState().sessions.length > 0) void loadSessions();
+});
+
+// 메뉴바에서 프로젝트를 바꾸면 열린 대화도 그 프로젝트의 것으로 맞춘다.
+useCurrentSchedule.subscribe((s, prev) => {
+  if ((s.current?.id ?? null) !== (prev.current?.id ?? null)) followCurrentProject();
 });
 
 // 사용자가 바뀌면(로그아웃 포함) 앞 사람의 대화·도는 답을 지운다.

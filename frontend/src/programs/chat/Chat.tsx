@@ -8,7 +8,7 @@ import ContextPanel from './ContextPanel';
 import Conversation from './Conversation';
 import ModelPicker from './ModelPicker';
 import { useChat } from './chatStore';
-import ThreadList, { sessionTitle } from './ThreadList';
+import ThreadList, { OtherProjectNote, sessionTitle } from './ThreadList';
 import './chat.css';
 
 /** 창 본문 너비가 이 이상이면 큰 화면(왼쪽 대화 목록 · 가운데 대화 · 오른쪽 컨텍스트). */
@@ -214,6 +214,7 @@ export default function Chat({ windowId, params }: ProgramProps) {
         ) : (
           <SessionBar />
         )}
+        <OtherProjectNote />
         <Conversation />
         <Composer params={params} />
       </div>
