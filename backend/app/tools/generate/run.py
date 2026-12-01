@@ -20,7 +20,7 @@ from app.agent.events import AgentEvent
 from app.agent.generation import PIN_SOURCE, GenResult, NothingToFix, generate
 from app.agent.review import ReviewError
 from app.core.cpm import ScheduleError
-from app.domains.loader import UnknownDomain, resolve_pack
+from app.domains.loader import UnknownDomain, is_specialty_domain, resolve_pack
 from app.harness.conditions import Condition, ConditionFormatError, validate_params
 from app.store import settings as settings_store
 from app.store.drafts import review_of, violation_json
@@ -138,21 +138,40 @@ def _with_week(ctx: ToolContext, args: RunIn) -> tuple[list[dict], list[dict]]:
     calendar 조건 → 없으면 분야 기본 달력). 읽지 못한 답이면 그대로 두되 가정 줄로 알린다(WEEK_UNREAD). 공휴일은 건드리지
     않는다: 요청의 calendar 조건 것, 없으면 분야 기본."""
     reply = must_ask.generation_week(ctx.session, ctx.chat_session_id)
-    if reply.unread:
-        said = _week_days(args.conditions)
-        n, word = (said, "추천값") if said else (_domain_week(args.domain), "분야 기본")
-        return args.conditions, [{"label": "주 근무일", "value": must_ask.WEEK_UNREAD.format(n, word), "source": PIN_SOURCE}]
     if reply.days is None:
-        return args.conditions, []
+        return _unanswered(ctx, args, reply.unread)
     week = reply.days
     olds = [d for d in args.conditions if isinstance(d, dict) and d.get("layer") == "input" and d.get("kind") == "calendar"]
     try:
-        holidays = olds[-1]["params"]["holidays"] if olds else resolve_pack(args.domain).default_calendar.holidays
-    except (KeyError, TypeError, UnknownDomain):
+        holidays = olds[-1]["params"]["holidays"] if olds else _holidays(args.domain)
+    except (KeyError, TypeError):
         holidays = "KR"
     kept = [d for d in args.conditions if not any(d is old for old in olds)]
     params = {"days_per_week": week, "holidays": holidays}
     return [*kept, Condition("in.calendar", "input", "calendar", params, f"주 {week}일 근무", PIN_SOURCE).to_dict()], []
+
+
+def _unanswered(ctx: ToolContext, args: RunIn, unread: bool) -> tuple[list[dict], list[dict]]:
+    """주 근무일 답이 없을 때: 요청의 calendar 조건 → 없으면 분야 기본. 다만 전문 팩이 없는 분야는 LLM 이 분야 프로필(주
+    근무일 포함)을 새로 만들므로, 카드가 「답하지 않으면 주 n일」이라고 보인 n 을 calendar 조건(출처 「가정」)으로 넣어 그
+    값이 쓰이게 한다. 읽지 못한 답이면 가정 줄로 알린다(WEEK_UNREAD)."""
+    said, shown = _week_days(args.conditions), must_ask.shown_week(ctx.session, ctx.chat_session_id)
+    conditions = args.conditions
+    if said is None and shown is not None and not is_specialty_domain(args.domain):
+        holidays = _holidays(args.domain)
+        conditions = [*conditions, Condition("in.calendar", "input", "calendar", {"days_per_week": shown, "holidays": holidays},
+                                             f"주 {shown}일 근무", "가정").to_dict()]
+    n = said or shown or _domain_week(args.domain)
+    word = "추천값" if said else "분야 기본"
+    notes = [{"label": "주 근무일", "value": must_ask.WEEK_UNREAD.format(n, word), "source": PIN_SOURCE}] if unread else []
+    return conditions, notes
+
+
+def _holidays(domain: str) -> object:
+    try:
+        return resolve_pack(domain).default_calendar.holidays
+    except UnknownDomain:
+        return "KR"
 
 
 def _domain_week(domain: str) -> int | None:

@@ -104,7 +104,8 @@ def make_questionnaire(args: AskIn, ctx: ToolContext) -> AskOut:
         raise ToolError(" / ".join(problems))
     if (args.must and args.purpose == "generate" and args.domain is not None
             and not must_ask.asked(ctx.session, ctx.chat_session_id)):
-        questions = must_ask.with_must(questions, args.must_prefill, _domain_week(args.domain))
+        said = must_ask.request_week(ctx.session, ctx.chat_session_id)  # 요청 글에서 뽑은 주 근무일(있으면 권장)
+        questions = must_ask.with_must(questions, args.must_prefill, said or _domain_week(args.domain), said is not None)
     if not questions:
         raise ToolError("질문이 없습니다.")
     if len(questions) <= CARD_LIMIT:

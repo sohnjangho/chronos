@@ -6,6 +6,7 @@
 답으로 무엇을 하는지(필수 작업·못 박는 날짜)는 생성 쪽이 정한다.
 """
 
+import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -15,7 +16,12 @@ from sqlalchemy.orm import Session
 
 from app.store import chats
 from app.store.questionnaires import Question, QuestionOption
-from app.store.tables import QuestionnaireRecord, ScheduleDraft
+from app.store.tables import (
+    QuestionnaireRecord,
+    ScheduleDraft,
+    WorkflowRun,
+    WorkflowStep,
+)
 
 MUST_ACTIVITIES, MUST_DATES = "must_activities", "must_dates"
 MUST_QUESTIONS: tuple[Question, Question] = (
@@ -51,20 +57,23 @@ def without_must(questions: Sequence[Question]) -> list[Question]:
     return [q for q in questions if q.id not in _MUST_IDS | {MUST_WEEK}]
 
 
-def week_question(days: int | None) -> Question:
-    """주 근무일 질문: 주 5·6·7일 가운데 고르기만(직접 적는 칸 없음 — 특별한 경우는 사용자가 따로 요청한다), 분야 기본 days 에
-    권장."""
+def week_question(days: int | None, said: bool = False) -> Question:
+    """주 근무일 질문: 주 5·6·7일 가운데 고르기만(직접 적는 칸 없음 — 특별한 경우는 사용자가 따로 요청한다). days 에 권장 —
+    요청 글에서 읽은 값(said)이거나 분야 기본. 「답하지 않으면」 글도 같은 값을 말한다."""
+    assumption = (f"요청에서 주 {days}일이라고 하셨습니다 — 주 {days}일로 만듭니다" if said and days
+                  else f"분야 기본 주 {days}일" if days else "분야 기본 달력")
     return Question(id=MUST_WEEK, group="꼭 지킬 것", question=WEEK_QUESTION,
                     why="일하는 요일로 작업 달력을 정합니다 — 공휴일 같은 특별한 경우는 따로 말씀해 주세요",
                     options=[QuestionOption(value=str(n), label=f"주 {n}일", recommended=n == days) for n in WEEK_DAYS],
-                    allow_free=False, assumption=f"분야 기본 주 {days}일" if days else "분야 기본 달력")
+                    allow_free=False, assumption=assumption)
 
 
-def with_must(questions: Sequence[Question], prefill: Mapping[str, str] = {}, days: int | None = None) -> list[Question]:
-    """같은 id 의 질문은 버리고 두 상수 질문(prefill 을 넣은 것 — 빈 글은 없는 것)과 주 근무일 질문(days = 분야 기본 주
-    근무일 — 권장)을 끝에 붙인다."""
+def with_must(questions: Sequence[Question], prefill: Mapping[str, str] = {}, days: int | None = None,
+              said: bool = False) -> list[Question]:
+    """같은 id 의 질문은 버리고 두 상수 질문(prefill 을 넣은 것 — 빈 글은 없는 것)과 주 근무일 질문(days 에 권장 — said 면
+    요청에서 읽은 값)을 끝에 붙인다."""
     return without_must(questions) + [q.model_copy(update={"prefill": prefill.get(q.id) or None}) for q in MUST_QUESTIONS] + [
-        week_question(days)]
+        week_question(days, said)]
 
 
 def _has_both(questions: object) -> bool:
@@ -108,12 +117,59 @@ class WeekReply:
         return self.days is None and self.text is not None and not self.text.startswith("답하지 않음")
 
 
+def _drafted(session: Session, chat_session_id: int) -> datetime | None:
+    return session.scalar(select(func.max(ScheduleDraft.created_at)).where(ScheduleDraft.chat_session_id == chat_session_id))
+
+
 def generation_week(session: Session, chat_session_id: int | None) -> WeekReply:
     """이 대화의 가장 최근 초안 뒤에 주 근무일 질문(생성)에 한 답."""
     if chat_session_id is None:
         return WeekReply()
-    drafted = session.scalar(select(func.max(ScheduleDraft.created_at)).where(ScheduleDraft.chat_session_id == chat_session_id))
-    return week_answer(session, chat_session_id, MUST_WEEK, WEEK_QUESTION, after=drafted)
+    return week_answer(session, chat_session_id, MUST_WEEK, WEEK_QUESTION, after=_drafted(session, chat_session_id))
+
+
+def request_week(session: Session, chat_session_id: int | None) -> int | None:
+    """이 대화의 가장 최근 초안 뒤에 generate.extract_conditions 가 요청 글에서 뽑은 calendar 입력 조건의 주 근무일(실행 기록에서
+    코드가 읽는다 — 모델이 넘기는 것에 기대지 않는다). 없으면 None."""
+    if chat_session_id is None:
+        return None
+    drafted = _drafted(session, chat_session_id)
+    steps = session.scalars(
+        select(WorkflowStep).join(WorkflowRun, WorkflowStep.run_id == WorkflowRun.id)
+        .where(WorkflowRun.chat_session_id == chat_session_id, WorkflowStep.tool == "generate.extract_conditions",
+               WorkflowStep.status == "done", *([WorkflowRun.started_at > drafted] if drafted else []))
+        .order_by(WorkflowStep.id.desc()))
+    for step in steps:
+        try:
+            got = json.loads(step.output_json or "{}").get("conditions") or []
+        except (ValueError, AttributeError):
+            continue
+        days = [c.get("params", {}).get("days_per_week") for c in got if isinstance(c, dict) and c.get("kind") == "calendar"
+                and c.get("layer") == "input" and isinstance(c.get("params"), dict)]
+        return days[-1] if days and days[-1] in WEEK_DAYS else None  # 가장 나중 뽑기의 결과만 본다
+    return None
+
+
+def shown_week(session: Session, chat_session_id: int | None) -> int | None:
+    """이 대화의 가장 최근 초안 뒤에 낸 생성 주 근무일 질문(카드 또는 질문지)의 권장값 — 「답하지 않으면」이 말한 값."""
+    if chat_session_id is None:
+        return None
+    drafted, found = _drafted(session, chat_session_id), []
+    for message in chats.messages(session, chat_session_id):
+        content = message.content_json if isinstance(message.content_json, dict) else {}
+        data = content.get("data") if message.role == "event" and content.get("type") == "card" else None
+        if isinstance(data, dict) and data.get("kind") == "mini_questions" and (drafted is None or message.created_at > drafted):
+            found += [(message.created_at, data.get("questions"))]
+    sheets = session.scalars(select(QuestionnaireRecord).where(
+        QuestionnaireRecord.chat_session_id == chat_session_id, QuestionnaireRecord.purpose == "generate",
+        *([QuestionnaireRecord.created_at > drafted] if drafted else [])))
+    found += [(row.created_at, row.questions_json) for row in sheets]
+    for _, questions in sorted(found, key=lambda x: x[0], reverse=True):
+        week = [q for q in questions or [] if isinstance(q, dict) and q.get("id") == MUST_WEEK]
+        if week:
+            picked = [o.get("value") for o in week[0].get("options") or [] if isinstance(o, dict) and o.get("recommended")]
+            return week_of(picked[0]) if picked else None
+    return None
 
 
 def week_of(answer: object) -> int | None:
