@@ -1,4 +1,5 @@
-"""두 질문 항상 묻기: 새 일정을 만들 때 「꼭 들어가야 하는 작업」「꼭 지켜야 하는 날짜」는 늘 묻는다.
+"""두 질문 항상 묻기: 새 일정을 만들 때 「꼭 들어가야 하는 작업」「꼭 지켜야 하는 날짜」는 늘 묻는다. 셋째로 「주 근무일」
+(주 5·6·7일, 분야 기본값에 권장)을 함께 붙인다 — 그 답은 코드가 대화에서 읽어(generation_week) 생성의 calendar 입력 조건이 된다.
 
 질문 글은 코드의 상수다(에이전트가 만들지 않는다 — 같은 id 로 만든 질문은 늘 버린다). ask.questionnaire 가 일정 만들기(purpose generate) 질문 끝에 붙이고
 (with_must), 루프는 이 대화에서 두 질문이 나간 적이 없으면 generate.run 을 실행하지 않는다(asked · gates.generate_refusal).
@@ -13,7 +14,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.store import chats
-from app.store.questionnaires import Question
+from app.store.questionnaires import Question, QuestionOption
 from app.store.tables import QuestionnaireRecord, ScheduleDraft
 
 MUST_ACTIVITIES, MUST_DATES = "must_activities", "must_dates"
@@ -25,7 +26,9 @@ MUST_QUESTIONS: tuple[Question, Question] = (
              question="꼭 지켜야 하는 날짜가 있나요? (예: 심의 3월 15일 시작, 준공 11월 30일까지)",
              why="그 날짜를 못 박고 일정을 계산합니다", options=[], allow_free=True, assumption="없음"),
 )
-_MUST_IDS = frozenset({MUST_ACTIVITIES, MUST_DATES})
+_MUST_IDS = frozenset({MUST_ACTIVITIES, MUST_DATES})  # asked 가 보는 두 질문(주 근무일은 보지 않는다 — 예전 대화도 물은 것으로)
+MUST_WEEK = "must_week_days"
+WEEK_QUESTION = "이 일정은 한 주에 며칠 일하나요?"  # 답 글의 줄을 코드가 이 글로 찾는다(generation_week)
 
 # 주 근무일 답 읽기: 질문 카드의 답 글(화면 MiniQuestionsCard.answerText 의 고정 꼴 「카드 질문에 답합니다.」 + 「- 질문: 답」
 # 줄들)과 질문지 제출(questionnaire_submitted 의 answers)에서 코드가 읽는다 — 모델이 옮기지 않는다
@@ -42,14 +45,24 @@ ASK_TITLE = "일정 만들기 전 확인"
 
 
 def without_must(questions: Sequence[Question]) -> list[Question]:
-    """두 질문의 id 를 쓴 질문을 뺀 것. 에이전트가 그 id 로 만든 질문은 늘 버린다 — 두 id 는 with_must 로만 대화에 나간다
-    (그래야 asked 가 「코드가 붙인 두 질문이 나갔다」는 뜻이다)."""
-    return [q for q in questions if q.id not in _MUST_IDS]
+    """코드가 붙이는 질문(두 질문 · 주 근무일)의 id 를 쓴 질문을 뺀 것. 에이전트가 그 id 로 만든 질문은 늘 버린다 — 그 id 는
+    with_must 로만 대화에 나간다(그래야 asked 가 「코드가 붙인 두 질문이 나갔다」는 뜻이다)."""
+    return [q for q in questions if q.id not in _MUST_IDS | {MUST_WEEK}]
 
 
-def with_must(questions: Sequence[Question], prefill: Mapping[str, str] = {}) -> list[Question]:
-    """같은 id 의 질문은 버리고 두 상수 질문(prefill 을 넣은 것 — 빈 글은 없는 것)을 끝에 붙인다."""
-    return without_must(questions) + [q.model_copy(update={"prefill": prefill.get(q.id) or None}) for q in MUST_QUESTIONS]
+def week_question(days: int | None) -> Question:
+    """주 근무일 질문: 주 5·6·7일(분야 기본 days 에 권장). 직접 적는 칸을 두어 요청에서 읽은 값을 미리 채울 수 있다."""
+    return Question(id=MUST_WEEK, group="꼭 지킬 것", question=WEEK_QUESTION,
+                    why="일하는 요일로 작업 달력을 정합니다 — 공휴일 같은 특별한 경우는 따로 말씀해 주세요",
+                    options=[QuestionOption(value=str(n), label=f"주 {n}일", recommended=n == days) for n in WEEK_DAYS],
+                    allow_free=True, assumption=f"분야 기본 주 {days}일" if days else "분야 기본 달력")
+
+
+def with_must(questions: Sequence[Question], prefill: Mapping[str, str] = {}, days: int | None = None) -> list[Question]:
+    """같은 id 의 질문은 버리고 두 상수 질문과 주 근무일 질문(days = 분야 기본 주 근무일 — 권장)을 끝에 붙인다. prefill 을
+    넣는다(빈 글은 없는 것)."""
+    return without_must(questions) + [q.model_copy(update={"prefill": prefill.get(q.id) or None})
+                                      for q in (*MUST_QUESTIONS, week_question(days))]
 
 
 def _has_both(questions: object) -> bool:
@@ -78,6 +91,14 @@ def asked(session: Session, chat_session_id: int | None) -> bool:
                 and (drafted is None or message.created_at > drafted)):
             return True
     return False
+
+
+def generation_week(session: Session, chat_session_id: int | None) -> int | None:
+    """이 대화의 가장 최근 초안 뒤에 주 근무일 질문(생성)에 답한 값. 없거나 「답하지 않음」이면 None."""
+    if chat_session_id is None:
+        return None
+    drafted = session.scalar(select(func.max(ScheduleDraft.created_at)).where(ScheduleDraft.chat_session_id == chat_session_id))
+    return week_answer(session, chat_session_id, MUST_WEEK, WEEK_QUESTION, after=drafted)
 
 
 def week_of(answer: object) -> int | None:

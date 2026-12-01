@@ -107,9 +107,10 @@ def _ask_and_answer(client, h, liner) -> int:
     for question_id, value in (("structure", "rc"), ("work_week", "6")):  # 지하층은 비워 가정으로
         _ok(client.patch(f"/api/questionnaires/{qid}/answers", json={"question_id": question_id, "value": value}, headers=h))
     submitted = _ok(client.post(f"/api/questionnaires/{qid}/submit", headers=h))
-    # 코드가 붙인 두 질문(꼭 넣을 작업·꼭 지킬 날짜)도 비워 두어 가정으로 간다
+    # 코드가 붙인 세 질문(꼭 넣을 작업·꼭 지킬 날짜·주 근무일)도 비워 두어 가정으로 간다
+    # 까닭: 고침 D′ — 주 근무일 질문이 더해졌다(답하지 않으면 분야 기본)
     assert [a["assumption"] for a in submitted["assumed"]] == [
-        "지하층이 없다고 가정합니다.", "없음 — 분야 기준으로 구성합니다", "없음"]
+        "지하층이 없다고 가정합니다.", "없음 — 분야 기준으로 구성합니다", "없음", "분야 기본 주 6일"]
 
     liner.push(
         calls("generate.run", RUN),

@@ -286,16 +286,18 @@ async def test_import_keeps_file_values_and_marks_estimates(ctx, llm, session):
     assert [a["label"] for a in r.output["draft"]["assumptions"] if a["source"] == "추정"] == ["B 터파기", "D 지하 방수"]
 
 
+# 까닭: 고침 D′ — 카드 한도가 3 이 되어 질문 셋은 카드로 나간다. 질문지 길을 보려고 넷으로 묻는다
 async def test_import_asks_when_agent_decides_to(ctx, events, llm, session):
     fid = put(session, big_xlsx(), "사무동_공정표.xlsx", "sheet")
-    llm.push(plan(blanks="ask", questions=QUESTIONS))
+    four = [*QUESTIONS, {**QUESTIONS[0], "id": "q4", "question": "공종 묶음 4의 기간 기준은?"}]
+    llm.push(plan(blanks="ask", questions=four))
     r = await confirmed_import(ctx, llm, importing(fid, level="L4"))
     assert r.ok, r.error
     out = r.output
     assert out["step"] == "asked" and out["questionnaire"]["mode"] == "questionnaire" and out["draft"] is None
     assert [e.type for e in events] == ["card", "questionnaire", "open_window"]  # 확인 카드 뒤 — 기존 질문지 도구 그대로
     record = session.get(QuestionnaireRecord, out["questionnaire"]["id"])
-    assert (record.purpose, len(record.questions_json)) == ("generate", 3)
+    assert (record.purpose, len(record.questions_json)) == ("generate", 4)
     assert {"label": "액티비티", "value": "120개", "source": "파일"} in record.prefilled_json
     assert len(llm.bodies) == 2  # 확인의 판단 두 번뿐 — 추정(생성 루프)은 부르지 않았다
     assert session.scalars(select(ScheduleDraft)).all() == []

@@ -1,0 +1,110 @@
+"""일정 생성의 주 근무일 질문(고침 D′): 코드가 붙이는 질문이 셋(꼭 넣을 작업 · 꼭 지킬 날짜 · 주 근무일)이고 대화 안 카드로
+나온다. 답은 코드가 대화에서 읽어 입력 조건 calendar(출처 「생성 질문」)로 넣는다 — 차례는 답 → 요청 글에서 뽑은 calendar
+조건 → 분야 기본값. 공휴일은 건드리지 않는다. 자료는 모두 가상."""
+
+from dataclasses import replace
+
+import pytest
+
+import app.tools.generate as generate_tools
+from app.agent import must_ask
+from app.llm.client import LlmClient
+from app.store import chats
+from app.store.drafts import get_draft
+from app.tools.registry import call
+from tests.gen_doubles import SCHED_OK, START_FACT, WBS_OK, script
+from tests.llm_doubles import FakeLiner, add_connection
+
+WEEK = "이 일정은 한 주에 며칠 일하나요?"
+
+
+@pytest.fixture
+def liner() -> FakeLiner:
+    return FakeLiner()
+
+
+@pytest.fixture(autouse=True)
+def fake_llm(session, liner, monkeypatch):
+    add_connection(session)
+    monkeypatch.setattr(generate_tools, "client_for", lambda ctx: LlmClient(ctx.session, transport=liner.transport))
+
+
+@pytest.fixture
+def cx(ctx, session):
+    chat = chats.create_chat(session, user_id=ctx.user.id)
+    session.commit()
+    return replace(ctx, chat_session_id=chat.id)
+
+
+def ask(**over) -> dict:
+    return {"purpose": "generate", "title": "일정 만들기 전 확인", "domain": "construction", "level": "L3",
+            "questions": [], **over}
+
+
+def said(session, cx, answer: str) -> None:
+    text = ("카드 질문에 답합니다.\n- 꼭 들어가야 하는 작업이 있나요?: 없음\n"
+            f"- 꼭 지켜야 하는 날짜가 있나요? (예: 심의 3월 15일 시작, 준공 11월 30일까지): 없음\n- {WEEK}: {answer}")
+    chats.add_message(session, cx.chat_session_id, "user", {"kind": "text", "text": text})
+    session.commit()
+
+
+def calendar(days: int, source: str = "프롬프트") -> dict:
+    return {"id": "in.calendar", "layer": "input", "kind": "calendar", "params": {"days_per_week": days, "holidays": "KR"},
+            "text": f"주 {days}일 근무", "source": source}
+
+
+async def generated(cx, liner, session, conditions=()) -> tuple[list[dict], dict]:
+    script(liner, WBS_OK, SCHED_OK)
+    r = await call("generate.run", {"domain": "construction", "level": "L3", "request": "5층 사무동", "facts": [START_FACT],
+                                    "conditions": list(conditions), "assumptions": []}, cx)
+    assert r.ok, r.error
+    draft = get_draft(session, r.output["draft_id"])
+    return [c for c in draft.conditions_json if c["kind"] == "calendar" and c["layer"] == "input"], draft.schedule_json
+
+
+async def test_the_three_code_questions_come_as_a_card_with_the_domain_week_recommended(cx, events):
+    r = await call("ask.questionnaire", ask(must_prefill={"must_week_days": "주 5일"}), cx)
+    assert r.ok, r.error
+    assert r.output["mode"] == "card"
+    [card] = [e.data for e in events if e.type == "card"]
+    assert [q["id"] for q in card["questions"]] == ["must_activities", "must_dates", "must_week_days"]
+    week = card["questions"][2]
+    assert (week["question"], week["allow_free"], week["prefill"]) == (WEEK, True, "주 5일")
+    assert [(o["label"], o["recommended"]) for o in week["options"]] == [("주 5일", False), ("주 6일", True), ("주 7일", False)]
+
+
+async def test_four_questions_still_open_the_questionnaire(cx):
+    one = {"id": "floors", "group": "범위", "question": "몇 층인가요?", "why": "규모", "options": [], "allow_free": True,
+           "assumption": "5층"}
+    r = await call("ask.questionnaire", ask(questions=[one]), cx)
+    assert r.ok, r.error
+    assert (r.output["mode"], r.output["total"]) == ("questionnaire", 4)
+
+
+async def test_the_week_answer_becomes_a_calendar_condition(cx, liner, session):
+    said(session, cx, "주 5일")
+    got, _ = await generated(cx, liner, session)
+    assert [(c["params"], c["source"]) for c in got] == [({"days_per_week": 5, "holidays": "KR"}, "생성 질문")]
+
+
+async def test_without_an_answer_the_requests_calendar_condition_stays(cx, liner, session):
+    said(session, cx, "답하지 않음 (가정: 분야 기본 주 6일)")
+    got, _ = await generated(cx, liner, session, [calendar(5)])
+    assert [(c["params"]["days_per_week"], c["source"]) for c in got] == [(5, "프롬프트")]
+
+
+async def test_without_either_the_domain_calendar_is_used(cx, liner, session):
+    got, schedule = await generated(cx, liner, session)
+    assert got == [] and schedule["calendar"]["days_per_week"] == 6
+
+
+async def test_the_answer_wins_over_the_request(cx, liner, session):
+    said(session, cx, "주 7일")
+    got, _ = await generated(cx, liner, session, [calendar(5)])
+    assert [(c["params"]["days_per_week"], c["source"]) for c in got] == [(7, "생성 질문")]
+
+
+def test_week_answers_after_the_last_draft_only_are_read(cx, session):
+    assert must_ask.generation_week(session, cx.chat_session_id) is None
+    said(session, cx, "주 6일")
+    assert must_ask.generation_week(session, cx.chat_session_id) == 6

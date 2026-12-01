@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import func, select
 
 from app.agent.events import AgentEvent
-from app.agent.must_ask import MUST_QUESTIONS
+from app.agent.must_ask import MUST_QUESTIONS, week_question
 from app.store import chats
 from app.store.tables import QuestionnaireRecord
 from app.tools.context import ToolContext
@@ -43,7 +43,8 @@ def ask(questions: list[dict], **extra) -> dict:
     }
 
 
-MUST = [x.model_dump(mode="json") for x in MUST_QUESTIONS]  # 일정 만들기 질문 끝에 코드가 붙이는 두 질문
+# 까닭: 고침 D′ — 코드가 붙이는 질문에 주 근무일이 더해졌고(셋) 카드 한도가 3 이 되었다
+MUST = [x.model_dump(mode="json") for x in (*MUST_QUESTIONS, week_question(6))]  # 일정 만들기 질문 끝에 코드가 붙이는 세 질문(건설 — 주 6일 권장)
 
 
 def _rows(session) -> int:
@@ -66,12 +67,13 @@ async def test_tool_card_for_two_or_fewer(ctx, events):
     assert _rows(ctx.session) == 0
 
 
+# 까닭: 고침 D′ — 코드가 붙이는 질문에 주 근무일이 더해졌고(셋) 카드 한도가 3 이 되었다
 async def test_tool_creates_questionnaire_and_opens_window(ctx, events, session):
     questions = [q("scope"), q("structure"), q("finish_date", group="날짜")]
     r = await call("ask.questionnaire", ask(questions, prefilled=[{"label": "분야", "value": "건설", "source": "프롬프트"}]), ctx)
     assert r.ok, r.error
     qid = r.output["id"]
-    assert r.output == {"mode": "questionnaire", "id": qid, "total": 5}  # 낸 질문 3 + 코드가 붙인 두 질문
+    assert r.output == {"mode": "questionnaire", "id": qid, "total": 6}  # 낸 질문 3 + 코드가 붙인 세 질문
     assert events == [
         AgentEvent("questionnaire", {"id": qid}),
         AgentEvent("open_window", {"program": "questionnaire", "params": {"id": str(qid)}}),
@@ -142,8 +144,9 @@ async def test_tool_rejects_invalid_domain_and_accepts_custom_domains(ctx, event
         assert r.ok, r.error
 
 
+# 까닭: 고침 D′ — 코드가 붙이는 질문에 주 근무일이 더해졌고(셋) 카드 한도가 3 이 되었다
 async def test_two_phase_guardrail_blocks_multi_question_sheet_when_domain_is_unknown(ctx, events):
-    questions = [q("scope"), q("structure"), q("finish_date", group="날짜")]
+    questions = [q("scope"), q("structure"), q("floors"), q("finish_date", group="날짜")]
     blocked = await call("ask.questionnaire", ask(questions, domain=None), ctx)
     assert blocked.ok is False and "분야(주제)가 아직 확정되지 않았습니다" in blocked.error
     assert events == [] and _rows(ctx.session) == 0
@@ -152,8 +155,9 @@ async def test_two_phase_guardrail_blocks_multi_question_sheet_when_domain_is_un
     assert card.ok and card.output["mode"] == "card"
 
 
+# 까닭: 고침 D′ — 코드가 붙이는 질문에 주 근무일이 더해졌고(셋) 카드 한도가 3 이 되었다
 async def test_domain_and_level_may_be_left_out(ctx, session):
-    body = ask([q("scope"), q("structure"), q("floors")])
+    body = ask([q("scope"), q("structure"), q("floors"), q("finish_date")])
     del body["domain"], body["level"]
     r = await call("ask.questionnaire", {**body, "purpose": "clarify", "round": 2}, ctx)
     assert r.ok, r.error
@@ -195,10 +199,11 @@ async def test_chat_session_id_comes_from_the_context_when_it_has_one(ctx, sessi
     assert session.get(QuestionnaireRecord, r.output["id"]).chat_session_id == 42
 
 
+# 까닭: 고침 D′ — 코드가 붙이는 질문에 주 근무일이 더해졌고(셋) 카드 한도가 3 이 되었다
 async def test_created_questionnaire_is_readable_through_the_api(ctx, client, admin):
     r = await call("ask.questionnaire", ask([q("scope"), q("structure"), q("finish_date", group="날짜")]), ctx)
     body = client.get(f"/api/questionnaires/{r.output['id']}", headers=admin).json()
-    assert body["progress"] == {"answered": 0, "total": 5}
+    assert body["progress"] == {"answered": 0, "total": 6}
     assert [g["name"] for g in body["groups"]] == ["범위", "날짜", "꼭 지킬 것"]
 
 
@@ -244,13 +249,14 @@ def chat_ctx(ctx, session) -> ToolContext:
     return ToolContext(session=ctx.session, user=ctx.user, schedule_id=None, emit=ctx.emit, chat_session_id=chat.id)
 
 
+# 까닭: 고침 D′ — 코드가 붙이는 질문에 주 근무일이 더해졌고(셋) 카드 한도가 3 이 되었다
 async def test_questionnaire_appends_when_domain_set(ctx, events, session):
-    """질문 1개 + 두 질문 → 질문지(3개). 끝 둘이 must_* 이고 글은 코드의 상수 그대로다."""
+    """질문 1개 + 세 질문 → 질문지(4개). 끝 셋이 must_* 이고 글은 코드의 상수 그대로다."""
     r = await call("ask.questionnaire", ask([q("scope")]), ctx)
     assert r.ok, r.error
-    assert r.output == {"mode": "questionnaire", "id": r.output["id"], "total": 3}
+    assert r.output == {"mode": "questionnaire", "id": r.output["id"], "total": 4}
     stored = session.get(QuestionnaireRecord, r.output["id"]).questions_json
-    assert [x["id"] for x in stored] == ["scope", "must_activities", "must_dates"] and stored[1:] == MUST
+    assert [x["id"] for x in stored] == ["scope", "must_activities", "must_dates", "must_week_days"] and stored[1:] == MUST
     assert [e.type for e in events] == ["questionnaire", "open_window"]
 
 
@@ -266,15 +272,17 @@ async def test_no_append_when_domain_null(ctx, events):
     pytest.param({"purpose": "clarify"}, id="other_purpose"),
     pytest.param({"must": False}, id="import_flag"),
 ])
+# 까닭: 고침 D′ — 코드가 붙이는 질문에 주 근무일이 더해졌고(셋) 카드 한도가 3 이 되었다
 async def test_the_agents_own_must_questions_never_go_out(ctx, events, session, extra):
     """두 id 가 대화에 나가는 길은 코드가 붙이는 것(with_must)뿐이다 — 붙이지 않는 경우에도 에이전트가 낸 must_* 질문은 버린다."""
     r = await call("ask.questionnaire", ask([q("must_activities"), q("topic"), q("must_dates")], **extra), ctx)
     assert r.ok and r.output == {"mode": "card", "questions": [q("topic")]}
     assert events == [AgentEvent("card", {"kind": "mini_questions", "title": "일정 만들기 질문", "questions": [q("topic")]})]
     sheet_extra = {"purpose": "clarify"} if "domain" in extra else extra  # 분야 없는 일정 만들기는 3개 이상을 받지 않는다
-    sheet = await call("ask.questionnaire", ask([q("a"), q("must_dates"), q("b"), q("c")], **sheet_extra), ctx)
-    assert sheet.ok and sheet.output["total"] == 3
-    assert [x["id"] for x in session.get(QuestionnaireRecord, sheet.output["id"]).questions_json] == ["a", "b", "c"]
+    sheet = await call("ask.questionnaire", ask([q("a"), q("must_dates"), q("b"), q("c"), q("must_week_days"), q("d")],
+                                                **sheet_extra), ctx)
+    assert sheet.ok and sheet.output["total"] == 4
+    assert [x["id"] for x in session.get(QuestionnaireRecord, sheet.output["id"]).questions_json] == ["a", "b", "c", "d"]
     only = await call("ask.questionnaire", ask([q("must_activities"), q("must_dates")], **extra), ctx)
     assert (only.ok, only.error) == (False, "질문이 없습니다.")
 
@@ -284,17 +292,19 @@ async def test_no_append_for_other_purposes(ctx):
     assert r.ok and r.output == {"mode": "card", "questions": [q("cause")]}
 
 
+# 까닭: 고침 D′ — 코드가 붙이는 질문에 주 근무일이 더해졌고(셋) 카드 한도가 3 이 되었다
 async def test_no_append_second_time_before_draft(chat_ctx, session):
     first = await call("ask.questionnaire", ask([q("scope")]), chat_ctx)
-    assert first.ok and first.output["total"] == 3
+    assert first.ok and first.output["total"] == 4
     session.commit()
     again = await call("ask.questionnaire", ask([q("floors")], round=2), chat_ctx)
     assert again.ok and again.output == {"mode": "card", "questions": [q("floors")]}
     make_draft(session, chat_session_id=chat_ctx.chat_session_id)  # 초안이 생긴 뒤 다음 일정에는 다시 붙인다
     after = await call("ask.questionnaire", ask([q("floors")]), chat_ctx)
-    assert after.ok and after.output["total"] == 3
+    assert after.ok and after.output["total"] == 4
 
 
+# 까닭: 고침 D′ — 코드가 붙이는 질문에 주 근무일이 더해졌고(셋) 카드 한도가 3 이 되었다
 async def test_empty_questions_become_two_card_questions(ctx, events):
     r = await call("ask.questionnaire", ask([]), ctx)
     assert r.ok and r.output == {"mode": "card", "questions": MUST}
@@ -309,17 +319,19 @@ async def test_empty_questions_without_domain_is_error(ctx, events):
     assert (other.ok, other.error) == (False, "질문이 없습니다.")
 
 
+# 까닭: 고침 D′ — 코드가 붙이는 질문에 주 근무일이 더해졌고(셋) 카드 한도가 3 이 되었다
 async def test_must_prefill_goes_into_the_fixed_questions(ctx):
     r = await call("ask.questionnaire", ask([], must_prefill={"must_dates": "준공 11월 30일까지"}), ctx)
     assert r.ok, r.error
-    activities, dates = r.output["questions"]
-    assert (activities["prefill"], dates["prefill"]) == (None, "준공 11월 30일까지")
+    activities, dates, week = r.output["questions"]
+    assert (activities["prefill"], dates["prefill"], week["prefill"]) == (None, "준공 11월 30일까지", None)
     assert {**dates, "prefill": None} == MUST[1]
 
 
+# 까닭: 고침 D′ — 코드가 붙이는 질문에 주 근무일이 더해졌고(셋) 카드 한도가 3 이 되었다
 async def test_must_prefill_is_trimmed_and_capped_like_a_typed_answer(ctx, events):
     r = await call("ask.questionnaire", ask([], must_prefill={"must_activities": "  문화재 조사 ", "must_dates": "   "}), ctx)
-    assert r.ok and [x["prefill"] for x in r.output["questions"]] == ["문화재 조사", None]  # 빈 글은 미리 채운 것이 아니다
+    assert r.ok and [x["prefill"] for x in r.output["questions"]] == ["문화재 조사", None, None]  # 빈 글은 미리 채운 것이 아니다
     events.clear()
     long = await call("ask.questionnaire", ask([], must_prefill={"must_dates": "가" * 501}), ctx)
     assert long.ok is False and long.error.startswith("입력 형식 오류") and events == []
@@ -330,6 +342,7 @@ async def test_must_prefill_takes_only_the_two_ids(ctx, events):
     assert r.ok is False and r.error.startswith("입력 형식 오류") and events == []
 
 
+# 까닭: 고침 D′ — 코드가 붙이는 질문에 주 근무일이 더해졌고(셋) 카드 한도가 3 이 되었다
 async def test_the_agents_own_must_question_is_replaced_by_the_fixed_one(ctx, session):
     """에이전트가 must_dates 를 직접 만들어 넣어도 그 글은 버리고 상수 질문 하나만 남는다."""
     r = await call("ask.questionnaire", ask([q("must_dates"), q("scope")]), ctx)
@@ -337,9 +350,10 @@ async def test_the_agents_own_must_question_is_replaced_by_the_fixed_one(ctx, se
     assert session.get(QuestionnaireRecord, r.output["id"]).questions_json == [q("scope"), *MUST]
 
 
+# 까닭: 고침 D′ — 코드가 붙이는 질문에 주 근무일이 더해졌고(셋) 카드 한도가 3 이 되었다
 async def test_the_question_limit_counts_only_the_agents_questions(ctx):
     r = await call("ask.questionnaire", ask([q(f"q{i}") for i in range(15)]), ctx)
-    assert r.ok and r.output["total"] == 17
+    assert r.ok and r.output["total"] == 18
 
 
 async def test_a_prefill_is_the_first_answer_of_the_questionnaire(ctx, session):

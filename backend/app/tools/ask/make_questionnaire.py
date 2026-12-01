@@ -1,8 +1,8 @@
 """ask.questionnaire — 에이전트가 만든 질문을 사용자에게 띄운다.
 
-질문이 두 개 이하면 대화 안의 작은 카드(card 사건)로, 세 개 이상이면 질문지를 만들어 창을 연다.
+질문이 세 개 이하면 대화 안의 작은 카드(card 사건)로, 네 개 이상이면 질문지를 만들어 창을 연다.
 답하지 않은 질문은 질문마다 적은 가정(assumption)으로 넘어간다.
-분야가 정해진 일정 만들기 질문에는 「꼭 들어가야 하는 작업」「꼭 지켜야 하는 날짜」를 코드가 붙인다(app.agent.must_ask).
+분야가 정해진 일정 만들기 질문에는 「꼭 들어가야 하는 작업」「꼭 지켜야 하는 날짜」「주 근무일」을 코드가 붙인다(app.agent.must_ask).
 """
 
 from typing import Annotated, Literal
@@ -12,13 +12,13 @@ from pydantic.json_schema import SkipJsonSchema
 
 from app.agent import must_ask
 from app.agent.events import AgentEvent
-from app.domains.loader import is_valid_domain_id
+from app.domains.loader import UnknownDomain, is_valid_domain_id, resolve_pack
 from app.store import questionnaires as store
 from app.store.questionnaires import Prefilled, Question
 from app.tools.context import ToolContext, ToolError
 from app.tools.registry import tool
 
-CARD_LIMIT = 2  # 이 수 이하면 대화 안의 카드로 묻는다
+CARD_LIMIT = 3  # 이 수 이하면 대화 안의 카드로 묻는다(코드가 붙이는 세 질문이 카드로 나가게)
 
 
 class AskIn(BaseModel):
@@ -35,14 +35,15 @@ class AskIn(BaseModel):
     level: Literal["L1", "L2", "L3", "L4", "L5"] | None = Field(default=None, description="정밀도. 모르면 null")
     questions: list[Question] = Field(
         min_length=0, max_length=15,
-        description="물을 질문 0~15개. 꼭 넣을 작업·꼭 지킬 날짜 두 질문은 코드가 붙이므로 넣지 않는다",
+        description="물을 질문 0~15개. 꼭 넣을 작업·꼭 지킬 날짜·주 근무일 세 질문은 코드가 붙이므로 넣지 않는다",
     )
     must_prefill: dict[
-        Literal["must_activities", "must_dates"],
+        Literal["must_activities", "must_dates", "must_week_days"],
         Annotated[str, StringConstraints(strip_whitespace=True, max_length=store.MAX_FREE_TEXT)],  # 직접 적는 답과 같은 한도
     ] = Field(
         default_factory=dict,
-        description="코드가 붙이는 두 질문에 미리 채울 답 — 요청에서 이미 읽은 꼭 넣을 작업(must_activities)·꼭 지킬 날짜(must_dates)",
+        description="코드가 붙이는 질문에 미리 채울 답 — 요청에서 이미 읽은 꼭 넣을 작업(must_activities)·꼭 지킬 날짜(must_dates)"
+                    "·주 근무일(must_week_days, 예: 「주 5일」)",
     )
     prefilled: list[Prefilled] = Field(
         default_factory=list, max_length=30, description="이미 채운 정보와 출처(질문지 위에 보인다)"
@@ -67,6 +68,14 @@ class AskOut(RootModel[CardOut | OpenedOut]):
     """card 면 {mode, questions}, 질문지면 {mode, id, total}."""
 
 
+def _domain_week(domain: str) -> int | None:
+    """분야의 기본 주 근무일(주 근무일 질문의 권장). 분야 꾸러미가 없으면 None."""
+    try:
+        return resolve_pack(domain).default_calendar.days_per_week
+    except UnknownDomain:
+        return None
+
+
 def _problems(args: AskIn, questions: list[Question]) -> list[str]:
     problems = []
     if args.domain is not None and not is_valid_domain_id(args.domain):
@@ -82,7 +91,7 @@ def _problems(args: AskIn, questions: list[Question]) -> list[str]:
     "ask.questionnaire",
     "모자란 정보를 사용자에게 묻는다. 질문은 직접 만든다: 질문 문구, 묻는 이유, 선택지 0~4개"
     "(권하는 것 하나에 recommended), 직접 입력 허용 여부, 답하지 않으면 할 가정(assumption). "
-    "같은 묶음(group)끼리 한 탭에 모인다. 질문이 두 개 이하면 대화 안의 카드로, 세 개 이상이면 질문지 창을 연다. "
+    "같은 묶음(group)끼리 한 탭에 모인다. 질문이 세 개 이하면 대화 안의 카드로, 네 개 이상이면 질문지 창을 연다. "
     "필수 질문은 없다. 답하지 않은 질문은 적어 둔 가정대로 진행하고 결과에 '가정한 것'으로 남긴다.",
     program="questionnaire",
 )
@@ -96,7 +105,7 @@ def make_questionnaire(args: AskIn, ctx: ToolContext) -> AskOut:
         raise ToolError(" / ".join(problems))
     if (args.must and args.purpose == "generate" and args.domain is not None
             and not must_ask.asked(ctx.session, ctx.chat_session_id)):
-        questions = must_ask.with_must(questions, args.must_prefill)
+        questions = must_ask.with_must(questions, args.must_prefill, _domain_week(args.domain))
     if not questions:
         raise ToolError("질문이 없습니다.")
     if len(questions) <= CARD_LIMIT:

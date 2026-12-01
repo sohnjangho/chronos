@@ -84,12 +84,14 @@ def test_the_prompt_says_to_call_approvals_승인_with_their_number():
     assert "「승인 #번호」" in text and "approval" in text.split("「승인 #번호」")[1].split("\n")[0]
 
 
+# 까닭: 고침 D′ — 코드가 붙이는 질문에 주 근무일이 더해졌다(셋, 답은 코드가 읽는다)
 def test_the_prompt_says_the_two_must_questions_are_added_by_code():
-    """일정 만들기 2단계: 꼭 넣을 작업·꼭 지킬 날짜는 코드가 붙인다 — 에이전트는 만들지 않고, 읽은 것은 must_prefill 로 넘긴다."""
+    """일정 만들기 2단계: 꼭 넣을 작업·꼭 지킬 날짜·주 근무일은 코드가 붙인다 — 에이전트는 만들지 않고, 읽은 것은 must_prefill 로 넘긴다."""
     prompt = context.system_prompt()
-    assert "꼭 넣을 작업·꼭 지킬 날짜 두 질문은 코드가 붙인다 — 직접 만들지 않는다." in prompt
-    assert "요청에서 이미 읽은 것이 있으면 `must_prefill` 로 넘긴다." in prompt
-    assert "다른 물을 것이 없으면 `questions: []` 로 `ask__questionnaire` 를 부른다(두 질문만 카드로 뜬다)." in prompt
+    assert "꼭 넣을 작업·꼭 지킬 날짜·주 근무일 세 질문은 코드가 붙인다 — 직접 만들지 않는다." in prompt
+    assert "요청에서 이미 읽은 것이 있으면 `must_prefill` 로 넘긴다(주 근무일은 `must_week_days` 에 「주 5일」 꼴)." in prompt
+    assert "다른 물을 것이 없으면 `questions: []` 로 `ask__questionnaire` 를 부른다(세 질문만 카드로 뜬다)." in prompt
+    assert "주 근무일 답은 코드가 읽어 달력 조건으로 넣는다" in prompt
 
 
 # ── 내보내기(설계 7절): 대화에서는 준비 카드까지만 — 파일은 사용자가 창에서 내려받는다 ──────────────

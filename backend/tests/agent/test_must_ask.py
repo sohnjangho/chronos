@@ -47,12 +47,13 @@ def test_the_two_questions_are_fixed():
     assert all(q.options == [] and q.allow_free and q.prefill is None for q in MUST_QUESTIONS)
 
 
+# 까닭: 고침 D′ — 코드가 붙이는 질문 끝에 주 근무일(must_week_days)이 더해졌다
 def test_with_must_appends_and_replaces_same_ids():
     """에이전트가 must_dates 를 직접 넣어도 상수 질문 하나만 — 끝에 붙는다."""
     own = Question(id="must_dates", group="날짜", question="언제까지인가요?", assumption="모름")
     out = with_must([_q("scope"), own, _q("floors")])
-    assert [q.id for q in out] == ["scope", "floors", "must_activities", "must_dates"]
-    assert out[2:] == list(MUST_QUESTIONS)
+    assert [q.id for q in out] == ["scope", "floors", "must_activities", "must_dates", "must_week_days"]
+    assert out[2:4] == list(MUST_QUESTIONS)
 
 
 def test_without_must_drops_only_the_two_ids():

@@ -15,11 +15,12 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 import app.tools.generate as package
+from app.agent import must_ask
 from app.agent.events import AgentEvent
-from app.agent.generation import GenResult, NothingToFix, generate
+from app.agent.generation import PIN_SOURCE, GenResult, NothingToFix, generate
 from app.agent.review import ReviewError
 from app.core.cpm import ScheduleError
-from app.domains.loader import UnknownDomain
+from app.domains.loader import UnknownDomain, resolve_pack
 from app.harness.conditions import Condition, ConditionFormatError, validate_params
 from app.store import settings as settings_store
 from app.store.drafts import review_of, violation_json
@@ -124,6 +125,23 @@ def _inputs(stored: list[dict]) -> list[Condition]:
         raise ToolError(f"조건을 읽을 수 없습니다: {e.condition_id}: {e.message}") from None
 
 
+def _with_week(ctx: ToolContext, args: RunIn) -> list[dict]:
+    """입력 조건에 주 근무일 질문의 답(코드가 대화에서 읽는다 — must_ask.generation_week)을 calendar 조건(출처 「생성 질문」)
+    으로 넣는다 — 요청 글에서 뽑은 calendar 조건보다 앞선다(그 조건을 바꾼다). 답이 없으면 넘긴 조건 그대로(요청의 calendar
+    조건 → 없으면 분야 기본 달력). 공휴일은 건드리지 않는다: 요청의 calendar 조건 것, 없으면 분야 기본."""
+    week = must_ask.generation_week(ctx.session, ctx.chat_session_id)
+    if week is None:
+        return args.conditions
+    olds = [d for d in args.conditions if isinstance(d, dict) and d.get("layer") == "input" and d.get("kind") == "calendar"]
+    try:
+        holidays = olds[-1]["params"]["holidays"] if olds else resolve_pack(args.domain).default_calendar.holidays
+    except (KeyError, TypeError, UnknownDomain):
+        holidays = "KR"
+    kept = [d for d in args.conditions if not any(d is old for old in olds)]
+    params = {"days_per_week": week, "holidays": holidays}
+    return [*kept, Condition("in.calendar", "input", "calendar", params, f"주 {week}일 근무", PIN_SOURCE).to_dict()]
+
+
 def _pins(pins: list[PinIn]) -> list[dict]:
     """못 박을 날짜를 생성 루프가 받는 꼴로. 날짜가 조건이 받는 범위 밖이면 ToolError(틀린 조건으로 저장되지 않게)."""
     for p in pins:
@@ -188,7 +206,7 @@ async def run(args: RunIn, ctx: ToolContext) -> RunOut:
     if base is not None and review_of(base)["import"]:  # 가져온 초안: 파일의 기간을 LLM 이 고치지 않는다
         raise ToolError(IMPORTED_NOT_FIT)
     # 바탕 초안이 있으면 조건·못 박을 날짜는 그 초안의 것 — 모델이 넘긴 것은 읽지 않는다
-    inputs, pins = ([], []) if base is not None else (_inputs(args.conditions), _pins(args.pins))
+    inputs, pins = ([], []) if base is not None else (_inputs(_with_week(ctx, args)), _pins(args.pins))
     max_rounds = int(settings_store.get_agent_config(ctx.session)["max_check_retries"]) if ctx.session is not None else 5
     try:
         result = await generate(

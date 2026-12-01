@@ -202,7 +202,8 @@ def test_generate_is_refused_until_the_two_questions_went_out(client, admin, ses
     fb = harness_test(client, admin, "H-ASK-01")["model_feedback"]
     assert (fb["before_status"], fb["before_error"], fb["drafts"]) == ("failed", must_ask.GENERATE_NEEDS_ASK, 0)
     assert fb["asked_before"] is False and fb["asked_after"] is True
-    assert fb["card_question_ids"] == [must_ask.MUST_ACTIVITIES, must_ask.MUST_DATES]
+    # 까닭: 고침 D′ — 코드가 붙이는 질문에 주 근무일이 더해졌다
+    assert fb["card_question_ids"] == [must_ask.MUST_ACTIVITIES, must_ask.MUST_DATES, must_ask.MUST_WEEK]
     assert fb["next_turn_refusal"] is None and fb["same_turn_refusal"] == must_ask.GENERATE_SAME_TURN
     session.expire_all()
     assert session.scalar(select(func.count()).select_from(ScheduleDraft)) == 0

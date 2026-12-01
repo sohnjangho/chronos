@@ -1813,6 +1813,7 @@ async def test_generate_without_questions_is_refused(run, session, monkeypatch):
     assert ev[-1].type == "done" and not any(e.type == "error" for e in ev)
 
 
+# 까닭: 고침 D′ — 코드가 붙이는 질문에 주 근무일(must_week_days)이 더해졌다
 async def test_generate_runs_the_turn_after_the_two_questions_and_asks_again_for_the_next_schedule(run, session, monkeypatch):
     """질문이 없어도 `questions: []` 로 부르면 두 질문만 카드로 뜬다 → 다음 턴의 generate.run 은 실행한다.
     초안이 생긴 뒤 같은 대화에서 또 만들려면 다시 물어야 한다."""
@@ -1821,7 +1822,7 @@ async def test_generate_runs_the_turn_after_the_two_questions_and_asks_again_for
     _gen_client(monkeypatch, gen)
     ev = await run(ScriptedLlm([calls("ask.questionnaire", MUST_ASK), reply("두 가지만 확인해 주세요.")]), "5층 사무동 일정 만들어 줘")
     card = next(e.data for e in ev if e.type == "card")
-    assert [x["id"] for x in card["questions"]] == ["must_activities", "must_dates"]
+    assert [x["id"] for x in card["questions"]] == ["must_activities", "must_dates", "must_week_days"]
     assert [e.data for e in ev if e.type == "workflow"][-1]["status"] == "waiting"
     ev = await run(ScriptedLlm([calls("generate.run", GEN_ARGS), reply("초안을 만들었습니다.")]), "카드 질문에 답합니다.")
     assert _tool_ends(ev) == [("generate.run", True)] and session.query(ScheduleDraft).count() == 1
@@ -1865,7 +1866,7 @@ async def test_a_refused_generate_asked_again_ends_the_turn_with_words_for_the_u
     assert gates.GENERATE_STOPPED == "일정을 만들기 전에 꼭 넣을 작업과 꼭 지킬 날짜를 먼저 여쭙니다."
     cards = [e.data for e in ev if e.type == "card"]
     assert [(c["kind"], c["title"], [q["id"] for q in c["questions"]]) for c in cards] == [
-        ("mini_questions", "일정 만들기 전 확인", ["must_activities", "must_dates"])]
+        ("mini_questions", "일정 만들기 전 확인", ["must_activities", "must_dates", "must_week_days"])]  # 고침 D′: 주 근무일
     assert types(ev).index("card") < types(ev).index("text")  # 카드가 먼저, 말이 끝
     assert _must_cards(session, chat_id) == cards  # 대화에 저장됐다(다시 열어도 보이고, 다음 턴이 물은 것으로 안다)
     assert stored(session, chat_id)[-1] == ("assistant", {"kind": "text", "text": gates.GENERATE_STOPPED})
