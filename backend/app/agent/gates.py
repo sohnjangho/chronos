@@ -39,7 +39,8 @@ SAVE_STOPPED = "초안은 [초안 검토]에서 확인하거나 [이대로 저�
 GENERATE_STOPPED = "일정을 만들기 전에 꼭 넣을 작업과 꼭 지킬 날짜를 먼저 여쭙니다."
 # 기준일을 가리키는 말(띄어쓰기를 빼고 소문자로 견준다)
 DATA_DATE_WORDS = ("기준일", "datadate", "데이터데이트")
-ACTUAL_NEEDS_WORD = "기준일을 {} 에서 {} 으로 옮기는 것은 사용자가 말했을 때만 합니다 — 사용자에게 기준일을 옮길지 물어보세요"
+ACTUAL_NEEDS_WORD = ("기준일을 {now} 에서 {asked} 으로 옮기는 것은 사용자가 말했을 때만 합니다 — 「기준일 {asked}」처럼 기준일과 "
+                     "날짜를 함께 말해 달라고 사용자에게 물어보세요(질문지로 묻지 말고 글로)")
 ACTUAL_STOPPED = "기준일을 옮길지 먼저 여쭙니다 — 옮기려면 「기준일 날짜」를 말씀해 주세요."
 
 
@@ -85,14 +86,14 @@ def actual_refusal(name: str, arguments: object, current: date | None, text: str
     said = re.sub(r"\s+", "", text or "").lower()
     if asked == current or any(w in said for w in DATA_DATE_WORDS):
         return None
-    return ACTUAL_NEEDS_WORD.format(current.isoformat(), asked.isoformat())
+    return ACTUAL_NEEDS_WORD.format(now=current.isoformat(), asked=asked.isoformat())
 
 
 def refused_by_gate(tool: str, error: object) -> bool:
     """기록된 단계(도구 이름 · 오류 글)가 문(save_refusal · generate_refusal · actual_refusal)이 실행하지 않은 호출인가 —
     개발 콘솔의 신호 save_refused · generate_refused 와 같은 판정(기준일 문은 신호가 없다). 화면은 이 단계를 실패가 아닌
     「거절」로 보인다(loop 가 사건에 refused)."""
-    moved = ACTUAL_NEEDS_WORD.split("{}")
+    moved = re.split(r"\{\w+\}", ACTUAL_NEEDS_WORD)
     return ((tool == "out.submit_change" and error == SAVE_NEEDS_BUTTON)
             or (tool == "generate.run" and error in (GENERATE_NEEDS_ASK, GENERATE_SAME_TURN))
             or (tool == "schedule.record_actual" and isinstance(error, str) and error.startswith(moved[0])

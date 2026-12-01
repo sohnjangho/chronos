@@ -5,7 +5,6 @@ from datetime import date
 import pytest
 
 from app.agent.gates import (
-    ACTUAL_NEEDS_WORD,
     SAVE_NEEDS_BUTTON,
     SAVE_STOPPED,
     actual_refusal,
@@ -124,7 +123,9 @@ def test_is_not_a_request_skips_buttons_and_card_answers(text, skipped):
 
 
 # 전체 흐름 r1 결함 4: 「터파기가 3월 29일에 시작했어」에 에이전트가 기준일을 03-08 → 03-29 로 스스로 옮겼다
-MOVED = ACTUAL_NEEDS_WORD.format("2027-03-08", "2027-03-29")
+# 검토 I4: 「응」 답 턴도 지나가게 — 모델이 「기준일 날짜」 꼴의 답을 이끌어 내도록 묻는 꼴을 알려 준다
+MOVED = ("기준일을 2027-03-08 에서 2027-03-29 으로 옮기는 것은 사용자가 말했을 때만 합니다 — 「기준일 2027-03-29」처럼 "
+         "기준일과 날짜를 함께 말해 달라고 사용자에게 물어보세요(질문지로 묻지 말고 글로)")
 NOW = date(2027, 3, 8)
 
 
@@ -138,7 +139,8 @@ NOW = date(2027, 3, 8)
     ("터파기 진도 30%", {"activity_id": "6", "progress": 0.3, "data_date": "2027-03-08"}, NOW, False),  # 같은 날
     ("터파기 진도 30%", {"activity_id": "6", "progress": 0.3}, NOW, False),  # 인자 없음(일정 기준일)
     ("터파기 진도 30%", {"activity_id": "6", "data_date": "3월 29일"}, NOW, False),  # 날짜가 아니면 도구가 거절한다
-    (None, {"activity_id": "6", "data_date": "2027-03-29"}, NOW, True),
+    (None, {"activity_id": "6", "data_date": "2027-03-29"}, NOW, True),  # 질문지 답 턴(글 없음)도 같은 글로 막는다
+    ("응", {"activity_id": "6", "data_date": "2027-03-29"}, NOW, True),
 ])
 def test_actual_refusal(text, args, current, refused):
     assert actual_refusal("schedule.record_actual", args, current, text) == (MOVED if refused else None)
@@ -148,7 +150,6 @@ def test_actual_refusal_guards_only_record_actual_and_reads_as_a_gate():
     args = {"activity_id": "6", "data_date": "2027-03-29"}
     assert actual_refusal("schedule.read", args, NOW, "시작했어") is None
     assert actual_refusal("schedule.record_actual", None, NOW, "시작했어") is None
-    assert MOVED == ("기준일을 2027-03-08 에서 2027-03-29 으로 옮기는 것은 사용자가 말했을 때만 합니다 — 사용자에게 기준일을 "
-                     "옮길지 물어보세요")
+    assert "「기준일 2027-03-29」처럼" in MOVED and "질문지로 묻지 말고 글로" in MOVED
     assert refused_by_gate("schedule.record_actual", MOVED) and not refused_by_gate("schedule.record_actual", "없는 액티비티입니다: Z")
     assert len(MOVED) <= devconsole._ERROR_LIMIT

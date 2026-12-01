@@ -8,7 +8,7 @@ from datetime import date
 import pytest
 from sqlalchemy import select
 
-from app.agent import context, gates
+from app.agent import context
 from app.agent.context import UiContext
 from app.agent.loop import run_turn
 from app.llm.client import LlmClient
@@ -57,7 +57,8 @@ async def test_moving_the_data_date_without_the_user_saying_so_is_refused(turn, 
     sid = stored_at(session, date(2027, 3, 8))
     llm = ScriptedLlm([calls("schedule.record_actual", START), reply("기준일을 3월 29일로 옮길까요?")])
     ev = await turn(llm, "터파기가 3월 29일에 시작했어", sid)
-    moved = gates.ACTUAL_NEEDS_WORD.format("2027-03-08", "2027-03-29")
+    moved = ("기준일을 2027-03-08 에서 2027-03-29 으로 옮기는 것은 사용자가 말했을 때만 합니다 — 「기준일 2027-03-29」처럼 "
+             "기준일과 날짜를 함께 말해 달라고 사용자에게 물어보세요(질문지로 묻지 말고 글로)")
     [end] = ends(ev)
     assert (end["ok"], end["error"], end.get("refused")) == (False, moved, True)
     assert json.loads(llm.last_body["messages"][-1]["content"])["error"] == moved
