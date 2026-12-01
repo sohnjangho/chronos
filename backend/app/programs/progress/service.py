@@ -47,7 +47,7 @@ def _day(s: str | None) -> date | None:
     return date.fromisoformat(s) if s else None
 
 
-def _bars(view: dict) -> list[Bar]:
+def bars_of(view: dict) -> list[Bar]:
     return [
         Bar(
             id=a["id"],
@@ -110,7 +110,7 @@ def _counts(tasks: list[Bar], cal: WorkCalendar) -> dict:
     }
 
 
-def _root(code: str, parents: dict[str, str | None]) -> str | None:
+def root_of(code: str, parents: dict[str, str | None]) -> str | None:
     """WBS 코드의 맨 위 묶음 코드. 없는 코드(또는 끊긴·고리 부모)면 None."""
     seen: set[str] = set()
     while code in parents and parents[code] is not None and code not in seen:
@@ -128,11 +128,17 @@ def _wbs(nodes: list[dict], bars: list[Bar], plan_now: dict, actual_now: dict) -
     for n in nodes:
         if n["parent"] is not None:
             continue
-        group = [b for b in bars if _root(b.wbs, parents) == n["code"]]
+        group = [b for b in bars if root_of(b.wbs, parents) == n["code"]]
         plan, act = weighted(group, plan_now), weighted(group, actual_now)
         weight = half_up(sum(b.weight for b in group) / total, 4) if total > 0 else 0.0
         rows.append({"code": n["code"], "name": n["name"], "weight": weight, "plan": plan, "actual": act, "diff": _diff(act, plan)})
     return rows
+
+
+def forecast_delta(cal: WorkCalendar, b: Bar, base: date | None) -> int | None:
+    """base(약속일·Plan 종료) → 지금 종료(끝났으면 실적)의 근무일 수(늦으면 양수). base 가 없으면 None.
+    공정률 창 마일스톤 표와 마일스톤 창이 같은 셈을 쓴다."""
+    return None if base is None else cal.workdays_between(base, b.finish, b.tags)
 
 
 def _milestone_status(b: Bar, delta: int | None) -> str:
@@ -148,7 +154,7 @@ def _milestones(bars: list[Bar], names: dict[str, str], cal: WorkCalendar) -> li
     for b in bars:
         if b.kind == "task":
             continue
-        delta = None if b.plan_finish is None else cal.workdays_between(b.plan_finish, b.finish, b.tags)
+        delta = forecast_delta(cal, b, b.plan_finish)
         rows.append(
             {"id": b.id, "name": names[b.id], "plan": b.plan_finish, "actual_or_forecast": b.finish,
              "delta": delta, "status": _milestone_status(b, delta)}
@@ -230,7 +236,7 @@ def _cpm(tasks: list[Bar], acts: dict[str, dict], cal: WorkCalendar, finish: dic
     }
 
 
-def _read(session: Session, schedule_id: int) -> tuple[dict, Schedule, list[dict]]:
+def read_schedule(session: Session, schedule_id: int) -> tuple[dict, Schedule, list[dict]]:
     """일정 자료와 그 버전의 조건을 넣은 일정·저장된 조건. 없으면 404, 계산이 안 되면 422."""
     try:
         view = view_data(session, schedule_id)
@@ -271,10 +277,10 @@ def _rates(bars: list[Bar], wbs: list[dict], cal: WorkCalendar, data_date: date,
 
 
 def progress(session: Session, schedule_id: int, unit: Unit) -> ProgressOut:
-    view, ready, conditions = _read(session, schedule_id)
+    view, ready, conditions = read_schedule(session, schedule_id)
     cal = WorkCalendar(ready.calendar)
     data_date = view["data_date"] or context.today()
-    bars = _bars(view)
+    bars = bars_of(view)
     tasks = [b for b in bars if b.kind == "task"]
     acts = {a["id"]: a for a in view["activities"]}
     names = {i: a["name"] for i, a in acts.items()}

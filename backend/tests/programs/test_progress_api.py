@@ -310,6 +310,17 @@ def test_milestones_done_and_ahead(client, admin, session):
     ]
 
 
+def test_milestone_table_uses_the_shared_delta():
+    """마일스톤 표의 delta 는 마일스톤 창과 같은 셈(forecast_delta). Plan 3/5 → 지금 3/10 = 3근무일, Plan 없음 → None."""
+    d = lambda day: date(2027, 3, day)
+    cal = WorkCalendar(CalendarSpec(5))
+    m1 = _bar("M1", "finish_ms", "1", 0.0, (d(5), d(5)), (d(10), d(10)))
+    m2 = _bar("M2", "finish_ms", "1", 0.0, None, (d(12), d(12)))
+    rows = service._milestones([_bars_with_one_unplanned()[0], m1, m2], {"M1": "기초 완료", "M2": "골조 완료"}, cal)
+    assert [(r["id"], r["delta"], r["status"]) for r in rows] == [("M1", 3, "지연"), ("M2", None, "예정")]
+    assert (service.forecast_delta(cal, m1, d(5)), service.forecast_delta(cal, m1, None)) == (3, None)
+
+
 def test_top_delays_keep_five_by_delay_then_schedule_order(client, admin, session):
     longer = {"X1": 1, "X2": 3, "X3": 2, "X4": 3, "X5": 1, "X6": 2, "X7": 1}  # 서로 관계없는 2일 작업, 실적으로 이만큼 김
     s = schedules.make([schedules.task(i, 2) for i in longer])

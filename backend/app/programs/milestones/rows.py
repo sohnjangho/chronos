@@ -1,0 +1,79 @@
+"""마일스톤 줄 셈: 약속 대비(근무일, 공정률 창과 같은 셈) · 상태 · 글 · 남은 날 · 차례.
+
+상태: 끝났으면 done · 약속일이 없으면 planned · 약속 대비 > 0 이면 late · 약속(기준 계획이 아닌 것)이고
+여유(= −약속 대비) ≤ 7근무일이면 tight · 그 밖 ok. 「빠듯함」은 약속(날짜 조건)에만 쓴다(controller 판정 R1).
+"""
+
+from dataclasses import dataclass
+from datetime import date
+from typing import Literal
+
+from app.core.calendar import WorkCalendar
+from app.core.progress import Bar
+from app.programs.milestones.promises import Promise
+from app.programs.progress.service import forecast_delta
+
+Status = Literal["late", "tight", "ok", "done", "planned"]
+TIGHT_DAYS = 7
+GLYPH = {"late": "▲", "tight": "◐", "ok": "●", "done": "✓", "planned": "○"}
+_RANK = {"late": 0, "tight": 1, "ok": 2, "planned": 3, "done": 4}
+
+
+@dataclass(frozen=True)
+class Line:
+    bar: Bar
+    promise: Promise
+    delta: int | None  # forecast_delta(cal, bar, promise.date)
+    status: Status
+    days_left: int | None  # (promise.date − data_date).days. 끝났거나 약속일이 없으면 None
+
+    @property
+    def done(self) -> bool:
+        return self.bar.actual_finish is not None
+
+
+def _status(b: Bar, p: Promise, delta: int | None) -> Status:
+    if b.actual_finish is not None:
+        return "done"
+    if delta is None:
+        return "planned"
+    if delta > 0:
+        return "late"
+    if p.kind != "plan" and -delta <= TIGHT_DAYS:
+        return "tight"
+    return "ok"
+
+
+def line(b: Bar, p: Promise, cal: WorkCalendar, data_date: date) -> Line:
+    delta = forecast_delta(cal, b, p.date)
+    done = b.actual_finish is not None
+    days_left = None if done or p.date is None else (p.date - data_date).days
+    return Line(b, p, delta, _status(b, p, delta), days_left)
+
+
+def status_text(l: Line) -> str:
+    if l.status == "done":
+        if l.delta is None:
+            return "끝남"
+        if l.delta == 0:
+            return "끝남 · 약속대로"
+        return f"끝남 · {l.delta}일 늦게" if l.delta > 0 else f"끝남 · {-l.delta}일 일찍"
+    if l.status == "late":
+        return f"늦을 전망 · {l.delta}일"
+    if l.status == "tight":
+        return f"빠듯함 · 여유 {-l.delta}일"
+    return "지킬 전망" if l.status == "ok" else "예정"
+
+
+def _key(l: Line) -> tuple:
+    """late 는 많이 늦는 것, tight 는 여유가 적은 것(둘 다 −delta 오름), ok 는 약속일, planned·done 은 예상일 순."""
+    if l.status in ("late", "tight"):
+        return (_RANK[l.status], -l.delta)
+    if l.status == "ok":
+        return (_RANK[l.status], l.promise.date)
+    return (_RANK[l.status], l.bar.finish)
+
+
+def ordered(lines: list[Line]) -> list[Line]:
+    """late → tight → ok → planned → done. 같으면 받은 차례(일정의 차례) 그대로(안정 정렬)."""
+    return sorted(lines, key=_key)
