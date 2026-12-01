@@ -702,3 +702,75 @@ test('알림 줄(NoteLines)은 공용 카드 부품 — limit 줄까지 보이�
   await userEvent.click(screen.getByRole('button', { name: '알림 모두 보기 (3)' }));
   expect(within(screen.getByRole('list', { name: '알림' })).getAllByRole('listitem')).toHaveLength(3);
 });
+
+// 내보내기 준비 카드(out.prepare_export 의 export_ready) — 파일은 아직 나가지 않았다. [미리보기 열기]는 창만 연다.
+describe('export ready', () => {
+  const READY = {
+    kind: 'export_ready', schedule_id: 3, draft_id: null, name: 'OO 근린생활시설 신축공사', version: 5, target: 'gantt', format: 'xlsx',
+    target_label: '간트', format_label: '엑셀', ready: true, reason: null, available: ['xlsx', 'pdf'], activities: 31, changed_cells: null, report_id: null,
+  };
+
+  test('내보내기 준비 카드에 대상·형식·요약과 [미리보기 열기]', async () => {
+    renderCard('card', READY);
+    const card = screen.getByRole('region', { name: '내보내기 준비' });
+    expect(within(card).getByText('간트 · 엑셀')).toBeVisible();
+    expect(within(card).getByText('OO 근린생활시설 신축공사 · v5')).toBeVisible();
+    expect(within(card).getByText('작업 31개')).toBeVisible();
+    expect(within(card).getByText('아직 나가지 않았습니다 — 미리보기를 보고 내려받으세요')).toBeVisible();
+    expect(within(card).getByText('대상·형식은 창에서 바꿀 수 있습니다')).toBeVisible();
+    await userEvent.click(within(card).getByRole('button', { name: '미리보기 열기' }));
+    expect(openSpy).toHaveBeenCalledWith('export', { id: '3', target: 'gantt', format: 'xlsx', from: '대화' });
+    expect(sendText).not.toHaveBeenCalled();
+  });
+
+  test('못 하는 조합이면 까닭과 되는 형식을 보인다', async () => {
+    const reason = 'CPM 네트워크는 그림이라 인쇄용 PDF 로만 냅니다';
+    renderCard('card', { ...READY, target: 'cpm', target_label: 'CPM 네트워크', ready: false, reason, available: ['pdf'] });
+    const card = screen.getByRole('region', { name: '내보내기 준비' });
+    expect(within(card).getByText(reason)).toBeVisible();
+    expect(within(card).getByText('되는 형식: 인쇄용 PDF')).toBeVisible();
+    expect(within(card).queryByRole('button', { name: '미리보기 열기' })).toBeNull();
+    await userEvent.click(within(card).getByRole('button', { name: '인쇄용 PDF로 열기' }));
+    expect(openSpy).toHaveBeenCalledWith('export', { id: '3', target: 'cpm', format: 'pdf', from: '대화' });
+  });
+
+  test('원본 양식이면 바뀌는 칸 수를 보인다', () => {
+    renderCard('card', { ...READY, format: 'original', format_label: '원본 양식', available: ['xlsx', 'pdf', 'original'], changed_cells: 22 });
+    expect(screen.getByText('작업 31개 · 바뀌는 칸 22개')).toBeVisible();
+  });
+
+  test('되는 형식이 여럿이면 차례대로 · 로 잇고, 되는 형식이 없으면 단추가 없다', () => {
+    const reason = '이 일정은 가져온 일정이 아닙니다';
+    const { unmount } = renderCard('card', { ...READY, format: 'original', format_label: '원본 양식', ready: false, reason });
+    expect(screen.getByText('되는 형식: 엑셀 · 인쇄용 PDF')).toBeVisible();
+    expect(screen.getByRole('button', { name: '엑셀로 열기' })).toBeVisible();
+    unmount();
+    renderCard('card', { ...READY, schedule_id: null, draft_id: 9, name: '초안 #9', version: null, target: 'draft', target_label: '초안', ready: false, reason: '이미 저장된 초안입니다 — 저장된 일정에서 내보내세요', available: [] });
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.queryByText(/되는 형식/)).toBeNull();
+  });
+
+  test('초안은 초안 id 를, 보고서는 보고서 id 를 싣는다', async () => {
+    const { unmount } = renderCard('card', { ...READY, schedule_id: null, draft_id: 9, name: '초안 #9', version: null, target: 'draft', target_label: '초안' });
+    expect(screen.getByText('초안 #9')).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: '미리보기 열기' }));
+    expect(openSpy).toHaveBeenLastCalledWith('export', { target: 'draft', format: 'xlsx', draft: '9', from: '대화' });
+    unmount();
+    renderCard('card', { ...READY, target: 'report', target_label: '보고서', format: 'docx', format_label: 'Word', report_id: 4 });
+    await userEvent.click(screen.getByRole('button', { name: '미리보기 열기' }));
+    expect(openSpy).toHaveBeenLastCalledWith('export', { id: '3', target: 'report', format: 'docx', report: '4', from: '대화' });
+  });
+
+  test('일정 이름·까닭은 글로만 그린다', () => {
+    renderCard('card', { ...READY, name: '<img src=x onerror=alert(1)>', ready: false, reason: '<b>까닭</b>', available: ['pdf'] });
+    expect(screen.getByText('<img src=x onerror=alert(1)> · v5')).toBeVisible();
+    expect(screen.getByText('<b>까닭</b>')).toBeVisible();
+    expect(document.querySelector('img')).toBeNull();
+  });
+
+  test('에이전트가 답하는 중에도 [미리보기 열기]는 눌린다(창을 열 뿐 메시지를 보내지 않는다)', () => {
+    useChat.setState({ threads: { 1: { ...emptyThread(), streaming: true } } });
+    renderCard('card', READY);
+    expect(screen.getByRole('button', { name: '미리보기 열기' })).toBeEnabled();
+  });
+});

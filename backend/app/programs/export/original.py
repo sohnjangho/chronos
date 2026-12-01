@@ -251,8 +251,9 @@ def _unwritable_names(view: ScheduleView, origin: Origin, opt: OriginalOptions, 
     return {added[k - 1].id for k, _ in bad}, encoding
 
 
-def _prepared(session: Session, view: ScheduleView, origin: Origin, opt: OriginalOptions, draft: bool) -> _Prepared:
-    """미리보기와 파일이 함께 쓰는 한 벌: 원본 확인(꺼졌으면 409 export_unavailable) → 고칠 목록 → 쓸 수 없는 칸 옮김 → 사본.
+def _edit_list(session: Session, view: ScheduleView, origin: Origin,
+               opt: OriginalOptions) -> tuple[FileRow, bytes, SourceSheet, EditList]:
+    """원본 확인(꺼졌으면 409 export_unavailable) → 고칠 목록 → 쓸 수 없는 칸 옮김(사본은 만들지 않는다).
     원본은 연결된 줄과 덧붙일 자리 + MARGIN 줄까지만 읽는다(그 아래 수식으로 채운 열이 있어도 칸을 만들지 않는다)."""
     state, row, data = _state(session, origin, None)
     if not state.on or row is None or data is None:
@@ -268,7 +269,17 @@ def _prepared(session: Session, view: ScheduleView, origin: Origin, opt: Origina
     if dropped:
         edits = replace(edits, not_appended=edits.not_appended + tuple(a.id for a in view.activities if a.id in dropped),
                         notes=edits.notes + (ENCODING_NOT_APPENDED.format(encoding, len(dropped)),))
-    edits = _writable(edits, origin, data)
+    return row, data, source, _writable(edits, origin, data)
+
+
+def changed_cells(session: Session, view: ScheduleView, origin: Origin) -> int:
+    """기본 옵션의 미리보기가 셀 「바뀌는 칸」 수(counts changed) — 같은 고칠 목록에서, 사본은 만들지 않는다(대화의 준비 카드)."""
+    return _edit_list(session, view, origin, OriginalOptions())[3].counts()["changed"]
+
+
+def _prepared(session: Session, view: ScheduleView, origin: Origin, opt: OriginalOptions, draft: bool) -> _Prepared:
+    """미리보기와 파일이 함께 쓰는 한 벌: 고칠 목록(_edit_list) → 사본."""
+    row, data, source, edits = _edit_list(session, view, origin, opt)
     writes = writes_of(edits, origin)
     try:
         copy = xlsx_patch.patch_xlsx(data, origin.sheet or "", writes) if origin.kind == "sheet" else \

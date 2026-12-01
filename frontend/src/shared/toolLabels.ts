@@ -19,6 +19,7 @@ export const TOOL_LABELS: Record<string, string> = {
   'scenario.submit': '시나리오 승인 상신',
   'rules.propose': '내 규칙 제안',
   'out.submit_change': '승인 상신',
+  'out.prepare_export': '내보내기 준비',
   'ask.questionnaire': '질문지 생성',
   'ask.fill_answers': '질문지 답 채우기',
   'files.search': '자료함 검색',

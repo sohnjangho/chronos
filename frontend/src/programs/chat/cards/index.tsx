@@ -8,6 +8,7 @@ import { ApprovalCard, AutoAppliedCard } from './ApprovalCards';
 import { asNum, asText, Card, OpenQuestionnaire, type CardCtx, type CardProps } from './Card';
 import DelayImpactCard from './DelayImpactCard';
 import EvidenceCard from './EvidenceCard';
+import ExportCard from './ExportCard';
 import FileSavedCard from './FileSavedCard';
 import GenerationCard from './GenerationCard';
 import MiniQuestionsCard from './MiniQuestionsCard';
@@ -69,6 +70,7 @@ export const CARDS: Record<string, ComponentType<CardProps>> = {
   'card:outreach_sent': OutreachSentCard,
   'card:points_changed': PointsChangedCard,
   'card:accel_check': AccelCheckCard,
+  'card:export_ready': ExportCard,
   approval: ApprovalCard,
   questionnaire: QuestionnaireCard,
 };
