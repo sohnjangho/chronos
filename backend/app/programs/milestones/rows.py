@@ -47,9 +47,13 @@ def _status(b: Bar, p: Promise, delta: int | None) -> Status:
     return "ok"
 
 
+def compared_day(p: Promise, cal: WorkCalendar) -> date | None:
+    """일수를 셀 때 견주는 약속일: start_on 이면 점검처럼 다음 근무일, 그 밖은 약속일 그대로(B-I2). 「왜」도 이 날을 쓴다."""
+    return cal.next_workday(p.date) if p.kind == "start_on" and p.date is not None else p.date
+
+
 def line(b: Bar, p: Promise, cal: WorkCalendar, data_date: date) -> Line:
-    base = cal.next_workday(p.date) if p.kind == "start_on" and p.date is not None else p.date
-    delta = forecast_delta(cal, b, base)
+    delta = forecast_delta(cal, b, compared_day(p, cal))
     done = b.actual_finish is not None
     days_left = None if done or p.date is None else (p.date - data_date).days
     return Line(b, p, delta, _status(b, p, delta), days_left)

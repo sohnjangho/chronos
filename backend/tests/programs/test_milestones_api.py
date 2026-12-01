@@ -259,6 +259,7 @@ def test_start_on_a_saturday_counts_from_the_next_workday(client, session, admin
     s0 = by_id(get(client, admin, sid))["S0"]
     assert (s0["promise"], s0["forecast"], s0["delta"], s0["status"], s0["violated"]) == (
         "2027-03-06", "2027-03-08", 0, "ok", False)
+    assert s0["why"]["plan_note"] is None  # 재검토 N1: 「왜」도 표·점검과 같은 날(다음 근무일)로 견준다
 
 
 # 최종 검토 B-Minor: 준공 기한(finish_by) 위반은 후행 없는 종료 마일스톤(M3)에만 켜진다

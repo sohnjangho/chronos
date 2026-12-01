@@ -11,7 +11,7 @@ from datetime import date
 
 from app.core.calendar import WorkCalendar
 from app.core.progress import Bar
-from app.programs.milestones.rows import Line
+from app.programs.milestones.rows import Line, compared_day
 
 CHAIN_MAX, DELAYS_MAX, REASON_MAX = 6, 5, 60
 NO_DELAYS = "기록된 지연이 없습니다"  # 화면이 쓰는 글 — 응답에는 싣지 않는다(delays 가 빈 목록)
@@ -55,7 +55,7 @@ def _plan_note(l: Line, cal: WorkCalendar) -> str | None:
     p, plan = l.promise, l.bar.plan_finish
     if p.kind == "plan" or p.date is None or plan is None:
         return None
-    gap = cal.workdays_between(p.date, plan, l.bar.tags)
+    gap = cal.workdays_between(compared_day(p, cal), plan, l.bar.tags)  # 표의 약속 대비와 같은 날(재검토 N1)
     return PLAN_LATE.format(gap) if gap > 0 else None
 
 
