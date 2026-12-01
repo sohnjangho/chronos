@@ -50,7 +50,7 @@ export default function ExportCard({ data }: CardProps) {
           </Button>
         </div>
       )}
-      <p className="ch-muted ch-wrap">{NOT_YET}</p>
+      {ready && <p className="ch-muted ch-wrap">{NOT_YET}</p>}
       <p className="ch-muted ch-wrap">{CHANGE_HINT}</p>
     </Card>
   );

@@ -17,7 +17,12 @@ from app.programs.export.book import FORMAT_LABEL, TARGET_LABEL, Format, Target
 from app.programs.export.schemas import OptionsOut
 from app.programs.schedule.service import get_view
 from app.store.tables import ScheduleDraft
-from app.tools.context import SCHEDULE_NOT_FOUND_MESSAGE, ToolContext, ToolError
+from app.tools.context import (
+    SCHEDULE_NOT_FOUND_MESSAGE,
+    ToolContext,
+    ToolError,
+    explained_schedule_errors,
+)
 from app.tools.registry import tool
 
 NO_TARGET_MESSAGE = "내보낼 일정이 없습니다. 일정을 먼저 골라 주세요."
@@ -87,7 +92,8 @@ def prepare_export(args: PrepareExportIn, ctx: ToolContext) -> PrepareExportOut:
     if draft is None and schedule_id is None:
         raise ToolError(NO_TARGET_MESSAGE)
     target: Target = "draft" if draft is not None else args.target  # 초안은 초안으로만(창 ① 과 같다)
-    opts = _options(ctx, schedule_id, draft)
+    with explained_schedule_errors():  # 계산이 안 되는 일정·초안(ScheduleError)은 한국어 까닭으로
+        opts = _options(ctx, schedule_id, draft)
     [formats] = [t.formats for t in opts.targets if t.target == target]
     state = formats[args.format]
     ready, reason = state.on, state.reason
@@ -95,7 +101,8 @@ def prepare_export(args: PrepareExportIn, ctx: ToolContext) -> PrepareExportOut:
     changed = None
     if ready and args.format == "original":
         try:
-            changed = _changed_cells(ctx, schedule_id, draft)
+            with explained_schedule_errors():
+                changed = _changed_cells(ctx, schedule_id, draft)
         except ApiError as e:  # 미리보기도 같은 까닭으로 막힌다(원본을 그 사이 읽을 수 없게 됨)
             ready, reason, available = False, e.message, [f for f in available if f != "original"]
     out = PrepareExportOut(ready=ready, target=target, format=args.format, reason=None if ready else reason,

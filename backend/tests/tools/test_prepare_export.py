@@ -165,3 +165,40 @@ async def test_loop_stores_the_card_and_sends_no_file(session, sid, no_files):
     assert "export" in select_guides("내보내 줘", ui, has_files=False)
     system = build_context(session, admin, chat_id, ui)[0]["content"]
     assert "out__prepare_export" in system
+
+
+# ── Task 18: 앞 검토가 넘긴 작은 고침 ────────────────────────────────
+
+
+@pytest.mark.parametrize("text", ["엑셀 파일로 뽑아 줘", "공정표 다운로드 하고 싶어", "공정표를 내려받고 싶어", "스케줄표를 파일로 줘"])
+def test_common_download_words_pick_the_export_guide(text):
+    assert "export" in select_guides(text, UiContext(None, None, None), has_files=False)
+
+
+async def test_a_draft_that_cannot_be_computed_is_a_korean_reason(ctx, session, events):
+    """초안의 계산이 안 되면(선후 관계 고리) 「도구 실행 중 오류: ScheduleError」가 아니라 한국어 까닭(다른 out 도구와 같은 방식)."""
+    from app.core.model import Relation
+    from tests.programs.test_draft_review_api import net
+
+    base = net()
+    d = make_draft(session, schedule=replace(base, relations=base.relations + (Relation("B", "A"),)))
+    r = await call("out.prepare_export", {"draft_id": d}, ctx)
+    assert not r.ok and r.error == "선후 관계가 고리를 이룹니다."
+    assert not cards(events, "export_ready")
+
+
+async def test_original_count_matches_the_preview_with_an_array_formula(ctx, session, client, admin):
+    """배열 수식 범위 안의 칸은 「그대로 둠」으로 옮겨진 같은 목록 — 도구의 수 == 미리보기의 수, 그대로 둔 칸이 1 이상."""
+    from openpyxl.worksheet.formula import ArrayFormula
+
+    from tests.fixtures.export.make import SHEET, form
+    from tests.programs.test_export_original_api import _put_workbook
+
+    wb = form()
+    wb[SHEET]["E4"] = ArrayFormula("E4:E5", "=D4:D5+F4:F5-1")  # 원본 양식 API 시험과 같은 픽스처
+    fid, sha = _put_workbook(session, wb, "array.xlsx")
+    sid, _ = _linked_sid(session, sched=_changed({"2": 9}), origin_change=lambda o: replace(o, file_id=fid, sha256=sha))
+    r = await call("out.prepare_export", {"schedule_id": sid, "format": "original"}, ctx)
+    p = _preview(client, admin, sid)
+    assert r.ok and r.output["changed_cells"] == p["counts"]["changed"]
+    assert p["counts"]["kept"] >= 1

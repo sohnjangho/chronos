@@ -730,6 +730,8 @@ describe('export ready', () => {
     expect(within(card).getByText(reason)).toBeVisible();
     expect(within(card).getByText('되는 형식: 인쇄용 PDF')).toBeVisible();
     expect(within(card).queryByRole('button', { name: '미리보기 열기' })).toBeNull();
+    // 못 하는 조합에서는 「미리보기를 보고 내려받으세요」 줄을 보이지 않는다(Task 17 검토 Minor 10)
+    expect(within(card).queryByText('아직 나가지 않았습니다 — 미리보기를 보고 내려받으세요')).toBeNull();
     await userEvent.click(within(card).getByRole('button', { name: '인쇄용 PDF로 열기' }));
     expect(openSpy).toHaveBeenCalledWith('export', { id: '3', target: 'cpm', format: 'pdf', from: '대화' });
   });
