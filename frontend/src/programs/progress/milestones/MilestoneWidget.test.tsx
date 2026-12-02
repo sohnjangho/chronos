@@ -19,6 +19,7 @@ import Progress from '../Progress';
 import { stubBoard } from './boardKit';
 import { fakeWidth } from './fakeWidth';
 import tabCss from './milestone-widget.css?raw';
+import whyCss from '../../../shared/milestones/milestones.css?raw';
 
 /** 저장된 위젯 배치(사용자 없음 — 브라우저 저장소). */
 const saveLayout = (items: { id: string; span: number; visible: boolean }[]) =>
@@ -785,6 +786,11 @@ test('the sentence wraps its head and its detail to two lines each in narrow sha
   expect(head).toMatch(/word-break:\s*keep-all/);
   expect(head).toMatch(/-webkit-line-clamp:\s*2[^}]*line-clamp:\s*2/);
   expect(head).not.toMatch(/nowrap/);
+  // 사진 r3: 접힌 두 줄의 줄 높이가 글꼴과 같아(18/18) 거의 닿았다 — 위젯의 다른 여러 줄 글(지연 분석 본문 .ms-why)과 같은 1.5.
+  // 머리가 한 줄을 다 차지해 사이 띄움(.ms-gap)이 셋째 줄로 밀리며 줄 사이 6px 를 더 먹었다 — 접는 꼴에서는 띄움을 두지 않는다.
+  expect(head).toMatch(/line-height:\s*1\.5/);
+  expect(/\.ms-why\s*\{[^}]*line-height:\s*1\.5/.test(whyCss)).toBe(true);
+  expect(tabCss).toMatch(/\.ms-sum\.is-wrap \.ms-gap\s*\{[^}]*display:\s*none/);
   expect(tabCss).toMatch(/\.ms-sum\.is-wrap \.ms-sum-detail\s*\{[^}]*-webkit-line-clamp:\s*2[^}]*line-clamp:\s*2/);
 });
 

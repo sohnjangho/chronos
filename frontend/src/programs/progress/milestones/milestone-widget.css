@@ -40,12 +40,15 @@
 .ms-sum.is-ok .ms-sum-head, .ms-sum.is-done .ms-sum-head,
 .ms-sum.is-ok .ms-sum-detail, .ms-sum.is-done .ms-sum-detail { color: var(--success-text); }
 /* 다~마 꼴(태블릿 세로 · 전화도 이 꼴): 한 문장은 머리(결론) 두 줄까지 + detail 두 줄까지(R-41 · R-21 — 결론을 가운데서 자르지 않게
-   띄어쓰기에서 접고, 그래도 넘치면 줄임 · 전체 글은 title). 머리는 한 줄을 다 차지해 detail 이 그 아래로 온다. */
+   띄어쓰기에서 접고, 그래도 넘치면 줄임 · 전체 글은 title). 머리는 한 줄을 다 차지해 detail 이 그 아래로 온다. 줄 높이는 지연 분석 본문과
+   같은 1.5(사진 r3 — 18/18 이면 두 줄이 닿는다). */
 .ms-sum.is-wrap { white-space: normal; }
 .ms-sum.is-wrap .ms-sum-head {
-  flex: 1 1 100%; min-width: 0; white-space: normal; word-break: keep-all; overflow-wrap: anywhere;
+  flex: 1 1 100%; min-width: 0; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; line-height: 1.5;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
 }
+/* 머리가 한 줄을 다 차지하므로 사이 띄움은 둘 곳이 없다 — 두면 빈 줄로 밀려 줄 사이(6px)만 먹는다(사진 r3 · quiet 라 +6). */
+.ms-sum.is-wrap .ms-gap { display: none; }
 .ms-sum.is-wrap .ms-sum-detail {
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere;
 }
