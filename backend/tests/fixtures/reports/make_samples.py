@@ -424,7 +424,7 @@ def _monthly_5_to_9() -> list[dict]:
               "주공정의 여유 4일이 줄어드는 만큼 주간 공정 회의에서 따로 관리함"),
         h1("월간 공정률 S-커브", "s_curve_month", "s_curve_month"),
         raw(_image_paragraph(), image=1),
-        h1("지연 분석 및 만회 대책", "delay_table", "delay_analysis"),
+        h1("지연 분석 및 만회 대책", "delay_analysis", "delay_analysis"),
         table(delays, [1900, 2000, 1800, 3930], columns=["작업", "귀책", "준공 영향", "조치"], nested=1),
         *body("- 세 건 모두 주공정이 아니어서 준공에는 영향이 없으나, 램프 골조는 여유가 12일뿐이라 4월 진척을 매주 "
               "점검하기로 함",

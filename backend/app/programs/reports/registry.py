@@ -66,6 +66,9 @@ _SPECS: tuple[BindingSpec, ...] = (
     BindingSpec("period_actuals", "기간 안의 실적", "실적·변경", "table", False,
                 words=("금월실적", "당월실적", "금회실적", "추진실적", "수행실적", "주요실적", "분기실적"), window="progress",
                 hint="보고 기간 안에 착수·완료한 작업과 진도가 바뀐 작업"),
+    BindingSpec("delay_analysis", "지연 분석과 만회안 효과", "지연·만회", "table", False,
+                words=("지연분석", "영향분석", "귀책", "만회효과", "만회대책"), window="delays",
+                hint="지연별 흡수·준공 영향·책임별 합과 만회안마다 당김이 준공에 반영되는 정도"),
     BindingSpec("manual_input", "직접 입력", "그 밖", "manual", True,
                 hint="위 ChronOS 공정 데이터와 무관한 순수 자유 기입란(예: 현장 안전 특기사항, 발주처 일반 전달메모)에만 사용"),
 )

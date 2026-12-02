@@ -148,13 +148,15 @@ def test_table_columns_survive_into_the_generated_report(client, session, admin)
     # 새 연결 자료의 표는 `table` 이 아니라 `tables` 에 있다 — 있으면 첫 표의 열을 읽는다(preflight B3)
     cols = {b["heading"]: (b["tables"][0]["columns"] if b["tables"] else b["table"]["columns"])
             for b in rep["blocks"] if b["tables"] or b["table"]}
-    # ⑭ period_actuals(Task 17 이 견본 「4. 금월 추진 실적」에 이음)는 아직 학습한 열을 따르지 않는다 — 열 이름 맞추기는
-    # 설계 4.2 · Task 28 의 일이라 그때까지 기대에서 뺀다(preflight B3)
+    # ⑭ period_actuals(Task 17 이 견본 「4. 금월 추진 실적」에 이음)와 ⑥ delay_analysis(Task 18 이 「9. 지연 분석 및 만회 대책」에
+    # 이음)는 아직 학습한 열을 따르지 않는다 — 열 이름 맞추기는 설계 4.2 · Task 28 의 일이라 그때까지 기대에서 뺀다(preflight B3)
     want = {x["heading"]: x["columns"] for x in e["sections"]
-            if x["columns"] and x["binding"] not in ("manual_input", "period_actuals")}
+            if x["columns"] and x["binding"] not in ("manual_input", "period_actuals", "delay_analysis")}
     assert want, "정답에 표 열이 있는 이은 절이 있어야 한다"
     actuals = next(b for b in rep["blocks"] if b["heading"] == "4. 금월 추진 실적")
     assert actuals["data_binding"] == "period_actuals" and not actuals["text"].startswith("자료를 읽지 못했습니다")
+    delays = next(b for b in rep["blocks"] if b["heading"] == "9. 지연 분석 및 만회 대책")
+    assert delays["data_binding"] == "delay_analysis" and not delays["text"].startswith("자료를 읽지 못했습니다")
     for h, columns in want.items():
         assert cols[h] == columns, h
 

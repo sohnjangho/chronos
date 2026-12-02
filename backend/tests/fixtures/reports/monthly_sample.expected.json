@@ -126,7 +126,7 @@
    "form": "N.",
    "bold": "style",
    "rule": "R-H1(가) 제목 스타일 「heading 1」 → 1단계(R-H3c) → 항목",
-   "binding": "delay_table",
+   "binding": "delay_analysis",
    "binding_later": "delay_analysis",
    "order": 17,
    "columns": [
