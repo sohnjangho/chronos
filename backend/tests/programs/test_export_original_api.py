@@ -2,6 +2,7 @@
 
 import hashlib
 import io
+import zipfile
 from dataclasses import replace
 from datetime import UTC, date, datetime
 
@@ -12,6 +13,7 @@ from openpyxl.worksheet.table import Table
 from sqlalchemy import select
 
 from app.core.model import Activity, Relation
+from app.files import xlsx_patch
 from app.programs.drafts.service import SAVED_MESSAGE
 from app.programs.export import original, service
 from app.programs.export.original import (
@@ -34,7 +36,7 @@ from app.store.activity import ActivityLog
 from app.store.files import raw_path
 from app.store.sources import save_source
 from app.store.tables import FileRow, User
-from tests import schedules
+from tests import crafted_zips, schedules
 from tests.export_kit import EXPORT, linked
 from tests.fixtures.export.make import FORM, SHEET, form, schedule
 from tests.import_files import put_data
@@ -659,3 +661,22 @@ def test_data_start_with_the_default_layout(client, session, admin, top, start):
     assert save_source(session, sid, origin.to_json())
     session.commit()
     assert _preview(client, admin, sid)["data_start"] == start
+
+
+# ── 받은 꾸러미 막기(업로드 보강): 원본이 수상한 꾸러미면 꺼짐 + 까닭(500 아님) ─────────────────────────────────
+
+
+@pytest.mark.parametrize("crafted", [
+    lambda raw: crafted_zips.rebuilt(raw, {"xl/worksheets/sheet2.xml": zipfile.ZIP_BZIP2}),
+    lambda raw: crafted_zips.rebuilt(raw, change={"xl/workbook.xml": crafted_zips.with_dtd(
+        crafted_zips.part(raw, "xl/workbook.xml"))}),
+])
+def test_crafted_original_is_off_with_the_unreadable_reason(client, session, admin, tmp_path, crafted):
+    path = tmp_path / "form.xlsx"
+    path.write_bytes(crafted((EXPORT / "form.xlsx").read_bytes()))
+    sid, _ = _linked_sid(session, name=str(path))  # EXPORT / 절대 경로 = 그 경로
+    with crafted_zips.within():
+        body = _options(client, admin, sid)
+        assert _formats(body, "gantt")["original"] == {"on": False, "reason": xlsx_patch.UNREADABLE}
+        assert _unavailable(client.post(url(sid, "original/preview"), json={}, headers=admin), xlsx_patch.UNREADABLE)
+        assert _unavailable(client.post(url(sid, "original/file"), json={}, headers=admin), xlsx_patch.UNREADABLE)

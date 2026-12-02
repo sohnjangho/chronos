@@ -807,6 +807,10 @@ def _open(path: Path) -> tuple[ElementTree.Element, tuple, bool, bool, bool]:
     except zipfile.BadZipFile as exc:
         raise DocxUnreadable(BROKEN) from exc
     with z:
+        try:  # 받은 꾸러미 공통 검사(항목 수 · 선언 크기 합 · 압축 방식) — 항목을 풀기 전에
+            extract.check_archive(z)
+        except extract.ExtractError as exc:
+            raise DocxUnreadable(TOO_BIG if exc.reason == extract.TOO_BIG_INSIDE else BROKEN) from exc
         names = set(z.namelist())
         if _DOC not in names:
             raise DocxUnreadable(BROKEN)

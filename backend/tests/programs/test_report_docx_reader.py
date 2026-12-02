@@ -27,7 +27,7 @@ from app.programs.reports.docx_reader import (
     DocxUnreadable,
     read_docx,
 )
-from tests import report_samples
+from tests import crafted_zips, report_samples
 from tests.fixtures.reports import make_samples
 
 HEADING = re.compile(r"^(#+) (.+)$")
@@ -782,3 +782,33 @@ def test_counts_and_notes_follow_the_cut_skeleton(tmp_path, monkeypatch):
     r = read_docx(_repack(tmp_path, body))
     assert r.skeleton == "# 개요\n· 본문입니다." and r.counts["lists"] == 0 and r.counts["headings"] == 1
     assert not any("번호 목록" in n for n in r.notes) and any(n.startswith("문서가 커서 앞부분만") for n in r.notes)
+
+
+# ── 받은 꾸러미 막기(업로드 보강): 압축 방식 · 항목 수 · 선언 크기 합 — DocxUnreadable(500 아님) ────────────────────
+
+
+@pytest.mark.parametrize("method", [zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA])
+@pytest.mark.parametrize("part", ["word/document.xml", "word/styles.xml", "word/numbering.xml", "word/media/a.png"])
+def test_parts_not_stored_or_deflated_are_refused(tmp_path, part, method):
+    """곁 파일 · 읽지 않는 그림이라도 bzip2 · LZMA 항목이 있으면 풀기 전에 문서 전체를 「손상」으로(진짜 Word 는 쓰지 않는다)."""
+    path = _repack(tmp_path, _p("개요", style="Heading1"), numbering=_numbering(("decimal", "%1.")))
+    data = path.read_bytes()
+    if part not in zipfile.ZipFile(path).namelist():
+        data = crafted_zips.rebuilt(data, extra={part: b"\x89PNG"})
+    path.write_bytes(crafted_zips.rebuilt(data, {part: method}))
+    with crafted_zips.within(), pytest.raises(DocxUnreadable) as e:
+        read_docx(path)
+    assert e.value.reason == docx_reader.BROKEN
+
+
+def test_too_many_members_or_a_huge_declared_total_is_too_big(tmp_path, monkeypatch):
+    path = _repack(tmp_path, _p("개요", style="Heading1"))
+    with zipfile.ZipFile(path) as z:
+        count, total = len(z.infolist()), sum(i.file_size for i in z.infolist())
+    assert read_docx(path).skeleton == "# 개요"
+    for name, limit in (("MAX_MEMBERS", count - 1), ("MAX_ARCHIVE_BYTES", total - 1)):
+        with monkeypatch.context() as m:
+            m.setattr(extract, name, limit)
+            with crafted_zips.within(), pytest.raises(DocxUnreadable) as e:
+                read_docx(path)
+        assert e.value.reason == docx_reader.TOO_BIG, name

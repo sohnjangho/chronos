@@ -3,13 +3,14 @@
 파일을 고쳐 쓰는 것은 다음 작업이다 — 여기서는 어느 칸을 무엇에서 무엇으로 바꿀지만 본다.
 """
 
+import zipfile
 from dataclasses import replace
 from datetime import date, timedelta
 from itertools import permutations
 
 import pytest
 
-from app.files import original_edits, schedule_import
+from app.files import extract, original_edits, schedule_import
 from app.files.original_edits import (
     BARS_KEPT,
     DURATION_KEPT,
@@ -32,7 +33,7 @@ from app.files.original_edits import (
 from app.files.schedule_cells import _grounded
 from app.files.schedule_import import ImportProblem, convert, read_grid, table_from
 from app.programs.schedule.service import get_view
-from tests import schedules
+from tests import crafted_zips, schedules
 from tests.export_kit import EXPORT, linked, moved, with_added, without
 from tests.import_files import FIXTURES, REAL_LAYOUT, REAL_PLAN, put_fixture, truth
 
@@ -592,3 +593,19 @@ def test_export_reads_a_two_digit_text_as_the_import_accepted_it(order):
                 same += shape is not None and (shape.year, shape.month, shape.day) == (got.year, got.month, got.day)
     assert checked > 3000 and wrong == []
     assert same > 0.5 * checked  # 「꼴 모름」으로만 비켜 가지 않는다 — 절반 넘게 같은 날짜로 읽는다
+
+
+# ── 받은 꾸러미 막기(업로드 보강): 원본 읽기도 같은 검사 — 까닭 있는 ImportProblem(500 아님) ─────────────────────
+
+
+@pytest.mark.parametrize("crafted", [
+    lambda book: crafted_zips.rebuilt(book, {"xl/worksheets/sheet2.xml": zipfile.ZIP_BZIP2}),
+    lambda book: crafted_zips.rebuilt(book, change={"xl/styles.xml": crafted_zips.with_dtd(
+        crafted_zips.part(book, "xl/styles.xml"))}),
+])
+def test_crafted_original_is_refused_with_the_usual_reason(tmp_path, crafted):
+    path = tmp_path / "form.xlsx"
+    path.write_bytes(crafted((EXPORT / "form.xlsx").read_bytes()))
+    with crafted_zips.within(), pytest.raises(ImportProblem) as e:
+        read_source(path, "sheet", SHEET)
+    assert e.value.message == extract.BROKEN

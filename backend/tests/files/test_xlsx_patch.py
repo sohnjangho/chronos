@@ -22,6 +22,7 @@ from app.files.xlsx_patch import (
     patch_xlsx,
     writes_of,
 )
+from tests import crafted_zips
 from tests.export_kit import EXPORT, linked, moved, with_added
 from tests.files.test_original_edits import _real
 from tests.import_files import FIXTURES
@@ -457,3 +458,27 @@ def test_an_encrypted_entry_is_a_patch_problem(name):
     for call in (lambda: check_xlsx(src, SHEET), lambda: patch_xlsx(src, SHEET, [Write(5, 4, "x", "text")])):
         with pytest.raises(PatchProblem):
             call()
+
+
+# ── 받은 꾸러미 막기(업로드 보강): 고치기 전에 같은 검사 — 압축 방식 · DTD(workbook.xml 은 ElementTree 로 읽는다) · 항목 수 ──
+
+
+@pytest.mark.parametrize("crafted, message", [
+    (lambda: crafted_zips.rebuilt(SRC, {SHEET_PART: zipfile.ZIP_BZIP2}), UNREADABLE),
+    (lambda: crafted_zips.rebuilt(SRC, {"xl/theme/theme1.xml": zipfile.ZIP_LZMA}), UNREADABLE),
+    (lambda: crafted_zips.rebuilt(SRC, change={"xl/workbook.xml": crafted_zips.with_dtd(
+        crafted_zips.part(SRC, "xl/workbook.xml"))}), UNREADABLE),
+    (lambda: crafted_zips.rebuilt(SRC, change={"xl/_rels/workbook.xml.rels": crafted_zips.with_dtd(
+        crafted_zips.part(SRC, "xl/_rels/workbook.xml.rels"))}), UNREADABLE),
+    (lambda: crafted_zips.rebuilt(SRC, extra={"a.txt": b"a"}), TOO_BIG),
+])
+def test_crafted_packages_are_refused_before_patching(monkeypatch, crafted, message):
+    from app.files import extract
+
+    monkeypatch.setattr(extract, "MAX_MEMBERS", len(zipfile.ZipFile(io.BytesIO(SRC)).infolist()))  # 하나 더하면 넘는다
+    data = crafted()
+    for call in (lambda: check_xlsx(data, SHEET), lambda: patch_xlsx(data, SHEET, [Write(5, 4, date(2027, 3, 9), "date")])):
+        with crafted_zips.within(), pytest.raises(PatchProblem) as got:
+            call()
+        assert got.value.message == message
+    check_xlsx(SRC, SHEET)  # 진짜 꾸러미는 그대로 지나간다

@@ -431,7 +431,7 @@ def _xlsx(path: Path, sheet: str | None) -> tuple[str, list[str], list[tuple[int
     """(시트 이름, 모든 시트, 줄, 병합·색·알림). 값은 여기서 read_only 로 흘려 읽고, 병합·색은 거르개를 지나면
     자식 프로세스에서 시간 한도를 두고 읽는다(못 읽으면 BIG_NO_STYLE 알림만)."""
     extract._check_office_zip(path)
-    extract._check_sheet_size(path)
+    extract._check_workbook(path)
     with path.open("rb") as f:  # 파일 객체로 연다: 경로를 주면 openpyxl 이 확장자를 본다
         wb = load_workbook(f, read_only=True, data_only=True)
         try:

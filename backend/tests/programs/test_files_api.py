@@ -1,12 +1,16 @@
 """파일 API(Task 47): 받기(한도·같은 내용 한 벌)·글 뽑기 결과·보기·원본·지우기."""
 
+import io
+import zipfile
 from pathlib import Path
 
 import pytest
 from sqlalchemy import func, select
 
 from app.files import extract as extract_module
+from app.files.extract import BROKEN, TOO_BIG_INSIDE
 from app.store.tables import ChatSessionFile, FileChunk, FileRow
+from tests import crafted_zips
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "files"
 
@@ -209,3 +213,30 @@ async def test_transfer_encoding_with_content_length_is_411_before_body():
     both = {**auth_header, "content-length": "100", "transfer-encoding": "chunked"}
     assert await _call_without_body(both) == 411  # h11 은 chunked 를 따르므로 Content-Length 를 믿을 수 없다
     assert await _call_without_body({**auth_header, "content-length": "100", "transfer-encoding": "identity"}) == 411
+
+
+# ── 받은 꾸러미 막기(업로드 보강): 수상한 꾸러미는 「읽지 못함」(failed + 늘 쓰던 까닭 글) — 500 이 아니다 ─────────────
+
+
+def _slides(method: int) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", method) as z:
+        z.writestr("ppt/slides/slide1.xml", '<p:sld xmlns:p="p" xmlns:a="a"><a:p><a:r><a:t>공정 회의</a:t></a:r></a:p></p:sld>')
+    return buf.getvalue()
+
+
+@pytest.mark.parametrize("name, crafted, reason", [
+    ("회의록.docx", lambda: crafted_zips.rebuilt(fixture("minutes.docx"), {"word/document.xml": zipfile.ZIP_BZIP2}), BROKEN),
+    ("시방서.hwpx", lambda: crafted_zips.rebuilt(fixture("spec.hwpx"), {"mimetype": zipfile.ZIP_LZMA}), BROKEN),
+    ("회의.pptx", lambda: _slides(zipfile.ZIP_BZIP2), BROKEN),
+    ("공정표.xlsx", lambda: crafted_zips.rebuilt(fixture("plan.xlsx"), {"xl/styles.xml": zipfile.ZIP_LZMA}), BROKEN),
+    ("공정표.xlsx", lambda: crafted_zips.rebuilt(fixture("plan.xlsx"), change={"xl/workbook.xml": crafted_zips.with_dtd(
+        crafted_zips.part(fixture("plan.xlsx"), "xl/workbook.xml"))}), BROKEN),
+    ("공정표.xlsx", lambda: crafted_zips.rebuilt(fixture("plan.xlsx"), extra={"a.txt": b"a"}), TOO_BIG_INSIDE),
+])
+def test_crafted_archives_fail_with_the_usual_reason(client, admin, session, monkeypatch, name, crafted, reason):
+    monkeypatch.setattr(extract_module, "MAX_MEMBERS", len(zipfile.ZipFile(FIXTURES / "plan.xlsx").infolist()))  # 하나 더하면 넘는다
+    with crafted_zips.within():
+        r = upload(client, admin, (name, crafted()))["items"][0]
+    assert r["status"] == "failed" and r["reason"] == reason
+    assert chunks_text(session, r["file_id"]) == ""

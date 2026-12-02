@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from xml.etree import ElementTree
+from xml.parsers import expat
 
 from openpyxl import load_workbook
 from pypdf import PasswordType, PdfReader
@@ -41,6 +42,14 @@ SCANNED_CHARS_PER_PAGE = 20
 MAX_XML_BYTES = 30 * 1024 * 1024  # 통째로 읽는 XML(docx·hwpx 본문, xlsx 의 시트 밖 — sharedStrings 등)
 MAX_SHEET_XML_BYTES = 200 * 1024 * 1024  # xlsx 전체(시트 XML 은 흘려 읽고 앞 200행에서 멈춘다)
 _SHEET_MEMBER = re.compile(r"xl/worksheets/[^/]+\.xml")
+# 받은 zip 꾸러미 공통(항목을 풀기 전에 목록만 본다). 진짜 OOXML · HWPX 는 stored · deflate 만 쓴다 — bzip2 · LZMA 등은 한 번의
+# 풀기가 read(n) 의 n 으로 묶이지 않아(CPython zipfile) 받지 않는다.
+MAX_MEMBERS = 10_000  # 항목 수(시험 파일은 많아야 18개 · 시트 수백 장짜리 통합 문서도 수천 개)
+MAX_ARCHIVE_BYTES = 1024 * 1024 * 1024  # 선언된 압축 풀린 크기의 합(xlsx 는 아래 MAX_SHEET_XML_BYTES 가 더 좁다)
+_PLAIN = (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
+# xlsx 의 DTD 검사: 부분 파일마다 머리말(뿌리 원소의 시작까지 — DTD 는 거기에만 올 수 있다)만 이 조각씩 읽고, 꾸러미 전체에서
+# 읽는 바이트는 MAX_XML_BYTES 까지.
+SCAN_CHUNK = 1024
 _CFB = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"  # 옛 오피스·암호 걸린 오피스 파일의 머리
 _ENCRYPTION_INFO = "EncryptionInfo".encode("utf-16-le")
 _SECTION = re.compile(r"Contents/section(\d+)\.xml")
@@ -122,17 +131,80 @@ def _check_office_zip(path: Path) -> None:
     raise ExtractError(ENCRYPTED if _ENCRYPTION_INFO in path.read_bytes() else OLD_OFFICE)
 
 
-def _check_sheet_size(path: Path) -> None:
-    with zipfile.ZipFile(path) as z:
-        infos = z.infolist()
+def check_archive(z: zipfile.ZipFile) -> list[zipfile.ZipInfo]:
+    """받은 zip 꾸러미 공통 검사 — 항목을 하나도 풀기 전에 목록만 본다. 항목 수 MAX_MEMBERS · 선언 크기 합
+    MAX_ARCHIVE_BYTES 를 넘으면 ExtractError(TOO_BIG_INSIDE), stored · deflate 밖의 압축 방식이 있으면 ExtractError(BROKEN)."""
+    infos = z.infolist()
+    if len(infos) > MAX_MEMBERS or sum(i.file_size for i in infos) > MAX_ARCHIVE_BYTES:
+        raise ExtractError(TOO_BIG_INSIDE)
+    if any(i.compress_type not in _PLAIN for i in infos):
+        raise ExtractError(BROKEN)
+    return infos
+
+
+class _Root(Exception):
+    """머리말이 끝났다(뿌리 원소가 열림)."""
+
+
+class _Dtd(Exception):
+    """머리말에 DTD 가 있다."""
+
+
+def _declares_dtd(z: zipfile.ZipFile, info: zipfile.ZipInfo, budget: int) -> tuple[bool, int]:
+    """(부분 파일의 머리말에 DTD 가 있나, 읽은 바이트). openpyxl · ElementTree 와 같은 expat(이름공간 구분자 「}」)으로
+    뿌리 원소가 열릴 때까지만 SCAN_CHUNK 씩 읽는다. expat 이 그 전에 문법 오류를 내는 부분(그림 등 XML 이 아닌 것)은 어느
+    파서도 DTD 까지 가지 못하므로 지나간다. budget 을 다 쓰도록 머리말이 끝나지 않으면 ExtractError(BROKEN)."""
+    parser = expat.ParserCreate(None, "}")
+
+    def dtd(*_: object) -> None:
+        raise _Dtd
+
+    def root(*_: object) -> None:
+        raise _Root
+
+    parser.StartDoctypeDeclHandler = dtd
+    parser.EntityDeclHandler = dtd
+    parser.StartElementHandler = root
+    used = 0
+    with z.open(info) as f:
+        try:
+            while used < budget:
+                chunk = f.read(min(SCAN_CHUNK, budget - used))
+                used += len(chunk)
+                parser.Parse(chunk, not chunk)
+                if not chunk:
+                    return False, used
+        except _Dtd:
+            return True, used
+        except (_Root, expat.ExpatError):
+            return False, used
+    raise ExtractError(BROKEN)
+
+
+def check_workbook(z: zipfile.ZipFile) -> None:
+    """xlsx 꾸러미를 openpyxl(표준 expat — 내부 엔티티를 푼다)에 넘기기 전 검사: check_archive · 크기(시트 밖 MAX_XML_BYTES ·
+    전체 MAX_SHEET_XML_BYTES — TOO_BIG_INSIDE) · 어느 부분 파일이든 머리말의 DTD(BROKEN). DTD 검사가 읽는 바이트는 꾸러미
+    전체에서 MAX_XML_BYTES 까지."""
+    infos = check_archive(z)
     whole = sum(i.file_size for i in infos if not _SHEET_MEMBER.fullmatch(i.filename))
     if whole > MAX_XML_BYTES or sum(i.file_size for i in infos) > MAX_SHEET_XML_BYTES:
         raise ExtractError(TOO_BIG_INSIDE)
+    left = MAX_XML_BYTES
+    for info in infos:
+        found, used = _declares_dtd(z, info, left)
+        if found:
+            raise ExtractError(BROKEN)
+        left -= used
+
+
+def _check_workbook(path: Path) -> None:
+    with zipfile.ZipFile(path) as z:
+        check_workbook(z)
 
 
 def _sheet(path: Path) -> Extracted:
     _check_office_zip(path)
-    _check_sheet_size(path)
+    _check_workbook(path)
     with path.open("rb") as f:  # 파일 객체로 연다: 경로를 주면 openpyxl 이 확장자를 본다
         wb = load_workbook(f, read_only=True, data_only=True)
         try:
@@ -167,8 +239,11 @@ def _pdf(path: Path) -> Extracted:
 
 
 def read_xml(z: zipfile.ZipFile, name: str, limit: int) -> bytes:
-    """zip 안 XML 하나를 limit 바이트까지만 풀어 읽는다 — 목록의 선언 크기를 믿지 않고, 한 번의 풀기 버퍼도 limit + 1 로 묶인다.
-    넘으면 ExtractError(TOO_BIG_INSIDE). DTD 가 있으면 파싱 전에 ExtractError(BROKEN)(엔티티 확장 막기)."""
+    """zip 안 XML 하나를 limit 바이트까지만 풀어 읽는다 — 목록의 선언 크기를 믿지 않는다. stored · deflate 가 아닌 항목
+    (bzip2 · LZMA 등)은 풀기 전에 ExtractError(BROKEN) — 그래서 한 번의 풀기 버퍼도 limit + 1 로 묶인다(read(n) 이 풀기를
+    n 으로 묶는 것은 이 두 방식뿐). 넘으면 ExtractError(TOO_BIG_INSIDE). DTD 가 있으면 파싱 전에 ExtractError(BROKEN)(엔티티 확장 막기)."""
+    if z.getinfo(name).compress_type not in _PLAIN:
+        raise ExtractError(BROKEN)
     with z.open(name) as f:
         data = f.read(limit + 1)
     if len(data) > limit:
@@ -221,6 +296,7 @@ def _doc_members(z: zipfile.ZipFile) -> list[str]:
 def _doc(path: Path) -> Extracted:
     _check_office_zip(path)
     with zipfile.ZipFile(path) as z:
+        check_archive(z)
         members = _doc_members(z)
         if sum(z.getinfo(n).file_size for n in members) > MAX_XML_BYTES:
             raise ExtractError(TOO_BIG_INSIDE)

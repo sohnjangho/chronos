@@ -203,9 +203,10 @@ def _open(data: bytes, sheet: str | None) -> tuple[zipfile.ZipFile, str, bool, _
         infos = z.infolist()
         if any(i.flag_bits & 0x1 for i in infos):
             raise PatchProblem(extract.ENCRYPTED)  # 항목 암호(zip) — 풀 수 없다
-        whole = sum(i.file_size for i in infos if not extract._SHEET_MEMBER.fullmatch(i.filename))
-        if whole > extract.MAX_XML_BYTES or sum(i.file_size for i in infos) > extract.MAX_SHEET_XML_BYTES:
-            raise PatchProblem(TOO_BIG)  # 가져오기(_check_sheet_size)와 같은 압축 폭탄 막기
+        try:  # 가져오기(_xlsx)와 같은 검사: 항목 수 · 크기(압축 폭탄) · 압축 방식 · DTD — 부분 파일을 파싱하기 전에
+            extract.check_workbook(z)
+        except extract.ExtractError as e:
+            raise PatchProblem(TOO_BIG if e.reason == extract.TOO_BIG_INSIDE else UNREADABLE) from None
         part, date1904 = _sheet_part(z, sheet)
         if z.getinfo(part).file_size > PATCH_LIMIT:
             raise PatchProblem(TOO_BIG)

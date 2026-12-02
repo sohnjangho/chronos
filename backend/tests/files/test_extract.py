@@ -20,6 +20,7 @@ from app.files.extract import (
     read_xml,
 )
 from app.files.kinds import kind_of, refusal
+from tests import crafted_zips
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "files"
 
@@ -217,3 +218,161 @@ def test_zip_members_are_read_with_a_bounded_size(tmp_path, monkeypatch):
     with zipfile.ZipFile(path) as z, pytest.raises(ExtractError) as e:
         read_xml(z, "word/document.xml", 10)
     assert e.value.reason == TOO_BIG_INSIDE
+
+
+# ── 받은 꾸러미 막기(업로드 보강): 압축 방식 · xlsx 의 DTD · 항목 수와 선언 크기 합 ─────────────────────────────
+# 입력은 몇 백 바이트 ~ 몇 KB 의 손수 만든 zip(tests/crafted_zips). 엔티티는 한 단계짜리 하나, 항목 수 상한은 작게 바꿔 본다.
+
+
+def _small_book() -> bytes:
+    wb = Workbook()
+    wb.active.title = "공정표"
+    wb.active.append(["A1", "골조"])
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def _docx(method: int = zipfile.ZIP_DEFLATED) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", method) as z:
+        z.writestr("word/document.xml", '<w:document xmlns:w="w"><w:body><w:p><w:r><w:t>본문</w:t></w:r></w:p></w:body></w:document>')
+    return buf.getvalue()
+
+
+def _opened(monkeypatch) -> list[str]:
+    """꾸러미 항목을 연(풀기 시작한) 이름들."""
+    names: list[str] = []
+    real = zipfile.ZipFile.open
+    monkeypatch.setattr(zipfile.ZipFile, "open", lambda self, name, *a, **k: names.append(str(getattr(name, "filename", name)))
+                        or real(self, name, *a, **k))
+    return names
+
+
+@pytest.mark.parametrize("method", [zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA])
+@pytest.mark.parametrize("kind", ["doc", "sheet"])
+def test_members_not_stored_or_deflated_are_refused_before_unzipping(tmp_path, monkeypatch, kind, method):
+    """bzip2 · LZMA 는 한 번의 풀기가 묶이지 않는다 — 진짜 OOXML · HWPX 는 stored · deflate 만 쓴다: 풀기 전에 「손상」."""
+    data = _docx(method) if kind == "doc" else crafted_zips.rebuilt(_small_book(), {"xl/worksheets/sheet1.xml": method})
+    path = tmp_path / ("a.docx" if kind == "doc" else "a.xlsx")
+    path.write_bytes(data)
+    opened = _opened(monkeypatch)
+    with crafted_zips.within(), pytest.raises(ExtractError) as e:
+        extract(path, kind)
+    assert e.value.reason == BROKEN and opened == []
+
+
+@pytest.mark.parametrize("method", [zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA])
+def test_read_xml_refuses_other_compression_methods_unread(monkeypatch, method):
+    data = _docx(method)
+    opened = _opened(monkeypatch)  # 쓰기(writestr)도 open 을 부르므로 꾸러미를 만든 뒤에 센다
+    with zipfile.ZipFile(io.BytesIO(data)) as z, crafted_zips.within(), pytest.raises(ExtractError) as e:
+        read_xml(z, "word/document.xml", MAX_XML_BYTES)
+    assert e.value.reason == BROKEN and opened == []
+
+
+@pytest.mark.parametrize("name", ["[Content_Types].xml", "_rels/.rels", "xl/workbook.xml", "xl/_rels/workbook.xml.rels",
+                                  "xl/styles.xml", "xl/worksheets/sheet1.xml", "docProps/core.xml"])
+def test_workbook_part_declaring_a_dtd_is_refused_before_openpyxl(tmp_path, monkeypatch, name):
+    import app.files.extract as ex
+
+    book = _small_book()
+    path = tmp_path / "dtd.xlsx"
+    path.write_bytes(crafted_zips.rebuilt(book, change={name: crafted_zips.with_dtd(crafted_zips.part(book, name))}))
+    monkeypatch.setattr(ex, "load_workbook", lambda *a, **k: pytest.fail("openpyxl 을 불렀다"))
+    with crafted_zips.within(), pytest.raises(ExtractError) as e:
+        extract(path, "sheet")
+    assert e.value.reason == BROKEN
+
+
+@pytest.mark.parametrize("codec", ["utf-16", "utf-16-be"])
+def test_utf16_workbook_part_with_a_dtd_is_refused(tmp_path, codec):
+    book = _small_book()
+    xml = crafted_zips.with_dtd(crafted_zips.part(book, "xl/workbook.xml")).decode("utf-8")
+    xml = xml.replace("encoding='UTF-8'", "encoding='UTF-16'").replace('encoding="UTF-8"', 'encoding="UTF-16"')
+    path = tmp_path / "dtd16.xlsx"
+    path.write_bytes(crafted_zips.rebuilt(book, change={"xl/workbook.xml": xml.encode(codec)}))
+    with crafted_zips.within(), pytest.raises(ExtractError) as e:
+        extract(path, "sheet")
+    assert e.value.reason == BROKEN
+
+
+def test_dtd_after_a_long_comment_in_the_prolog_is_still_found(tmp_path):
+    """머리말(뿌리 원소 앞)을 끝까지 본다 — 첫 조각 뒤에 숨긴 DTD 도 잡는다(주석 3KB, 작다)."""
+    book = _small_book()
+    xml = crafted_zips.with_dtd(crafted_zips.part(book, "xl/workbook.xml"), prolog=b"<!--" + b"x" * 3000 + b"-->")
+    path = tmp_path / "late.xlsx"
+    path.write_bytes(crafted_zips.rebuilt(book, change={"xl/workbook.xml": xml}))
+    with crafted_zips.within(), pytest.raises(ExtractError) as e:
+        extract(path, "sheet")
+    assert e.value.reason == BROKEN
+
+
+def test_doctype_written_as_cell_text_is_not_a_dtd(tmp_path):
+    """칸 글의 「<!DOCTYPE html>」은 XML 에서 &lt; 로 적힌다 — 진짜 파일은 그대로 읽힌다."""
+    wb = Workbook()
+    wb.active.append(["<!DOCTYPE html>", "<!ENTITY x>"])
+    path = tmp_path / "text.xlsx"
+    wb.save(path)
+    assert extract(path, "sheet").text_parts[0][1] == "<!DOCTYPE html> | <!ENTITY x>"
+
+
+def test_dtd_scan_reads_only_small_heads(monkeypatch):
+    """xlsx 의 DTD 검사는 부분 파일마다 머리(뿌리 원소의 시작까지)만 작은 조각으로 읽는다 — 시트를 통째로 풀지 않는다."""
+    import app.files.extract as ex
+
+    sizes: list[object] = []
+    real = zipfile.ZipExtFile.read
+    monkeypatch.setattr(zipfile.ZipExtFile, "read", lambda self, n=-1: sizes.append(n) or real(self, n))
+    with zipfile.ZipFile(FIXTURES / "plan.xlsx") as z:
+        ex.check_workbook(z)
+        members = len(z.infolist())
+    assert sizes and all(isinstance(n, int) and 0 < n <= ex.SCAN_CHUNK for n in sizes)
+    assert len(sizes) <= 2 * members  # 진짜 부분 파일은 첫 조각에서 뿌리 원소가 열린다
+
+
+@pytest.mark.parametrize("kind", ["doc", "sheet"])
+def test_too_many_members_are_refused_before_any_is_read(tmp_path, monkeypatch, kind):
+    import app.files.extract as ex
+
+    data = _docx() if kind == "doc" else _small_book()
+    data = crafted_zips.rebuilt(data, extra={"a.txt": b"a", "b.txt": b"b"})
+    path = tmp_path / ("a.docx" if kind == "doc" else "a.xlsx")
+    path.write_bytes(data)
+    with zipfile.ZipFile(path) as z:
+        count = len(z.infolist())
+    monkeypatch.setattr(ex, "MAX_MEMBERS", count)
+    extract(path, kind)  # 상한과 같으면 지나간다
+    monkeypatch.setattr(ex, "MAX_MEMBERS", count - 1)
+    opened = _opened(monkeypatch)
+    with crafted_zips.within(), pytest.raises(ExtractError) as e:
+        extract(path, kind)
+    assert e.value.reason == TOO_BIG_INSIDE and opened == []
+
+
+@pytest.mark.parametrize("kind", ["doc", "sheet"])
+def test_declared_total_over_the_archive_limit_is_refused(tmp_path, monkeypatch, kind):
+    import app.files.extract as ex
+
+    path = tmp_path / ("a.docx" if kind == "doc" else "a.xlsx")
+    path.write_bytes(_docx() if kind == "doc" else _small_book())
+    with zipfile.ZipFile(path) as z:
+        total = sum(i.file_size for i in z.infolist())
+    monkeypatch.setattr(ex, "MAX_ARCHIVE_BYTES", total)
+    extract(path, kind)  # 상한과 같으면 지나간다
+    monkeypatch.setattr(ex, "MAX_ARCHIVE_BYTES", total - 1)
+    with crafted_zips.within(), pytest.raises(ExtractError) as e:
+        extract(path, kind)
+    assert e.value.reason == TOO_BIG_INSIDE
+
+
+def test_every_fixture_package_passes_the_archive_checks():
+    """진짜 시험 파일(docx · hwpx · xlsx — 업로드 · 가져오기 · 내보내기 · 보고서)은 모두 새 검사를 지난다."""
+    import app.files.extract as ex
+
+    root = Path(__file__).parent.parent / "fixtures"
+    found = sorted(p for p in root.rglob("*") if p.suffix in (".docx", ".hwpx", ".pptx", ".xlsx") and p.name != "locked.xlsx")
+    assert len(found) >= 14
+    for p in found:
+        with zipfile.ZipFile(p) as z:
+            (ex.check_workbook if p.suffix == ".xlsx" else ex.check_archive)(z)

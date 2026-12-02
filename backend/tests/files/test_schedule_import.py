@@ -6,6 +6,7 @@ LLM 은 부르지 않는다(판단은 tests/tools/test_import_tool.py). 자료�
 import hashlib
 import importlib
 import io
+import zipfile
 from datetime import UTC, date, datetime
 
 import pytest
@@ -13,6 +14,7 @@ from openpyxl import Workbook
 from openpyxl.styles import PatternFill
 
 from app.core.model import Activity, CalendarSpec, Relation, Schedule
+from app.files import extract
 from app.files.schedule_import import (
     GROUP_SKIP,
     NO_NAME_SKIP,
@@ -36,6 +38,7 @@ from app.files.schedule_import import (
 from app.store.files import raw_path
 from app.store.schedules import run
 from app.store.tables import FileRow
+from tests import crafted_zips
 from tests.import_files import (
     LAYOUTS,
     PLANS,
@@ -531,3 +534,23 @@ def test_two_row_header_groups_are_unchanged(session, admin_user):
     _, rows = fixture_rows(session, "two_row_header")
     assert [r.wbs for r in rows.rows] == ["G1"] * 3 + ["G2"] * 3 and rows.skipped == ((GROUP_SKIP, 2),)
     assert dict(rows.skip_texts) == {GROUP_SKIP: ("1. 토목", "2. 골조")}
+
+
+# ── 받은 꾸러미 막기(업로드 보강): 가져오기의 표 읽기도 같은 검사를 지난다 — 까닭 있는 ImportProblem(500 아님) ─────────
+
+
+@pytest.mark.parametrize("crafted, reason", [
+    (lambda book: crafted_zips.rebuilt(book, {"xl/worksheets/sheet1.xml": zipfile.ZIP_BZIP2}), extract.BROKEN),
+    (lambda book: crafted_zips.rebuilt(book, {"xl/styles.xml": zipfile.ZIP_LZMA}), extract.BROKEN),
+    (lambda book: crafted_zips.rebuilt(book, change={"xl/workbook.xml": crafted_zips.with_dtd(
+        crafted_zips.part(book, "xl/workbook.xml"))}), extract.BROKEN),
+    (lambda book: crafted_zips.rebuilt(book, extra={f"x{i}.txt": b"x" for i in range(3)}), extract.TOO_BIG_INSIDE),
+])
+def test_crafted_workbooks_are_refused_with_the_usual_reason(session, admin_user, monkeypatch, crafted, reason):
+    book = two_sheets()
+    with zipfile.ZipFile(io.BytesIO(book)) as z:
+        monkeypatch.setattr(extract, "MAX_MEMBERS", len(z.infolist()) + 2)  # 항목 셋을 더한 꾸러미만 넘는다
+    fid = put(session, admin_user, crafted(book), "공정표.xlsx", "sheet")
+    with crafted_zips.within(), pytest.raises(ImportProblem) as e:
+        read_grid(session, fid, None)
+    assert str(e.value) == reason
