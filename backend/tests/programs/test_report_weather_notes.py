@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy import event, select
 
 from app.llm.search import SearchHit
+from app.points import risk
 from app.programs.evidence import service as evidence_service
 from app.programs.reports import bindings, learn_outline, registry
 from app.programs.reports.bindings import weather_notes
@@ -74,8 +75,51 @@ async def test_rows_are_weather_history_evidence_as_written(session):
     report_kit.golden("weather_notes", blk)
 
 
-def test_forecast_mark_matches_the_weather_tool():
-    assert weather_notes.FORECAST_END in inspect.getsource(weather)  # 도구가 글을 바꾸면 이 시험이 알린다
+# Task 28: 예보 판단을 긍정형으로 바꿨다 — 「3일 예보로 끝나지 않으면 싣는다」가 아니라 「평년 통계의 검색 글 꼴일 때만 싣는다」.
+# 옛 판정은 관리 포인트 겨냥 검색의 예보 줄(「관리 포인트 예보 …」 — 「3일 예보」로 끝나지 않는다)을 기후로 실었다
+def test_climate_form_matches_the_two_writers():
+    """평년 통계를 남기는 두 곳(info.weather 도구 · 관리 포인트 겨냥 검색)의 검색 글이 「(지난 n년)」으로 끝난다 — 글을 바꾸면 알린다."""
+    assert "월 날씨(지난 {args.years}년)" in inspect.getsource(weather)
+    assert "월(지난 {HISTORY_YEARS}년)" in inspect.getsource(risk)
+    assert "3일 예보" in inspect.getsource(weather) and "관리 포인트 예보 " in inspect.getsource(risk)
+
+
+@pytest.mark.parametrize("query, climate", [
+    (HISTORY_QUERY, True),                                         # info.weather 의 평년 통계
+    ("관리 포인트 기후 가상시 3월(지난 10년)", True),                 # 관리 포인트 겨냥 검색의 평년 통계
+    (FORECAST_QUERY, False),                                       # info.weather 의 예보
+    ("관리 포인트 예보 가상시 2027-03-03~2027-03-05", False),        # 관리 포인트 겨냥 검색의 예보
+    ("가상시 날씨", False), ("(지난 10년) 뒤에 글", False), ("", False),  # 꼴이 아니면 싣지 않는다
+])
+def test_only_the_climate_statistics_query_form_is_shown(query, climate):
+    assert weather_notes.is_climate(query) is climate
+
+
+async def test_point_forecast_evidence_is_not_shown_as_climate(session):
+    sid = _sid(session)
+    _weather(session, sid, "관리 포인트 예보 가상시 2027-03-03~2027-03-05", "가상시 예보 — 관리 포인트", "하루별 …")
+    session.commit()
+    blk = await report_kit.one(session, sid, "weather_notes", user=_admin(session))
+    assert blk.text.startswith("이 일정에 붙은 날씨 근거가 없습니다") and blk.tables == []
+    kept = _weather(session, sid, "관리 포인트 기후 가상시 3월(지난 10년)", "가상시 기후 3월 — 관리 포인트")
+    session.commit()
+    blk = await report_kit.one(session, sid, "weather_notes", user=_admin(session))
+    assert [r[0] for r in blk.tables[0].rows] == [_listed(session, sid)[kept].title]
+
+
+def test_weather_is_only_in_the_weather_section_and_the_rest_only_in_the_evidence_section(session):
+    """한 양식에 ⑦ 과 ⑯ 이 함께 있을 때: 날씨 평년 통계는 ⑯ 에만, 그 밖의 근거는 ⑦ 에만, 예보는 어디에도 없다."""
+    sid, _ = _with_history_and_forecast(session)
+    _, items = store.record_search(session, chat_session_id=None, query="골조 공기", mode="web", ok=True, error_code=None,
+                                   latency_ms=1, hits=[SearchHit(title="골조 공기 기준", url="https://example.com/a",
+                                                                 hostname="example.com", description="층당 8~12일", date=None)])
+    store.link(session, evidence_ids=[items[0].id], schedule_id=sid, assumption_label="골조 1개 층 10일")
+    session.commit()
+    secs = [report_kit.sec("evidence_list", id="e"), report_kit.sec("weather_notes", id="w")]
+    built = bindings.build_all(secs, report_kit.ctx(session, sid, user=_admin(session)))
+    evidence, climate = [r[0] for r in built[0].tables[0].rows], [r[0] for r in built[1].tables[0].rows]
+    assert evidence == ["골조 공기 기준"] and climate == ["가상시 기후 3월 — 기상청 ASOS 일자료 · 공공데이터포털"]
+    assert not set(evidence) & set(climate) and "예보" not in built[0].model_dump_json() + built[1].model_dump_json()
 
 
 async def test_no_weather_evidence_is_one_line(session):
