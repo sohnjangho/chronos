@@ -76,6 +76,8 @@ _SPECS: tuple[BindingSpec, ...] = (
                 hint="남은 주공정 작업(시작 순)"),
     BindingSpec("resource_load", "자원 부하", "그 밖", "table", False,
                 words=("자원", "인력", "장비", "투입현황", "동원현황"), hint="자원마다 한도·최고 사용·한도 넘은 날"),
+    BindingSpec("evidence_list", "근거 자료", "그 밖", "table", False,
+                words=("근거", "참고자료", "출처", "참고문헌"), hint="이 일정의 조건·가정에 붙은 근거(제목·출처·날짜·쓰인 곳)"),
     BindingSpec("manual_input", "직접 입력", "그 밖", "manual", True,
                 hint="위 ChronOS 공정 데이터와 무관한 순수 자유 기입란(예: 현장 안전 특기사항, 발주처 일반 전달메모)에만 사용"),
 )

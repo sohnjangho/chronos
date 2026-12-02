@@ -1,0 +1,45 @@
+{
+ "id": "s1",
+ "heading": "시험 항목",
+ "block_kind": "table",
+ "data_binding": "evidence_list",
+ "text": "",
+ "auto_text": false,
+ "metrics": [],
+ "table": null,
+ "chart": null,
+ "width": "full",
+ "lead": "이 일정의 조건·가정을 받친 근거 2건",
+ "tables": [
+  {
+   "caption": "",
+   "columns": [
+    "제목",
+    "출처",
+    "날짜",
+    "쓰인 곳"
+   ],
+   "groups": [],
+   "rows": [
+    [
+     "골조 공기 기준",
+     "example.com",
+     "2026.03.01",
+     "골조 1개 층 10일"
+    ],
+    [
+     "양생 기준",
+     "example.com",
+     "—",
+     "골조 1개 층 10일"
+    ]
+   ],
+   "more": 0,
+   "note": "",
+   "row_links": [
+    "https://example.com/a",
+    "https://example.com/b"
+   ]
+  }
+ ]
+}

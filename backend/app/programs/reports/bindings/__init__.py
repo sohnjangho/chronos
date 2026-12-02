@@ -16,6 +16,7 @@ from app.programs.reports.bindings import (
     condition_check,
     critical_path,
     delay_analysis,
+    evidence_list,
     period_actuals,
     plan_variance,
     points_table,
@@ -99,3 +100,4 @@ BUILDERS["delay_analysis"] = delay_analysis.build
 BUILDERS["critical_path"] = critical_path.build
 BUILDERS["resource_load"] = resource_load.build
 BUILDERS["visual_tables"] = visual_tables.build
+BUILDERS["evidence_list"] = evidence_list.build
