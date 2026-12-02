@@ -290,7 +290,7 @@ async def generate_report_blocks(
     # delays.report() 가 refresh 를 수행했을 수 있으므로 LLM 호출 전에 쓰기를 마친다.
     session.commit()
     # 새 연결 자료 블록은 이 commit 뒤 · 절 고리(LLM) 앞에서 미리 만든다 — 만들개 하나가 실패해 되돌려도(rollback) 위의 쓰기는 남는다.
-    # build_all 은 블록마다 commit 하고, 여기서 한 번 더 commit 해 고리(LLM)에 들어갈 때 쓰기를 모두 끝낸다(preflight A8).
+    # 블록마다의 commit 은 bindings.build(build_all 이 절마다 부른다)가 하고, 여기서 한 번 더 commit 해 고리(LLM)에 들어갈 때 쓰기를 모두 끝낸다(preflight A8).
     built = bindings.build_all(sections, ctx)
     session.commit()
 
