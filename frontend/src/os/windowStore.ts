@@ -257,12 +257,15 @@ function stripScheduleParams(params?: Params): Params | undefined {
 }
 
 /**
- * 이미 열린 창의 params 를 새것으로 바꿀 때: 남겨 둔 한 번용 요청(공정률의 show — 「열어 줘」)은 새 params 에 없고 같은 일정이면
- * 이어 붙인다(R-49 — 같은 턴의 다음 도구 cue 가 요청을 지우지 않게). 다른 일정이면 그 일정의 요청이 아니라 버린다. 쓰면 dropParam 이 뗀다.
+ * 이미 열린 창의 params 를 새것으로 바꿀 때: 남겨 둔 한 번용 요청(공정률의 show — 「열어 줘」)은 새 params 에 없으면 이어 붙인다
+ * (R-49 — 같은 턴의 다음 도구 cue 가 요청을 지우지 않게). id 없는 요청(기본 「열어 줘」)은 지금 일정의 것이라 늘 잇고, id 가 있는
+ * 요청은 다른 id 로 열릴 때만 버린다. 일정을 바꾸면 syncSchedule 이, 쓰면 dropParam 이 뗀다. 「현장 점검」(view=field)으로 열려도
+ * 이어 두되 그 보기에서는 쓰지 않는다(Progress.tsx).
  */
 function carryShow(prev: Params | undefined, next: Params): Params {
   const show = prev?.show;
-  if (show === undefined || next.show !== undefined || (next.id !== undefined && next.id !== prev?.id)) return next;
+  if (show === undefined || next.show !== undefined) return next;
+  if (prev?.id !== undefined && next.id !== undefined && next.id !== prev.id) return next;
   return { ...next, show };
 }
 

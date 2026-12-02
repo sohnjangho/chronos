@@ -462,12 +462,17 @@ test("open('milestones') shows the widget: turns a hidden one on and saves it", 
   expect(screen.getByRole('button', { name: '배치 편집' })).toBeVisible(); // 숨김 0
 });
 
-test('from the field view it returns to the dashboard', async () => {
+// R-49 · 재검토 N-2: 기대값이 바뀜 — 「현장 점검」을 여는 params(view=field)에 남은 요청이 실려 와도 보기를 몰래 대시보드로 바꾸지 않는다
+// (요청은 쓰지 않고 남겨 두고, 대시보드로 열릴 때 쓴다). 「열어 줘」 자체는 view 없이 온다.
+test('in the field view a request waits: the field screen stays and nothing is turned on', async () => {
+  localStorage.setItem('chronos.progress.widgets', JSON.stringify(HIDDEN));
   const { container } = render(showWith({ view: 'field', show: 'milestones' }));
-  await screen.findByText('20.0%');
-  expect(screen.getByRole('button', { name: '현장 모바일 점검' })).toHaveAttribute('aria-pressed', 'false');
-  expect(screen.queryByRole('region', { name: '현장 모바일 협업 허브' })).toBeNull();
-  expect(slot(container)).not.toBeNull();
+  await screen.findByRole('button', { name: '현장 모바일 점검' });
+  await new Promise((r) => setTimeout(r, 200)); // 공정률을 읽고 요청을 쓸 틈
+  expect(screen.getByRole('button', { name: '현장 모바일 점검' })).toHaveAttribute('aria-pressed', 'true');
+  expect(container.querySelector('.pg-tab.is-field-view')).not.toBeNull();
+  expect(slot(container)).toBeNull();
+  expect(savedMilestone()?.visible).toBe(false);
 });
 
 test('a second request shows it again after the user hid it', async () => {

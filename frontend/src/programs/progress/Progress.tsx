@@ -17,8 +17,9 @@ export default function Progress({ windowId, params }: ProgramProps) {
       <ProgressTab
         initialView={field ? 'field' : 'dashboard'}
         humanRead={params?.tab === 'human-read'}
-        // 창 저장소에 남은 요청은 대시보드 보기에서만 쓴다 — 「현장 점검」에서는 보기를 몰래 바꾸지 않고 남겨 둔다(R-49)
-        showMilestones={params?.show === 'milestones' ? params : field ? undefined : pending}
+        // 요청(params 의 것이든 창 저장소에 남은 것이든)은 대시보드 보기에서만 쓴다 — 「현장 점검」에서는 보기를 몰래 바꾸지 않고
+        // 남겨 둔다(R-49 · 재검토 N-2)
+        showMilestones={field ? undefined : params?.show === 'milestones' ? params : pending}
       />
     </ScheduleFrame>
   );

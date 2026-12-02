@@ -4,11 +4,12 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import { registerPrograms } from '../programs';
+import Progress from '../programs/progress/Progress';
 import { DEFAULT_WIDGET_LAYOUT } from '../programs/progress/widgetLayout';
 import { mockProgress, P, stubProgressApi } from '../shared/progress/testKit';
 import { forgetSchedules } from '../shared/schedule/scheduleStore';
 import { setup } from '../shared/schedule/testKit';
-import { useAgentView } from './agentView';
+import { setAgentWindowSync, useAgentView } from './agentView';
 import { useApprovals } from './approvals';
 import { useCurrentSchedule } from './currentSchedule';
 import MobileShell from './MobileShell';
@@ -248,4 +249,74 @@ test('tablet: one request sets the highlight exactly once', async () => {
   churn();
   await new Promise((r) => setTimeout(r, 200));
   expect(flashes).toBe(1);
+});
+
+
+// 재검토 N-1: 기본 「열어 줘」는 id 없이 온다(안내가 program 만 넘기게 한다 · open_window 의 params 기본 {}) — 진짜 cue 길로
+// ui.open_window(milestones) → open_window 사건 → milestones.read 를 차례로 넣는다. id 없는 요청은 지금 일정의 것이라 이어 붙는다.
+function agentTurnOpensThenReads() {
+  setAgentWindowSync(true);
+  try {
+    act(() => useAgentView.getState().onToolStart({ run_id: 1, n: 1, call_id: 'c1', tool: 'ui.open_window', program: null, arguments: JSON.stringify({ program: 'milestones' }) }));
+    act(() => void useWindows.getState().open('milestones', {})); // chatStore 의 open_window 사건(params 기본 {})
+    act(() => useAgentView.getState().onToolStart({ run_id: 1, n: 2, call_id: 'c2', tool: 'milestones.read', program: 'progress', arguments: '{}' }));
+  } finally {
+    setAgentWindowSync(false);
+  }
+}
+
+test('phone: an id-less 「열어 줘」 then milestones.read through the real cues is kept and honoured once', async () => {
+  vi.stubGlobal('innerWidth', 390);
+  vi.stubGlobal('innerHeight', 844);
+  useCurrentSchedule.setState({ current: { id: 1, name: '일정' } });
+  render(<MobileShell />);
+  agentTurnOpensThenReads();
+  expect(useWindows.getState().wins.find((w) => w.programId === 'progress')?.params).toMatchObject({ id: '1', show: 'milestones' });
+  act(() => useAgentView.getState().reset());
+  await goToProgress();
+  await waitFor(() => expect(widget()).not.toBeNull(), { timeout: 3000 });
+  expect(saves).toHaveLength(1);
+  await hideByHand();
+  await userEvent.click(screen.getByRole('button', { name: '대화' }));
+  await goToProgress();
+  await screen.findByRole('button', { name: '배치 편집 (숨김 1)' }, { timeout: 3000 });
+  expect(saves).toHaveLength(2);
+});
+
+/** 바탕화면 창처럼: 공정률 창의 params 를 저장소에서 그대로 넘긴다(Window.tsx 의 ProgramView). */
+function DesktopProgress() {
+  const win = useWindows((s) => s.wins.find((w) => w.programId === 'progress'));
+  return win ? <Progress windowId={win.id} params={win.params} /> : null;
+}
+
+test('desktop: an id-less 「열어 줘」 then milestones.read is honoured exactly once', async () => {
+  useCurrentSchedule.setState({ current: { id: 1, name: '일정' } });
+  render(<DesktopProgress />);
+  agentTurnOpensThenReads();
+  await waitFor(() => expect(widget()).not.toBeNull(), { timeout: 3000 });
+  expect(saves).toHaveLength(1);
+  expect(useWindows.getState().wins.some((w) => w.params?.show !== undefined)).toBe(false);
+  await hideByHand();
+  setAgentWindowSync(true);
+  act(() => useAgentView.getState().onToolStart({ run_id: 2, n: 1, call_id: 'c3', tool: 'milestones.read', program: 'progress', arguments: '{}' }));
+  setAgentWindowSync(false);
+  churn();
+  expect(widget()).toBeNull();
+  expect(saves).toHaveLength(2);
+});
+
+// 재검토 N-2: 「현장 점검」을 여는 open(view=field — 메뉴바 · 주의할 일정 · 연락 말풍선)은 남은 요청을 쓰지 않고 남겨 둔다(보기를 바꾸지 않는다).
+test('desktop: opening the field view keeps a pending request pending and the field screen stays', async () => {
+  useCurrentSchedule.setState({ current: { id: 1, name: '일정' } });
+  act(() => void useWindows.getState().open('milestones', {}));
+  act(() => void useWindows.getState().open('progress', { view: 'field' })); // MenuBar 의 「현장 모바일 점검」
+  render(<DesktopProgress />);
+  await waitFor(() => expect(document.querySelector('.pg-tab.is-field-view')).not.toBeNull(), { timeout: 3000 });
+  await new Promise((r) => setTimeout(r, 300));
+  expect(document.querySelector('.pg-tab.is-field-view')).not.toBeNull();
+  expect(saves).toHaveLength(0);
+  expect(useWindows.getState().wins.find((w) => w.programId === 'progress')?.params?.show).toBe('milestones');
+  act(() => void useWindows.getState().open('progress', { id: '1' })); // 대시보드로 열면 그때 한 번
+  await waitFor(() => expect(widget()).not.toBeNull(), { timeout: 3000 });
+  expect(saves).toHaveLength(1);
 });
