@@ -27,7 +27,7 @@ COND_LABELS = report_kit.ROOT / "frontend/src/shared/reports/__fixtures__/cond_l
 def _expected_rows(out) -> list[list[str]]:
     """조건 창의 겹(base → domain → mine → input)에서 위반 줄 먼저, 그다음 자동 점검 안 됨 줄 — 낱말 · 이름표 · 글은 창의 것."""
     layers = [out.layers.base, out.layers.domain, out.layers.mine, out.layers.input]
-    return [[word, condition_check.cond_label(c, out.resources), c.message] for state, word in (("violated", "위반"), ("uncheckable", "자동 점검 안 됨"))
+    return [[word, condition_check.cond_label(c, out.resources, out.deadline_label), c.message] for state, word in (("violated", "위반"), ("uncheckable", "자동 점검 안 됨"))
             for layer in layers for c in layer if c.state == state]
 
 
@@ -52,7 +52,8 @@ def test_condition_column_is_the_window_label():
     fixture = json.loads(COND_LABELS.read_text(encoding="utf-8"))
     resources = [ResourceOut(**r) for r in fixture["resources"]]
     filler = {"source": "", "enabled": True, "editable": False, "state": "passed", "message": None, "overridden_by": None, "used_by": None}
-    got = [condition_check.cond_label(ConditionOut(**filler, **case), resources) for case, _ in fixture["cases"]]
+    # 위젯 병합 뒤 창의 이름표가 분야의 기한 낱말 · 「마일스톤 기한」 · 「시작 지정일」을 쓴다 — 고정 자료에 기한 낱말을 더함
+    got = [condition_check.cond_label(ConditionOut(**filler, **case), resources, fixture["deadline_label"]) for case, _ in fixture["cases"]]
     assert got == [label for _, label in fixture["cases"]]
 
 
@@ -75,7 +76,8 @@ async def test_summary_and_rows_are_the_conditions_reading(session):
     assert rows == _expected_rows(out)                                              # 창과 같은 줄 · 같은 글
     # M2 의 기한 조건(위반): 「조건」 칸은 창의 이름표, 내용은 ① 이 등록되기 전에는 점검 글 그대로(R-7 — 「— (… 표 참조)」는 Task 7)
     m2 = next(c for c in out.layers.input if c.id == "in.milestone_by.M2")
-    assert m2.state == "violated" and ["위반", "M2 기한 2027.03.22", m2.message] in rows
+    # 위젯 병합 뒤 창의 이름표가 「M2 마일스톤 기한 …」(옛 「M2 기한 …」)
+    assert m2.state == "violated" and ["위반", "M2 마일스톤 기한 2027.03.22", m2.message] in rows
     report_kit.golden("condition_check", blk)
 
 
@@ -150,8 +152,8 @@ def test_broken_rows_come_first_whatever_their_layer(session, monkeypatch):
                                    "summary": SummaryOut(passed=0, violated=1, uncheckable=1)})
     monkeypatch.setattr(Ctx, "conditions", lambda self: mixed)
     rows = condition_check.build(report_kit.sec("condition_check"), c).tables[0].rows
-    # R-21: 낱말은 창의 「위반 · 자동 점검 안 됨」, 「조건」 칸은 창의 이름표(기본 규칙은 조건 글 그대로)
-    assert rows == [["위반", "M2 기한 2027.03.22", m2.message], ["자동 점검 안 됨", "말 조건", "생성할 때 지침으로만 씁니다."]]
+    # R-21: 낱말은 창의 「위반 · 자동 점검 안 됨」, 「조건」 칸은 창의 이름표(기본 규칙은 조건 글 그대로) — 위젯 병합 뒤 「M2 마일스톤 기한 …」
+    assert rows == [["위반", "M2 마일스톤 기한 2027.03.22", m2.message], ["자동 점검 안 됨", "말 조건", "생성할 때 지침으로만 씁니다."]]
 
 
 async def test_without_a_user_the_block_is_one_failure_line(session):

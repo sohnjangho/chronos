@@ -32,7 +32,7 @@ def signed_days(n: int) -> str:
     return f"{signed_number(n)}일"
 
 
-def deadline_margin(n: int) -> tuple[str, str]:
-    """기한까지의 근무일 여유 → (이름, 값). 공정률 창(KpiRow floatText)의 말 그대로 부호 없이: 0 이상은 「준공 여유」,
-    음수는 「기한 넘김」(시험이 같은 고정 자료로 묶는다)."""
-    return ("준공 여유" if n >= 0 else "기한 넘김"), f"{abs(n)}일"
+def deadline_margin(n: int, deadline_label: str) -> tuple[str, str]:
+    """기한까지의 근무일 여유 → (이름, 값). 공정률 창(KpiRow floatText)의 말 그대로 부호 없이: 0 이상은 「{기한 낱말}까지 여유」,
+    음수는 「기한 초과」(시험이 같은 고정 자료로 묶는다). deadline_label 은 분야의 기한 낱말(일정 보기 display.deadline_label)."""
+    return (f"{deadline_label}까지 여유" if n >= 0 else "기한 초과"), f"{abs(n)}일"

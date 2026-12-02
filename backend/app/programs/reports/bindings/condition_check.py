@@ -35,9 +35,9 @@ def _holidays(v: object) -> str:
     return f" · 공휴일 {len(v)}일" if isinstance(v, list) and v else ""
 
 
-def cond_label(c: ConditionOut, resources: Sequence[ResourceOut]) -> str:
+def cond_label(c: ConditionOut, resources: Sequence[ResourceOut], deadline_label: str = "완료 기한") -> str:
     """조건 창의 이름표(frontend programs/conditions/labels.ts condLabel)와 같은 규칙 — 시험이 같은 고정 자료로 묶는다.
-    기본 규칙과 값이 없는 종류는 조건 글(없으면 id), 자원은 자원 이름만."""
+    기본 규칙과 값이 없는 종류는 조건 글(없으면 id), 자원은 자원 이름만. deadline_label 은 분야의 기한 낱말(finish_by 의 이름)."""
     p = c.params
     if c.layer == "base":
         return c.text or c.id
@@ -46,13 +46,13 @@ def cond_label(c: ConditionOut, resources: Sequence[ResourceOut]) -> str:
         r = next((x for x in resources if x.id == rid), None)
         return r.name if r else str(rid if rid is not None else c.id)
     if c.kind == "finish_by":
-        return f"완료 기한 {_dot(p.get('date'))}"
+        return f"{deadline_label} {_dot(p.get('date'))}"
     if c.kind == "start_after":
         return f"시작 가능일 {_dot(p.get('date'))}"
     if c.kind == "milestone_by":
-        return f"{_s(p.get('activity_id'))} 기한 {_dot(p.get('date'))}"
+        return f"{_s(p.get('activity_id'))} 마일스톤 기한 {_dot(p.get('date'))}"
     if c.kind == "start_on":
-        return f"{_s(p.get('activity_id'))} 시작 못 박기 {_dot(p.get('date'))}"
+        return f"{_s(p.get('activity_id'))} 시작 지정일 {_dot(p.get('date'))}"
     if c.kind == "min_gap":
         unit = "달력일" if p.get("unit") == "calendar_days" else "근무일"
         return f"'{_s(p.get('after_tag'))}' 뒤 {unit} {p.get('days')}일 비우기"
@@ -83,7 +83,7 @@ def build(sec: TemplateSection, ctx: Ctx) -> ReportBlock:
         lead = f"이 일정에 따로 건 조건은 없습니다 — 기본·분야 규칙 {rules}개: {counts}"
     else:
         lead = f"기본·분야 규칙 {rules}개 · 건 조건 {mine}개 — {counts}"
-    rows = [[word, _cell(cond_label(c, out.resources)), _cell(c.message or "")]
+    rows = [[word, _cell(cond_label(c, out.resources, out.deadline_label)), _cell(c.message or "")]
             for state, word in STATES for layer in layers for c in layer if c.state == state]
     tables = [bindings.table(COLUMNS, rows, cap=CAP)] if rows else []
     return ReportBlock(**head, lead=lead, tables=tables)

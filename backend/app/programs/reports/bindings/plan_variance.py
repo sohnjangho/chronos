@@ -32,9 +32,9 @@ def build(sec: TemplateSection, ctx: Ctx) -> ReportBlock:
     cards.append(_card("준공 편차(근무일)", signed_days(fv.days), f"Plan {ctx.day(fv.plan)} → 지금 {ctx.day(fv.current)}")
                  if fv else _card("준공 편차(근무일)", NONE, ""))
     if finish.deadline is not None:
+        label = ctx.view()["display"]["deadline_label"]
         if finish.deadline_float is None:
-            cards.append(_card("준공 여유", NONE, ""))  # _finish 상 닿지 않는 갈래(방어)
+            cards.append(_card(f"{label}까지 여유", NONE, ""))  # _finish 상 닿지 않는 갈래(방어)
         else:
-            label = ctx.view()["display"]["deadline_label"]
-            cards.append(_card(*deadline_margin(finish.deadline_float), f"{label} {ctx.day(finish.deadline)}"))
+            cards.append(_card(*deadline_margin(finish.deadline_float, label), f"{label} {ctx.day(finish.deadline)}"))
     return ReportBlock(**head, metrics=cards)
