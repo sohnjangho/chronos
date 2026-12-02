@@ -84,7 +84,8 @@ async def test_started_in_period(session):
     assert learn_outline.infer_binding("3. 금월 추진 실적") == ("table", "period_actuals")
     sid = milestone_kit.late(session)  # A 실제 착수 3/1 · 기준일 3/3 · v1 에는 Data Date 가 없다
     blk = await _blk(session, sid, _span(D(2027, 3, 3)))
-    assert blk.lead == ("2027.03.01~2027.03.31(기준일 2027.03.03 까지) 착수 1개 · 완료 0개 · 진도 변화 0개"
+    # 전체 검토 M-4: 시작 버전이 없으면 「진도 변화 0개」를 말하지 않는다(0 이라 하고 싣지 않았다고도 하던 것)
+    assert blk.lead == ("2027.03.01~2027.03.31(기준일 2027.03.03 까지) 착수 1개 · 완료 0개"
                         " · 기간 시작 때의 버전이 없어 진도 변화는 싣지 않았습니다")
     # R-31: 진도의 둘째 값은 「지금」이 아니라 기간 끝(cut 때의 버전) — 열 이름이 그것을 말한다
     assert blk.tables[0].columns == ["구분", "작업", "실적 날짜", "Plan 날짜", "차이(근무일)", "진도(기간 시작 → 기간 끝)"]
@@ -149,12 +150,12 @@ async def test_milestones_are_not_rows(session):
     assert [r[1] for r in blk.tables[0].rows] == ["기초 공사", "골조 공사"]
 
 
-NO_START = " · 기간 시작 때의 버전이 없어 진도 변화는 싣지 않았습니다"
+NO_START = " · 기간 시작 때의 버전이 없어 진도 변화는 싣지 않았습니다"  # 이때는 「진도 변화 0개」가 없다(전체 검토 M-4)
 
 
 @pytest.mark.parametrize("start, end, lead, rows", [
     # 전날 착수 · 기간 안 완료 → 「완료」(착수는 세지 않는다). B 는 기간 첫날 뒤 착수
-    (D(2027, 3, 2), D(2027, 3, 31), "2027.03.02~2027.03.31(기준일 2027.03.10 까지) 착수 1개 · 완료 1개 · 진도 변화 0개" + NO_START,
+    (D(2027, 3, 2), D(2027, 3, 31), "2027.03.02~2027.03.31(기준일 2027.03.10 까지) 착수 1개 · 완료 1개" + NO_START,
      [["완료", "기초 공사", "2027.03.05", "2027.03.05", "0", "—"], ["착수", "골조 공사", "2027.03.08", "2027.03.08", "0", "—"]]),
     # 기간 첫날 착수(B 3/8)는 든다. R-31: 기간 앞(3/5)에 끝난 A 는 시작 버전 v2(3/3) 이후 진도가 바뀌었어도 「진행」이 아니다
     # (옛 기대는 「진행 20 → 100%」 — 기간 밖의 진도였다)
@@ -162,10 +163,10 @@ NO_START = " · 기간 시작 때의 버전이 없어 진도 변화는 싣지 �
                                      " · 진도 v2(2027.03.03) → v3(2027.03.10)"),
      [["착수", "골조 공사", "2027.03.08", "2027.03.08", "0", "—"]]),
     # cut = 끝 3/5(기준일 3/10 앞): 그날 완료한 A 는 든다, cut 뒤 착수(B 3/8)는 빠진다
-    (D(2027, 3, 1), D(2027, 3, 5), "2027.03.01~2027.03.05 착수 1개 · 완료 1개 · 진도 변화 0개" + NO_START,
+    (D(2027, 3, 1), D(2027, 3, 5), "2027.03.01~2027.03.05 착수 1개 · 완료 1개" + NO_START,
      [["착수·완료", "기초 공사", "2027.03.05", "2027.03.05", "0", "—"]]),
     # cut = 3/4: 완료(3/5)가 cut 뒤라 착수만
-    (D(2027, 3, 1), D(2027, 3, 4), "2027.03.01~2027.03.04 착수 1개 · 완료 0개 · 진도 변화 0개" + NO_START,
+    (D(2027, 3, 1), D(2027, 3, 4), "2027.03.01~2027.03.04 착수 1개 · 완료 0개" + NO_START,
      [["착수", "기초 공사", "2027.03.01", "2027.03.01", "0", "—"]]),
     # 하루짜리 기간(3/5 ~ 3/5): 그날 완료한 A. R-31: 끝 기준 = Data Date ≤ cut 3/5 인 가장 큰 번호 = v2(시작과 같다) —
     # 기간 안에 저장된 버전이 없어 진도 변화 없음(옛 기대의 B 「0 → 20%」는 cut 뒤 3/8 착수의 진도였다)
@@ -218,7 +219,7 @@ async def test_values_are_the_progress_windows(session):
     sid = _many(session)
     blk = await _blk(session, sid, _span(D(2027, 3, 24), D(2027, 3, 1)))
     counts = progress_service.progress(session, sid, "month").counts
-    assert blk.lead.endswith(f"착수 {counts.done + counts.in_progress}개 · 완료 {counts.done}개 · 진도 변화 0개" + NO_START)
+    assert blk.lead.endswith(f"착수 {counts.done + counts.in_progress}개 · 완료 {counts.done}개" + NO_START)
     c = report_kit.ctx(session, sid)
     bars = {b.id: b for b in progress_service.bars_of(c.view())}
     names = {a["id"]: a["name"] for a in c.view()["activities"]}

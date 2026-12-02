@@ -75,6 +75,8 @@ def build(sec: TemplateSection, ctx: Ctx) -> ReportBlock:
         return ReportBlock(**head, text=EMPTY)
     started = sum(r[0] in ("착수·완료", "착수") for r in rows)
     finished = sum(r[0] in ("완료", "착수·완료") for r in rows)
-    lead = f"{periods.text(p, ctx.style.date_format)} 착수 {started}개 · 완료 {finished}개 · 진도 변화 {len(moved)}개{basis}"
+    # 시작 버전이 없으면 진도 변화를 싣지 않았다고만 말한다 — 「진도 변화 0개」와 함께 쓰지 않는다(전체 검토 M-4)
+    changed = "" if basis == NO_START else f" · 진도 변화 {len(moved)}개"
+    lead = f"{periods.text(p, ctx.style.date_format)} 착수 {started}개 · 완료 {finished}개{changed}{basis}"
     cols, picks = columns.fit_columns("period_actuals", sec.table_columns, COLUMNS)  # 양식의 열 이름을 따라 한다(설계 4.2)
     return ReportBlock(**head, lead=lead, tables=[bindings.table(cols, [columns.pick(r, picks) for r in rows], cap=CAP)])
