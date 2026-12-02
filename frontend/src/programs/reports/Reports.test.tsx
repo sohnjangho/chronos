@@ -273,6 +273,36 @@ test('AI-written prose has no auto-text notice (R4)', async () => {
   expect(screen.queryByRole('note', { name: /자동 문안 안내/ })).toBeNull();
 });
 
+// 전체 검토 I-6 · R-42 ⑥: 만들개가 읽지 못한 블록(서버가 failed 칸을 싣는다 — 글자 비교가 아니다)은 그 블록에 「읽지 못함」
+// 꼬리표(모양 글자 + 글)와 보고서 머리에 「읽지 못한 항목 n개 — [다시 만들기]」 한 줄(role=status). 옛 블록(칸 없음)은 그대로.
+test('blocks the server could not read are tagged, and the head counts them with 다시 만들기', async () => {
+  const broken = {
+    ...SAMPLE_REPORT,
+    blocks: [
+      ...SAMPLE_REPORT.blocks,
+      { id: 's3', heading: '3. 조건 점검', block_kind: 'table', data_binding: 'condition_check', text: '자료를 읽지 못했습니다 — 알 수 없는 오류',
+        metrics: [], table: null, chart: null, failed: true },
+    ],
+  };
+  stubReportsFetch(broken as typeof SAMPLE_REPORT);
+  render(<Reports windowId="w1" params={{ id: '1' }} />);
+  const line = await screen.findByRole('status', { name: '읽지 못한 항목' });
+  expect(line).toHaveTextContent('읽지 못한 항목 1개 —');
+  const head = screen.getByRole('heading', { name: /3\. 조건 점검/ });
+  expect(head).toHaveTextContent('3. 조건 점검⚠ 읽지 못함');
+  expect(screen.getByRole('heading', { name: '2. WBS 현황' })).not.toHaveTextContent('읽지 못함');
+  await userEvent.click(within(line).getByRole('button', { name: '다시 만들기' }));   // 다시 만드는 길은 하나 — 확인 줄을 거친다(R-8)
+  expect(screen.getByRole('group', { name: '다시 만들기 확인' })).toBeVisible();
+});
+
+test('a report with no unread block has no unread line', async () => {
+  stubReportsFetch();
+  render(<Reports windowId="w1" params={{ id: '1' }} />);
+  await screen.findByText('실적 공정률 28.1%, SPI 0.92입니다.');
+  expect(screen.queryByRole('status', { name: '읽지 못한 항목' })).toBeNull();
+  expect(screen.queryByText(/읽지 못함/)).toBeNull();
+});
+
 // Task 16: [내보내기…] — 보고서·Word, 보고 있는 보고서 id. [PDF 인쇄]·[Word (.docx)]는 그대로.
 test('[내보내기…] opens the export window with the report being viewed, next to the kept [PDF 인쇄]·[Word (.docx)]', async () => {
   const open = vi.fn(() => 'w9');

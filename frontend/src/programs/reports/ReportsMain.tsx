@@ -138,6 +138,20 @@ function ProseBlock({ c, blk, idx, onAsk }: { c: ReportsCtl; blk: ReportBlock; i
   );
 }
 
+/** 읽지 못한 블록의 수와 [다시 만들기](확인 줄을 거친다 — R-8) 한 줄(R-42 ⑥). 내보낸 문서의 실패 한 줄은 그대로 둔다. */
+function UnreadLine({ c, onAsk }: { c: ReportsCtl; onAsk: Ask }) {
+  const n = c.draftBlocks.filter((b) => b.failed === true).length;
+  if (n === 0) return null;
+  return (
+    <p className="rp-unread-line" role="status" aria-label="읽지 못한 항목">
+      {`⚠ 읽지 못한 항목 ${n}개 — `}
+      <button type="button" className="rp-mini-link" onClick={(e) => onAsk(e.currentTarget)} disabled={c.busy !== null}>
+        다시 만들기
+      </button>
+    </p>
+  );
+}
+
 function Sheet({ c, report, onAsk }: { c: ReportsCtl; report: ReportDetail; onAsk: Ask }) {
   const { projectName, scheduleId, dataDate } = c;
   const openerOf = useOpeners(scheduleId);
@@ -152,11 +166,15 @@ function Sheet({ c, report, onAsk }: { c: ReportsCtl; report: ReportDetail; onAs
             dataDate ? dot(dataDate) : report.data_date
           } · v${report.schedule_version} · 작성 ${report.created_by}`}
         </div>
+        <UnreadLine c={c} onAsk={onAsk} />
       </header>
 
       {c.draftBlocks.map((blk, idx) => (
         <section key={blk.id} className="rp-block">
-          <h2>{blk.heading}</h2>
+          <h2>
+            {blk.heading}
+            {blk.failed === true && <span className="rp-unread-tag">⚠ 읽지 못함</span>}
+          </h2>
           {!isKnownBinding(blk.data_binding) && <UnknownBinding id={blk.data_binding} tail="저장된 모양대로 보입니다" />}
 
           <BlockBody blk={blk} onOpen={openerOf(blk.data_binding)} />

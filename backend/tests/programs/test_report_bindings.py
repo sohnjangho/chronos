@@ -56,6 +56,12 @@ async def test_one_broken_builder_does_not_stop_the_report(session, monkeypatch)
     assert [b.id for b in blocks] == ["a", "b", "c", "d"]  # 양식 차례 그대로
     failed = blocks[0]  # 실패 블록의 모양(preflight A13)
     assert (failed.heading, failed.block_kind, failed.data_binding, failed.lead, failed.tables) == ("시험 항목", "table", "t_bad", "", [])
+    # 전체 검토 I-6 · R-42 ⑥: 실패 여부는 글자가 아니라 블록의 칸(failed)으로 — 화면이 그 블록에 「읽지 못함」을 단다.
+    # 실패하지 않은 블록에는 칸이 아예 실리지 않는다(저장 꼴 · 고정 자료 그대로, 옛 블록은 칸 없이 읽힌다)
+    assert [b.failed for b in blocks] == [True, False, True, False]
+    assert blocks[0].model_dump()["failed"] is True and "failed" not in blocks[1].model_dump()
+    old = ReportBlock.model_validate({"id": "x", "heading": "옛", "block_kind": "table", "data_binding": "wbs_table", "text": ""})
+    assert old.failed is False and "failed" not in old.model_dump(mode="json")
 
 
 async def test_failed_builder_keeps_earlier_writes(session, monkeypatch):

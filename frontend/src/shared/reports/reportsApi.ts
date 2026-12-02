@@ -125,6 +125,8 @@ export interface ReportBlock {
   width?: Width;
   lead?: string;
   tables?: ReportTable[];
+  /** 만들개가 자료를 읽지 못한 블록(서버가 참일 때만 싣는다 — 옛 블록에는 없다). */
+  failed?: boolean;
 }
 
 export interface ReportSummary {

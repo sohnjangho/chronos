@@ -206,6 +206,9 @@ class ReportBlock(BaseModel):
     width: Width = "full"
     lead: str = Field(default="", max_length=MAX_LEAD_CHARS)
     tables: list[ReportTable] = Field(default_factory=list, max_length=MAX_BLOCK_TABLES)
+    # 만들개가 자료를 읽지 못한 블록(text = 「자료를 읽지 못했습니다 — …」) — 화면이 그 블록에 「읽지 못함」을 단다(R-42 ⑥).
+    # 참일 때만 싣는다: 다른 블록 · 옛 블록의 저장 꼴은 그대로(옛 블록은 칸 없이 거짓으로 읽힌다)
+    failed: bool = Field(default=False, exclude_if=lambda v: not v)
 
 
 class ReportGenerateIn(BaseModel):

@@ -83,7 +83,7 @@ def build(sec: TemplateSection, ctx: Ctx) -> ReportBlock:
                        exc_info=not isinstance(exc, (ApiError, TableError)))
         ctx.session.rollback()
         return ReportBlock(id=sec.id, heading=sec.heading, block_kind=sec.block_kind, data_binding=sec.data_binding,
-                           text=READ_FAILED.format(_reason(exc)))
+                           text=READ_FAILED.format(_reason(exc)), failed=True)
 
 
 def build_all(sections: list[TemplateSection], ctx: Ctx) -> dict[int, ReportBlock]:

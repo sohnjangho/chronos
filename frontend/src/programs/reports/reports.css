@@ -534,6 +534,29 @@
   color: var(--warning-text);
   font-size: var(--fs-12);
 }
+/* 읽지 못한 블록(R-42 ⑥) — 자동 문안 안내와 같은 꼴, 모양 글자 ⚠ + 글(색만으로 말하지 않는다) */
+.rp-unread-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 6px 0 0;
+  padding: 5px 10px;
+  border-radius: var(--radius-2);
+  background: var(--tone-warning-bg);
+  color: var(--warning-text);
+  font-size: var(--fs-12);
+}
+.rp-unread-tag {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border: 1px solid currentColor;
+  border-radius: var(--radius-2);
+  color: var(--warning-text);
+  font-size: var(--fs-11);
+  font-weight: normal;
+  white-space: nowrap;
+}
 .rp-mini-link {
   border: 0;
   background: none;
