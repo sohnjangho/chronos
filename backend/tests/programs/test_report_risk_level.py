@@ -31,7 +31,8 @@ async def test_level_and_counts_are_the_attention_item(session):
     item = attention_service.item_of(session, sid)
     blk = await report_kit.one(session, sid, "risk_level", "kpi")
     assert item.level == "danger" and blk.lead == DANGER
-    assert [m["label"] for m in blk.metrics] == ["여유가 음수인 작업", "조건 위반", "계획보다 늦은 작업", "열린 지연", "관리 포인트"]
+    # 전체 검토 I-3 · R-42 ③: 이 수는 마일스톤까지 센다(위젯 값) — 요약 · KPI 의 「계획보다 늦은 작업」(작업만)과 낱말을 나눈다
+    assert [m["label"] for m in blk.metrics] == ["여유가 음수인 작업", "조건 위반", "계획보다 늦은 작업·마일스톤", "열린 지연", "관리 포인트"]
     assert [m["value"] for m in blk.metrics] == [str(item.negative_float_count), str(item.violations), str(item.late_count),
                                                  str(item.open_delays), str(item.points_count)]
     assert all(m["sub"] == "" for m in blk.metrics)
@@ -45,7 +46,7 @@ async def test_quiet_schedule_grade_is_exact(session):
     item = attention_service.item_of(session, sid)
     # 조용한 일정도 「양호」가 아니라 「주의」다: 작업 여섯이 모두 Plan 보다 늦다(late_count 6) — 위젯과 같은 판정
     assert (item.level, item.late_count, item.negative_float_count, item.violations, item.open_delays) == ("warning", 6, 0, 0, 0)
-    assert blk.lead == "등급: 주의 ◐ — 계획보다 늦은 작업 또는 열린 지연이 있습니다"
+    assert blk.lead == "등급: 주의 ◐ — 계획보다 늦은 작업·마일스톤 또는 열린 지연이 있습니다"  # I-3: 까닭 글도 같은 낱말
     assert item_of_matches_the_widget(session, sid, item)
     report_kit.golden("risk_level_quiet", blk)
 
@@ -67,7 +68,7 @@ def test_each_card_takes_its_own_count(session, monkeypatch):
     monkeypatch.setattr(attention_service, "item_of", lambda s, i: distinct)
     blk = risk_level.build(report_kit.sec("risk_level", "kpi"), report_kit.ctx(session, sid))
     assert [(m["label"], m["value"]) for m in blk.metrics] == [
-        ("여유가 음수인 작업", "1"), ("조건 위반", "2"), ("계획보다 늦은 작업", "3"), ("열린 지연", "4"), ("관리 포인트", "5")]
+        ("여유가 음수인 작업", "1"), ("조건 위반", "2"), ("계획보다 늦은 작업·마일스톤", "3"), ("열린 지연", "4"), ("관리 포인트", "5")]
 
 
 def test_no_finish_says_cannot_compute(session, monkeypatch):
