@@ -98,10 +98,12 @@ function Frame({ span, w, left, base, dataDate, lanes, avoid = [], band = false 
   const clear = (a: number, b: number) => !avoid.some(([l, r]) => a < r && l < b);
   const fitsLeft = xt - 5 - lw >= 4 && clear(xt - 5 - lw, xt - 5);
   const right = xt + 5 + lw <= w - 4 && (clear(xt + 5, xt + 5 + lw) || !fitsLeft); // 왼쪽이면 「지난 기간」은 닿지 않을 때만
-  // 오른쪽인데 닿으면(왼쪽에 자리가 없을 때) 닿는 것 뒤로 민다 — 글이 모양 글자를 덮지 않게(사진 r2 「3▲3」). 그래도 안 들면 글 없이 선만.
+  // 고른 쪽에서도 닿으면 닿는 것 너머로 민다 — 오른쪽 글은 오른쪽으로, 왼쪽 글(오른쪽에 들 폭이 없을 때)은 왼쪽으로. 글이 모양 글자를
+  // 덮지 않게(사진 r2 「3▲3」 · 검토 m-5). 그래도 띠 안에 안 들면 글 없이 선만.
   let tx = right ? xt + 5 : xt - 5;
   if (right) for (const [l, r] of [...avoid].sort((a, b) => a[0] - b[0])) if (tx < r && l < tx + lw) tx = r + 2;
-  const labelOn = !right || tx + lw <= w - 4;
+  if (!right) for (const [l, r] of [...avoid].sort((a, b) => b[1] - a[1])) if (tx - lw < r && l < tx) tx = l - 2;
+  const labelOn = right ? tx + lw <= w - 4 : tx - lw >= 4;
   return (
     <g className="ms-frame">
       {past > 0 && <rect className="ms-past" x={x0} y={0} width={past} height={base} />}

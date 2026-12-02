@@ -127,14 +127,14 @@ export const forecastWord = (row: MilestoneRow) => (row.done ? ACTUAL : '예측'
 /** 실적·예측(완료했으면 「실적」을 붙인다). */
 export const forecastText = (row: MilestoneRow) => `${mdDot(row.forecast)}${row.done ? ` ${ACTUAL}` : ''}`;
 
+/** 이름 칸 둘째 줄의 값 사이(표가 이 자리에서만 줄을 바꾼다). */
+export const SUB_SEP = ' · ';
+
 /**
  * 좁은 꼴의 이름 칸 둘째 줄. dates(라): 「기한 3/22 · 예측 3/24」 — 기한이 없으면 「Plan 3/5 · 예측 3/10」.
  * deltas(마 · 판 옆 2칸 표): 「◇ +2일 초과 · ─ +3일 지연」 — 서버 차이 글에 모양만 붙인다. 값이 없는 기준도 「◇ —」처럼 남겨 두 기준이
  * 늘 보인다(R-19 — kind 를 보지 않는다, 서버 null → 「—」).
  */
-/** 이름 칸 둘째 줄의 값 사이(표가 이 자리에서만 줄을 바꾼다). */
-export const SUB_SEP = ' · ';
-
 export function rowSub(row: MilestoneRow, kind: 'dates' | 'deltas'): string {
   const parts =
     kind === 'dates'

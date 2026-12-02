@@ -249,3 +249,25 @@ test('the legend samples use the same status classes as the chart lines', () => 
   expect(sample(3)).toEqual(['ms-link ms-ok', 'ms-link ms-tight']);
   for (const c of drawn) expect([...sample(2), ...sample(3)]).toContain(c); // 차트에 그린 선의 색은 모두 범례에 있다
 });
+
+// 검토 m-5: 오른쪽에 들 폭이 없어(기준일이 띠 오른쪽 끝 가까이) 왼쪽에 쓰는 글도 모양 글자를 덮지 않는다 — 기준일을 기간 곳곳에 두고 본다.
+test('band: the data date label covers no glyph wherever the data date falls, on either side', () => {
+  // 끝 가까이 ▲ 하나(4/24 예측)를 두어 기준일이 띠 오른쪽 끝(4/30)에 가까울 때 왼쪽 글이 그 ▲ 에 닿는 자리를 만든다
+  const rows = M.rows.map((r) => (r.id === 'M3' ? { ...r, status: 'late' as const, glyph: '▲', forecast: '2027-04-24' } : r));
+  for (let day = 0; day <= 60; day += 1) {
+    const d = new Date(Date.UTC(2027, 2, 1 + day)).toISOString().slice(0, 10);
+    for (const width of [420, 560, 700]) {
+      const { container, unmount } = render(<FlowSvg data={{ ...M, rows, data_date: d }} rows={rows} mode="all" width={width} band />);
+      const label = container.querySelector('.ms-today-label');
+      if (label) {
+        const x = Number(label.getAttribute('x'));
+        const w = labelW(label.textContent!, Number(label.getAttribute('font-size')));
+        const [l, r] = label.getAttribute('text-anchor') === 'end' ? [x - w, x] : [x, x + w];
+        const glyphs = [...container.querySelectorAll('.ms-glyph-only')].map((g) => Number(g.getAttribute('x')));
+        expect(glyphs.filter((g) => g + 8 > l && g - 8 < r), `${d} width ${width}`).toEqual([]);
+        expect(l >= 0 && r <= width, `${d} width ${width}`).toBe(true);
+      }
+      unmount();
+    }
+  }
+});
