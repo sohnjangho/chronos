@@ -14,7 +14,7 @@ test.each([
 });
 
 // 사진 r2(R-42): 가 꼴 경계를 설계 값 1,200 에서 ±40 안의 1,180 으로 옮겼다
-test('the thresholds are the design values', () => expect(SHAPE_MIN).toEqual({ a: 1180, b: 860, c: 580, d: 360 }));
+test('the thresholds are the design values 1,180 · 860 · 580 · 360', () => expect(SHAPE_MIN).toEqual({ a: 1180, b: 860, c: 580, d: 360 }));
 
 test('very wide and very narrow ends', () => {
   expect(shapeOf(3840)).toBe('a');
