@@ -16,7 +16,8 @@ export default function BindingPicker({ sec, disabled, onPick }: { sec: Template
   );
   const [want, setWant] = useState<string | null>(null);
   const known = isKnownBinding(sec.data_binding);
-  const unknownIds = [...new Set([origin?.data_binding, known ? undefined : sec.data_binding].filter((v): v is string => !!v))];
+  // 모르는 값의 옵션 — 등록부가 나중에 와서 알게 된 값은 묶음 안의 옵션 하나로만(같은 value 둘을 두지 않는다)
+  const unknownIds = [...new Set([origin?.data_binding, sec.data_binding].filter((v): v is string => !!v && !isKnownBinding(v)))];
 
   const pick = (id: string) => {
     if (origin && id === origin.data_binding) onPick(origin);

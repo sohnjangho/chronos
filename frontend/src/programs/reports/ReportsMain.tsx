@@ -74,17 +74,18 @@ function Toolbar({ c, onAsk }: { c: ReportsCtl; onAsk: Ask }) {
   );
 }
 
-/** 「외 n개」 옆 [창에서 보기] — 등록부가 그 연결 자료의 창을 줄 때만, 같은 일정으로 연다. 연결 자료마다 같은 함수를
- *  돌려준다(BlockBody 의 memo 가 글 상자에 칠 때 표를 다시 그리지 않게). */
+/** 「외 n개」 옆 [창에서 보기] — 등록부가 그 연결 자료의 창을 줄 때만, 같은 일정으로 연다. (연결 자료, 창)마다 같은 함수를
+ *  돌려준다(BlockBody 의 memo 가 글 상자에 칠 때 표를 다시 그리지 않게). 창이 열쇠에 들어 있어 등록부가 나중에 와도(옛 열 가지로
+ *  그린 뒤) 다음 그리기에서 단추가 생긴다. */
 function useOpeners(scheduleId: number): (binding: string) => (() => void) | undefined {
   return useMemo(() => {
-    const made = new Map<string, (() => void) | undefined>();
+    const made = new Map<string, () => void>();
     return (binding: string) => {
-      if (!made.has(binding)) {
-        const win = windowOf(binding);
-        made.set(binding, win ? () => void useWindows.getState().open(win, { id: String(scheduleId) }) : undefined);
-      }
-      return made.get(binding);
+      const win = windowOf(binding);
+      if (!win) return undefined;
+      const key = `${binding}\n${win}`;
+      if (!made.has(key)) made.set(key, () => void useWindows.getState().open(win, { id: String(scheduleId) }));
+      return made.get(key);
     };
   }, [scheduleId]);
 }

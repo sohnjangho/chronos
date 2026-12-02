@@ -272,6 +272,7 @@ function stubServer(registry: () => Response, sections: TemplateSection[], repor
     if (url === '/api/reports/templates/11' && method === 'PATCH') return json(200, tplOf(JSON.parse(String(init?.body)).sections));
     if (url === '/api/schedules/1/reports' && method === 'GET') return json(200, { items: [report] });
     if (url === `/api/schedules/1/reports/${report.id}` && method === 'GET') return json(200, report);
+    if (url === `/api/schedules/1/reports/${report.id}/regenerate` && method === 'POST') return json(200, report);
     return base(input, init);
   });
   vi.stubGlobal('fetch', fn);
@@ -383,6 +384,40 @@ test('보고서의 「외 n개」 옆 [창에서 보기]는 등록부의 창을 
   render(<Reports windowId="w1" params={{ id: '1' }} />);
   await userEvent.click(await screen.findByRole('button', { name: '첫 표 창에서 보기' }));
   expect(open).toHaveBeenCalledExactlyOnceWith('progress', { id: '1' });
+});
+
+/** 첫 등록부 요청은 실패(FALLBACK 으로 그림), 다음부터는 받는다 — 같은 창에서 [다시 만들기]가 목록을 다시 읽을 때 도착한다. */
+const failOnce = (registry: object) => {
+  let calls = 0;
+  return () => (++calls === 1 ? json(500, { code: 'boom', message: '서버 오류', detail: null }) : json(200, registry));
+};
+
+async function regenerate() {
+  const bar = document.querySelector('.rp-toolbar') as HTMLElement;
+  await userEvent.click(within(bar).getByRole('button', { name: '다시 만들기' }));
+  await userEvent.click(within(screen.getByRole('group', { name: '다시 만들기 확인' })).getByRole('button', { name: '다시 만들기' }));
+}
+
+test('등록부가 늦게 와도(FALLBACK 으로 그린 뒤) 같은 창에서 [창에서 보기]가 나타난다', async () => {
+  const blk = served({ ...FRAME, id: 's2', heading: '2. WBS', data_binding: 'wbs_table' });
+  stubServer(failOnce(REGISTRY), SECTIONS.slice(0, 1), smallReport([blk]));
+  render(<Reports windowId="w1" params={{ id: '1' }} />);
+  await screen.findByRole('table', { name: '첫 표' });
+  expect(screen.queryByRole('button', { name: '첫 표 창에서 보기' })).toBeNull(); // 옛 열 가지에는 여는 창이 없다
+  await regenerate();
+  expect(await screen.findByRole('button', { name: '첫 표 창에서 보기' })).toBeVisible();
+});
+
+test('FALLBACK 중에 연 카드도 등록부가 오면 같은 값의 옵션은 하나', async () => {
+  const withCond = { ...REGISTRY, items: [...REGISTRY.items, { id: 'condition_check', label: '조건 점검', group: '위험·조건', kind: 'table', half: true, window: 'conditions' }] };
+  stubServer(failOnce(withCond), SECTIONS, smallReport([]));
+  render(<Reports windowId="w1" params={{ id: '1' }} />);
+  const select = await screen.findByRole('combobox', { name: '2. 조건 점검 연결 자료' });
+  expect(select.querySelectorAll('option[value="condition_check"]')).toHaveLength(1); // 모르는 값 하나
+  await regenerate();
+  await waitFor(() => expect(within(select).getByRole('option', { name: '조건 점검' })).toBeInTheDocument());
+  expect(select.querySelectorAll('option[value="condition_check"]')).toHaveLength(1);
+  expect(within(select).queryByRole('option', { name: '? 알 수 없는 연결 자료(condition_check)' })).toBeNull();
 });
 
 test('글 블록에 칠 때 다른 블록의 표는 다시 그리지 않는다(memo · [창에서 보기] 함수 고정)', async () => {
