@@ -523,6 +523,23 @@ describe('프로젝트 격리 · 일정 동기화 · 2단 스테이지 배치', 
     expect(win(id).params).toBeUndefined();
   });
 
+  // 마일스톤 위젯 Task 8 고침 1(C-1): 한 번 쓰는 값(공정률의 show)은 쓴 뒤 창에서 뗀다 — 셸이 다시 그리거나 다시 마운트해도 다시 하지 않게.
+  test('dropParam takes a one-shot value off that program\'s window and leaves others alone', () => {
+    const id = s().open('milestones', { id: '1' });
+    const chat = s().open('chat', { session: '3' });
+    const before = s().wins;
+    s().dropParam('progress', 'show');
+    expect(win(id).params).toEqual({ id: '1' });
+    expect(win(chat).params).toEqual({ session: '3' });
+    const after = s().wins;
+    s().dropParam('progress', 'show'); // 뗄 것이 없으면 바꾸지 않는다
+    expect(s().wins).toBe(after);
+    expect(before).not.toBe(after);
+    s().open('milestones');
+    s().dropParam('progress', 'show');
+    expect(win(id).params).toBeUndefined();
+  });
+
   test('a contacts window opened with params.id follows the project and drops what pointed into the old one', () => {
     useCurrentSchedule.setState({ userId: 1, current: { id: 1, name: '5층 사무동' } });
     const full = { id: '1', contact: '4', tab: 'calls', compose: '내일 7시 타설', activity: 'A2020', call: '12' };

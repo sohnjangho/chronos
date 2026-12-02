@@ -1,0 +1,107 @@
+// 마일스톤 위젯 Task 8 고침 1(C-1): 태블릿 · 전화 셸에서도 「열어 줘」(show=milestones) 한 번은 위젯을 한 번만 켜고 저장한다 —
+// 셸이 다시 그려지거나(에이전트 사건 · 승인 수) 다시 마운트돼도(화면 형태 전환) 다시 켜지 않는다. 사용자가 끈 위젯은 꺼진 채.
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
+import { registerPrograms } from '../programs';
+import { DEFAULT_WIDGET_LAYOUT } from '../programs/progress/widgetLayout';
+import { stubProgressApi } from '../shared/progress/testKit';
+import { forgetSchedules } from '../shared/schedule/scheduleStore';
+import { setup } from '../shared/schedule/testKit';
+import { useAgentView } from './agentView';
+import { useApprovals } from './approvals';
+import { useCurrentSchedule } from './currentSchedule';
+import MobileShell from './MobileShell';
+import { resetShellState } from './shellReset';
+import TabletShell from './TabletShell';
+import { useWindows } from './windowStore';
+
+beforeAll(() => registerPrograms());
+
+const KEY = 'chronos.progress.widgets';
+let saves: string[] = [];
+
+beforeEach(() => {
+  localStorage.clear();
+  setup();
+  stubProgressApi();
+  useWindows.setState({ wins: [] } as never);
+  localStorage.setItem(KEY, JSON.stringify(DEFAULT_WIDGET_LAYOUT.map((w) => (w.id === 'milestone' ? { ...w, visible: false } : { ...w }))));
+  saves = [];
+  const setItem = Storage.prototype.setItem;
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string, v: string) {
+    if (k === KEY) saves.push(v);
+    return setItem.call(this, k, v);
+  });
+});
+afterEach(() => {
+  cleanup();
+  resetShellState();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  useWindows.getState().reset();
+  useAgentView.getState().reset();
+  useApprovals.setState({ pending: 0 });
+  useCurrentSchedule.setState({ current: null });
+  forgetSchedules();
+  localStorage.clear();
+});
+
+const widget = () => document.querySelector('[data-widget-id="milestone"]');
+const visibleSaved = () => (JSON.parse(localStorage.getItem(KEY) ?? '[]') as { id: string; visible: boolean }[]).find((w) => w.id === 'milestone')?.visible;
+const openMilestones = () => act(() => void useWindows.getState().open('milestones', { id: '1' }));
+
+/** 셸을 여러 번 다시 그린다: 에이전트 초점 · 도구 사건 · 승인 수. */
+function churn() {
+  for (let n = 1; n <= 3; n += 1) {
+    act(() => useAgentView.setState((s) => ({ focus: { ...s.focus, active: true, programId: 'progress', label: `읽는 중 ${n}`, stepN: n } })));
+    act(() => useApprovals.setState({ pending: n }));
+  }
+  act(() => useAgentView.getState().reset());
+}
+
+async function hideByHand() {
+  await userEvent.click(screen.getByRole('button', { name: '배치 편집' }));
+  await userEvent.click(screen.getByRole('button', { name: '마일스톤 숨기기' }));
+  await userEvent.click(screen.getByRole('button', { name: '편집 완료' }));
+  expect(widget()).toBeNull();
+  expect(visibleSaved()).toBe(false);
+}
+
+async function oneRequestActsOnce(Shell: () => React.JSX.Element) {
+  const view = render(<Shell />);
+  openMilestones();
+  await waitFor(() => expect(widget()).not.toBeNull(), { timeout: 3000 });
+  expect(visibleSaved()).toBe(true);
+  expect(saves).toHaveLength(1);
+  churn();
+  expect(saves).toHaveLength(1); // 다시 그려도 저장하지 않는다
+
+  await hideByHand();
+  churn();
+  expect(widget()).toBeNull(); // 사용자가 끈 위젯은 에이전트가 무엇을 해도 꺼진 채
+  expect(visibleSaved()).toBe(false);
+
+  view.unmount(); // 화면 형태 전환 = 셸이 다시 마운트된다
+  render(<Shell />);
+  await screen.findByRole('button', { name: '배치 편집 (숨김 1)' }, { timeout: 3000 });
+  churn();
+  expect(widget()).toBeNull();
+  expect(visibleSaved()).toBe(false);
+
+  openMilestones(); // 두 번째 「열어 줘」는 다시 켠다
+  await waitFor(() => expect(widget()).not.toBeNull(), { timeout: 3000 });
+  expect(visibleSaved()).toBe(true);
+}
+
+test('tablet: one 「열어 줘」 turns the widget on once — re-renders, agent events and a remount do not turn it on again', async () => {
+  vi.stubGlobal('innerWidth', 1024);
+  vi.stubGlobal('innerHeight', 1366);
+  await oneRequestActsOnce(TabletShell);
+});
+
+test('phone: one 「열어 줘」 turns the widget on once — re-renders, agent events and a remount do not turn it on again', async () => {
+  vi.stubGlobal('innerWidth', 390);
+  vi.stubGlobal('innerHeight', 844);
+  await oneRequestActsOnce(MobileShell);
+});

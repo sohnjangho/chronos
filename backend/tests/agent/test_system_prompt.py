@@ -150,3 +150,14 @@ def test_milestones_guide_is_picked():
     for part in ("마일스톤 추적은 공정률 창의 위젯이다. 보여 달라고 하면 `ui__open_window` 의 program `milestones` 로 연다.",
                  "`progress__read` 의 milestones(Plan 대비 예정·지연·앞섬)와 말이 다르면 이 도구의 상태 글로 답한다."):
         assert part in guide_text("milestones"), part
+
+
+# 마일스톤 위젯 Task 8 고침 1(R-29): 맨 「기한」은 고르는 낱말이 아니다 — 「준공 기한」이 든 생성 요청은 이 계획 전처럼 생성 안내를 받는다.
+def test_a_generation_request_with_a_deadline_still_gets_the_generation_guides():
+    q = "사무동 일정 짜 줘, 준공 기한은 2027-06-30"
+    assert context.select_guides(q, context.UiContext(), has_files=False) == ["evidence", "rules", "files"]  # a4b6b22^ 와 같다
+
+
+@pytest.mark.parametrize("q", ["기한 대비 얼마나 늦어?", "마일스톤 기한 괜찮아?", "기한 내로 끝나?", "지연 전망인 거 있어?", "Plan 대비 어때?"])
+def test_milestone_phrases_pick_the_milestones_guide(q):
+    assert "milestones" in context.select_guides(q, context.UiContext(), has_files=False)

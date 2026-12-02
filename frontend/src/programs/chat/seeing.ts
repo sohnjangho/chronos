@@ -1,7 +1,7 @@
 // 질문과 함께 보낼 화면 맥락(ui)과 그 이름. 맥락은 OS 저장소(os/uiContext)에 창이 알린 것을 읽는다.
 import { useEffect, useMemo, useState } from 'react';
 import { useCurrentSchedule, type CurrentSchedule } from '../../os/currentSchedule';
-import { getProgram } from '../../os/registry';
+import { getProgram, resolveProgram } from '../../os/registry';
 import { frontVisibleWindow, useUiContext, type UiContext } from '../../os/uiContext';
 import { useWindows } from '../../os/windowStore';
 import { activityNamesOf, listSchedules, type ScheduleItem, type UiIn } from './chatApi';
@@ -52,10 +52,13 @@ function useActivityName(scheduleId?: number, activityId?: string): string | nul
   return found?.key === key ? found.name : null;
 }
 
+/** 등록된 이름, 없으면 옛 id(마일스톤 창 등)가 풀리는 지금 창의 이름. */
+const programName = (id: string) => getProgram(id)?.name ?? getProgram(resolveProgram(id).id)?.name;
+
 /** "일정판 · A2020 지상 1~5층 골조" — 프로그램은 이름, 액티비티는 코드와 이름. 볼 것이 없으면 빈 글. */
 export function useSeeing(ui: UiIn): string {
   const name = useActivityName(ui.schedule_id, ui.selected_activity);
-  const program = ui.program ? (getProgram(ui.program)?.name ?? ui.program) : null;
+  const program = ui.program ? (programName(ui.program) ?? ui.program) : null;
   const activity = ui.selected_activity ? [ui.selected_activity, name].filter(Boolean).join(' ') : null;
   return [program, activity].filter(Boolean).join(' · ');
 }

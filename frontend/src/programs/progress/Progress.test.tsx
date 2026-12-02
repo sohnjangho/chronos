@@ -518,3 +518,32 @@ test('the board scrolls the widget into view', async () => {
   expect(container.querySelector<HTMLElement>('.pg-scroll')!.scrollTop).toBe(1200 - 100 - 8);
   spy.mockRestore();
 });
+
+// 마일스톤 위젯 Task 8 고침 1(C-1): 한 번 쓴 요청은 창 저장소에서 뗀다 — 다시 그리거나 다시 마운트해도(태블릿 · 전화 셸 · 화면 형태 전환)
+// 다시 켜지 않는다. M-5: 공정률을 못 읽으면 요청을 버린다(나중에 읽혀도 늦게 켜지 않는다).
+const progressWin = (params: Record<string, string>) =>
+  useWindows.setState({ wins: [{ id: 'w7', programId: 'progress', title: '공정률', x: 0, y: 48, w: 1400, h: 860, z: 1, minimized: false, maximized: false, params }] } as never);
+const storedParams = () => useWindows.getState().wins.find((w) => w.id === 'w7')?.params;
+
+test('the request is taken off the window once it is acted on', async () => {
+  const params = { id: '1', show: 'milestones' };
+  progressWin(params);
+  const { container } = render(<Progress windowId="w7" params={params} />);
+  await waitFor(() => expect(slot(container)).not.toBeNull());
+  expect(storedParams()).toEqual({ id: '1' });
+});
+
+test('when the progress data cannot be read the request is dropped, not acted on later', async () => {
+  localStorage.setItem('chronos.progress.widgets', JSON.stringify(HIDDEN));
+  mockProgress({ status: 500, body: { code: 'x', message: '읽지 못했습니다' } });
+  const params = { id: '1', show: 'milestones' };
+  progressWin(params);
+  const { container } = render(<Progress windowId="w7" params={params} />);
+  expect(await screen.findByText('읽지 못했습니다')).toBeVisible();
+  expect(storedParams()).toEqual({ id: '1' });
+  mockProgress(P);
+  await userEvent.click(screen.getByRole('button', { name: '월' })); // 다시 읽어 자료가 와도
+  await screen.findByText('20.0%');
+  expect(slot(container)).toBeNull();
+  expect(savedMilestone()?.visible).toBe(false);
+});

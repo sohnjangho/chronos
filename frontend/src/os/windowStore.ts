@@ -202,6 +202,8 @@ interface WindowState {
   syncSchedule(scheduleId: number | null): void;
   /** 새 프로젝트 생성 진입 시 기존 일정 연동 창을 최소화해 가린다. */
   minimizeScheduleWindows(): void;
+  /** 그 프로그램 창의 params 에서 한 번 쓰는 값(공정률의 show)을 뗀다. 뗄 것이 없으면 상태를 바꾸지 않는다. */
+  dropParam(programId: string, key: string): void;
   close(id: string): void;
   focus(id: string): void;
   move(id: string, x: number, y: number): void;
@@ -398,6 +400,21 @@ function bulkActions(set: SetState, get: () => WindowState) {
             return rest;
           }
           return { ...w, params: cleaned };
+        }),
+      }));
+    },
+    dropParam(programId: string, key: string) {
+      const has = (w: Win) => w.programId === programId && w.params?.[key] !== undefined;
+      if (!get().wins.some(has)) return;
+      set((s) => ({
+        wins: s.wins.map((w) => {
+          if (!has(w)) return w;
+          const params = { ...w.params };
+          delete params[key];
+          if (Object.keys(params).length) return { ...w, params };
+          const rest = { ...w };
+          delete rest.params;
+          return rest;
         }),
       }));
     },

@@ -426,7 +426,7 @@ export default function ProgressTab({
     setView('dashboard');
     updateLayout((prev) => showWidget(prev, 'milestone')); // 꺼져 있으면 켜서 저장(사용자 편집 밖에서 배치를 바꾸는 유일한 길)
     reveal();
-  });
+  }, error !== null); // 못 읽으면 요청을 버린다
 
   return (
     <div className={view === 'field' ? 'pg-tab is-field-view' : 'pg-tab'}>

@@ -168,7 +168,8 @@ function ZoomCard({ onNotice }: { onNotice(text: string | null): void }) {
   const resetZoom = useZoom((s) => s.reset);
   const resetAllZoom = useZoom((s) => s.resetAll);
 
-  const customZooms = Object.entries(levels).filter(([, pct]) => pct !== 100);
+  // 등록된 창만: 없어진 창(옛 마일스톤 창)의 배율은 어디에도 쓰이지 않아 내지 않는다(저장값은 그대로 둔다).
+  const customZooms = Object.entries(levels).filter(([id, pct]) => pct !== 100 && getProgram(id));
   return (
     <section className="st-card" aria-label="창 화면 배율">
       <div className="st-card-head">

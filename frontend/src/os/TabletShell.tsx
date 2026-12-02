@@ -1,6 +1,6 @@
 // 태블릿(iPad 등) 전용 워크스테이션 셸.
 // 스마트폰의 하단 탭바 대신 왼쪽 76px 아이콘 레일 + 상단 명령 바 + 좌우 분할(Split View: 메인 화면 + 보조 AI·승인·현장 패널)을 제공한다.
-import { Suspense, useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import { useAgentView } from './agentView';
 import { useApprovalPolling, useApprovals } from './approvals';
 import { ChronosMark, MoonIcon, PanelIcon, SunIcon } from './icons';
@@ -646,7 +646,8 @@ export default function TabletShell() {
   const primaryManifest = !showApps ? getProgram(primaryProgramId) : undefined;
   const PrimaryScreen = primaryManifest?.component;
 
-  const primaryParams = primaryParamsFor(activeId, params);
+  // 원본 params 가 바뀔 때만 새 객체 — 그릴 때마다 새 객체면 「params 객체마다 한 번」 동작(액티비티 보이기 · 마일스톤 보이기)이 거듭된다.
+  const primaryParams = useMemo(() => primaryParamsFor(activeId, params), [activeId, params]);
   const title = showApps ? '전체 프로그램' : activeId === 'field' ? '현장 모바일 점검' : (primaryManifest?.name ?? 'ChronOS');
 
   const ChatSideScreen = getProgram('chat')?.component;

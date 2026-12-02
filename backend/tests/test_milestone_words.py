@@ -114,4 +114,7 @@ def test_the_only_old_words_left_are_search_keywords():
     from app.agent.context import _GUIDE_RULES
 
     rule = next(r for r in _GUIDE_RULES if r[0] == "milestones")
-    assert rule == ("milestones", ("마일스톤", "기한", "마일스톤 추적", "약속한 날", "약속", "지키고"), ("progress",))
+    # 판정 R-29: 맨 「기한」을 빼고 마일스톤 말(마일스톤 기한 · 기한 대비 · 기한 내 · 지연 전망 · Plan 대비)로 좁혔다(물음은 소문자로 본다).
+    assert rule == ("milestones", ("마일스톤", "마일스톤 기한", "마일스톤 추적", "기한 대비", "기한 내", "지연 전망", "plan 대비",
+                                   "약속한 날", "약속", "지키고"), ("progress",))
+    assert "기한" not in rule[1]

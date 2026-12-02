@@ -2,7 +2,7 @@
 // OS 다중 창·Dock 대신 상단 헤더(화면 형태 전환 포함) + 풀스크린 본문 + 하단 5개 탭바(대화 · 일정·현장 · 승인 · 연락처 · 전체)로 구성하며
 // (자료함은 「전체」 안 — Task 105. 현장 관리자의 탭은 따로이고 연락처가 없다.)
 // 「일정」 탭 안의 「현장 점검」에서 일일 체크인·사진 AI 판독·만회안 의견·D-3 핸드오프를 바로 수행한다.
-import { Suspense, useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useAgentView } from './agentView';
 import { useApprovalPolling, useApprovals } from './approvals';
 import { ChronosMark, MoonIcon, SunIcon } from './icons';
@@ -389,7 +389,8 @@ export default function MobileShell() {
   useFollowTopWindow(tab, { setTab, setScheduleSub, setMoreProgram, setParams });
 
   const activeId = activeIdFor(tab, scheduleSub, moreProgram);
-  const screenParams = screenParamsFor(tab, scheduleSub, params);
+  // 원본 params 가 바뀔 때만 새 객체 — 그릴 때마다 새 객체면 「params 객체마다 한 번」 동작(액티비티 보이기 · 마일스톤 보이기)이 거듭된다.
+  const screenParams = useMemo(() => screenParamsFor(tab, scheduleSub, params), [tab, scheduleSub, params]);
 
   const manifest = activeId ? getProgram(activeId) : undefined;
   const Screen = manifest?.component;
