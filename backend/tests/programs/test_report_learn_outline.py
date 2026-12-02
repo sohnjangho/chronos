@@ -55,14 +55,16 @@ def test_samples_agree_with_the_answer_key(name):
 
 def test_unmatched_section_with_a_table_is_manual_and_keeps_the_columns_as_a_note():
     o = _docx_outline("monthly")
-    # 「4. 금월 추진 실적」은 Task 17 의 낱말 「추진실적」으로 period_actuals 가 되었다 — 표가 있는 남은 직접 입력 절 「11. 자원 투입 현황」으로(R-11)
-    sec = next(s for s in o.sections if "자원 투입 현황" in s.heading)
+    # 견본의 표 있는 절은 「자원 투입 현황」(Task 24 의 낱말 「자원」)까지 모두 연결 자료가 생겼다 — 표가 있는데 못 맞춘 절의 예는
+    # 낱말이 걸리지 않는 「2. 현황」 골격으로(R-11)
+    sk = build_outline("# 2. 현황\n| 구분 | 계획 |\n(줄 3개)", docx=True)
+    sec = sk.sections[0]
     assert (sec.block_kind, sec.data_binding, sec.table_columns) == ("manual", "manual_input", [])
-    assert sec.section_prompt == "원본 표 열: 자원 · 계획 · 투입 · 과부족"
-    item = next(i for i in o.items if i.heading == sec.heading)
-    assert (item.status, item.section_id, item.table_columns) == ("manual", sec.id, ["자원", "계획", "투입", "과부족"])
+    assert sec.section_prompt == "원본 표 열: 구분 · 계획"
+    item = next(i for i in sk.items if i.heading == sec.heading)
+    assert (item.status, item.section_id, item.table_columns) == ("manual", sec.id, ["구분", "계획"])
     assert item.reason == "맞는 연결 자료가 없습니다 — 원본 표 열을 항목 지시에 남겼습니다"
-    # 「7. 주공정 현황」은 Task 23 의 낱말 「주공정」으로 이어졌다 — 못 맞춘 절의 예는 「12. 기상 현황」으로(R-11)
+    # 「7. 주공정 현황」은 Task 23 의 낱말 「주공정」으로 이어졌다 — 못 맞춘 절의 예는 「12. 기상 현황」으로(R-11, 아직 어느 연결 자료도 잇지 않음)
     assert next(i for i in o.items if i.heading == "12. 기상 현황").reason == "맞는 연결 자료가 없습니다"
 
 
@@ -174,7 +176,8 @@ def test_coverage_counts():
     # 낱말 「전월대비」·「변경사항」(Task 16)이 견본의 「5. 전월 대비 변경 사항」을 changes_since 로 이어 bound 8 → 9 · manual 8 → 7(R-11)
     # 낱말 「추진실적」(Task 17)이 견본의 「4. 금월 추진 실적」을 period_actuals 로 이어 bound 9 → 10 · manual 7 → 6(R-11)
     # 낱말 「주공정」(Task 23)이 견본의 「7. 주공정 현황」을 critical_path 로 이어 bound 10 → 11 · manual 6 → 5(R-11)
-    assert (c.headings_total, c.captured, c.bound, c.manual, c.dropped, c.order_kept) == (16, 16, 11, 5, 14, True)
+    # 낱말 「자원」(Task 24)이 견본의 「11. 자원 투입 현황」을 resource_load 로 이어 bound 11 → 12 · manual 5 → 4(R-11)
+    assert (c.headings_total, c.captured, c.bound, c.manual, c.dropped, c.order_kept) == (16, 16, 12, 4, 14, True)
     assert report_samples.summary({"coverage": c.model_dump()}) == report_samples.expected("monthly")["summary"]
     assert (c.source, c.llm) == ("docx", "skipped")
     c = coverage_of(o, list(reversed(o.sections)), "docx", "used")

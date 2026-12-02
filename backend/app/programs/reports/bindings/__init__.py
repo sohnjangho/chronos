@@ -19,6 +19,7 @@ from app.programs.reports.bindings import (
     period_actuals,
     plan_variance,
     points_table,
+    resource_load,
     risk_level,
 )
 from app.programs.reports.bindings.context import Ctx
@@ -95,3 +96,4 @@ BUILDERS["changes_since"] = changes_since.build
 BUILDERS["period_actuals"] = period_actuals.build
 BUILDERS["delay_analysis"] = delay_analysis.build
 BUILDERS["critical_path"] = critical_path.build
+BUILDERS["resource_load"] = resource_load.build

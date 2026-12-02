@@ -1,0 +1,38 @@
+{
+ "id": "s1",
+ "heading": "시험 항목",
+ "block_kind": "table",
+ "data_binding": "resource_load",
+ "text": "",
+ "auto_text": false,
+ "metrics": [],
+ "table": null,
+ "chart": null,
+ "width": "full",
+ "lead": "한도를 넘는 자원이 없습니다",
+ "tables": [
+  {
+   "caption": "",
+   "columns": [
+    "자원",
+    "한도",
+    "최고 사용",
+    "최고 사용일",
+    "한도 넘은 날(일)"
+   ],
+   "groups": [],
+   "rows": [
+    [
+     "타워크레인",
+     "1",
+     "1",
+     "2027.03.01",
+     "0"
+    ]
+   ],
+   "more": 0,
+   "note": "",
+   "row_links": []
+  }
+ ]
+}

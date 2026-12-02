@@ -150,8 +150,9 @@ def test_table_columns_survive_into_the_generated_report(client, session, admin)
             for b in rep["blocks"] if b["tables"] or b["table"]}
     # ⑭ period_actuals(Task 17 이 견본 「4. 금월 추진 실적」에 이음)와 ⑥ delay_analysis(Task 18 이 「9. 지연 분석 및 만회 대책」에
     # 이음)는 아직 학습한 열을 따르지 않는다 — 열 이름 맞추기는 설계 4.2 · Task 28 의 일이라 그때까지 기대에서 뺀다(preflight B3)
+    # ⑨ resource_load(Task 24 가 「11. 자원 투입 현황」에 이음)는 설계상 학습한 열을 따르지 않는다 — 열은 그림 창의 표 그대로
     want = {x["heading"]: x["columns"] for x in e["sections"]
-            if x["columns"] and x["binding"] not in ("manual_input", "period_actuals", "delay_analysis")}
+            if x["columns"] and x["binding"] not in ("manual_input", "period_actuals", "delay_analysis", "resource_load")}
     assert want, "정답에 표 열이 있는 이은 절이 있어야 한다"
     actuals = next(b for b in rep["blocks"] if b["heading"] == "4. 금월 추진 실적")
     assert actuals["data_binding"] == "period_actuals" and not actuals["text"].startswith("자료를 읽지 못했습니다")
