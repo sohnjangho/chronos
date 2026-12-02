@@ -134,6 +134,14 @@ test('the second line breaks only between values, never inside one', () => {
   expect(css).toMatch(/\.ms-name-part\s*\{[^}]*white-space:\s*nowrap/);
 });
 
+test('the note rows cannot widen the table: width 0, at least the cell, wrapping', () => {
+  const rule = /\.ms-note\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+  expect(rule).toMatch(/width:\s*0/);
+  expect(rule).toMatch(/min-width:\s*100%/);
+  expect(rule).toMatch(/white-space:\s*normal/);
+  expect(rule).toMatch(/word-break:\s*keep-all/);
+});
+
 test('the caller may hand its own columns (an open panel) and the group heads follow them', () => {
   render(<MilestoneTable data={M} state={initialTable(M)} onState={() => {}} selected={null} onPick={() => {}} shape="a" cols={SHAPE_COLS.c} />);
   expect(colNames()).toEqual(['상태', '마일스톤', '실적·예측', '기한', '차이', 'Plan', '차이']);
@@ -285,9 +293,9 @@ function Stateful({ shape }: { shape: Shape }) {
   return <MilestoneTable data={MANY} state={state} onState={setState} selected={null} onPick={() => {}} shape={shape} />;
 }
 test('after 모두 접기 the select still shows the filter, the group heads stay and the fold is said in words', async () => {
-  for (const shape of ['d', 'b'] as const) {
+  for (const shape of ['e', 'd', 'b'] as const) {
     const { unmount } = render(<Stateful shape={shape} />);
-    if (shape === 'd') {
+    if (shape !== 'b') {
       const pick = screen.getByRole('combobox', { name: '거르기' });
       await userEvent.selectOptions(pick, 'a:close');
       expect(pick).toHaveValue('f:late');
@@ -298,6 +306,10 @@ test('after 모두 접기 the select still shows the filter, the group heads sta
     expect(table().querySelectorAll('tr[data-row]')).toHaveLength(0);
     expect([...table().querySelectorAll('.ms-group-row')].map((r) => r.textContent)).toEqual(['골조4개 · 지연 전망 3 · 여유 부족 1', '외장3개 · 지연 전망 2']);
     expect(within(table()).getByText('묶음을 모두 접었습니다 — 묶음 이름을 누르면 펼칩니다')).toBeInTheDocument();
+    // 사진 r3: 마 250 에서 이 글이 표를 가로로 넓혔다 — 글은 표 폭에 끼지 않는 안쪽 상자(.ms-note — 폭 0 · 최소 100% · 접힘)에, 칸은 모든 칸에 걸친다
+    const note = within(table()).getByText('묶음을 모두 접었습니다 — 묶음 이름을 누르면 펼칩니다');
+    expect(note).toHaveClass('ms-note');
+    expect(note.closest('td')!.colSpan).toBe(headRows().at(-1)!.querySelectorAll('th').length);
     await userEvent.click(within(table()).getByRole('button', { name: '골조' }));
     expect(within(table()).queryByText('묶음을 모두 접었습니다 — 묶음 이름을 누르면 펼칩니다')).toBeNull();
     unmount();

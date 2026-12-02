@@ -167,6 +167,9 @@
 .ms-table { table-layout: auto; font-size: var(--fs-13); }
 .ms-table th { height: 30px; font-size: var(--fs-11); z-index: 1; white-space: nowrap; }
 .ms-fill { width: 0; min-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 표의 안내 줄(맞는 줄 없음 · 묶음 모두 접힘): 표 폭에 끼지 않고(폭 0 · 칸 폭까지) 칸 안에서 띄어쓰기로 접는다(사진 r3 — 마 250 에서 표를 넓혔다). */
+.ms-table td.ui-table-empty { height: auto; padding-top: 8px; padding-bottom: 8px; }
+.ms-note { width: 0; min-width: 100%; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }
 /* 사유 칸이 남는 폭을 가질 때(가 꼴 — R-32)의 이름 칸: 내용 폭, 상한 320 넘으면 말줄임(전체는 칸의 title). */
 .ms-capped { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ms-table td { height: 36px; font-variant-numeric: tabular-nums; }

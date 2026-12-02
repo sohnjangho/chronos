@@ -284,7 +284,7 @@ export default function MilestoneTable({ data, state, onState, selected, onPick,
               ])}
               {note && (
                 <tr>
-                  <td colSpan={cols.length} className="ui-table-empty">{note}</td>
+                  <td colSpan={cols.length} className="ui-table-empty"><div className="ms-note">{note}</div></td>
                 </tr>
               )}
             </tbody>
