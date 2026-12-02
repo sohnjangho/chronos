@@ -1,7 +1,7 @@
 """보고 기간(설계 3.2) — 시작 · 끝 · 기준일. 기본값은 기준일이 든 달력 달 · 분기(이름표 default_period_label 과 같은 규칙).
 
 실적은 기준일까지만 있으므로 자료를 거를 때의 끝은 `cut` = min(끝, 기준일)이다. 날짜는 모두 코드가 정한다.
-⑪ 은 기간이 아니라 지난 보고서(previous_report)를 쓴다.
+⑪ 은 기간이 아니라 지난 보고서(previous_report)를 쓴다. ⑭ 의 진도 변화는 기간 시작 때의 버전(start_version)과 견준다.
 """
 
 import calendar
@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session, aliased
 from app.errors import ApiError
 from app.programs.reports.fmt import format_date
 from app.programs.reports.schemas import Cadence
-from app.store.tables import ReportRow
+from app.store.tables import ReportRow, ScheduleVersion
 
 BACKWARD = "보고 기간의 끝이 시작보다 앞입니다."
 # 기본 이름표(generator.default_period_label)의 꼴 그대로만 — 앞자리 0 · 앞뒤 공백 · 덧붙인 글은 맞지 않는다
@@ -88,6 +88,14 @@ def previous_report(session: Session, schedule_id: int, cadence: Cadence, *, rep
         at = select(me.created_at).where(me.id == report_id).scalar_subquery()
         stmt = stmt.where(or_(ReportRow.created_at < at, and_(ReportRow.created_at == at, ReportRow.id < report_id)))
     return session.scalars(stmt.order_by(ReportRow.created_at.desc(), ReportRow.id.desc()).limit(1)).first()
+
+
+def start_version(session: Session, schedule_id: int, start: date) -> int | None:
+    """기간 시작 때의 버전(설계 3.2) — 저장된 Data Date(snapshot_json.data_date)가 start 보다 앞인 버전 가운데 가장 큰 번호.
+    버전의 created_at(실제 시각)은 쓰지 않는다. 스냅숏 전체를 풀지 않고 번호와 그 칸만 읽는다. 없으면 None."""
+    rows = session.execute(select(ScheduleVersion.n, ScheduleVersion.snapshot_json["data_date"].as_string())
+                           .where(ScheduleVersion.schedule_id == schedule_id)).all()
+    return max((n for n, day in rows if day and date.fromisoformat(day) < start), default=None)
 
 
 def text(p: Period, fmt: str) -> str:
