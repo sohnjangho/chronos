@@ -2,6 +2,7 @@
 // 옵션은 화면 상태일 뿐이다 — 미리보기·파일에 싣는 것은 형식마다의 미리보기(엑셀은 exportApi.bookBody)가 한다.
 import { useState, type ReactNode } from 'react';
 import type { Format, Target } from '../../shared/export/open';
+import { EXPORT_OPTIONS } from '../../shared/milestones/format';
 import { COLUMNS } from '../../shared/schedule/columns';
 import { columnsOf, FORMAT_NAME, type Options, type State } from './exportState';
 
@@ -195,9 +196,9 @@ function PdfOptions({ target, o, set, onRange }: { target: Target; o: Options; s
       {target === 'milestones' && (
         <Row k="넣을 것">
           <span className="xp-checks">
-            <Check on={o.msPlan} onChange={(msPlan) => set({ msPlan })}>기한 없는 마일스톤(Plan 비교)도 넣기</Check>
-            <Check on={o.msDone} onChange={(msDone) => set({ msDone })}>완료한 것 넣기</Check>
-            <Check on={o.msWhy} onChange={(msWhy) => set({ msWhy })}>지연 분석 상자 넣기</Check>
+            <Check on={o.msPlan} onChange={(msPlan) => set({ msPlan })}>{EXPORT_OPTIONS.plan}</Check>
+            <Check on={o.msDone} onChange={(msDone) => set({ msDone })}>{EXPORT_OPTIONS.done}</Check>
+            <Check on={o.msWhy} onChange={(msWhy) => set({ msWhy })}>{EXPORT_OPTIONS.why}</Check>
           </span>
         </Row>
       )}

@@ -3,14 +3,9 @@
 import { useId, type CSSProperties, type ReactNode } from 'react';
 import Badge from '../ui/Badge';
 import { PAD, xOf, type Span } from './flow';
-import { md, NO_DELAYS, openDelays, WHY } from './format';
+import { COL, forecastWord, md, NO_DELAYS, openDelays, promiseWord, WHY } from './format';
 import type { ChainItem, MilestoneRow, Why } from './milestonesApi';
 import './milestones.css';
-
-/** 견주는 날 쪽 말: 기한 없는 줄은 「Plan」, 그 밖은 「기한」(R1·R3 — 「기한」은 기한 줄에만). */
-const promiseWord = (row: MilestoneRow) => (row.kind === 'plan' ? 'Plan' : '기한');
-/** 예측 쪽 말: 완료한 줄은 실적. */
-const forecastWord = (row: MilestoneRow) => (row.done ? '실적' : '예측');
 
 /**
  * 날짜 한 줄 「기한 3/22 → 예측 3/24(+2일 초과) · Plan 3/19」 — 없는 값은 그 조각을 뺀다. 괄호 속은 서버 차이 글
@@ -22,7 +17,7 @@ function dateLine(row: MilestoneRow): string {
   const diff = row.deadline_delta_text ?? row.plan_delta_text;
   const head = w.promise ? `${promiseWord(row)} ${md(w.promise)} → ` : '';
   const delta = w.promise && diff !== null ? `(${diff})` : '';
-  const tail = w.plan && row.kind !== 'plan' ? ` · Plan ${md(w.plan)}` : '';
+  const tail = w.plan && row.kind !== 'plan' ? ` · ${COL.plan} ${md(w.plan)}` : '';
   return `${head}${forecastWord(row)} ${md(w.forecast)}${delta}${tail}`;
 }
 

@@ -73,7 +73,7 @@ const COLS: Col<MilestoneRow>[] = [
   { key: 'delta', header: COL.deadlineDelta, width: 82, right: true, text: (r) => dash(r.deadline_delta_text), tone: (r) => deltaTone(r.deadline_delta) },
   { key: 'left', header: COL.left, width: 58, right: true, text: daysLeftText },
   { key: 'plan', header: COL.plan, width: 64, text: (r) => mdDot(r.plan) },
-  { key: 'crit', header: COL.critical, width: 58, text: (r) => (r.critical ? '크리티컬' : ''), tone: () => 'xp-ms-crit' },
+  { key: 'crit', header: COL.critical, width: 58, text: (r) => (r.critical ? COL.critical : ''), tone: () => 'xp-ms-crit' },
   { key: 'reason', header: COL.reason, width: 258, text: (r) => r.reason },
 ];
 const TABLE_W = COLS.reduce((n, c) => n + c.width, 0);

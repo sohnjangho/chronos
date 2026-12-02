@@ -7,11 +7,23 @@ export const TITLE = '마일스톤 추적';
 /** 기한이 무엇인가 — 머리와 PDF 상태 범례가 같은 낱말로 쓴다(최종 검토 F-M). */
 export const DEADLINE_NOTE = '기한 = 날짜 조건의 날, 없으면 Plan 과 비교';
 
-/** 표 칸 이름(표와 PDF 가 함께 쓴다). */
+/** 표 칸 이름(표와 PDF 가 함께 쓴다). delta = 묶음 안 차이 칸(「◇ 기한 대비」 · 「─ Plan 대비」 밑의 「차이」). */
 export const COL = {
   status: '상태', name: '마일스톤', kind: '기한 종류', forecast: '실적·예측', deadline: '기한', deadlineDelta: '기한 대비',
-  plan: 'Plan', left: '잔여일', critical: '크리티컬', reason: '사유',
+  plan: 'Plan', left: '잔여일', critical: '크리티컬', reason: '사유', delta: '차이',
 } as const;
+
+/** 두 기준의 모양 글자: 기한 ◇ · Plan ─(색만으로 말하지 않는다 — 글과 함께 간다). */
+const BASIS_GLYPH = { deadline: '◇', plan: '─' } as const;
+
+/** 표 머리 위 묶음 머리(라 꼴은 짧은 글). */
+export const GROUP_HEAD = {
+  deadline: `${BASIS_GLYPH.deadline} ${COL.deadlineDelta}`, plan: `${BASIS_GLYPH.plan} ${COL.plan} 대비`,
+  deadlineShort: `${BASIS_GLYPH.deadline} ${COL.deadline}`, planShort: `${BASIS_GLYPH.plan} ${COL.plan}`,
+} as const;
+
+/** 「─ Plan 대비」 묶음 머리의 마우스 풀이. */
+export const PLAN_TIP = 'Plan = 승인된 기준 일정(계획 변경을 승인할 때마다 다시 고정)';
 
 /** 「크리티컬」의 마우스 풀이. */
 export const CRITICAL_TIP = '크리티컬 패스 위의 마일스톤 — 늦으면 전체 완료도 늦어집니다';
@@ -21,8 +33,11 @@ export const CHIP: Record<'all' | 'late' | 'tight' | 'ok' | 'done', string> = {
   all: '모두', late: '▲ 지연 전망', tight: '◐ 여유 부족', ok: '● 기한·계획 내', done: '✓ 완료',
 };
 
-/** 기한 종류 거르기: 이름 · 기한 있는 것만 | 모두. */
-export const SCOPE = { label: '기한 종류로 거르기', only: '기한 있는 것만', all: '모두' } as const;
+/** 좁은 꼴(다~마)의 칩 글: 모양 글자만(「모두」는 그대로) — 글 전체는 접근 이름 · 마우스 풀이로. */
+export const chipShort = (label: string) => label.split(' ')[0];
+
+/** 기한 종류 거르기: 이름 · 기한 있는 것만 | 모두(좁은 꼴 「기한만」). */
+export const SCOPE = { label: '기한 종류로 거르기', only: '기한 있는 것만', onlyShort: '기한만', all: '모두' } as const;
 
 /** 차트 범례 넷(◇ · ◆ · 빨간 실선 · 초록 점선) — FlowSvg Legend 와 PDF 범례 폭이 쓴다. */
 export const LEGEND = ['기한(없으면 Plan)', '예측(완료는 실적)', '기한 초과', '기한까지 여유'] as const;
@@ -36,8 +51,13 @@ export const STATUS_LEGEND = `▲ 지연 전망 · ◐ 여유 부족(기한까�
 /** 지연 분석에 반영된 지연 사건이 없을 때(설계 4절 — 원인을 짐작해 적지 않는다). */
 export const NO_DELAYS = '반영된 지연 사건이 없습니다';
 
-/** 지연 분석 판: 판 이름 · 소제목 둘 · 지연 표 머리. */
-export const WHY = { panel: '지연 분석', chain: '선행 작업 경로', delays: '반영된 지연 사건', head: ['대상 액티비티', '일수', '사건(원인)', '발생'] } as const;
+/** 지연 분석 판: 판 이름(여유 부족이면 tight) · 소제목 둘 · 지연 표 머리. */
+export const WHY = {
+  panel: '지연 분석', tight: '여유 부족 분석', chain: '선행 작업 경로', delays: '반영된 지연 사건', head: ['대상 액티비티', '일수', '사건(원인)', '발생'],
+} as const;
+
+/** PDF 내보내기의 마일스톤 옵션 글(내보내기 창 「넣을 것」). */
+export const EXPORT_OPTIONS = { plan: '기한 없는 마일스톤(Plan 비교)도 넣기', done: '완료한 것 넣기', why: `${WHY.panel} 상자 넣기` } as const;
 
 /** 서버가 준 글, 없으면(null) 「—」. */
 export const dash = (text: string | null) => text ?? '—';
@@ -55,12 +75,12 @@ export function chartTitle(many: boolean, count: number, period: string): string
 /** 지연 분석 판 제목: 지연 전망 · 여유 부족이면 그 분석, 그 밖은 이름만. */
 export function whyTitle(row: MilestoneRow): string {
   if (row.status === 'late') return `${WHY.panel} — ${row.name}`;
-  return row.status === 'tight' ? `여유 부족 분석 — ${row.name}` : row.name;
+  return row.status === 'tight' ? `${WHY.tight} — ${row.name}` : row.name;
 }
 
 /** PDF 상자 제목: 「▲ {이름} — 지연 분석」 · 「◐ {이름} — 여유 부족 분석」. */
 export function whyBoxTitle(row: MilestoneRow): string {
-  return `${row.glyph} ${row.name} — ${row.status === 'late' ? WHY.panel : '여유 부족 분석'}`;
+  return `${row.glyph} ${row.name} — ${row.status === 'late' ? WHY.panel : WHY.tight}`;
 }
 
 /** 열린(예측에 아직 반영 안 된) 지연 사건 한 줄. */
@@ -83,8 +103,30 @@ export function daysLeftText(row: MilestoneRow): string {
   return row.days_left < 0 ? `${-row.days_left}일 지남` : `${row.days_left}일`;
 }
 
+const ACTUAL = '실적';
+
+/** 견주는 날 쪽 말: 기한 없는 줄은 「Plan」, 그 밖은 「기한」(R1·R3 — 「기한」은 기한 줄에만). 지연 분석 날짜 줄이 쓴다. */
+export const promiseWord = (row: MilestoneRow) => (row.kind === 'plan' ? COL.plan : COL.deadline);
+/** 예측 쪽 말: 완료한 줄은 실적. */
+export const forecastWord = (row: MilestoneRow) => (row.done ? ACTUAL : '예측');
+
 /** 실적·예측(완료했으면 「실적」을 붙인다). */
-export const forecastText = (row: MilestoneRow) => `${mdDot(row.forecast)}${row.done ? ' 실적' : ''}`;
+export const forecastText = (row: MilestoneRow) => `${mdDot(row.forecast)}${row.done ? ` ${ACTUAL}` : ''}`;
+
+/**
+ * 좁은 꼴의 이름 칸 둘째 줄. dates(라): 「기한 3/22 · 예측 3/24」 — 기한이 없으면 「Plan 3/5 · 예측 3/10」.
+ * deltas(마): 「◇ +2일 초과 · ─ +3일 지연」 — 서버 차이 글에 모양만 붙인다. 값이 없는 조각은 뺀다(kind 를 보지 않는다).
+ */
+export function rowSub(row: MilestoneRow, kind: 'dates' | 'deltas'): string {
+  const parts =
+    kind === 'dates'
+      ? [row.deadline ? `${COL.deadline} ${md(row.deadline)}` : row.plan ? `${COL.plan} ${md(row.plan)}` : '', `${forecastWord(row)} ${md(row.forecast)}`]
+      : [
+          row.deadline_delta_text === null ? '' : `${BASIS_GLYPH.deadline} ${row.deadline_delta_text}`,
+          row.plan_delta_text === null ? '' : `${BASIS_GLYPH.plan} ${row.plan_delta_text}`,
+        ];
+  return parts.filter(Boolean).join(' · ');
+}
 
 const DONE_HEAD = '완료 · ';
 

@@ -1,5 +1,5 @@
 /* 「마일스톤」 창(시안 2): 머리 → 한 문장 띠 → 차트 카드 → 표 카드. 색·글꼴은 tokens.css 변수만(두 테마).
-   창·카드는 가로로 밀리지 않는다 — 표 몸통 상자만 세로로 스크롤한다(좁은 창에서는 그 상자만 가로로 밀린다).
+   창·카드는 가로로 밀리지 않는다 — 표 몸통 상자만 세로로 스크롤한다(표는 폭의 꼴마다 칸을 줄여 가로로도 밀리지 않는다).
    상태 색은 늘 모양(▲◐●✓○)·글과 함께 간다. */
 .ms-tab { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; background: var(--bg-app); }
 .ms-gap { flex: 1; }
@@ -60,7 +60,7 @@
 .ms-split.has-panel { flex-direction: row; gap: 12px; flex: 1 0 340px; }
 .ms-split.has-panel .ms-table-card { flex: 0 0 44%; min-width: 0; min-height: 0; }
 .ms-split.has-panel .ms-tools { flex-wrap: wrap; }  /* 좁은 표 카드: 위 줄 도구가 줄을 바꾼다 */
-.ms-table.is-narrow { min-width: 0; }
+.ms-table-card.is-compact .ms-tools { flex-wrap: wrap; row-gap: 6px; } /* 다~마 꼴: 자리가 모자라면 도구 줄이 줄을 바꾼다 */
 .ms-why-panel {
   flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden;
   background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--radius-4);
@@ -87,16 +87,33 @@
 .ms-search:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .ms-table-box { flex: 1; min-height: 0; overflow: auto; }
 
-.ms-table { table-layout: fixed; min-width: 1140px; font-size: var(--fs-13); }
+/* 표는 꼴(shape.ts)마다 칸을 줄여 표 자리 폭 안에 든다 — 최소 폭이 없어 가로로 밀리지 않는다. 이름 칸이 남는 폭을 받는다. */
+.ms-table { table-layout: fixed; font-size: var(--fs-13); }
 .ms-table th { height: 30px; font-size: var(--fs-11); z-index: 1; }
 .ms-table td { height: 36px; font-variant-numeric: tabular-nums; }
 .ms-table tbody tr { scroll-margin-top: 32px; } /* 고른 줄로 옮길 때 고정 머리 줄(30px + 테두리) 밑에 가리지 않게 */
+.ms-table.has-groups tbody tr { scroll-margin-top: 56px; } /* 묶음 머리 줄(24px)이 위에 더 있다 */
 .ms-table.is-many td { height: 30px; }
 .ms-table .is-right { text-align: right; }
 .ms-table td.ms-name { font-weight: 700; }
 .ms-table tr.is-done td { color: var(--fg-muted); }
 .ms-table td.is-late { color: var(--danger-text); font-weight: 700; }
 .ms-table td.is-early { color: var(--success-text); }
+.ms-table td.is-plan { color: var(--fg-muted); }
+
+/* 묶음 머리 줄(표 머리 위 한 줄): 기한 쪽은 강조색 · Plan 쪽은 회색. 모양 ◇ · ─ 과 글이 함께 간다. 두 줄 머리가 함께 고정된다. */
+.ms-table thead tr.ms-gh-row > * { position: sticky; top: 0; z-index: 1; height: 24px; padding: 0 6px; background: var(--bg-panel-alt); border-bottom: 1px solid var(--border); }
+.ms-table.has-groups thead tr:last-child th { top: 24px; }
+.ms-table th.ms-gh { text-align: center; font-size: var(--fs-12); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ms-table th.ms-gh.is-deadline, .ms-table th.in-deadline { background: var(--tone-info-bg); color: var(--tone-info-fg); }
+.ms-table th.ms-gh.is-plan, .ms-table th.in-plan { background: var(--bg-app); color: var(--fg-muted); }
+.ms-table th.ms-gh + th.ms-gh { border-left: 2px solid var(--bg-panel); }
+
+/* 라 · 마 꼴: 칸 안 여백을 줄이고, 이름 칸은 두 줄(이름 + 날짜 또는 두 기준) — 둘째 줄은 자리가 모자라면 줄을 바꾼다(잘리지 않게). */
+.ms-table:is(.is-d, .is-e) th, .ms-table:is(.is-d, .is-e) td { padding: 0 4px; }
+.ms-table td.ms-name.has-sub { height: auto; padding-top: 4px; padding-bottom: 4px; white-space: normal; line-height: 17px; }
+.ms-name-main { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ms-name-sub { display: block; font-size: var(--fs-11); font-weight: 400; color: var(--fg-muted); white-space: normal; overflow-wrap: break-word; }
 
 .ms-st { display: inline-block; max-width: 100%; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; padding: 1px 10px 1px 8px; border-radius: 999px; font-weight: 700; font-size: var(--fs-12); line-height: 20px; }
 .ms-st.is-late { background: var(--tone-danger-bg); color: var(--danger-text); }

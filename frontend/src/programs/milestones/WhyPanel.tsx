@@ -1,7 +1,7 @@
 // 지연 분석 판: 표에서 고른 줄의 서버 사실(WhyBody)과 [간트에서 보기]. 글·수는 만들지 않는다 — 제목의 틀만 상태(late · tight)로 고른다(format.ts).
 import type { ReactNode } from 'react';
 import { useWindows } from '../../os/windowStore';
-import { CRITICAL_TIP, WHY, whyTitle } from '../../shared/milestones/format';
+import { COL, CRITICAL_TIP, WHY, whyTitle } from '../../shared/milestones/format';
 import { WhyBody } from '../../shared/milestones/WhyBody';
 import type { MilestoneRow } from '../../shared/milestones/milestonesApi';
 import Button from '../../shared/ui/Button';
@@ -16,7 +16,7 @@ export default function WhyPanel(p: { row: MilestoneRow; scheduleId: number; dat
         </h3>
         {row.critical && (
           <span className="ms-crit" title={CRITICAL_TIP}>
-            크리티컬
+            {COL.critical}
           </span>
         )}
         <span className="ms-gap" />

@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import {
-  CHIP, chartTitle, COL, CRITICAL_TIP, dash, daysLeftText, DEADLINE_NOTE, forecastText, groupNote, LEGEND, md, mdDot, openDelays,
-  STATUS_LEGEND, subLabel, TONE, whyBoxTitle, whyTitle,
+  CHIP, chartTitle, chipShort, COL, CRITICAL_TIP, dash, daysLeftText, DEADLINE_NOTE, EXPORT_OPTIONS, forecastText, forecastWord, GROUP_HEAD,
+  groupNote, LEGEND, md, mdDot, openDelays, PLAN_TIP, promiseWord, rowSub, SCOPE, STATUS_LEGEND, subLabel, TONE, WHY, whyBoxTitle, whyTitle,
 } from './format';
 import type { MilestoneRow } from './milestonesApi';
 import { M, row } from './testKit';
@@ -38,8 +38,9 @@ test('titles', () => {
   expect(groupNote({ code: '1', name: '토공', total: 4, late: 0, tight: 0 })).toBe('4개');
 });
 
+// Task 5: 묶음 안 칸 이름 「차이」(용어 표 19)를 COL 끝에 더했다 — 10 → 11.
 test('screen-only words live here', () => {
-  expect(Object.values(COL)).toEqual(['상태', '마일스톤', '기한 종류', '실적·예측', '기한', '기한 대비', 'Plan', '잔여일', '크리티컬', '사유']);
+  expect(Object.values(COL)).toEqual(['상태', '마일스톤', '기한 종류', '실적·예측', '기한', '기한 대비', 'Plan', '잔여일', '크리티컬', '사유', '차이']);
   expect(CHIP).toEqual({ all: '모두', late: '▲ 지연 전망', tight: '◐ 여유 부족', ok: '● 기한·계획 내', done: '✓ 완료' });
   expect(LEGEND).toEqual(['기한(없으면 Plan)', '예측(완료는 실적)', '기한 초과', '기한까지 여유']);
   expect(DEADLINE_NOTE).toBe('기한 = 날짜 조건의 날, 없으면 Plan 과 비교');
@@ -76,6 +77,43 @@ test('second label line for every kind of row', () => {
 // Task 3: 「당일」도 서버 글 — 날짜 글이 아니라 서버 근무일 대비로 정해진 글을 그대로 쓴다.
 test('"당일" follows the server text, not the date text', () => { // 기한이 쉬는 날(토 4/3) · 예측 금 4/2 → 근무일 대비 0
   expect(subLabel({ ...row('M3'), promise: '2027-04-03', forecast: '2027-04-02', delta: 0, deadline_delta_text: '당일' })).toBe('◆4/2 · ◇4/3 · 당일');
+});
+
+// Task 5: 묶음 머리 둘(모양 + 글) · 묶음 안 「차이」 · Plan 풀이 · 좁은 거르기(용어 표 8 · 9 · 19 · 59 · 62).
+test('group heads, the in-group delta name, the Plan tip and the short scope', () => {
+  expect(GROUP_HEAD).toEqual({ deadline: '◇ 기한 대비', plan: '─ Plan 대비', deadlineShort: '◇ 기한', planShort: '─ Plan' });
+  expect(COL.delta).toBe('차이');
+  expect(PLAN_TIP).toBe('Plan = 승인된 기준 일정(계획 변경을 승인할 때마다 다시 고정)');
+  expect(SCOPE.onlyShort).toBe('기한만');
+});
+
+// Task 5: 라 꼴 둘째 줄(날짜) — 기한이 있으면 기한, 없으면 Plan. 값이 없는 조각은 뺀다. 완료한 줄은 「실적」(용어 표 45 와 같은 낱말).
+test('rowSub dates: deadline or Plan, then the forecast', () => {
+  expect(rowSub(row('M2'), 'dates')).toBe('기한 3/22 · 예측 3/24');
+  expect(rowSub(row('M1'), 'dates')).toBe('Plan 3/5 · 예측 3/10');
+  expect(rowSub(row('M3'), 'dates')).toBe('기한 4/9 · 예측 3/31');
+  expect(rowSub(done('완료 · 3일 지연', '2027-03-24'), 'dates')).toBe('Plan 3/5 · 실적 3/24');
+  expect(rowSub({ ...row('M1'), plan: null }, 'dates')).toBe('예측 3/10');
+});
+
+// Task 5: 마 꼴 둘째 줄(두 기준) — 서버 차이 글에 모양 ◇ · ─ 를 붙이기만 한다. 값이 없는 조각은 뺀다.
+test('rowSub deltas: both bases with their glyphs, missing ones left out', () => {
+  expect(rowSub(row('M2'), 'deltas')).toBe('◇ +2일 초과 · ─ +3일 지연');
+  expect(rowSub(row('M1'), 'deltas')).toBe('─ +3일 지연');
+  expect(rowSub(row('M3'), 'deltas')).toBe('◇ 여유 7일 · ─ +3일 지연');
+  expect(rowSub({ ...row('M1'), plan_delta_text: null }, 'deltas')).toBe('');
+});
+
+test('a narrow chip keeps the glyph only; 모두 stays a word', () => {
+  expect(Object.values(CHIP).map(chipShort)).toEqual(['모두', '▲', '◐', '●', '✓']);
+});
+
+// Task 5(R-16): 부품에 직접 적혀 있던 낱말을 여기로 — 지연 분석 날짜 줄 · 여유 부족 분석 · PDF 옵션 글.
+test('date words, analysis titles and the PDF option labels live here', () => {
+  expect([promiseWord(row('M1')), promiseWord(row('M2'))]).toEqual(['Plan', '기한']);
+  expect([forecastWord(row('M2')), forecastWord(done('완료 · 3일 지연'))]).toEqual(['예측', '실적']);
+  expect(WHY.tight).toBe('여유 부족 분석');
+  expect(EXPORT_OPTIONS).toEqual({ plan: '기한 없는 마일스톤(Plan 비교)도 넣기', done: '완료한 것 넣기', why: '지연 분석 상자 넣기' });
 });
 
 test('every status has a tone class', () => {

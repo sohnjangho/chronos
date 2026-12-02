@@ -14,9 +14,14 @@ import { dot } from '../../shared/schedule/format';
 import { useSchedule, useScheduleStore } from '../../shared/schedule/scope';
 import Button from '../../shared/ui/Button';
 import MilestoneTable from './MilestoneTable';
+import { SHAPE_COLS, shapeOf, type ColKey, type Shape } from './shape';
 import WhyPanel from './WhyPanel';
 import { initialTable, reopenRisky, scopedGroups, visibleRows, type TableState } from './tableState';
 import './milestones-tab.css';
+
+/** 지연 분석 판이 열렸을 때 표에 남기는 칸: 지금 창의 7칸 그대로, 꼴이 좁으면 그 꼴의 칸 안에서만(판의 꼴은 따로 정한다). */
+const WITH_PANEL: readonly ColKey[] = ['status', 'name', 'kind', 'forecast', 'deadline', 'deadlineDelta', 'critical'];
+const panelCols = (shape: Shape) => WITH_PANEL.filter((k) => SHAPE_COLS[shape].includes(k));
 
 function useMilestones(id: number, version: number | undefined, delaysToken: number) {
   const [state, setState] = useState<{ data: MilestonesData | null; error: string | null }>({ data: null, error: null });
@@ -33,7 +38,7 @@ function useMilestones(id: number, version: number | undefined, delaysToken: num
   return state;
 }
 
-/** 차트 그림 칸의 안쪽 폭(창 크기를 바꾸면 다시). ResizeObserver 가 없으면(시험 환경) 처음 값. */
+/** 차트 그림 칸 · 표 자리의 안쪽 폭(창 크기를 바꾸면 다시). ResizeObserver 가 없으면(시험 환경) 처음 값. */
 function useWidth(fallback: number) {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(fallback);
@@ -130,11 +135,16 @@ function FlowCard({ data, rows, focus, onPick }: { data: MilestonesData; rows: M
   );
 }
 
-/** 읽은 뒤의 본문: 한 문장 띠 → 차트 → 표. 마일스톤이 없으면 그 한 문장만. */
+/**
+ * 읽은 뒤의 본문: 한 문장 띠 → 차트 → 표. 마일스톤이 없으면 그 한 문장만. 표 자리(.ms-split)의 폭으로 꼴(shape.ts)을
+ * 골라 표에 넘긴다 — FHD 기본 창(1,600)은 가 꼴. 판이 열려도 그 자리의 폭은 그대로라 꼴은 바뀌지 않는다.
+ */
 function Body({ data, scheduleId }: { data: MilestonesData; scheduleId: number }) {
   const [table, setTable] = useState<TableState>(() => initialTable(data));
   const [selected, setSelected] = useState<string | null>(null);
   const [seen, setSeen] = useState(data);
+  const { ref: splitRef, width } = useWidth(1500);
+  const shape = shapeOf(width);
   if (seen !== data) {
     // 다시 읽음: 새로 위험해진 묶음은 펼친다(손으로 접은 것은 그대로).
     setSeen(data);
@@ -165,8 +175,8 @@ function Body({ data, scheduleId }: { data: MilestonesData; scheduleId: number }
       <Sentence data={data} />
       <div className="ms-cards">
         <FlowCard data={flowData} rows={rows} focus={selected} onPick={pickInFlow} />
-        <div className={`ms-split${picked ? ' has-panel' : ''}`}>
-          <MilestoneTable data={data} state={table} onState={setTable} selected={selected} onPick={pick} narrow={!!picked} />
+        <div ref={splitRef} className={`ms-split${picked ? ' has-panel' : ''}`}>
+          <MilestoneTable data={data} state={table} onState={setTable} selected={selected} onPick={pick} shape={shape} cols={picked ? panelCols(shape) : undefined} />
           {picked && <WhyPanel row={picked} scheduleId={scheduleId} dataDate={data.data_date} onClose={() => setSelected(null)} />}
         </div>
       </div>
@@ -193,7 +203,8 @@ export default function MilestonesTab() {
           {error}
         </p>
       ) : data ? (
-        <Body data={data} scheduleId={scheduleId} />
+        // 마일스톤이 없다가 생기면 새로 그린다 — 표 자리의 폭을 그때부터 잰다(useWidth 는 처음 붙은 요소를 지켜본다).
+        <Body key={data.summary.basis === 'none' ? 'none' : 'rows'} data={data} scheduleId={scheduleId} />
       ) : (
         <p className="ms-empty">마일스톤을 읽는 중…</p>
       )}

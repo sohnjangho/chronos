@@ -5,11 +5,13 @@ import { useCurrentSchedule } from '../../os/currentSchedule';
 import { useSchedulePreview } from '../../os/schedulePreview';
 import { useWindows } from '../../os/windowStore';
 import { exportParams, PREVIEW_NO_EXPORT } from '../../shared/export/open';
-import { M, MANY, NONE, QUIET, milestoneUrls, stubMilestonesApi } from '../../shared/milestones/testKit';
+import { subLabel } from '../../shared/milestones/format';
+import { M, MANY, NONE, QUIET, milestoneUrls, row, stubMilestonesApi } from '../../shared/milestones/testKit';
 import type { MilestonesData } from '../../shared/milestones/milestonesApi';
 import { forgetSchedules, scheduleStore } from '../../shared/schedule/scheduleStore';
 import { fetchMock, setup } from '../../shared/schedule/testKit';
 import { json } from '../../test-helpers';
+import { fakeWidth } from './fakeWidth';
 import manifest from './index';
 import Milestones from './Milestones';
 
@@ -31,6 +33,8 @@ const table = () => screen.getByRole('table', { name: '마일스톤 표' });
 /** 마일스톤 줄(묶음 머리 줄은 뺀다). */
 const dataRows = () => [...table().querySelectorAll<HTMLElement>('tr[data-row]')];
 const names = () => dataRows().map((r) => within(r).getAllByRole('cell')[1].textContent);
+/** 칸 이름 — 머리 맨 아래 줄(Task 5: 위 줄은 묶음 머리). */
+const colNames = () => within([...table().querySelectorAll<HTMLElement>('thead tr')].at(-1)!).getAllByRole('columnheader').map((h) => h.textContent);
 const marks = () => document.querySelectorAll('svg [data-ms]');
 
 /** 일정 저장소의 보기 몇 칸을 바꾼다(다른 창이 고친 것처럼). */
@@ -57,13 +61,14 @@ test('head, sentence, flow and table come from the one response', async () => {
   expect(screen.getByRole('status')).toHaveTextContent('남은 기한 마일스톤 2개 중 1개 기한 내 전망');
   expect(screen.getByRole('status')).toHaveTextContent('▲ 골조 완료: 기한(3월 22일)보다 2일 지연 전망');
   expect(screen.getByRole('status')).toHaveClass('is-late');
-  const rows = within(table()).getAllByRole('row').slice(1);
+  // Task 5: 가 꼴 11칸(묶음 머리 줄이 하나 더 — 줄은 data-row 로) · 차례 실적·예측 → [기한 · 차이] → [Plan · 차이] → 잔여일 · 크리티컬 · 사유.
+  const rows = dataRows();
   expect(rows.map((r) => within(r).getAllByRole('cell')[1].textContent)).toEqual(['기초 완료', '골조 완료', '준공']);
   expect(within(rows[1]).getAllByRole('cell').map((c) => c.textContent)).toEqual([
-    '▲ 지연 전망 · 2일', '골조 완료', '마일스톤 기한', '03.22', '03.24', '+2일 초과', '19일', '03.19', expect.any(String), M.rows[1].reason,
+    '▲ 지연 전망 · 2일', '골조 완료', '마일스톤 기한', '03.24', '03.22', '+2일 초과', '03.19', '+3일 지연', '19일', expect.any(String), M.rows[1].reason,
   ]);
-  expect(within(rows[2]).getAllByRole('cell')[8]).toHaveTextContent('크리티컬');
-  expect(within(within(rows[2]).getAllByRole('cell')[8]).getByText('크리티컬')).toHaveAttribute('title', '크리티컬 패스 위의 마일스톤 — 늦으면 전체 완료도 늦어집니다');
+  expect(within(rows[2]).getAllByRole('cell')[9]).toHaveTextContent('크리티컬');
+  expect(within(within(rows[2]).getAllByRole('cell')[9]).getByText('크리티컬')).toHaveAttribute('title', '크리티컬 패스 위의 마일스톤 — 늦으면 전체 완료도 늦어집니다');
   expect(screen.getByRole('heading', { name: '마일스톤 차트 — 2027년 3월 ~ 4월' })).toBeVisible();
   expect(marks()).toHaveLength(3);
   expect(screen.queryByText(/여유\(TF\)|그림 내보내기|처음 계획/)).toBeNull(); // 설계가 뺀 것
@@ -273,8 +278,9 @@ test('a long reason and name are ellipsised with the full text in title', async 
   await screen.findByRole('table', { name: '마일스톤 표' });
   const cells = within(dataRows()[1]).getAllByRole('cell');
   expect(cells[1]).toHaveAttribute('title', name);
-  expect(cells[9]).toHaveTextContent(`${'나'.repeat(59)}…`);
-  expect(cells[9]).toHaveAttribute('title', full);
+  // Task 5: 가 꼴 11칸 — 사유는 끝 칸(10).
+  expect(cells[10]).toHaveTextContent(`${'나'.repeat(59)}…`);
+  expect(cells[10]).toHaveAttribute('title', full);
 });
 
 test('a row click picks the milestone in the flow; a second click lets go', async () => {
@@ -338,18 +344,70 @@ test('[내보내기…] opens the export window on 마일스톤 · PDF, and is o
 
 // Task 3(Review Focus 2 · preflight 12): 기한 없는 줄(M1)의 「기한」 칸은 Plan 날짜가 아니라 「—」. 칸은 머리(columnheader)의 순번으로,
 // 줄은 마일스톤 이름으로 집는다 — 사용자가 보는 대로.
+// Task 5: 칸 이름은 머리 맨 아래 줄(위 줄은 묶음 머리). 「기한 대비」 칸은 이제 「◇ 기한 대비」 묶음 안의 「차이」 —
+// 묶음이 「기한」 쪽부터라 첫 「차이」가 기한 대비다. 기한 없는 줄(M1)의 Plan 대비는 차트 끝 조각과 같은 서버 글(task-3 검토 Minor 2).
 test('a row without a deadline shows dashes, never the Plan date, under 기한', async () => {
   show();
   await screen.findByRole('table', { name: '마일스톤 표' });
-  const heads = within(table()).getAllByRole('columnheader').map((h) => h.textContent);
-  const cell = (rowName: RegExp, head: string) => within(screen.getByRole('row', { name: rowName })).getAllByRole('cell')[heads.indexOf(head)];
-  for (const head of ['기한', '기한 대비', '잔여일']) expect(cell(/기초 완료/, head)).toHaveTextContent(/^—$/);
+  const heads = colNames();
+  const cell = (rowName: RegExp, head: string, nth = 0) =>
+    within(screen.getByRole('row', { name: rowName })).getAllByRole('cell')[heads.flatMap((h, i) => (h === head ? [i] : []))[nth]];
+  for (const head of ['기한', '차이', '잔여일']) expect(cell(/기초 완료/, head)).toHaveTextContent(/^—$/);
   expect(cell(/기초 완료/, 'Plan')).toHaveTextContent('03.05');
+  expect(cell(/기초 완료/, '차이', 1)).toHaveTextContent(/^\+3일 지연$/);
+  expect(subLabel(row('M1'))).toContain('+3일 지연');
   expect(cell(/골조 완료/, '기한')).toHaveTextContent('03.22');
-  expect(cell(/골조 완료/, '기한 대비')).toHaveTextContent('+2일 초과');
-  expect(cell(/골조 완료/, '기한 대비')).toHaveClass('is-late'); // 색은 수(deadline_delta)의 부호 — 글은 서버 글
-  expect(cell(/준공/, '기한 대비')).toHaveTextContent('여유 7일');
-  expect(cell(/준공/, '기한 대비')).toHaveClass('is-early');
+  expect(cell(/골조 완료/, '차이')).toHaveTextContent('+2일 초과');
+  expect(cell(/골조 완료/, '차이')).toHaveClass('is-late'); // 색은 수(deadline_delta)의 부호 — 글은 서버 글
+  expect(cell(/준공/, '차이')).toHaveTextContent('여유 7일');
+  expect(cell(/준공/, '차이')).toHaveClass('is-early');
+});
+
+// Task 5: 창은 표 자리의 폭을 재어(ResizeObserver) 꼴을 고른다 — FHD 기본 창 1,600 은 가 꼴. 폭이 바뀌면 다시 고른다.
+test('the window measures its width and picks one of five shapes', async () => {
+  const width = fakeWidth(1568);
+  show();
+  await screen.findByRole('table', { name: '마일스톤 표' });
+  expect(colNames()).toHaveLength(11);
+  width.resize(1000);
+  expect(colNames()).toEqual(['상태', '마일스톤', '기한 종류', '실적·예측', '기한', '차이', 'Plan', '차이', '크리티컬']);
+  width.resize(700);
+  expect(colNames()).toEqual(['상태', '마일스톤', '실적·예측', '기한', '차이', 'Plan', '차이']);
+  expect(screen.getByRole('button', { name: '▲ 지연 전망 2' })).toHaveTextContent(/^▲ 2$/);
+  width.resize(400);
+  expect(colNames()).toEqual(['상태', '마일스톤', '차이', '차이']);
+  expect(within(table()).getByText('기한 3/22 · 예측 3/24')).toBeVisible();
+  width.resize(300);
+  expect(colNames()).toEqual(['상태', '마일스톤']);
+  expect(within(table()).getByText('◇ +2일 초과 · ─ +3일 지연')).toBeVisible();
+  expect(screen.getByRole('searchbox', { name: '마일스톤 찾기' })).toBeVisible();
+});
+
+// Task 5: 지연 분석 판이 열리면 표는 지금 창의 7칸 그대로(판의 꼴 · 칸은 Task 6) — 묶음 머리는 남은 칸을 따른다.
+// 좁은 꼴에서는 그 꼴의 칸 안에서만 남긴다(판이 표보다 많은 칸을 되살리지 않는다).
+test('an open analysis panel keeps the seven columns of the window, within the shape', async () => {
+  const width = fakeWidth(1568);
+  show();
+  await screen.findByRole('table', { name: '마일스톤 표' });
+  await userEvent.click(dataRows()[1]);
+  expect(screen.getByRole('complementary', { name: '지연 분석' })).toBeVisible();
+  expect(colNames()).toEqual(['상태', '마일스톤', '기한 종류', '실적·예측', '기한', '차이', '크리티컬']);
+  expect([...table().querySelectorAll('th[scope="colgroup"]')].map((h) => h.textContent)).toEqual(['◇ 기한 대비']);
+  width.resize(400);
+  expect(colNames()).toEqual(['상태', '마일스톤', '차이']);
+});
+
+test('MANY at 라 keeps grouping, search and risky groups open in the window', async () => {
+  fakeWidth(420);
+  stubMilestonesApi(MANY);
+  show();
+  await screen.findByRole('table', { name: '마일스톤 표' });
+  expect(colNames()).toHaveLength(4);
+  const expanded = (name: string) => within(table()).getByRole('button', { name }).getAttribute('aria-expanded');
+  expect([expanded('골조'), expanded('외장'), expanded('토공')]).toEqual(['true', 'true', 'false']);
+  await userEvent.type(screen.getByRole('searchbox', { name: '마일스톤 찾기' }), '지하');
+  expect(names().every((n) => n?.startsWith('지하'))).toBe(true);
+  expect(names()).toHaveLength(4);
 });
 
 test('head, chips, scope and chart use the practice words', async () => {
@@ -363,7 +421,7 @@ test('head, chips, scope and chart use the practice words', async () => {
   const chart = document.querySelector<HTMLElement>('svg.ms-svg')!;
   expect(chart).toHaveAttribute('aria-label', '마일스톤 차트');
   expect(within(chart).getByText('Data Date 3/3')).toBeInTheDocument();
-  expect(within(table()).getAllByRole('columnheader').map((h) => h.textContent)).toEqual([
-    '상태', '마일스톤', '기한 종류', '기한', '실적·예측', '기한 대비', '잔여일', 'Plan', '크리티컬', '사유',
-  ]);
+  // Task 5: 가 꼴 11칸 · 묶음 머리 둘(용어 표 8 · 9 · 19).
+  expect(colNames()).toEqual(['상태', '마일스톤', '기한 종류', '실적·예측', '기한', '차이', 'Plan', '차이', '잔여일', '크리티컬', '사유']);
+  expect([...table().querySelectorAll('th[scope="colgroup"]')].map((h) => h.textContent)).toEqual(['◇ 기한 대비', '─ Plan 대비']);
 });
