@@ -219,3 +219,20 @@ test('the short legend keeps the glyphs and gives the whole legend as its title'
   const legend = screen.getByText('◇ 기한 ◆ 예측 ━ 기한 초과 ┅ 여유');
   expect(legend).toHaveAttribute('title', '◇ 기한(없으면 Plan) · ◆ 예측(완료는 실적) · ━ 기한 초과 · ┅ 기한까지 여유');
 });
+
+// 사진 r2: 띠에서 「Data Date 3/3」 글 위에 ▲ 가 겹쳤다(「3▲3」) — 왼쪽에 자리가 없어도 모양 글자를 덮지 않는다(글을 모양 글자 뒤로 민다).
+test('band: the data date label never covers a glyph, even when it cannot go left', () => {
+  for (let width = 480; width <= 900; width += 12) {
+    const { container, unmount } = render(<FlowSvg data={M} rows={M.rows} mode="all" width={width} band />);
+    const label = container.querySelector('.ms-today-label');
+    if (label) {
+      const x = Number(label.getAttribute('x'));
+      const w = labelW(label.textContent!, Number(label.getAttribute('font-size')));
+      const [l, r] = label.getAttribute('text-anchor') === 'end' ? [x - w, x] : [x, x + w];
+      const glyphs = [...container.querySelectorAll('.ms-glyph-only')].map((g) => Number(g.getAttribute('x')));
+      expect(glyphs.filter((g) => g + 8 > l && g - 8 < r), `width ${width}`).toEqual([]);
+      expect(r, `width ${width}`).toBeLessThanOrEqual(width);
+    }
+    unmount();
+  }
+});

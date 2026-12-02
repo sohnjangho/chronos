@@ -86,7 +86,8 @@ const GlyphOnly = ({ m, y }: { m: Mark; y: number }) => (
 
 /**
  * 바탕: 기준일 왼쪽 옅게 + 「지난 기간」(띠는 글 없음) · 월 눈금 · 기준일 세로선 + 「Data Date m/d」(기간 밖이면 없음). base = 축(또는 묶음 줄 끝)의 y.
- * 기준일 글은 세로선 오른쪽에 — 들어가지 않거나 avoid(그 높이에 그린 것의 가로 범위)에 닿고 왼쪽은 비었으면 왼쪽에.
+ * 기준일 글은 세로선 오른쪽에 — 들어가지 않거나 avoid(그 높이에 그린 것의 가로 범위)에 닿고 왼쪽은 비었으면 왼쪽에. 왼쪽에 자리가 없어
+ * 오른쪽에 쓰는데 닿으면 닿는 것 뒤로 민다.
  */
 function Frame({ span, w, left, base, dataDate, lanes, avoid = [], band = false }: { span: Span; w: number; left: number; base: number; dataDate: string; lanes: boolean; avoid?: [number, number][]; band?: boolean }) {
   const x0 = left + PAD, x1 = w - PAD;
@@ -97,6 +98,10 @@ function Frame({ span, w, left, base, dataDate, lanes, avoid = [], band = false 
   const clear = (a: number, b: number) => !avoid.some(([l, r]) => a < r && l < b);
   const fitsLeft = xt - 5 - lw >= 4 && clear(xt - 5 - lw, xt - 5);
   const right = xt + 5 + lw <= w - 4 && (clear(xt + 5, xt + 5 + lw) || !fitsLeft); // 왼쪽이면 「지난 기간」은 닿지 않을 때만
+  // 오른쪽인데 닿으면(왼쪽에 자리가 없을 때) 닿는 것 뒤로 민다 — 글이 모양 글자를 덮지 않게(사진 r2 「3▲3」). 그래도 안 들면 글 없이 선만.
+  let tx = right ? xt + 5 : xt - 5;
+  if (right) for (const [l, r] of [...avoid].sort((a, b) => a[0] - b[0])) if (tx < r && l < tx + lw) tx = r + 2;
+  const labelOn = !right || tx + lw <= w - 4;
   return (
     <g className="ms-frame">
       {past > 0 && <rect className="ms-past" x={x0} y={0} width={past} height={base} />}
@@ -114,7 +119,7 @@ function Frame({ span, w, left, base, dataDate, lanes, avoid = [], band = false 
       {xt >= x0 && xt <= x1 && (
         <>
           <line className="ms-today" x1={xt} x2={xt} y1={0} y2={base + 8} />
-          <text className="ms-today-label" x={right ? xt + 5 : xt - 5} y={14} fontSize={MONTH_PX} textAnchor={right ? 'start' : 'end'}>{today}</text>
+          {labelOn && <text className="ms-today-label" x={tx} y={14} fontSize={MONTH_PX} textAnchor={right ? 'start' : 'end'}>{today}</text>}
         </>
       )}
     </g>
