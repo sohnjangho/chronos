@@ -271,3 +271,31 @@ test('band: the data date label covers no glyph wherever the data date falls, on
     }
   }
 });
+
+// 사진 r3: 민 「Data Date」 글이 ▲ 바로 뒤에 붙어 「▲ Data Date 3/3」 하나로 읽혔다 — 민 글은 모양 글자 상자(±8)에서 10px 더 떨어진다.
+test('band: a label pushed past a glyph keeps a clear gap from it', () => {
+  const rows = M.rows.map((r) => (r.id === 'M3' ? { ...r, status: 'late' as const, glyph: '▲', forecast: '2027-04-24' } : r));
+  let pushed = 0;
+  for (let day = 0; day <= 60; day += 1) {
+    const d = new Date(Date.UTC(2027, 2, 1 + day)).toISOString().slice(0, 10);
+    for (const width of [420, 560, 672, 700]) {
+      const { container, unmount } = render(<FlowSvg data={{ ...M, rows, data_date: d }} rows={rows} mode="all" width={width} band />);
+      const label = container.querySelector('.ms-today-label');
+      const line = Number(container.querySelector('.ms-today')?.getAttribute('x1'));
+      if (label) {
+        const x = Number(label.getAttribute('x'));
+        const glyphs = [...container.querySelectorAll('.ms-glyph-only')].map((g) => Number(g.getAttribute('x')));
+        if (label.getAttribute('text-anchor') === 'start' && x !== line + 5) {
+          pushed += 1;
+          expect(x - Math.max(...glyphs.filter((g) => g < x)), `${d} ${width}`).toBeGreaterThanOrEqual(8 + 10);
+        }
+        if (label.getAttribute('text-anchor') === 'end' && x !== line - 5) {
+          pushed += 1;
+          expect(Math.min(...glyphs.filter((g) => g > x)) - x, `${d} ${width}`).toBeGreaterThanOrEqual(8 + 10);
+        }
+      }
+      unmount();
+    }
+  }
+  expect(pushed).toBeGreaterThan(0);
+});

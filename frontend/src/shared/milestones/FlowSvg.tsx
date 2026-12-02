@@ -13,6 +13,8 @@ import './milestones.css';
 /** 그림 아래 띠(월 글자) — flow.ts 의 FLOW_H − AXIS_Y 와 같은 값(묶음 줄 높이도 끝에 같은 띠를 더한다). */
 const FOOT = FLOW_H - AXIS_Y;
 const SMALL_PX = 11, MONTH_PX = 12;
+/** 기준일 글을 모양 글자 너머로 밀 때 그 글자 상자(±8)에서 더 띄우는 폭. */
+const PUSH_GAP = 10;
 /** 이름표의 이름은 이 글자 수 뒤에서 「…」 로 자른다(그 뒤 폭에 맞춰 한 번 더 줄인다). */
 const NAME_MAX = 40;
 const ELL = '…';
@@ -98,11 +100,11 @@ function Frame({ span, w, left, base, dataDate, lanes, avoid = [], band = false 
   const clear = (a: number, b: number) => !avoid.some(([l, r]) => a < r && l < b);
   const fitsLeft = xt - 5 - lw >= 4 && clear(xt - 5 - lw, xt - 5);
   const right = xt + 5 + lw <= w - 4 && (clear(xt + 5, xt + 5 + lw) || !fitsLeft); // 왼쪽이면 「지난 기간」은 닿지 않을 때만
-  // 고른 쪽에서도 닿으면 닿는 것 너머로 민다 — 오른쪽 글은 오른쪽으로, 왼쪽 글(오른쪽에 들 폭이 없을 때)은 왼쪽으로. 글이 모양 글자를
-  // 덮지 않게(사진 r2 「3▲3」 · 검토 m-5). 그래도 띠 안에 안 들면 글 없이 선만.
+  // 고른 쪽에서도 닿으면 닿는 것 너머로 민다 — 오른쪽 글은 오른쪽으로, 왼쪽 글(오른쪽에 들 폭이 없을 때)은 왼쪽으로, 그 글자 상자에서
+  // PUSH_GAP 더 떨어뜨려(덮지 않게 — 사진 r2 「3▲3」 · 검토 m-5, 붙어 「▲ Data Date」 로 읽히지 않게 — 사진 r3). 띠 안에 안 들면 글 없이 선만.
   let tx = right ? xt + 5 : xt - 5;
-  if (right) for (const [l, r] of [...avoid].sort((a, b) => a[0] - b[0])) if (tx < r && l < tx + lw) tx = r + 2;
-  if (!right) for (const [l, r] of [...avoid].sort((a, b) => b[1] - a[1])) if (tx - lw < r && l < tx) tx = l - 2;
+  if (right) for (const [l, r] of [...avoid].sort((a, b) => a[0] - b[0])) if (tx < r && l < tx + lw) tx = r + PUSH_GAP;
+  if (!right) for (const [l, r] of [...avoid].sort((a, b) => b[1] - a[1])) if (tx - lw < r && l < tx) tx = l - PUSH_GAP;
   const labelOn = right ? tx + lw <= w - 4 : tx - lw >= 4;
   return (
     <g className="ms-frame">
