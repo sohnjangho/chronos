@@ -56,7 +56,7 @@ _SPECS: tuple[BindingSpec, ...] = (
                 hint="주의할 일정 위젯의 등급(위험·주의·양호)과 그 수 다섯"),
     BindingSpec("condition_check", "조건 점검", "위험·조건", "table", True,
                 words=("계약조건", "조건점검", "제약조건"), window="conditions",
-                hint="조건 지킴·어김·점검하지 않음 수와 어긴 조건 목록"),
+                hint="조건 통과·위반·자동 점검 안 됨 수와 위반한 조건 목록"),
     BindingSpec("points_table", "관리 포인트", "위험·조건", "table", False,
                 words=("관리포인트", "중점관리", "집중관리", "관심공정"), window="points",
                 hint="앞으로 n주 안의 주공정·주공정 직전 작업"),

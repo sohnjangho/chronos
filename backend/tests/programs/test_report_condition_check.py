@@ -39,6 +39,14 @@ def test_compliance_word_alone_does_not_learn_condition_check():
     assert learn_outline.infer_binding("10. 계약 조건 준수") == ("table", "condition_check")
 
 
+def test_learning_hint_uses_the_window_words():
+    """학습 프롬프트의 ⑤ 슬롯 줄도 조건 창의 낱말(통과 · 위반 · 자동 점검 안 됨)로."""
+    from app.programs.reports import registry
+    hint = registry.spec_of("condition_check").hint
+    assert "통과·위반·자동 점검 안 됨" in hint and not any(w in hint for w in ("지킴", "어김", "어긴", "점검하지 않음"))
+    assert f"- condition_check (block_kind='table'): {hint}" in registry.prompt_lines()
+
+
 def test_condition_column_is_the_window_label():
     """「조건」 칸은 조건 창의 이름표(labels.ts condLabel)와 같은 규칙 — 화면 시험과 같은 고정 자료로 묶는다."""
     fixture = json.loads(COND_LABELS.read_text(encoding="utf-8"))
