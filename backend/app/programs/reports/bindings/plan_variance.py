@@ -1,6 +1,7 @@
 """② 계획 이행률과 편차 — 진행 화면과 같은 값(ctx.progress().cpm · .finish)을 카드 넷으로. 새 계산 없음."""
 
 from app.programs.reports.bindings.context import Ctx
+from app.programs.reports.fmt import signed_days
 from app.programs.reports.schemas import ReportBlock, TemplateSection
 
 EMPTY = "Plan 이 없어 이행률과 편차를 내지 않았습니다"
@@ -25,10 +26,10 @@ def build(sec: TemplateSection, ctx: Ctx) -> ReportBlock:
     ]
     if cv:
         names = {a["id"]: a["name"] for a in ctx.view()["activities"]}
-        cards.append(_card("주공정 편차(근무일)", f"{cv.days:+d}일", f"가장 큰 작업: {names.get(cv.max_id, cv.max_id)}"))
+        cards.append(_card("주공정 편차(근무일)", signed_days(cv.days), f"가장 큰 작업: {names.get(cv.max_id, cv.max_id)}"))
     else:
         cards.append(_card("주공정 편차(근무일)", NONE, ""))
-    cards.append(_card("준공 편차(근무일)", f"{fv.days:+d}일", f"Plan {ctx.day(fv.plan)} → 지금 {ctx.day(fv.current)}")
+    cards.append(_card("준공 편차(근무일)", signed_days(fv.days), f"Plan {ctx.day(fv.plan)} → 지금 {ctx.day(fv.current)}")
                  if fv else _card("준공 편차(근무일)", NONE, ""))
     if finish.deadline is not None:
         if finish.deadline_float is None:

@@ -1,8 +1,10 @@
 """② 계획 이행률과 편차(plan_variance): 카드 값은 진행 화면과 같은 함수(progress · read_schedule)의 값이다."""
 
+import json
+
 from app.programs.progress import service as progress_service
 from app.programs.progress.schemas import CpmOut
-from app.programs.reports import learn_outline
+from app.programs.reports import fmt, learn_outline
 from app.programs.reports.bindings import plan_variance
 from app.programs.reports.bindings.context import Ctx
 from tests import milestone_kit, report_kit
@@ -29,6 +31,27 @@ def test_no_plan_is_one_line(session, monkeypatch):
     monkeypatch.setattr(Ctx, "progress", lambda self: bare)
     blk = plan_variance.build(report_kit.sec("plan_variance", "kpi"), c)
     assert (blk.metrics, blk.text) == ([], "Plan 이 없어 이행률과 편차를 내지 않았습니다")
+
+
+SIGNED_DAYS = report_kit.ROOT / "frontend/src/shared/reports/__fixtures__/signed_days.json"  # 화면 시험(sameText.test.ts)도 읽는다
+
+
+def test_signed_days_is_the_progress_screen_rule():
+    """편차 글은 공정률 창(shared/progress/format.ts 의 days)과 같은 꼴 — 0 은 부호 없이, 빼기는 U+2212."""
+    cases = json.loads(SIGNED_DAYS.read_text(encoding="utf-8"))
+    assert [fmt.signed_days(n) for n, _ in cases] == [text for _, text in cases]
+
+
+def test_zero_and_negative_variance_read_like_the_progress_screen(session, monkeypatch):
+    c = report_kit.ctx(session, milestone_kit.late(session))
+    prog = c.progress()
+    cpm = prog.cpm.model_copy(update={
+        "critical_variance": prog.cpm.critical_variance.model_copy(update={"days": 0}),
+        "finish_variance": prog.cpm.finish_variance.model_copy(update={"days": -2}),
+    })
+    monkeypatch.setattr(Ctx, "progress", lambda self: prog.model_copy(update={"cpm": cpm}))
+    blk = plan_variance.build(report_kit.sec("plan_variance", "kpi"), c)
+    assert [m["value"] for m in blk.metrics[1:3]] == ["0일", "−2일"]
 
 
 async def test_kpi_summary_still_has_five_cards(session):          # 옛 KPI 는 그대로(설계 3.4)
