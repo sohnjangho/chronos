@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import { registerPrograms } from '../programs';
 import { DEFAULT_WIDGET_LAYOUT } from '../programs/progress/widgetLayout';
-import { stubProgressApi } from '../shared/progress/testKit';
+import { mockProgress, P, stubProgressApi } from '../shared/progress/testKit';
 import { forgetSchedules } from '../shared/schedule/scheduleStore';
 import { setup } from '../shared/schedule/testKit';
 import { useAgentView } from './agentView';
@@ -104,4 +104,63 @@ test('phone: one 「열어 줘」 turns the widget on once — re-renders, agent
   vi.stubGlobal('innerWidth', 390);
   vi.stubGlobal('innerHeight', 844);
   await oneRequestActsOnce(MobileShell);
+});
+
+// 사진 r2(R-44): 전화 대화 탭에서 에이전트가 도는 동안 한 「열어 줘」는 탭을 따라가지 않지만 버려지지도 않는다 — 공정률이 그려질 때
+// 한 번 켜고 뗀다. 사용자가 숨긴 뒤에는 꺼진 채, 두 번째 「열어 줘」는 다시 켠다.
+async function goToProgress() {
+  await userEvent.click(screen.getByRole('button', { name: '일정·현장' }));
+  await userEvent.click(screen.getByRole('tab', { name: '공정률' }));
+}
+function openWhileAgentRuns() {
+  act(() => useAgentView.setState((s) => ({ focus: { ...s.focus, active: true, programId: 'progress', label: '여는 중', stepN: 1 } })));
+  openMilestones();
+  act(() => useAgentView.getState().reset());
+}
+
+test('phone: 「열어 줘」 from the chat tab while the agent runs is kept and honoured once when the progress view is drawn', async () => {
+  vi.stubGlobal('innerWidth', 390);
+  vi.stubGlobal('innerHeight', 844);
+  useCurrentSchedule.setState({ current: { id: 1, name: '일정' } }); // 메뉴바에서 고른 일정(탭으로 갈 때 params 가 비므로)
+  render(<MobileShell />);
+  openWhileAgentRuns();
+  expect(screen.queryByRole('tab', { name: '공정률' })).toBeNull(); // 대화 탭에 머문다
+  expect(saves).toHaveLength(0);
+  await goToProgress();
+  await waitFor(() => expect(widget()).not.toBeNull(), { timeout: 3000 });
+  expect(visibleSaved()).toBe(true);
+  expect(saves).toHaveLength(1);
+
+  await hideByHand();
+  await userEvent.click(screen.getByRole('button', { name: '대화' }));
+  await goToProgress();
+  await screen.findByRole('button', { name: '배치 편집 (숨김 1)' }, { timeout: 3000 });
+  expect(widget()).toBeNull(); // 쓴 요청은 다시 켜지 않는다
+  expect(visibleSaved()).toBe(false);
+
+  await userEvent.click(screen.getByRole('button', { name: '대화' }));
+  openWhileAgentRuns(); // 두 번째 「열어 줘」
+  await goToProgress();
+  await waitFor(() => expect(widget()).not.toBeNull(), { timeout: 3000 });
+  expect(visibleSaved()).toBe(true);
+});
+
+// task-8 m-1: 지켜지지 못한 요청이 나중에 켜지 않는다 — 공정률을 못 읽으면 그 자리에서 버린다(늦게 켜지 않는다). 그 뒤 사용자가 직접
+// 켰다 숨긴 위젯은 숨긴 채.
+test('phone: a kept 「열어 줘」 is dropped when progress fails to load — it never turns the widget on later', async () => {
+  vi.stubGlobal('innerWidth', 390);
+  vi.stubGlobal('innerHeight', 844);
+  useCurrentSchedule.setState({ current: { id: 1, name: '일정' } });
+  render(<MobileShell />);
+  openWhileAgentRuns();
+  mockProgress({ status: 500, body: { detail: '잠시 뒤에 다시' } });
+  await goToProgress();
+  await waitFor(() => expect(useWindows.getState().wins.some((w) => w.params?.show !== undefined)).toBe(false), { timeout: 3000 });
+
+  await userEvent.click(screen.getByRole('button', { name: '대화' }));
+  mockProgress(P);
+  await goToProgress();
+  await screen.findByRole('button', { name: '배치 편집 (숨김 1)' }, { timeout: 3000 });
+  expect(widget()).toBeNull();
+  expect(saves).toHaveLength(0);
 });
