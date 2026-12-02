@@ -116,12 +116,24 @@ def previous_report(session: Session, schedule_id: int, cadence: Cadence, *, sta
     return max(found, key=lambda x: x[:2])[2] if found else None
 
 
-def start_version(session: Session, schedule_id: int, start: date) -> int | None:
-    """기간 시작 때의 버전(설계 3.2) — 저장된 Data Date(snapshot_json.data_date)가 start 보다 앞인 버전 가운데 가장 큰 번호.
-    버전의 created_at(실제 시각)은 쓰지 않는다. 스냅숏 전체를 풀지 않고 번호와 그 칸만 읽는다. 없으면 None."""
+def _data_dates(session: Session, schedule_id: int) -> list[tuple[int, date]]:
+    """(버전 번호, 저장된 Data Date) — SELECT 하나로 번호와 snapshot_json.data_date 칸만(스냅숏 전체를 풀지 않는다).
+    Data Date 가 없는 버전(Plan 등)은 뺀다. 버전의 created_at(실제 시각)은 쓰지 않는다."""
     rows = session.execute(select(ScheduleVersion.n, ScheduleVersion.snapshot_json["data_date"].as_string())
                            .where(ScheduleVersion.schedule_id == schedule_id)).all()
-    return max((n for n, day in rows if day and date.fromisoformat(day) < start), default=None)
+    return [(n, date.fromisoformat(day)) for n, day in rows if day]
+
+
+def start_version(session: Session, schedule_id: int, start: date) -> int | None:
+    """기간 시작 때의 버전(설계 3.2) — 저장된 Data Date 가 start 보다 앞인 버전 가운데 가장 큰 번호. 없으면 None.
+    날짜 조건을 채우는 것 가운데서는 번호로만 고른다(같은 날 두 번 저장 · Data Date 를 되돌린 나중 버전도 번호가 이긴다)."""
+    return max((n for n, day in _data_dates(session, schedule_id) if day < start), default=None)
+
+
+def end_version(session: Session, schedule_id: int, cut: date) -> int | None:
+    """기간 끝(cut) 때의 버전(R-31) — 저장된 Data Date 가 cut 이하인 버전 가운데 가장 큰 번호. 없으면 None.
+    고르는 규칙은 start_version 과 같다(번호)."""
+    return max((n for n, day in _data_dates(session, schedule_id) if day <= cut), default=None)
 
 
 def text(p: Period, fmt: str) -> str:

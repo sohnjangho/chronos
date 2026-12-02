@@ -10,7 +10,7 @@ from sqlalchemy import event
 
 from app.core.calendar import WorkCalendar
 from app.programs.progress import service as progress_service
-from app.programs.reports import learn_outline, period, registry
+from app.programs.reports import fmt, learn_outline, period, registry
 from app.programs.reports.bindings import period_actuals
 from app.store import diff as diff_store
 from tests import milestone_kit, report_kit
@@ -86,7 +86,8 @@ async def test_started_in_period(session):
     blk = await _blk(session, sid, _span(D(2027, 3, 3)))
     assert blk.lead == ("2027.03.01~2027.03.31(기준일 2027.03.03 까지) 착수 1개 · 완료 0개 · 진도 변화 0개"
                         " · 기간 시작 때의 버전이 없어 진도 변화는 싣지 않았습니다")
-    assert blk.tables[0].columns == ["구분", "작업", "실적 날짜", "Plan 날짜", "차이(근무일)", "진도"]
+    # R-31: 진도의 둘째 값은 「지금」이 아니라 기간 끝(cut 때의 버전) — 열 이름이 그것을 말한다
+    assert blk.tables[0].columns == ["구분", "작업", "실적 날짜", "Plan 날짜", "차이(근무일)", "진도(기간 시작 → 기간 끝)"]
     # 칸은 글(schemas.Cell) — 지시서의 수 0 은 「0」. 차이 글은 공정률 창 마일스톤 표의 「차이」(signed(delta, 0)) 꼴
     assert blk.tables[0].rows == [["착수", "기초 공사", "2027.03.01", "2027.03.01", "0", "—"]]
     assert (blk.tables[0].more, blk.text, blk.width) == (0, "", "full")
@@ -99,7 +100,9 @@ async def test_progress_change_needs_a_version_before_the_period(session):
     assert period.start_version(session, sid, D(2027, 3, 4)) == 2 and period.start_version(session, sid, D(2027, 3, 1)) is None
     blk = await _blk(session, sid, _span(D(2027, 3, 8), D(2027, 3, 4), D(2027, 3, 31)))
     assert blk.tables[0].rows == [["진행", "기초 공사", "—", "—", "—", "20 → 60%"]]  # 착수 3/1 은 기간 밖
-    assert blk.lead == "2027.03.04~2027.03.31(기준일 2027.03.08 까지) 착수 0개 · 완료 0개 · 진도 변화 1개"
+    # R-31: lead 가 두 기준 버전과 그 Data Date 를 말한다(끝 = Data Date ≤ cut 3/8 인 가장 큰 번호 v3)
+    assert blk.lead == ("2027.03.04~2027.03.31(기준일 2027.03.08 까지) 착수 0개 · 완료 0개 · 진도 변화 1개"
+                        " · 진도 v2(2027.03.03) → v3(2027.03.08)")
 
 
 async def test_finish_row_uses_the_progress_calendar(session):
@@ -153,18 +156,21 @@ NO_START = " · 기간 시작 때의 버전이 없어 진도 변화는 싣지 �
     # 전날 착수 · 기간 안 완료 → 「완료」(착수는 세지 않는다). B 는 기간 첫날 뒤 착수
     (D(2027, 3, 2), D(2027, 3, 31), "2027.03.02~2027.03.31(기준일 2027.03.10 까지) 착수 1개 · 완료 1개 · 진도 변화 0개" + NO_START,
      [["완료", "기초 공사", "2027.03.05", "2027.03.05", "0", "—"], ["착수", "골조 공사", "2027.03.08", "2027.03.08", "0", "—"]]),
-    # 기간 첫날 착수(B 3/8)는 든다. 시작 버전 v2(3/3) 이후 A 의 진도 0.2 → 1 — A 는 완료가 기간 앞이라 「진행」
-    (D(2027, 3, 8), D(2027, 3, 31), "2027.03.08~2027.03.31(기준일 2027.03.10 까지) 착수 1개 · 완료 0개 · 진도 변화 1개",
-     [["착수", "골조 공사", "2027.03.08", "2027.03.08", "0", "—"], ["진행", "기초 공사", "—", "—", "—", "20 → 100%"]]),
+    # 기간 첫날 착수(B 3/8)는 든다. R-31: 기간 앞(3/5)에 끝난 A 는 시작 버전 v2(3/3) 이후 진도가 바뀌었어도 「진행」이 아니다
+    # (옛 기대는 「진행 20 → 100%」 — 기간 밖의 진도였다)
+    (D(2027, 3, 8), D(2027, 3, 31), ("2027.03.08~2027.03.31(기준일 2027.03.10 까지) 착수 1개 · 완료 0개 · 진도 변화 0개"
+                                     " · 진도 v2(2027.03.03) → v3(2027.03.10)"),
+     [["착수", "골조 공사", "2027.03.08", "2027.03.08", "0", "—"]]),
     # cut = 끝 3/5(기준일 3/10 앞): 그날 완료한 A 는 든다, cut 뒤 착수(B 3/8)는 빠진다
     (D(2027, 3, 1), D(2027, 3, 5), "2027.03.01~2027.03.05 착수 1개 · 완료 1개 · 진도 변화 0개" + NO_START,
      [["착수·완료", "기초 공사", "2027.03.05", "2027.03.05", "0", "—"]]),
     # cut = 3/4: 완료(3/5)가 cut 뒤라 착수만
     (D(2027, 3, 1), D(2027, 3, 4), "2027.03.01~2027.03.04 착수 1개 · 완료 0개 · 진도 변화 0개" + NO_START,
      [["착수", "기초 공사", "2027.03.01", "2027.03.01", "0", "—"]]),
-    # 하루짜리 기간(3/5 ~ 3/5): 그날 완료한 A, 시작 버전 v2 이후 B 진도 0 → 0.2
-    (D(2027, 3, 5), D(2027, 3, 5), "2027.03.05~2027.03.05 착수 0개 · 완료 1개 · 진도 변화 1개",
-     [["완료", "기초 공사", "2027.03.05", "2027.03.05", "0", "—"], ["진행", "골조 공사", "—", "—", "—", "0 → 20%"]]),
+    # 하루짜리 기간(3/5 ~ 3/5): 그날 완료한 A. R-31: 끝 기준 = Data Date ≤ cut 3/5 인 가장 큰 번호 = v2(시작과 같다) —
+    # 기간 안에 저장된 버전이 없어 진도 변화 없음(옛 기대의 B 「0 → 20%」는 cut 뒤 3/8 착수의 진도였다)
+    (D(2027, 3, 5), D(2027, 3, 5), "2027.03.05~2027.03.05 착수 0개 · 완료 1개 · 진도 변화 0개 · 진도 v2(2027.03.03) → v2(2027.03.03)",
+     [["완료", "기초 공사", "2027.03.05", "2027.03.05", "0", "—"]]),
 ])
 async def test_period_edges_are_inclusive(session, start, end, lead, rows):
     blk = await _blk(session, _actuals(session), _span(D(2027, 3, 10), start, end))
@@ -191,7 +197,8 @@ MANY_ROWS = [["완료", "토공 공사 2", "2027.03.11", "2027.03.12", "−1", "
              ["착수", "기초 공사 1", "2027.03.22", "2027.03.29", "−5", "—"],  # 날짜 순 — 일정 차례(T04 앞)가 아니다
              ["착수", "토공 공사 4", "2027.03.23", "2027.03.22", "+1", "—"],
              ["진행", "토공 공사 1", "—", "—", "—", "40 → 90%"]]
-MANY_LEAD = "2027.03.04~2027.03.31(기준일 2027.03.24 까지) 착수 3개 · 완료 2개 · 진도 변화 1개"
+MANY_LEAD = ("2027.03.04~2027.03.31(기준일 2027.03.24 까지) 착수 3개 · 완료 2개 · 진도 변화 1개"
+             " · 진도 v2(2027.03.03) → v3(2027.03.24)")
 
 
 async def test_order_is_finish_then_both_then_start_then_progress(session):
@@ -229,6 +236,8 @@ async def test_values_are_the_progress_windows(session):
 @pytest.mark.parametrize("n, text", [(2, "+2"), (0, "0"), (-5, "−5"), (None, "—")])
 def test_difference_text_is_the_progress_windows(n, text):
     assert period_actuals.signed(n) == text  # 공정률 창 MilestoneTable 「차이」: signed(delta, 0), 없으면 —
+    if n is not None:  # M-2: 부호 규칙은 fmt 하나 — signed_days 는 같은 수 글에 「일」을 붙인 것
+        assert fmt.signed_number(n) == text and fmt.signed_days(n) == text + "일"
 
 
 async def test_without_a_period_the_default_range_of_the_data_date(session):
@@ -272,7 +281,8 @@ def test_building_writes_nothing(session):
         blk = period_actuals.build(report_kit.sec("period_actuals"), c)
     finally:
         event.remove(engine, "before_cursor_execute", spy)
-    assert blk.lead.endswith("진도 변화 1개") and writes == []  # 시작 버전 v2 를 읽었다
+    # R-31 뒤 이 기간(3/8~)에는 진도 변화 줄이 없지만 두 기준 버전(v2 · v3)은 읽었다
+    assert blk.lead.endswith("진도 v2(2027.03.03) → v3(2027.03.10)") and writes == []
     assert not (session.new or session.dirty or session.deleted)
 
 
@@ -284,3 +294,87 @@ async def test_template_without_the_binding_reads_nothing_new(session, monkeypat
     assert calls == []
     await report_kit.one(session, _actuals(session), "period_actuals")  # 같은 가짜가 이 블록에서는 불린다(시험이 실패할 수 있다)
     assert calls == ["start_version"]
+
+
+def test_end_version_is_the_last_one_whose_data_date_is_on_or_before_the_cut(session):
+    sid = milestone_kit.late(session)  # v1 Data Date 없음 · v2 3/3
+    assert period.end_version(session, sid, D(2027, 3, 2)) is None
+    assert period.end_version(session, sid, D(2027, 3, 3)) == 2  # 같은 날도 든다(cut 날의 실적은 기간 안)
+    _save(session, sid, D(2027, 3, 8), A={"progress": 0.6})
+    assert (period.end_version(session, sid, D(2027, 3, 7)), period.end_version(session, sid, D(2027, 3, 8))) == (2, 3)
+
+
+async def test_versions_sharing_a_data_date_take_the_larger_number(session):
+    """같은 Data Date 로 두 번 저장했으면 번호가 큰(나중에 고친) 것이 그날의 버전이다 — 시작 · 끝 모두."""
+    sid = milestone_kit.late(session)  # v2: 3/3 · A 0.2
+    _save(session, sid, D(2027, 3, 3), A={"progress": 0.3})  # v3: 3/3 다시 · A 0.3
+    _save(session, sid, D(2027, 3, 10), A={"progress": 0.7})  # v4: 3/10 · A 0.7
+    assert period.start_version(session, sid, D(2027, 3, 4)) == 3 and period.end_version(session, sid, D(2027, 3, 3)) == 3
+    blk = await _blk(session, sid, _span(D(2027, 3, 10), D(2027, 3, 4)))
+    assert blk.tables[0].rows == [["진행", "기초 공사", "—", "—", "—", "30 → 70%"]]
+    assert blk.lead.endswith("진도 변화 1개 · 진도 v3(2027.03.03) → v4(2027.03.10)")
+
+
+def test_data_date_moved_backwards_is_chosen_by_number(session):
+    """Data Date 가 뒤로 간 버전(v4 = 3/2, v3 = 3/12 뒤): 날짜 조건을 채우는 버전 가운데 번호가 가장 큰 것 — 날짜끼리
+    견주지 않는다. 일정의 기록은 번호 차례로 쌓이고, 나중 저장이 그날까지의 실적에 대한 마지막 말이기 때문이다."""
+    sid = milestone_kit.late(session)  # v2: 3/3
+    _save(session, sid, D(2027, 3, 12), A={"progress": 0.8})  # v3: 3/12
+    _save(session, sid, D(2027, 3, 2), A={"progress": 0.8})  # v4: 3/2 (되돌림)
+    assert period.start_version(session, sid, D(2027, 3, 4)) == 4  # v2 · v4 가 3/4 앞 → 4
+    assert period.end_version(session, sid, D(2027, 3, 10)) == 4  # v2 · v4 가 3/10 까지 → 4
+    assert period.end_version(session, sid, D(2027, 3, 12)) == 4  # 셋 모두 → 4(3/12 의 v3 이 아니다)
+
+
+def _feb(session) -> int:
+    """1/25(월) 시작 작업 19개(T01 1/25~1/29 · T02 2/1~2/5 · T03 2/8~2/12 · T04 2/15~2/19 · T05 2/22~2/26 · T06 3/1~3/5).
+    v2(1/29): T01 착수 1/25 진도 0.6. v3(2/26): T01 0.9 · T02 2/1~2/5 · T03 착수 2/8 0.5.
+    v4(3/31): T01 완료 3/2 · T03 완료 3/10 · T04 3/1~3/5(3월에 착수 · 완료) · T05 착수 3/15 0.3. v5(4/9): v4 + T06 착수 4/5 0.1."""
+    plan = replace(milestone_kit.many_base(), start=D(2027, 1, 25))
+    sid = milestone_kit.store(session, plan, [], slip=False)
+    t01 = {"actual_start": D(2027, 1, 25)}
+    _save(session, sid, D(2027, 1, 29), base=plan, conds=[], T01={**t01, "progress": 0.6})
+    feb = {"T01": {**t01, "progress": 0.9}, "T02": {"actual_start": D(2027, 2, 1), "actual_finish": D(2027, 2, 5), "progress": 1.0},
+           "T03": {"actual_start": D(2027, 2, 8), "progress": 0.5}}
+    _save(session, sid, D(2027, 2, 26), base=plan, conds=[], **feb)
+    return sid
+
+
+def _march_and_april(session, sid: int) -> None:
+    plan = replace(milestone_kit.many_base(), start=D(2027, 1, 25))
+    mar = {"T01": {"actual_start": D(2027, 1, 25), "actual_finish": D(2027, 3, 2), "progress": 1.0},
+           "T02": {"actual_start": D(2027, 2, 1), "actual_finish": D(2027, 2, 5), "progress": 1.0},
+           "T03": {"actual_start": D(2027, 2, 8), "actual_finish": D(2027, 3, 10), "progress": 1.0},
+           "T04": {"actual_start": D(2027, 3, 1), "actual_finish": D(2027, 3, 5), "progress": 1.0},
+           "T05": {"actual_start": D(2027, 3, 15), "progress": 0.3}}
+    _save(session, sid, D(2027, 3, 31), base=plan, conds=[], **mar)
+    _save(session, sid, D(2027, 4, 9), base=plan, conds=[], **mar, T06={"actual_start": D(2027, 4, 5), "progress": 0.1})
+
+
+FEB_ROWS = [["착수·완료", "토공 공사 2", "2027.02.05", "2027.02.05", "0", "—"],
+            ["착수", "토공 공사 3", "2027.02.08", "2027.02.08", "0", "—"],
+            ["진행", "토공 공사 1", "—", "—", "—", "60 → 90%"]]
+FEB_COUNTS = "착수 2개 · 완료 1개 · 진도 변화 1개 · 진도 v2(2027.01.29) → v3(2027.02.26)"
+
+
+async def test_february_report_regenerated_in_april_keeps_its_rows(session):
+    """R-31: 2월 보고서를 4월(지금 버전 v5, Data Date 4/9)에 다시 만들어도 진행 줄은 2월 안의 진도(v2 → v3)만 —
+    처음 2월에 만든 것과 줄이 같다. 다시 만들기의 기간 = resolve(4/9, 월간, 저장된 2/1, 2/28)(service.regenerate_report)."""
+    sid = _feb(session)
+    first = await _blk(session, sid, _span(D(2027, 2, 26)))  # 2월에 만든 것(지금 버전 v3)
+    assert (first.lead, first.tables[0].rows) == (f"2027.02.01~2027.02.28(기준일 2027.02.26 까지) {FEB_COUNTS}", FEB_ROWS)
+    _march_and_april(session, sid)
+    again = await _blk(session, sid, _span(D(2027, 4, 9), D(2027, 2, 1), D(2027, 2, 28)))
+    # 기간 글만 다르다 — 기준일(4/9)이 기간 끝 뒤라 「(기준일 … 까지)」가 없다(period.text)
+    assert (again.lead, again.tables[0].rows) == (f"2027.02.01~2027.02.28 {FEB_COUNTS}", FEB_ROWS)
+    assert "토공 공사 4" not in [r[1] for r in again.tables[0].rows]  # 3월에 착수 · 완료한 작업은 2월 보고서에 없다
+
+
+async def test_task_started_after_the_cut_is_not_a_progress_row(session):
+    """R-31: 진행 줄도 착수 · 완료 줄과 같은 실적 날짜(지금 view)로 거른다 — cut 때의 버전(v3)에는 B 진도 0.2 가 있어도,
+    뒤 버전(v4)이 B 의 실제 착수를 cut 뒤(3/12)로 고쳤으면 그 진도는 기간 안의 것이 아니다."""
+    sid = milestone_kit.late(session)  # v2: 3/3
+    _save(session, sid, D(2027, 3, 10), B={"actual_start": D(2027, 3, 8), "progress": 0.2, "rd": 8})  # v3
+    _save(session, sid, D(2027, 3, 20), B={"actual_start": D(2027, 3, 12), "progress": 0.5, "rd": 5})  # v4(지금)
+    blk = await _blk(session, sid, _span(D(2027, 3, 20), D(2027, 3, 4), D(2027, 3, 10)))
+    assert (blk.text, blk.tables) == ("이 기간에 착수·완료한 작업이 없습니다", [])

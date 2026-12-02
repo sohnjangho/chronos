@@ -17,9 +17,14 @@ def format_date(d: date | str | None, fmt: str) -> str:
 MINUS = "−"  # U+2212 — 공정률 창(frontend shared/progress/format.ts)과 같은 빼기 부호
 
 
+def signed_number(n: int) -> str:
+    """근무일 차이의 수만 → 「+1」 · 「−2」 · 「0」. 공정률 창의 signed(n, 0)(마일스톤 표 「차이」 칸)와 같은 꼴."""
+    return f"{'+' if n > 0 else MINUS if n < 0 else ''}{abs(n)}"
+
+
 def signed_days(n: int) -> str:
     """근무일 차이 → 「+1일」 · 「−2일」 · 「0일」. 공정률 창의 days() 와 같은 꼴(시험이 같은 고정 자료로 묶는다)."""
-    return f"{'+' if n > 0 else MINUS if n < 0 else ''}{abs(n)}일"
+    return f"{signed_number(n)}일"
 
 
 def deadline_margin(n: int) -> tuple[str, str]:
