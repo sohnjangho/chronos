@@ -9,12 +9,21 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy import select
 
+from app.errors import ApiError
 from app.llm import fake as llm_fake
-from app.llm.client import LlmClient
+from app.llm.client import LlmClient, LlmNotReady
 from app.programs.milestones import service as milestones_service
 from app.programs.reports import bindings, generator, numcheck, prose_facts
-from app.programs.reports.schemas import ReportBlock, StyleMemory, TemplateSection
-from app.store.tables import User
+from app.programs.reports import service as reports_service
+from app.programs.reports.schemas import (
+    ReportBlock,
+    ReportReviseIn,
+    StyleMemory,
+    TemplateSection,
+)
+from app.store.tables import ReportRow, ReportTemplate, User
+from app.tools import registry
+from app.tools.context import ToolContext
 from tests import milestone_kit, schedules
 
 FACTS = "계획 공정률: 45.0%\n실적 공정률: 42.5%\n현재 예상 준공: 2027.03.31 (Plan 대비 3일)\n액티비티: 전체 1200"
@@ -46,7 +55,17 @@ def test_numbers_in_order_once_without_thousands_commas():
     ("3월31일 준공", "준공 3월 31일", []),                        # 「월 일」 사이 빈칸은 같은 날짜
     ("4월 2일 준공", "준공 3월 31일", ["4월 2일"]),
     ("2027년 준공", "준공 2027.03.31", ["2027"]),                 # 날짜는 한 덩어리 — 그 안의 해 · 달 · 날은 따로 허락되지 않는다
-    ("3월 31일 준공", "준공 2027.03.31", ["3월 31일"]),           # 같은 날이라도 다른 꼴은 지어낸 것(글자 대조)
+    # R-38-3: 「M월 D일」 · 「M/D」 · 「M월」은 날짜 덩어리 — 허락 글에 그 달(· 날)의 날짜가 있으면 지나간다(앞서는 글자가 달라 막았다)
+    ("3월 31일 준공", "준공 2027.03.31", []),
+    ("3월 30일 준공", "준공 2027.03.31", ["3월 30일"]),
+    ("준공은 3/31로 예상", "준공 2027.03.31", []),
+    ("준공은 3/2로 예상", "Data Date 2027.03.03 · 3건 · 2건", ["3/2"]),   # 3 과 2 로 쪼개 보지 않는다
+    ("4월 초 준공", "준공 2027.03.31 · 4건", ["4월"]),                     # 허락 글의 「4」가 「4월」을 허락하지 않는다
+    ("2027년 4월 준공", "주기: 월간 (2027년 3월) · 준공 기한 2027.04.09", []),
+    ("3월 보고", "2027년 3월", []),
+    ("5/20 재개", "5월 20일 재개 예정", []),
+    ("13월 2/30", "13 · 2 · 30", ["13월", "2/30"]),
+    ("3/100 지점", "3 · 100", []),                                         # 날짜 꼴이 아닌 것은 수 둘
     ("준공 2027-03-31", "준공 2027.03.31", ["2027-03-31"]),
     ("계획 45%", "계획 공정률: 45.0%", ["45"]),                   # 반올림 · 자릿수 줄임도 지어낸 수
     ("v5 대비 12일, 3개", "지난 보고(v5) · 12일 · 3개", []),      # 단위 · 버전 글자는 떼고 수만
@@ -66,9 +85,45 @@ def test_list_numbering_is_not_a_number_only_when_it_counts_from_one():
     assert numcheck.invented("실적은 2. 5%입니다", FACTS) == ["2", "5"]  # 줄 가운데의 것은 번호가 아니다
 
 
-def test_number_words_are_not_checked():
-    """알려진 한계(보고서에 적음): 아라비아 숫자만 뽑는다 — 「이틀」 · 「절반」 같은 한글 수 낱말은 대조하지 못한다."""
-    assert numcheck.invented("이틀 지연, 절반 완료", FACTS) == []
+@pytest.mark.parametrize("text, want", [
+    # R-38-2: 수량은 아라비아 숫자로 — 닫힌 목록의 한글 수 낱말이 수량으로 쓰이면 지어낸 수(그 낱말을 돌려준다)
+    ("공기가 보름 늦어질 전망입니다.", ["보름"]),
+    ("지연이 이틀 줄었습니다.", ["이틀"]),
+    ("이틀째 중단, 사흘간 양생, 열흘을 넘김", ["이틀", "사흘", "열흘"]),
+    ("하루 늦음 · 나흘 · 닷새 · 엿새 · 이레 · 여드레 · 아흐레", ["하루", "나흘", "닷새", "엿새", "이레", "여드레", "아흐레"]),
+    ("마일스톤 세 개 중 두 개가 기한을 넘깁니다.", ["세 개", "두 개"]),
+    ("절반 완료, 반절 남음, 두 배로 늘고 세 배나 됨", ["절반", "반절", "두 배", "세 배"]),
+    ("한 달간, 두 달째, 석 달 뒤, 넉 달, 열 달", ["한 달", "두 달", "석 달", "넉 달", "열 달"]),
+    ("한 주 연장, 두 주의 여유, 세개 층, 다섯 건의 지연", ["한 주", "두 주", "세 개", "다섯 건"]),
+    ("열두 건, 스무 곳, 두세 명, 마흔세 퍼센트", ["열두 건", "스무 곳", "두세 명", "마흔세 퍼센트"]),
+    ("한 번 더, 두 차례에 걸쳐", ["한 번", "두 차례"]),
+    ("이틀 뒤 777건", ["이틀", "777"]),                                     # 수와 낱말은 나온 차례로
+    # 수량이 아닌 것(낱말을 품었을 뿐인 글 · 차례를 세는 말)은 잡지 않는다
+    ("하루하루 점검하고 하루빨리 만회합니다.", []),
+    ("보름달 · 정월 대보름 · 초하루", []),
+    ("다시 한번 점검합니다.", []),
+    ("이번 달에 한 일을 정리합니다.", []),
+    ("두 번째 마일스톤 · 첫째 · 둘째", []),
+    ("완료한 건은 없고 착수한 곳도 없습니다.", []),
+    ("한 건물 · 한 주요 공정 · 한 개인 · 두 배관 · 한 명령 · 한 일정 · 한 달성률 · 한 번호", []),
+    ("모두 건전합니다. 추세 개선. 네, 알겠습니다.", []),
+])
+def test_number_words_are_invented(text, want):
+    assert numcheck.invented(text, FACTS) == want
+
+
+def test_number_word_the_user_wrote_is_allowed():
+    assert numcheck.invented("보름 뒤 재개합니다.", FACTS + "\n보름 뒤 재개 예정") == []
+
+
+@pytest.mark.parametrize("text, allowed, want", [
+    ("지연 3\u200b2일", "3 · 2", ["32"]),            # 보이지 않는 서식 글자(Cf)로 쪼갠 수는 눈에 보이는 대로 본다
+    ("전체 1\u00ad200건", "1 · 200", ["1200"]),
+    ("이\u200d틀 지연", "", ["이틀"]),
+    ("3\ufeff월 31일", "2027.03.31", []),
+])
+def test_invisible_format_characters_do_not_split_a_number(text, allowed, want):
+    assert numcheck.invented(text, allowed) == want
 
 
 def test_blanked_removes_whole_items_only():
@@ -91,6 +146,8 @@ def test_fact_lines_come_from_the_built_blocks():
         4: blk(b="points_table", lead="관리 포인트 4개"),                                       # ① · ② · ⑪ 만
         5: blk(b="changes_since", text=bindings.READ_FAILED.format("알 수 없는 오류")),         # 읽지 못한 블록은 사실이 아니다
     }
+    hint = {0: blk(b="promise_table", text="이 일정에는 마일스톤이 없습니다 — 기간이 0인 액티비티가 마일스톤입니다")}
+    assert prose_facts.lines(secs, hint) == []  # ① 의 「마일스톤 없음」은 화면 안내다 — 사실 줄이 아니다(코드 문안과 같게, R-38 M-2)
     assert prose_facts.lines(secs, built) == [
         "남은 기한 마일스톤 2개 중 1개 기한 내 전망",
         "주공정 편차(근무일): +3일 (가장 큰 작업: 기초 공사)",
@@ -230,6 +287,22 @@ async def test_cut_schedule_text_is_not_a_fact_either(session, monkeypatch):
     assert (await make(session, sid, sections=NEW))[0].auto_text is False and len(calls) == 1
 
 
+async def test_a_digits_only_reason_is_not_a_fact(session, monkeypatch):
+    """R-38 M-4: 일정에서 온 글이 수만으로 돼 있어도(지연 사유 「2027.05.01」) 그 수는 허락하지 않는다."""
+    sid = milestone_kit.late(session)
+    milestone_kit.delay(session, sid, "A", 3, "2027.05.01", date(2027, 3, 2))
+    calls, _ = script(monkeypatch, "준공은 2027.05.01 입니다.")
+    blocks = await make(session, sid, sections=NEW)
+    assert "(2027.05.01)" in calls[0][-1]["content"]
+    assert blocks[0].auto_text is True and calls[1][-1]["content"] == numcheck.RETRY.format("2027.05.01")
+
+
+async def test_prompt_asks_for_digits(session, monkeypatch):
+    calls, _ = script(monkeypatch, "계획대로 진행 중입니다.")
+    await make(session, milestone_kit.late(session))
+    assert "수량은 아라비아 숫자로 쓴다." in calls[0][-1]["content"]
+
+
 async def test_facts_do_not_depend_on_who_presses_the_button(session, monkeypatch, admin_token, user_token):
     sid = milestone_kit.late(session)
     prompts = []
@@ -264,9 +337,10 @@ def test_code_summary_without_the_milestone_block_is_unchanged(session):
     plain = generator._deterministic_summary("현장", "monthly", "2027년 4월", prog, [], StyleMemory())
     assert generator._deterministic_summary("현장", "monthly", "2027년 4월", prog, [], StyleMemory(), promise_line="") == plain
     with_line = generator._deterministic_summary("현장", "monthly", "2027년 4월", prog, [], StyleMemory(), "특기", "마일스톤 한 줄")
-    assert with_line.splitlines()[-2:] == ["마일스톤 한 줄", "특기사항으로 특기"]
+    assert with_line.splitlines()[-2:] == ["마일스톤 한 줄.", "특기사항으로 특기"]  # R-38 M-8: 문단 안의 한 줄은 마침표로 끝난다
     bullet = generator._deterministic_summary("현장", "monthly", "2027년 4월", prog, [], StyleMemory(tone="개조식"), promise_line="마일스톤 한 줄")
-    assert bullet.splitlines()[-1] == "• 마일스톤 한 줄"
+    assert bullet.splitlines()[-1] == "• 마일스톤 한 줄."
+    assert generator._deterministic_summary("현장", "monthly", "2027년 4월", prog, [], StyleMemory(), promise_line="끝.").endswith("끝.")
 
 
 def _report(client, session, admin, monkeypatch) -> tuple[int, int, dict]:
@@ -286,6 +360,9 @@ def test_revise_refuses_invented_numbers_and_keeps_the_text(client, session, adm
     assert r.json()["message"] == "지어낸 수가 있어 반영하지 않았습니다: 777" and len(calls) == 1
     after = client.get(f"/api/schedules/{sid}/reports/{rid}", headers=admin).json()
     assert after["blocks"][0]["text"] == before and after["blocks"][0]["auto_text"] is True  # 글도 자동 문안 표시도 그대로
+    session.expire_all()
+    assert session.get(ReportRow, rid).style_json.get("learned_rules", []) == []           # 기억 규칙도 저장되지 않았다(R-38 M-7)
+    assert all("짧게" not in (t.style_json or {}).get("learned_rules", []) for t in session.scalars(select(ReportTemplate)))
 
 
 def test_revise_allows_numbers_from_the_text_the_instruction_and_the_facts(client, session, admin, monkeypatch):
@@ -297,3 +374,56 @@ def test_revise_allows_numbers_from_the_text_the_instruction_and_the_facts(clien
                     json={"block_id": prose["id"], "instruction": "5층 타설 완료를 넣어 줘", "remember_rule": False})
     assert r.status_code == 200, r.text
     assert next(b for b in r.json()["blocks"] if b["id"] == prose["id"])["text"] == reply
+
+
+def test_revise_does_not_allow_numbers_from_remembered_rules(client, session, admin, monkeypatch):
+    """R-38 M-5: 기억 규칙의 수는 만들 때처럼 고쳐 쓸 때도 허락 글이 아니다."""
+    sid, rid, prose = _report(client, session, admin, monkeypatch)
+    row = session.get(ReportRow, rid)
+    row.style_json = {**(row.style_json or {}), "learned_rules": ["공기 88개월을 언급"]}
+    session.commit()
+    calls, _ = script(monkeypatch, "공기 88개월 가운데 진행 중입니다.")
+    r = client.post(f"/api/schedules/{sid}/reports/{rid}/revise", headers=admin,
+                    json={"block_id": prose["id"], "instruction": "짧게", "remember_rule": False})
+    assert "공기 88개월을 언급" in calls[0][-1]["content"]
+    assert (r.status_code, r.json()["message"]) == (422, "지어낸 수가 있어 반영하지 않았습니다: 88")
+
+
+async def test_agent_written_instruction_is_not_a_source_of_numbers(client, session, admin, monkeypatch):
+    """R-38-1: 도구 길의 지시 글은 채팅 LLM 이 쓴 글이다 — 거절 글의 수를 지시에 넣어 다시 불러도 지나가지 못한다.
+    보고서 창에서 사람이 적은 지시는 그대로 믿는다."""
+    sid, rid, prose = _report(client, session, admin, monkeypatch)
+    before = reports_service.get_report(session, sid, rid).blocks[0].text
+    script(monkeypatch, "지연은 777일입니다.")
+    body = ReportReviseIn(block_id=prose["id"], instruction="777일을 넣어 다시 써라", remember_rule=False)
+    args = {"report_id": rid, "block_id": prose["id"], "instruction": body.instruction, "remember_rule": False}
+
+    who = session.scalars(select(User).where(User.login_id == "admin")).one()
+    registry.load_all()
+    refused = await registry.call("report.revise", args, ToolContext(session=session, user=who, schedule_id=sid, emit=lambda e: None))
+    assert not refused.ok and refused.error.startswith("지어낸 수가 있어 반영하지 않았습니다: 777") and "사람이" in refused.error
+    session.expire_all()
+    assert reports_service.get_report(session, sid, rid).blocks[0].text == before
+
+    with pytest.raises(ApiError) as err:                                      # 서비스 길도 같은 스위치
+        await reports_service.revise_report_block(session, sid, rid, body, trust_instruction=False)
+    assert err.value.code == "invented_numbers"
+
+    done = await reports_service.revise_report_block(session, sid, rid, body)  # 사람이 창에서 적은 지시(기본값)
+    assert done.blocks[0].text == "지연은 777일입니다."
+
+
+async def test_untrusted_instruction_does_not_reach_the_text_when_the_llm_is_not_connected(client, session, admin, monkeypatch):
+    """모델이 연결되지 않았을 때의 「[수정 반영: 지시]」 덧붙임도 같은 대조를 거친다 — 도구 길에서는 지시의 수가 본문에 들어가지 못한다."""
+    sid, rid, prose = _report(client, session, admin, monkeypatch)
+    monkeypatch.setattr(llm_fake, "enabled", lambda: False)
+
+    async def not_ready(self, purpose, messages, **kwargs):
+        raise LlmNotReady("no_connection")
+
+    monkeypatch.setattr(LlmClient, "chat", not_ready)
+    body = ReportReviseIn(block_id=prose["id"], instruction="지연 777일로", remember_rule=False)
+    with pytest.raises(ApiError):
+        await reports_service.revise_report_block(session, sid, rid, body, trust_instruction=False)
+    done = await reports_service.revise_report_block(session, sid, rid, body)
+    assert done.blocks[0].text.endswith("[수정 반영: 지연 777일로]")

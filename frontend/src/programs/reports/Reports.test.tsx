@@ -240,7 +240,8 @@ test('auto-made prose shows a notice with 다시 만들기, plain AI prose does 
   render(<Reports windowId="w1" params={{ id: '1' }} />);
 
   const note = await screen.findByRole('note', { name: '1. 요약 자동 문안 안내' });
-  expect(note).toHaveTextContent('AI 서술을 받지 못해 자동 문안으로 채웠습니다');
+  // 버린 까닭이 둘(응답 없음 · 수 대조) — 두 경우 모두 참인 글(R-38-4)
+  expect(note).toHaveTextContent('AI 서술 대신 코드가 쓴 자동 문안입니다 — AI 응답이 없었거나, 글의 수가 계산값과 맞지 않았습니다.');
   // Task 12(R-8): 안내 안의 [다시 만들기]도 확인 줄을 거친다 — 누른 뒤 확인 줄의 [다시 만들기]로 다시 만든다.
   await userEvent.click(within(note).getByRole('button', { name: '다시 만들기' }));
   await userEvent.click(within(screen.getByRole('group', { name: '다시 만들기 확인' })).getByRole('button', { name: '다시 만들기' }));

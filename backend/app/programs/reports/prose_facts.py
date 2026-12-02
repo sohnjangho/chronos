@@ -29,6 +29,8 @@ def _failed(blk: ReportBlock) -> bool:
 
 
 def _block_lines(blk: ReportBlock) -> list[str]:
+    if blk.data_binding == PROMISE and not blk.lead:
+        return []  # ① 의 「마일스톤 없음」 한 줄은 화면 안내다(「기간이 0인 액티비티가 …」) — 사실이 아니다(promise_line 과 같게)
     if blk.metrics:
         return [f"{m['label']}: {m['value']} ({m['sub']})" if m.get("sub") else f"{m['label']}: {m['value']}" for m in blk.metrics]
     if blk.lead:
@@ -52,9 +54,10 @@ def lines(sections: list[TemplateSection], built: dict[int, ReportBlock]) -> lis
 
 
 def _free_text(text: str) -> str:
-    """대조에서 가릴 만한 글(숫자와 글자가 함께 있는 것)만 — 한 줄로. 숫자뿐인 이름은 지시가 될 수 없고 가리면 코드 값까지 가린다."""
+    """대조에서 가릴 글(숫자가 든 것)만 — 한 줄로. 수만으로 된 이름 · 사유(「2027.05.01」)도 가린다: 일정에서 온 글의 수는
+    허락 값이 아니다. 그 수가 코드 값과 같으면 그 값도 함께 가려진다(엄격한 쪽 — 그 수를 쓴 글은 다시 쓰게 된다)."""
     line = " ".join(str(text or "").split())
-    return line if any(c.isdigit() for c in line) and any(c.isalpha() for c in line) else ""
+    return line if any(c.isdigit() for c in line) else ""
 
 
 def gather(sections: list[TemplateSection], built: dict[int, ReportBlock], ctx: Ctx, delay_rows: list) -> tuple[list[str], list[str]]:

@@ -237,6 +237,7 @@ async def revise_report(args: ReviseReportArgs, ctx: ToolContext) -> ReviseRepor
                 instruction=args.instruction,
                 remember_rule=args.remember_rule,
             ),
+            trust_instruction=False,  # 지시는 채팅 LLM 이 쓴 글이다 — 그 안의 수는 허락 값이 아니다
         )
     except ApiError as e:
         raise ToolError(e.message) from None

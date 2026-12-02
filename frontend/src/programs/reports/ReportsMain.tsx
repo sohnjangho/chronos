@@ -95,7 +95,7 @@ function ProseBlock({ c, blk, idx, onAsk }: { c: ReportsCtl; blk: ReportBlock; i
     <div className="rp-prose-box">
       {blk.auto_text && (
         <div className="rp-auto-note" role="note" aria-label={`${blk.heading} 자동 문안 안내`}>
-          <span>AI 서술을 받지 못해 자동 문안으로 채웠습니다 —</span>
+          <span>AI 서술 대신 코드가 쓴 자동 문안입니다 — AI 응답이 없었거나, 글의 수가 계산값과 맞지 않았습니다.</span>
           <button type="button" className="rp-mini-link" onClick={(e) => onAsk(e.currentTarget)} disabled={c.busy !== null}>
             다시 만들기
           </button>
