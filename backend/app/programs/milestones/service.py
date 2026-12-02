@@ -15,7 +15,15 @@ from app.harness.assemble import assemble_all
 from app.harness.checks import CheckReport, check
 from app.harness.conditions import read_conditions
 from app.programs.milestones.promises import KIND_LABEL, promises
-from app.programs.milestones.rows import GLYPH, Line, line, ordered, status_text
+from app.programs.milestones.rows import (
+    GLYPH,
+    Line,
+    deadline_delta_text,
+    line,
+    ordered,
+    plan_delta_text,
+    status_text,
+)
 from app.programs.milestones.schemas import MilestonesOut
 from app.programs.milestones.sentence import MANY, summary
 from app.programs.milestones.why import DelayFact, cut, reason, why
@@ -24,6 +32,7 @@ from app.store import delays
 from app.store.schedules import load
 
 NO_GROUP = "묶음 없음"
+DEADLINE_WORD = "완료 기한"  # 분야의 기한 낱말이 없을 때(판정 R-7)
 
 
 def _violated(l: Line, report: CheckReport) -> bool:
@@ -74,6 +83,7 @@ def read(session: Session, schedule_id: int) -> MilestonesOut:
     rows = []
     for l in lines:
         b, violated = l.bar, _violated(l, report)
+        has_deadline = l.promise.kind != "plan"
         w = why(l, by_id, view["relations"], names, critical, facts, cal, violated)
         full = reason(l, w, by_id, names, cal)  # why() 결과 그대로(안쪽 칸 _chain_ids 를 쓴다)
         rows.append({
@@ -84,6 +94,10 @@ def read(session: Session, schedule_id: int) -> MilestonesOut:
             "status": l.status, "status_text": status_text(l), "glyph": GLYPH[l.status], "violated": violated,
             "reason": cut(full), "reason_full": full,
             "why": {k: v for k, v in w.items() if not k.startswith("_")},  # 안쪽 칸은 응답에 싣지 않는다
+            "deadline": l.promise.date if has_deadline else None,
+            "deadline_delta": l.delta if has_deadline else None,
+            "deadline_delta_text": deadline_delta_text(l.delta) if has_deadline else None,
+            "plan_delta": l.plan_delta, "plan_delta_text": plan_delta_text(l.plan_delta),
         })
     return MilestonesOut.model_validate({
         "schedule_id": schedule_id,
@@ -97,4 +111,5 @@ def read(session: Session, schedule_id: int) -> MilestonesOut:
         "counts": _counts(rows),
         "groups": _groups(rows, view["wbs"]),
         "rows": rows,
+        "deadline_label": view["display"].get("deadline_label") or DEADLINE_WORD,
     })

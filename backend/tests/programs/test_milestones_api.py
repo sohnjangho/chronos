@@ -13,6 +13,7 @@ from app.programs.milestones.promises import Promise
 from app.programs.milestones.rows import line
 from app.programs.milestones.sentence import EMPTY, MANY, josa, summary
 from app.store.activity import feature_name
+from app.store.schedules import create_schedule
 from tests import milestone_kit as kit
 from tests import schedules
 
@@ -268,3 +269,36 @@ def test_finish_by_violation_marks_only_the_terminal_milestone(client, session, 
     rows = by_id(got)
     assert (rows["M3"]["kind"], rows["M3"]["status"], rows["M3"]["violated"]) == ("finish_by", "late", True)
     assert (rows["M1"]["violated"], rows["M2"]["violated"]) == (False, False)
+
+
+# 새 칸(설계 4절): 기한 줄만 deadline* 을 갖고, Plan 대비는 모든 줄에 — 옛 칸 promise·delta 는 그대로(Review Focus 2)
+def test_rows_without_a_deadline(client, session, admin):
+    r = by_id(get(client, admin, kit.late(session)))
+    assert [r["M1"][k] for k in ("deadline", "deadline_delta", "deadline_delta_text")] == [None, None, None]
+    assert (r["M1"]["plan_delta"], r["M1"]["plan_delta_text"]) == (3, "+3일 지연")
+    assert (r["M2"]["deadline"], r["M2"]["deadline_delta"], r["M2"]["deadline_delta_text"]) == ("2027-03-22", 2, "+2일 초과")
+    assert (r["M3"]["deadline_delta_text"], r["M3"]["plan_delta_text"]) == ("여유 7일", "+3일 지연")
+    assert (r["M1"]["promise"], r["M1"]["delta"]) == ("2027-03-05", 3)  # 옛 칸: 기한 없는 줄은 Plan 과 견준 값 그대로
+
+
+def test_plan_delta_matches_the_progress_window(client, session, admin):
+    sid = kit.late(session)
+    prog = {m["id"]: m["delta"] for m in progress(client, admin, sid)["milestones"]}
+    got = {r["id"]: r["plan_delta"] for r in get(client, admin, sid)["rows"]}
+    assert got == {i: prog[i] for i in got} == {"M1": 3, "M2": 3, "M3": 3}
+
+
+def test_deadline_label_is_the_schedule_views_word(client, session, admin):
+    sid = kit.late(session)
+    view = client.get(f"/api/schedules/{sid}", headers=admin).json()
+    assert get(client, admin, sid)["deadline_label"] == view["display"]["deadline_label"] == "준공 기한"
+    # 판정 R-7: 분야 묶음이 없으면 「완료 기한」
+    other = create_schedule(session, name="모르는 분야", domain="shipbuilding", level="L3", schedule=schedules.sample(),
+                            conditions=[], by_kind="agent", by_name="에이전트", note="처음 만듦")
+    assert get(client, admin, other)["deadline_label"] == "완료 기한"
+
+
+def test_start_on_keeps_the_condition_date_as_deadline(client, session, admin):
+    sid = kit.store(session, _with_groundbreaking(), [kit.cond("start_on", "2027-03-06", "S0")], slip=False)
+    s0 = by_id(get(client, admin, sid))["S0"]
+    assert (s0["deadline"], s0["deadline_delta"], s0["delta"], s0["deadline_delta_text"]) == ("2027-03-06", 0, 0, "당일")

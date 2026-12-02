@@ -29,6 +29,7 @@ class Line:
     delta: int | None  # forecast_delta(cal, bar, promise.date) — start_on 은 promise.date 의 다음 근무일과
     status: Status
     days_left: int | None  # (promise.date − data_date).days. 끝났거나 약속일이 없으면 None
+    plan_delta: int | None  # forecast_delta(cal, bar, bar.plan_finish) — 공정률 API milestones[].delta 와 같은 값
 
     @property
     def done(self) -> bool:
@@ -56,7 +57,25 @@ def line(b: Bar, p: Promise, cal: WorkCalendar, data_date: date) -> Line:
     delta = forecast_delta(cal, b, compared_day(p, cal))
     done = b.actual_finish is not None
     days_left = None if done or p.date is None else (p.date - data_date).days
-    return Line(b, p, delta, _status(b, p, delta), days_left)
+    return Line(b, p, delta, _status(b, p, delta), days_left, forecast_delta(cal, b, b.plan_finish))
+
+
+def deadline_delta_text(delta: int | None) -> str | None:
+    """기한 대비 차이 글: 늦으면 「+n일 초과」, 이르면 「여유 n일」, 같으면 「당일」. 값이 없으면 None."""
+    if delta is None:
+        return None
+    if delta > 0:
+        return f"+{delta}일 초과"
+    return f"여유 {-delta}일" if delta < 0 else "당일"
+
+
+def plan_delta_text(delta: int | None) -> str | None:
+    """Plan 대비 차이 글: 늦으면 「+n일 지연」, 이르면 「n일 앞섬」, 같으면 「0일」. 값이 없으면 None."""
+    if delta is None:
+        return None
+    if delta > 0:
+        return f"+{delta}일 지연"
+    return f"{-delta}일 앞섬" if delta < 0 else "0일"
 
 
 def status_text(l: Line) -> str:

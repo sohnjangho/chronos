@@ -40,6 +40,9 @@ class WhyOut(BaseModel):
 
 
 class RowOut(BaseModel):
+    """promise · delta = 상태를 정한 견주는 날과 그 차이(기한이 있으면 기한, 없으면 Plan) — 차트의 ◇ · 상태 · 「왜」가 쓴다.
+    표의 칸은 새 칸을 쓴다: deadline* = 기한(날짜 조건이 걸린 줄만, 없으면 None) · plan* = Plan 종료 대비(Plan 이 없으면 None)."""
+
     id: str
     name: str
     group: str  # 맨 위 WBS 코드(없으면 "")
@@ -59,6 +62,11 @@ class RowOut(BaseModel):
     reason: str  # cut(reason_full)
     reason_full: str
     why: WhyOut
+    deadline: date | None  # 기한 줄은 조건의 날짜(= promise, 시작 지정일도 그 날 그대로), 기한 없는 줄은 None
+    deadline_delta: int | None  # 기한 줄은 delta 와 같은 값(시작 지정일은 다음 근무일과 견줌), 기한 없는 줄은 None
+    deadline_delta_text: str | None  # 「+n일 초과」 · 「여유 n일」 · 「당일」 · None
+    plan_delta: int | None  # Plan 종료 대비 근무일 — 공정률 API milestones[].delta 와 같은 값
+    plan_delta_text: str | None  # 「+n일 지연」 · 「n일 앞섬」 · 「0일」 · None
 
 
 class GroupOut(BaseModel):
@@ -113,3 +121,4 @@ class MilestonesOut(BaseModel):
     counts: CountsOut
     groups: list[GroupOut]
     rows: list[RowOut]
+    deadline_label: str  # 분야의 완료 기한 낱말(일정 보기 display.deadline_label, 없으면 「완료 기한」)

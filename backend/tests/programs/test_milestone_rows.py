@@ -14,7 +14,13 @@ from app.core.progress import Bar
 from app.harness.assemble import assemble_all
 from app.harness.conditions import Condition
 from app.programs.milestones.promises import Promise, promises
-from app.programs.milestones.rows import line, ordered, status_text
+from app.programs.milestones.rows import (
+    deadline_delta_text,
+    line,
+    ordered,
+    plan_delta_text,
+    status_text,
+)
 
 CAL = WorkCalendar(CalendarSpec(days_per_week=5))
 DATA_DATE = date(2027, 3, 3)
@@ -160,3 +166,21 @@ def test_order_puts_the_latest_first():
     assert [m.bar.id for m in ordered(lines)] == [
         "late3", "late2", "tight0", "tight7", "ok_plan0", "ok412", "planned", "done"
     ]
+
+
+# 차이 글(설계 4절): 기한 대비는 초과/여유, Plan 대비는 지연/앞섬 — 값이 없으면 None(화면이 「—」로 그린다)
+@pytest.mark.parametrize(("d", "text"), [(3, "+3일 초과"), (-7, "여유 7일"), (0, "당일"), (None, None)])
+def test_deadline_delta_text(d, text):
+    assert deadline_delta_text(d) == text
+
+
+@pytest.mark.parametrize(("d", "text"), [(3, "+3일 지연"), (-2, "2일 앞섬"), (0, "0일"), (None, None)])
+def test_plan_delta_text(d, text):
+    assert plan_delta_text(d) == text
+
+
+def test_line_carries_the_plan_delta():
+    """Plan 대비는 막대의 Plan 종료와 견준다 — 기한 줄이어도 기한이 아니라 Plan 과."""
+    m = line(ms("X", D(3, 19), D(3, 24)), Promise("milestone_by", D(3, 22), "c1"), CAL, DATA_DATE)
+    assert (m.delta, m.plan_delta) == (2, 3)
+    assert line(ms("Y", None, D(3, 24)), Promise("plan", None, None), CAL, DATA_DATE).plan_delta is None
