@@ -12,3 +12,23 @@ export function scrollRowIntoBox(box: HTMLElement, row: HTMLElement, headH: numb
   if (r.top < top) box.scrollTop -= top - r.top;
   else if (r.bottom > bottom) box.scrollTop += Math.min(r.bottom - bottom, r.top - top);
 }
+
+/** 440 카드에서 막대 없이 붙들어 두는 상자: 몸통 자신 · 표 자리 · 표 카드(판 안쪽 · 표 몸통 상자는 제 막대로 스크롤한다). */
+const PINNED = '.ms-split, .ms-table-card';
+
+/**
+ * 440 카드의 몸통(.ms-cards)과 그 안 표 카드는 overflow hidden 이라 막대가 없다 — 그래도 브라우저는 초점 받은 줄을 보이려 그것들을
+ * 움직일 수 있다(재검토 m-4). 움직이면 곧 맨 위로 되돌리고, 초점 줄은 표 몸통 상자 안에서만 보이게 한다. 지우는 함수를 돌려준다.
+ */
+export function pinBody(body: HTMLElement): () => void {
+  const onScroll = (e: Event) => {
+    const t = e.target;
+    if (!(t instanceof HTMLElement) || (t !== body && !t.matches(PINNED)) || t.scrollTop === 0) return;
+    t.scrollTop = 0;
+    const row = document.activeElement instanceof HTMLElement ? document.activeElement.closest<HTMLElement>('tr[data-row]') : null;
+    const box = row?.closest<HTMLElement>('.ms-table-box');
+    if (row && box && body.contains(box)) scrollRowIntoBox(box, row, box.querySelector('thead')?.offsetHeight ?? 0);
+  };
+  body.addEventListener('scroll', onScroll, true); // scroll 은 거품이 없다 — 잡기 단계로 안쪽 상자의 것도 받는다
+  return () => body.removeEventListener('scroll', onScroll, true);
+}

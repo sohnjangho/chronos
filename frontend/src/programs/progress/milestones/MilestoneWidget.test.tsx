@@ -919,3 +919,99 @@ test('the height follows the chosen width even when the board stacks widgets one
     unmount();
   }
 });
+
+// Task 7 fix round 2(R-28 · 재검토 I-A): 440 카드의 다 · 라 · 마 꼴은 차트 없이 — 띠(≈102px)가 표 몸통 자리를 먹어 라 꼴에서 표가
+// 0~1줄이 되었다. 범례도 없다. 「전체」에서는 다 · 라가 띠 그대로.
+test('at half width the narrow shapes draw no chart, so the table keeps the room', async () => {
+  saveLayout(HALF);
+  const width = fakeWidth(700);
+  show();
+  for (const w of [700, 400, 300]) {
+    width.resize(w);
+    await screen.findByRole('table', { name: '마일스톤 표' });
+    expect([w, document.querySelector('svg.ms-svg')]).toEqual([w, null]);
+    expect(screen.queryByRole('heading', { name: /마일스톤 차트/ })).toBeNull();
+    expect(widget().querySelector('.ms-legend')).toBeNull();
+  }
+  width.resize(1000);
+  expect(document.querySelector('svg.ms-svg')).toHaveAttribute('height', '54'); // 나 꼴은 띠
+});
+
+test('at full width 다 and 라 keep the band', async () => {
+  const width = fakeWidth(700);
+  show();
+  for (const w of [700, 400]) {
+    width.resize(w);
+    await screen.findByRole('table', { name: '마일스톤 표' });
+    expect([w, document.querySelector('svg.ms-svg')?.getAttribute('height')]).toEqual([w, '54']);
+  }
+});
+
+// Task 7 fix round 2(재검토 m-1): 440 카드에서 판이 표 옆(side)에 열리면 띠와 범례를 접어 판에 높이를 준다 — 닫으면 돌아온다.
+test('in a 440 card the side panel folds the band and its legend', async () => {
+  saveLayout(HALF);
+  fakeWidth(1000);
+  show();
+  await screen.findByRole('table', { name: '마일스톤 표' });
+  expect(document.querySelector('svg.ms-svg')).toHaveAttribute('height', '54');
+  await userEvent.click(within(table()).getByRole('row', { name: /골조 완료/ }));
+  expect(screen.getByRole('complementary', { name: '지연 분석' })).toBeVisible();
+  expect(colNames()).toEqual(['상태', '마일스톤']); // side
+  expect(document.querySelector('svg.ms-svg')).toBeNull();
+  expect(widget().querySelector('.ms-legend')).toBeNull();
+  await userEvent.keyboard('{Escape}');
+  expect(document.querySelector('svg.ms-svg')).toHaveAttribute('height', '54');
+  expect(widget().querySelector('.ms-legend')).not.toBeNull();
+});
+
+// Task 7 fix round 2(재검토 m-4): 440 카드의 몸통(.ms-cards)과 표 카드는 overflow hidden 이어도 스크롤 상자라, 브라우저가 초점 받은
+// 줄을 보이려 그것들을 움직일 수 있다(되돌릴 막대가 없다). 움직이면 곧 맨 위로 되돌리고 그 줄은 표 몸통 상자 안에서만 보이게 한다.
+test('a focused row never leaves the widget body scrolled; only the table body moves', async () => {
+  saveLayout(HALF);
+  fakeWidth(400);
+  const rect = (top: number, height: number) => ({ top, bottom: top + height, left: 0, right: 0, width: 0, height, x: 0, y: top, toJSON: () => ({}) });
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    if (this.classList.contains('ms-table-box')) return rect(100, 60);
+    // 줄은 표 몸통이 스크롤한 만큼 위로 간다
+    return this.dataset.row === 'M3' ? rect(200 - document.querySelector<HTMLElement>('.ms-table-box')!.scrollTop, 40) : rect(0, 0);
+  });
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
+    return this.classList.contains('ms-table-box') ? 60 : 0;
+  });
+  show();
+  await screen.findByRole('table', { name: '마일스톤 표' });
+  const row = within(table()).getByRole('row', { name: /준공/ });
+  const body = widget().querySelector<HTMLElement>('.ms-cards')!;
+  const card = widget().querySelector<HTMLElement>('.ms-table-card')!;
+  row.focus({ preventScroll: true });
+  // 브라우저가 초점 줄을 보이려 바깥 상자 둘을 움직인 것처럼
+  body.scrollTop = 80;
+  card.scrollTop = 30;
+  fireEvent.scroll(card);
+  fireEvent.scroll(body);
+  expect([body.scrollTop, card.scrollTop]).toEqual([0, 0]);
+  expect(table().closest<HTMLElement>('.ms-table-box')!.scrollTop).toBe(240 - 160); // 줄 아랫끝을 표 몸통 아랫끝에
+});
+
+// Task 7 fix round 2(R-27 · 재검토 X-1): 공정률 카드의 표 규칙(table-layout: fixed · 줄 높이 · 첫 칸 줄바꿈)이 위젯 안의 마일스톤 표에
+// 닿으면 이름 칸이 표 폭을 다 가져 수 칸이 사라진다(R-20). jsdom 은 계산된 스타일을 만들지 않으므로, 보드 CSS · 위젯 CSS 의 규칙을
+// 읽어 실제로 그린 마일스톤 표 · 머리 칸 · 첫 칸에 맞는 선택자가 있는지 element.matches 로 본다. 다른 위젯(WBS)의 표는 그대로 맞는다.
+test('no progress board rule reaches the milestone table, and no fixed table layout either', async () => {
+  const rules = (css: string) =>
+    [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, sel, body]) => ({
+      sels: sel.split(',').map((x) => x.trim()).filter(Boolean),
+      body,
+    }));
+  saveLayout(HALF);
+  const { container } = show();
+  await screen.findByRole('table', { name: '마일스톤 표' });
+  const ms = table();
+  const targets = [ms, ms.querySelector('th')!, ms.querySelector('tr[data-row] td')!, ms.querySelector('tr[data-row] td:first-child')!];
+  const hits = (css: string, only?: RegExp) =>
+    rules(css).flatMap((r) => (only && !only.test(r.body) ? [] : r.sels.filter((sel) => targets.some((t) => t.matches(sel)))));
+  expect(hits(boardCss)).toEqual([]);
+  expect(hits(tabCss, /table-layout:\s*fixed/)).toEqual([]);
+  // 다른 위젯의 표는 공정률 카드 규칙을 그대로 받는다
+  const wbs = within(container.querySelector<HTMLElement>('[data-widget-id="wbs"]')!).getByRole('table');
+  expect(rules(boardCss).some((r) => /table-layout:\s*fixed/.test(r.body) && r.sels.some((sel) => wbs.matches(sel)))).toBe(true);
+});

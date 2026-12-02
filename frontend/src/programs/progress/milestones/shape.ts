@@ -38,11 +38,16 @@ export const GROUPS: { key: 'deadline' | 'plan'; cols: readonly ColKey[] }[] = [
 ];
 
 /**
- * 꼴마다의 차트(설계 5-2): 가 · 나 이름표 있는 차트 · 다 · 라 모양만 있는 한 줄 띠(높이 54) · 마 없음.
- * full = 위젯을 「전체」 너비로 골랐는가. 아니면(440 카드 — R-24) 가 · 나도 띠다: 이름표 차트(290)가 들어가면 표 몸통이 카드 밖으로 밀린다.
+ * 꼴마다의 차트. full = 위젯을 「전체」 너비로 골랐는가.
+ * 「전체」(설계 5-2): 가 · 나 이름표 있는 차트 · 다 · 라 모양만 있는 한 줄 띠(높이 54) · 마 없음.
+ * 440 카드(R-24 · R-28): 가 · 나는 띠(이름표 차트 290 이 들면 표가 카드 밖으로 밀린다), 다 · 라 · 마는 없음(띠가 표 몸통 자리를 먹는다).
  */
 export type ChartMode = 'full' | 'band' | 'none';
-export const chartOf = (s: Shape, full: boolean): ChartMode => (s === 'e' ? 'none' : full && (s === 'a' || s === 'b') ? 'full' : 'band');
+export function chartOf(s: Shape, full: boolean): ChartMode {
+  const wide = s === 'a' || s === 'b';
+  if (full) return wide ? 'full' : s === 'e' ? 'none' : 'band';
+  return wide ? 'band' : 'none';
+}
 
 /**
  * 지연 분석 판이 열리는 방식(설계 5-4 — 표 자리의 안쪽 폭): split 1,400 이상 표 44% · 판 56% · side 700 ~ 1,399 표 300px(2칸) 옆 ·

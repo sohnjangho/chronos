@@ -19,7 +19,7 @@ import { useWidth } from '../useWidth';
 import type { WidgetSpan } from '../widgetLayout';
 import MilestoneTable from './MilestoneTable';
 import { chartOf, PANEL_COLS, panelOf, shapeOf, type ChartMode, type Shape } from './shape';
-import { scrollRowIntoBox } from './tableScroll';
+import { pinBody, scrollRowIntoBox } from './tableScroll';
 import WhyPanel from './WhyPanel';
 import { initialTable, reopenRisky, scopedGroups, visibleRows, type TableState } from './tableState';
 import './milestone-widget.css';
@@ -101,7 +101,7 @@ const PreviewNote = ({ on }: { on: boolean }) =>
   ) : null;
 
 /**
- * 한 문장 띠: 서버 headline + detail(가 · 나 한 줄 말줄임, 다~마 줄바꿈 — title 에 전체) + 범례(가 · 나 넷 · 다 · 라 짧은 꼴 · 마 없음).
+ * 한 문장 띠: 서버 headline + detail(가 · 나 한 줄 말줄임, 다~마 줄바꿈 — title 에 전체) + 범례(이름표 차트 넷 · 띠 짧은 꼴 · 차트 없음이면 없음).
  * 판이 띠를 접을 때(legend false)는 범례도 접는다. tone 이 색(late 는 detail 만 빨강).
  */
 function Sentence({ data, shape, chart, legend }: { data: MilestonesData; shape: Shape; chart: ChartMode; legend: boolean }) {
@@ -137,7 +137,7 @@ interface FlowCardProps {
   rows: MilestonesData['rows'];
   focus: string | null;
   onPick: (id: string) => void;
-  /** 다 · 라 꼴의 띠: 제목 「마일스톤 차트」 + 「◆를 누르면 지연 분석」, 기간 전환 없이 전체 기간. */
+  /** 띠(chartOf — 「전체」의 다 · 라, 440 카드의 가 · 나): 제목 「마일스톤 차트」 + 「◆를 누르면 지연 분석」, 기간 전환 없이 전체 기간. */
   band: boolean;
   /** 기간(가 · 나) — 본문이 지녀 띠로 바뀌거나 판이 접었다 펴도 그대로. */
   mode: Mode;
@@ -196,9 +196,9 @@ function usePanelFocus(open: boolean, replaced: boolean, splitRef: RefObject<HTM
 }
 
 /**
- * 마일스톤이 있을 때의 본문: 머리 → 한 문장 띠 → 차트(가 · 나) · 띠(다 · 라) · 없음(마) → 표. 표 자리(.ms-split)의 폭으로 꼴(shape.ts)과
- * 판의 방식을 고른다 — 「전체」 너비의 위젯(FHD 기본 창)은 가 꼴 · split. 판이 열려도 그 자리의 폭은 그대로라 꼴은 바뀌지 않는다.
- * 판: split 표 7칸(R-19) · side 표 300px = 마 꼴 2칸 · replace 판이 표 자리를 대신. 다 꼴의 side 와 replace 는 띠와 범례를 접는다.
+ * 마일스톤이 있을 때의 본문: 머리 → 한 문장 띠 → 차트 · 띠 · 없음(chartOf: 꼴과 「전체」인가) → 표. 꼴(shape.ts)과 판의 방식은 표 자리
+ * (.ms-split)의 폭으로 — 판이 열려도 그 폭은 그대로라 꼴은 바뀌지 않는다. 판: split 표 7칸(R-19) · side 표 300px = 마 꼴 2칸 · replace 판이
+ * 표 자리를 대신. 이름표 차트가 아니면(띠) side · replace 에서 띠와 범례를 접는다. 440 카드는 몸통을 붙들어 둔다(pinBody).
  */
 function Body({ data, scheduleId, previewing, full }: { data: MilestonesData; scheduleId: number; previewing: boolean; full: boolean }) {
   const [table, setTable] = useState<TableState>(() => initialTable(data));
@@ -219,6 +219,8 @@ function Body({ data, scheduleId, previewing, full }: { data: MilestonesData; sc
   if (selected !== null && !rows.some((r) => r.id === selected)) setSelected(null);
   const picked = selected === null ? null : rows.find((r) => r.id === selected) ?? null;
   const focus = usePanelFocus(picked !== null, place === 'replace', splitRef);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  useEffect(() => (bodyRef.current && !full ? pinBody(bodyRef.current) : undefined), [full]);
   const pick = (id: string) => setSelected((s) => (s === id ? null : id));
   // 흐름에서 고른 줄의 묶음이 표에서 접혀 있으면 펼친다 — 고른 줄이 표에 보이게(최종 검토 F-I2).
   const pickInFlow = (id: string) => {
@@ -241,7 +243,7 @@ function Body({ data, scheduleId, previewing, full }: { data: MilestonesData; sc
       <Head data={data} scheduleId={scheduleId} previewing={previewing} note={shape === 'a'} />
       <PreviewNote on={previewing} />
       <Sentence data={data} shape={shape} chart={chart} legend={!folded} />
-      <div className="ms-cards">
+      <div ref={bodyRef} className="ms-cards">
         {chart !== 'none' && !folded && (
           <FlowCard data={flowData} rows={rows} focus={selected} onPick={pickInFlow} band={chart === 'band'} mode={mode} onMode={setMode} />
         )}

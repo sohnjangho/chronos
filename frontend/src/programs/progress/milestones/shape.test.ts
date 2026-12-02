@@ -54,16 +54,16 @@ test.each([['split', 'side'], ['side', 'replace']] as const)('around PANEL_MIN.%
 
 test('the panel thresholds are the design values', () => expect(PANEL_MIN).toEqual({ split: 1400, side: 700 }));
 
-// Task 7 fix round 1(R-24): 차트는 꼴과 「전체」 너비인가로 정한다 — 이름표 있는 차트는 「전체」 너비의 가 · 나 꼴에서만,
-// 「전체」가 아닌 너비(440 카드)에서는 가~라 모두 띠, 마는 어디서나 없음.
+// Task 7 fix round 1(R-24) · fix round 2(R-28): 차트는 꼴과 「전체」 너비인가로 정한다. 「전체」는 설계 5-2 그대로(가 · 나 이름표 차트,
+// 다 · 라 띠, 마 없음). 「전체」가 아닌 너비(440 카드)는 띠를 가 · 나 꼴에서만 — 다 · 라 · 마는 차트 없이 표에 자리를 준다.
 const SHAPES = ['a', 'b', 'c', 'd', 'e'] as const;
 test('chart per shape at full width', () => expect(SHAPES.map((s) => chartOf(s, true))).toEqual(['full', 'full', 'band', 'band', 'none']));
-test('chart per shape below full width: always the band, none at 마', () =>
-  expect(SHAPES.map((s) => chartOf(s, false))).toEqual(['band', 'band', 'band', 'band', 'none']));
-test('around SHAPE_MIN.b and SHAPE_MIN.d the chart follows the width only at full width', () => {
+test('chart per shape below full width: the band at 가 and 나 only', () =>
+  expect(SHAPES.map((s) => chartOf(s, false))).toEqual(['band', 'band', 'none', 'none', 'none']));
+test('around SHAPE_MIN.b and SHAPE_MIN.d the chart follows the width and the chosen width', () => {
   const at = (w: number, full: boolean) => chartOf(shapeOf(w), full);
-  expect([at(SHAPE_MIN.b - 1, true), at(SHAPE_MIN.b, true), at(SHAPE_MIN.b - 1, false), at(SHAPE_MIN.b, false)]).toEqual(['band', 'full', 'band', 'band']);
-  expect([at(SHAPE_MIN.d - 1, true), at(SHAPE_MIN.d, true), at(SHAPE_MIN.d - 1, false), at(SHAPE_MIN.d, false)]).toEqual(['none', 'band', 'none', 'band']);
+  expect([at(SHAPE_MIN.b - 1, true), at(SHAPE_MIN.b, true), at(SHAPE_MIN.b - 1, false), at(SHAPE_MIN.b, false)]).toEqual(['band', 'full', 'none', 'band']);
+  expect([at(SHAPE_MIN.d - 1, true), at(SHAPE_MIN.d, true), at(SHAPE_MIN.d - 1, false), at(SHAPE_MIN.d, false)]).toEqual(['none', 'band', 'none', 'none']);
 });
 
 // R-19: 판이 열린 때의 7칸은 「기한 종류」 대신 「Plan 대비」를 남긴다 — 두 기준이 표에서 사라지지 않는다. 옆 판의 표는 2칸(300px = 마 꼴).
