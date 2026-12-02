@@ -315,3 +315,37 @@ test('after 모두 접기 the select still shows the filter, the group heads sta
     unmount();
   }
 });
+
+// 사진 r4(Z4_G4_마250_note_x3): 좁은 꼴(.is-d · .is-e)의 칸 여백 규칙(padding: 0 4px)이 안내 줄 칸의 위아래 여백 8px 을 지웠다 — 두 줄로
+// 접힌 안내가 위아래 선에 붙었다. jsdom 은 계산된 스타일을 만들지 않으므로 위젯 CSS 의 규칙 가운데 안내 칸에 맞는 것을 element.matches 로 본다.
+/** 선택자 목록을 맨 바깥 쉼표에서만 나눈다(「:is(.is-d, .is-e)」 안의 쉼표는 두고). */
+const splitTop = (list: string) => {
+  const out = [''];
+  let depth = 0;
+  for (const ch of list) {
+    depth += ch === '(' ? 1 : ch === ')' ? -1 : 0;
+    if (ch === ',' && depth === 0) out.push('');
+    else out[out.length - 1] += ch;
+  }
+  return out.map((x) => x.trim()).filter(Boolean);
+};
+const cssRules = () =>
+  [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, sel, body]) => ({ sels: splitTop(sel), body }));
+const matches = (el: Element, sel: string) => {
+  if (/::/.test(sel)) return false; // 가상 요소(::before 등)는 칸이 아니다
+  return el.matches(sel);
+};
+const bodiesFor = (el: Element) => cssRules().filter((r) => r.sels.some((s) => matches(el, s))).map((r) => r.body);
+
+test('in every shape the note cell keeps 8px above and below — no shorthand padding rule reaches it', async () => {
+  for (const shape of ['e', 'd', 'b'] as const) {
+    const { unmount } = render(<Stateful shape={shape} />);
+    if (shape !== 'b') await userEvent.selectOptions(screen.getByRole('combobox', { name: '거르기' }), 'a:close');
+    else await userEvent.click(screen.getByRole('button', { name: '모두 접기' }));
+    const cell = within(table()).getByText('묶음을 모두 접었습니다 — 묶음 이름을 누르면 펼칩니다').closest('td')!;
+    const bodies = bodiesFor(cell);
+    expect([shape, bodies.filter((b) => /(^|[;\s])padding:/.test(b))]).toEqual([shape, []]);
+    expect([shape, bodies.some((b) => /padding-top:\s*8px/.test(b) && /padding-bottom:\s*8px/.test(b))]).toEqual([shape, true]);
+    unmount();
+  }
+});

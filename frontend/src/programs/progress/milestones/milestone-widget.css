@@ -192,8 +192,9 @@
 .ms-table th.ms-gh.is-plan, .ms-table th.in-plan { background: var(--bg-app); color: var(--fg-muted); }
 .ms-table th.ms-gh + th.ms-gh { border-left: 2px solid var(--bg-panel); }
 
-/* 라 · 마 꼴: 칸 안 여백을 줄이고, 이름 칸은 두 줄(이름 + 날짜 또는 두 기준) — 둘째 줄은 자리가 모자라면 줄을 바꾼다(잘리지 않게). */
-.ms-table:is(.is-d, .is-e) th, .ms-table:is(.is-d, .is-e) td { padding: 0 4px; }
+/* 라 · 마 꼴: 칸 안 여백을 줄이고, 이름 칸은 두 줄(이름 + 날짜 또는 두 기준) — 둘째 줄은 자리가 모자라면 줄을 바꾼다(잘리지 않게).
+   옆 여백만 줄인다 — 위아래까지 0 으로 두면 안내 줄 칸(.ui-table-empty)의 위아래 8px 이 지워져 두 줄 안내가 선에 붙는다(사진 r4). */
+.ms-table:is(.is-d, .is-e) th, .ms-table:is(.is-d, .is-e) td { padding-left: 4px; padding-right: 4px; }
 .ms-table td.ms-name.has-sub { height: auto; padding-top: 4px; padding-bottom: 4px; white-space: normal; line-height: 17px; }
 .ms-name-main { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ms-name-sub { display: block; font-size: var(--fs-11); font-weight: 400; color: var(--fg-muted); white-space: normal; overflow-wrap: break-word; }
