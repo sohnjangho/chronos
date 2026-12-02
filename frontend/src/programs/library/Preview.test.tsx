@@ -2,7 +2,7 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import Preview from './Preview';
-import { file, mockPreview, SHEET, SPEC, stubLibrary } from './testKit';
+import { file, mockPreview, SHEET, stubLibrary } from './testKit';
 
 const MD = file({ name: '회의록.md', ext: 'md', kind: 'text' });
 const TXT = file({ name: '메모.txt', ext: 'txt', kind: 'text' });
