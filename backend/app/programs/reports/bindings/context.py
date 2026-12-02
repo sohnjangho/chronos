@@ -39,6 +39,7 @@ class Ctx:
     user: User | None = None
     period: Period | None = None  # 보고 기간(생성 · 다시 만들기가 넘긴다). 생성기를 직접 부르는 길은 None
     report_id: int | None = None  # [다시 만들기]의 보고서 — 지난 보고서를 고를 때 자기를 뺀다. 새로 만들 때는 None
+    promise_heading: str | None = None  # 양식의 ① 마일스톤 추적 절 제목(build_all 이 절을 만들기 전에 넣는다) — 없으면 None(R-36)
     _read: dict[str, tuple[bool, Any]] = field(default_factory=dict, init=False, repr=False)
 
     def _once(self, key: str, read: Callable[[], Any]) -> Any:

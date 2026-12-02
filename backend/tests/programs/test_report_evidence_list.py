@@ -9,7 +9,7 @@ from app.harness.conditions import Condition
 from app.llm.search import SearchHit
 from app.programs.evidence import service as evidence_service
 from app.programs.reports import bindings, learn_outline, registry
-from app.programs.reports.bindings import evidence_list
+from app.programs.reports.bindings import condition_check, evidence_list
 from app.store import evidence as store
 from app.store.evidence import WEATHER_MODE
 from app.store.tables import User
@@ -89,7 +89,22 @@ async def test_used_where_joins_labels_and_condition_names(session):
     store.link(session, evidence_ids=ids, schedule_id=sid, condition_id="gone.id")
     session.commit()
     blk = await report_kit.one(session, sid, "evidence_list", user=_admin(session))
-    assert blk.tables[0].rows[0][3] == f"완료 기한 2027.12.31 · {LABEL} · gone.id"  # 조건 창의 이름표 · 못 찾으면 조건 id
+    # 조건 창의 이름표 — 건설 일정의 finish_by 는 분야의 기한 낱말 「준공 기한」(Task 7 검토 I-2: 「완료 기한」은 낱말을 넘기지 않아서였다) · 못 찾으면 조건 id
+    assert blk.tables[0].rows[0][3] == f"준공 기한 2027.12.31 · {LABEL} · gone.id"
+
+
+def test_condition_and_evidence_sections_write_the_same_label(session):
+    """같은 보고서의 ⑤ 와 ⑦ 이 건설 일정의 준공 기한 조건을 같은 이름표(조건 창의 것)로 쓴다."""
+    early = Condition("in.finish_by", "input", "finish_by", {"date": "2027-03-02"}, "준공 2027.03.02 이전", "프롬프트")
+    sid = _sid(session, conditions=[early.to_dict()])                                    # 3/5 에 끝나 위반 — ⑤ 에 실린다
+    store.link(session, evidence_ids=_search(session, [_hit("준공 기준", "https://example.com/a")]), schedule_id=sid,
+               condition_id="in.finish_by")
+    session.commit()
+    secs = [report_kit.sec("condition_check", id="c"), report_kit.sec("evidence_list", id="e")]
+    built = bindings.build_all(secs, report_kit.ctx(session, sid, user=_admin(session)))
+    cc, ev = built[0].tables[0].rows, built[1].tables[0].rows
+    assert cc[0][1] == ev[0][3] == "준공 기한 2027.03.02"
+    assert condition_check.cond_label is evidence_list.cond_label
 
 
 async def test_condition_names_are_not_read_without_condition_links(session, monkeypatch):

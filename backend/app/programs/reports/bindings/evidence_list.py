@@ -48,7 +48,7 @@ def _names(ctx: Ctx, rows: list[EvidenceOut]) -> dict[str, str]:
         return {}
     out: ConditionsOut = ctx.conditions()
     layers = (out.layers.base, out.layers.domain, out.layers.mine, out.layers.input)
-    return {c.id: cond_label(c, out.resources) for layer in layers for c in layer}
+    return {c.id: cond_label(c, out.resources, out.deadline_label) for layer in layers for c in layer}  # ⑤ 와 같은 이름표
 
 
 def _where(e: EvidenceOut, names: dict[str, str]) -> str:

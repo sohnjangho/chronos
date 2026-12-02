@@ -6,6 +6,7 @@ from dataclasses import replace
 
 import pytest
 
+from app.errors import ApiError
 from app.programs.conditions import service as conditions_service
 from app.programs.conditions.schemas import (
     ConditionOut,
@@ -13,9 +14,10 @@ from app.programs.conditions.schemas import (
     ResourceOut,
     SummaryOut,
 )
-from app.programs.reports import learn_outline, registry, schemas
+from app.programs.milestones import service as milestones_service
+from app.programs.reports import bindings, learn_outline, schemas
 from app.programs.reports import service as reports_service
-from app.programs.reports.bindings import condition_check
+from app.programs.reports.bindings import condition_check, promise_table
 from app.programs.reports.bindings.context import Ctx
 from app.tools.context import ToolContext
 from app.tools.registry import call, load_all
@@ -23,19 +25,17 @@ from tests import milestone_kit, report_kit, report_samples
 
 SEC = {"id": "c1", "heading": "조건 점검", "block_kind": "table", "data_binding": "condition_check"}
 NO_USER = "자료를 읽지 못했습니다 — 보고서를 만든 사람을 알 수 없어 조건을 읽지 못했습니다"
-DATED = ("finish_by", "milestone_by", "start_on")  # 날짜 조건 — 「내용」은 ① 표를 가리킨다(R-7 · A4: 일수를 ① 과 다르게 세는 글을 싣지 않는다)
-
-
-def _ref() -> str:
-    return f"— ({registry.spec_of('promise_table').label} 표 참조)"
+HEAD = "3. 계약 마일스톤 기한 준수"  # 학습한 양식이 ① 절에 붙인 제목 — 「표 참조」는 등록부 이름이 아니라 이 제목(R-36)
+REF = f"— ({HEAD} 표 참조)"
+GONE = "없는 액티비티를 가리킵니다."
 COND_LABELS = report_kit.ROOT / "frontend/src/shared/reports/__fixtures__/cond_labels.json"  # 화면 시험(sameText.test.ts)도 읽는다
 
 
 def _expected_rows(out) -> list[list[str]]:
     """조건 창의 겹(base → domain → mine → input)에서 위반 줄 먼저, 그다음 자동 점검 안 됨 줄 — 낱말 · 이름표 · 글은 창의 것
-    (날짜 조건의 글만 ① 표 참조 — Task 7, R-7)."""
+    (① 절이 없는 양식이라 날짜 조건도 점검 글 그대로 — R-36)."""
     layers = [out.layers.base, out.layers.domain, out.layers.mine, out.layers.input]
-    return [[word, condition_check.cond_label(c, out.resources, out.deadline_label), _ref() if c.kind in DATED else c.message]
+    return [[word, condition_check.cond_label(c, out.resources, out.deadline_label), c.message]
             for state, word in (("violated", "위반"), ("uncheckable", "자동 점검 안 됨"))
             for layer in layers for c in layer if c.state == state]
 
@@ -83,11 +83,10 @@ async def test_summary_and_rows_are_the_conditions_reading(session):
     rows = t.rows
     assert s.violated >= 1 and [r[0] for r in rows][: s.violated] == ["위반"] * s.violated
     assert rows == _expected_rows(out)                                              # 창과 같은 줄 · 같은 글
-    # M2 의 기한 조건(위반): 「조건」 칸은 창의 이름표, 내용은 ① 이 등록된 뒤(Task 7) ① 표를 가리킨다(R-7 · A4)
+    # M2 의 기한 조건(위반): 「조건」 칸은 창의 이름표. 이 양식에는 ① 절이 없어 내용은 점검 글 그대로(R-36 — 「표 참조」는 ① 이 실을 때만)
     m2 = next(c for c in out.layers.input if c.id == "in.milestone_by.M2")
     # 위젯 병합 뒤 창의 이름표가 「M2 마일스톤 기한 …」(옛 「M2 기한 …」)
-    assert m2.state == "violated" and ["위반", "M2 마일스톤 기한 2027.03.22", "— (마일스톤 추적 표 참조)"] in rows
-    assert _ref() == "— (마일스톤 추적 표 참조)"
+    assert m2.state == "violated" and ["위반", "M2 마일스톤 기한 2027.03.22", m2.message] in rows
     report_kit.golden("condition_check", blk)
 
 
@@ -165,8 +164,8 @@ def test_broken_rows_come_first_whatever_their_layer(session, monkeypatch):
     monkeypatch.setattr(Ctx, "conditions", lambda self: mixed)
     rows = condition_check.build(report_kit.sec("condition_check"), c).tables[0].rows
     # R-21: 낱말은 창의 「위반 · 자동 점검 안 됨」, 「조건」 칸은 창의 이름표(기본 규칙은 조건 글 그대로) — 위젯 병합 뒤 「M2 마일스톤 기한 …」
-    # Task 7(R-7): 날짜 조건(M2)의 내용은 ① 표 참조
-    assert rows == [["위반", "M2 마일스톤 기한 2027.03.22", _ref()], ["자동 점검 안 됨", "말 조건", "생성할 때 지침으로만 씁니다."]]
+    # R-36: ① 절이 없는 맥락(만들개를 바로 부름)이라 날짜 조건(M2)도 점검 글 그대로
+    assert rows == [["위반", "M2 마일스톤 기한 2027.03.22", m2.message], ["자동 점검 안 됨", "말 조건", "생성할 때 지침으로만 씁니다."]]
 
 
 async def test_without_a_user_the_block_is_one_failure_line(session):
@@ -245,14 +244,110 @@ async def test_agent_tool_passes_the_user(client, session, admin, monkeypatch):
     assert all(b["text"] == "" and b["lead"].startswith("기본·분야 규칙 ") for b in blocks)   # R-25 의 lead 머리
 
 
-@pytest.mark.parametrize("kind", DATED)
-def test_dated_conditions_point_to_the_milestone_table_and_others_keep_the_message(session, monkeypatch, kind):
-    """R-7 · A4: 날짜 조건(finish_by · milestone_by · start_on)의 내용은 ① 표를 가리킨다 — 다른 종류는 창의 점검 글 그대로."""
-    c = report_kit.ctx(session, milestone_kit.late(session), user=report_samples.admin_of(session)); out = c.conditions()
-    m2 = next(x for x in out.layers.input if x.state == "violated")
-    dated = m2.model_copy(update={"id": "d", "kind": kind})
-    other = m2.model_copy(update={"id": "o", "kind": "max_duration", "params": {"days": 5}, "message": "길이가 깁니다."})
+# R-36: 날짜 조건의 「내용」은 양식에 ① 절이 있고 ① 표에 실린 줄이 그 조건의 기한(같은 종류 · 같은 날, 마일스톤 기한 · 시작 지정일은
+# 같은 액티비티)을 보일 때만 「— ({① 절 제목} 표 참조)」. 그 밖에는 조건 창의 점검 글 그대로.
+
+def _sections(order: str) -> list:
+    """order: "c" = ⑤ 만 · "cp" = ⑤ 다음 ① · "pc" = ① 다음 ⑤."""
+    secs = {"c": report_kit.sec("condition_check", id="c"), "p": report_kit.sec("promise_table", id="p", heading=HEAD)}
+    return [secs[k] for k in order]
+
+
+def _contents(session, sid: int, order: str = "cp") -> list[str]:
+    """양식(절 차례 order)으로 build_all 을 돌려 ⑤ 표의 「내용」 칸."""
+    secs = _sections(order)
+    built = bindings.build_all(secs, report_kit.ctx(session, sid, user=report_samples.admin_of(session)))
+    return [r[2] for r in built[order.index("c")].tables[0].rows]
+
+
+def _only(monkeypatch, out, *conds, uncheckable: int = 0) -> None:
+    """조건 창 읽기를 out 에서 입력 조건만 conds 로 바꾼 것으로."""
     monkeypatch.setattr(Ctx, "conditions", lambda self: out.model_copy(update={
-        "layers": LayersOut(base=[], domain=[], mine=[], input=[dated, other]), "summary": SummaryOut(passed=0, violated=2, uncheckable=0)}))
-    rows = condition_check.build(report_kit.sec("condition_check"), c).tables[0].rows
-    assert [r[2] for r in rows] == ["— (마일스톤 추적 표 참조)", "길이가 깁니다."]
+        "layers": LayersOut(base=[], domain=[], mine=[], input=list(conds)),
+        "summary": SummaryOut(passed=0, violated=len(conds) - uncheckable, uncheckable=uncheckable)}))
+
+
+def _late_m2(session):
+    sid = milestone_kit.late(session)
+    out = conditions_service.get_conditions(session, sid, report_samples.admin_of(session))
+    return sid, out, next(c for c in out.layers.input if c.id == "in.milestone_by.M2")
+
+
+@pytest.mark.parametrize("order", ["cp", "pc"])
+def test_dated_row_shown_by_the_milestone_table_points_to_it_by_its_heading(session, order):
+    """① 에 실린 M2(마일스톤 기한 3/22)를 가리킨다 — ⑤ 가 ① 보다 앞이어도(만드는 차례에 기대지 않는다). 글은 ① 절의 제목."""
+    sid, _, _ = _late_m2(session)
+    assert _contents(session, sid, order) == [REF]
+
+
+def test_without_a_milestone_section_the_message_stays_and_milestones_are_not_read(session, monkeypatch):    # (b)
+    sid, _, m2 = _late_m2(session)
+    calls, real = [], milestones_service.read
+    monkeypatch.setattr(milestones_service, "read", lambda *a: calls.append(a) or real(*a))
+    assert _contents(session, sid, "c") == [m2.message] and calls == []
+
+
+def test_condition_on_a_task_keeps_the_message(session, monkeypatch):                                        # (a)
+    sid, out, m2 = _late_m2(session)
+    _only(monkeypatch, out, m2.model_copy(update={"id": "t", "params": {"activity_id": "B", "date": "2027-03-22"},
+                                                  "message": "B 종료가 기한보다 늦습니다."}))
+    assert _contents(session, sid) == ["B 종료가 기한보다 늦습니다."]
+
+
+def test_condition_on_a_missing_activity_keeps_the_message(session, monkeypatch):                            # (c)
+    sid, out, m2 = _late_m2(session)
+    _only(monkeypatch, out, m2.model_copy(update={"id": "z", "params": {"activity_id": "ZZ", "date": "2027-03-22"}, "message": GONE}))
+    assert _contents(session, sid) == [GONE]
+
+
+def test_finish_by_without_an_end_milestone_keeps_the_message(session):                                      # (d)
+    plan = milestone_kit.base()
+    plan = replace(plan, activities=tuple(replace(a, kind="start_ms") if a.id == "M3" else a for a in plan.activities))
+    sid = milestone_kit.store(session, plan, [milestone_kit.cond("finish_by", "2027-03-29")])
+    out = conditions_service.get_conditions(session, sid, report_samples.admin_of(session))
+    fin = next(c for c in out.layers.input if c.kind == "finish_by")
+    assert fin.state == "violated" and all(r.kind == "plan" for r in milestones_service.read(session, sid).rows)
+    assert _contents(session, sid) == [fin.message]
+
+
+def test_second_dated_condition_on_one_milestone_keeps_the_message(session):                                # (e)
+    """M3 에 준공 기한 3/30 과 마일스톤 기한 3/29 — ① 은 이른 3/29(마일스톤 기한)만 보인다. 그것만 가리키고 준공 기한은 점검 글."""
+    sid = milestone_kit.store(session, milestone_kit.base(), [milestone_kit.cond("finish_by", "2027-03-30"),
+                                                              milestone_kit.cond("milestone_by", "2027-03-29", "M3")])
+    out = conditions_service.get_conditions(session, sid, report_samples.admin_of(session))
+    by = {c.kind: c for c in out.layers.input}
+    assert by["finish_by"].state == by["milestone_by"].state == "violated"
+    row = next(r for r in milestones_service.read(session, sid).rows if r.id == "M3")
+    assert (row.kind, row.deadline.isoformat()) == ("milestone_by", "2027-03-29")
+    got = dict(zip([c.id for c in out.layers.input], _contents(session, sid), strict=True))   # 입력 겹 차례 그대로
+    assert got == {"in.finish_by": by["finish_by"].message, "in.milestone_by.M3": REF}
+
+
+def test_unchecked_dated_row_keeps_the_message(session, monkeypatch):                                        # (f)
+    sid, out, m2 = _late_m2(session)
+    _only(monkeypatch, out, m2.model_copy(update={"state": "uncheckable", "message": "일정을 계산할 수 없어 점검하지 못했습니다."}),
+          uncheckable=1)
+    assert _contents(session, sid) == ["일정을 계산할 수 없어 점검하지 못했습니다."]
+
+
+def test_row_cut_by_the_milestone_table_cap_keeps_the_message(session, monkeypatch):                        # (g)
+    sid, _, m2 = _late_m2(session)
+    monkeypatch.setattr(promise_table, "CAP", 1)                    # ① 은 첫 줄(M1)만 싣는다 — 같은 고르기 함수(promise_table.shown)
+    assert _contents(session, sid) == [m2.message]
+
+
+def test_failed_milestone_reading_keeps_the_message(session, monkeypatch):
+    """① 이 실패 한 줄이면 가리킬 줄이 없다 — ⑤ 는 실패하지 않고 점검 글 그대로."""
+    sid, _, m2 = _late_m2(session)
+
+    def broken(*a):
+        raise ApiError(422, "x", "계산할 수 없습니다.")
+    monkeypatch.setattr(milestones_service, "read", broken)
+    assert _contents(session, sid) == [m2.message]
+
+
+def test_builtin_heading_is_used_when_the_template_keeps_it(session):
+    sid, _, _ = _late_m2(session)
+    secs = [report_kit.sec("promise_table", id="p", heading="5. 마일스톤 추적"), report_kit.sec("condition_check", id="c")]
+    built = bindings.build_all(secs, report_kit.ctx(session, sid, user=report_samples.admin_of(session)))
+    assert [r[2] for r in built[1].tables[0].rows] == ["— (5. 마일스톤 추적 표 참조)"]

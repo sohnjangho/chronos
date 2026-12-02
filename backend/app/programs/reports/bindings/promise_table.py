@@ -4,7 +4,7 @@
 줄은 서버 차례(지연 전망 → 여유 부족 → 기한 내 → 완료), 넘치면 완료 줄부터 뺀다(cut). summary 의 수는 줄이지 않는다."""
 
 from app.programs.export.book_milestones import MILESTONE_HEAD
-from app.programs.milestones.schemas import RowOut
+from app.programs.milestones.schemas import MilestonesOut, RowOut
 from app.programs.reports import schemas
 from app.programs.reports.bindings.context import Ctx
 from app.programs.reports.schemas import ReportBlock, ReportTable, TemplateSection
@@ -28,6 +28,13 @@ def cut(rows: list[RowOut], cap: int) -> tuple[list[RowOut], int]:
             dropped.add(i)
     kept = [r for i, r in enumerate(rows) if i not in dropped][:cap]
     return kept, len(rows) - len(kept)
+
+
+def shown(out: MilestonesOut) -> tuple[list[RowOut], int]:
+    """① 표에 싣는 줄과 뺀 수 — ⑤ 가 「표 참조」를 쓸지 볼 때도 이 함수(같은 상한 · 같은 자르기, R-36)."""
+    if out.summary.basis == "none":
+        return [], 0
+    return cut(out.rows, CAP)
 
 
 def _cell(text: str) -> str:
@@ -56,7 +63,7 @@ def build(sec: TemplateSection, ctx: Ctx) -> ReportBlock:
     columns = _columns()
     groups = [{"label": "", "span": 2}, {"label": DEADLINE_DELTA.split("(")[0], "span": 3},
               {"label": PLAN_DELTA.split("(")[0], "span": 2}, {"label": "", "span": 1}]
-    kept, more = cut(out.rows, CAP)
+    kept, more = shown(out)
     table = ReportTable(columns=columns, groups=groups, rows=[_row(r, ctx) for r in kept], more=more)
     lead = " ".join(x for x in (s.headline, s.detail) if x)
     return ReportBlock(**head, lead=lead, tables=[table])

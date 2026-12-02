@@ -88,7 +88,9 @@ def build(sec: TemplateSection, ctx: Ctx) -> ReportBlock:
 
 def build_all(sections: list[TemplateSection], ctx: Ctx) -> dict[int, ReportBlock]:
     """절 차례(sections 안의 번호) → 블록. BUILDERS 에 있는 절만(양식에 없는 연결 자료는 읽지 않는다).
-    절 id 가 아니라 차례로 짝짓는다 — 양식의 절 id 가 유일하다는 보장이 없다."""
+    절 id 가 아니라 차례로 짝짓는다 — 양식의 절 id 가 유일하다는 보장이 없다.
+    만들기 전에 양식의 ① 절 제목을 ctx 에 넣는다 — ⑤ 가 ① 보다 앞에 있어도 ① 을 가리킬지 안다(R-36)."""
+    ctx.promise_heading = next((sec.heading for sec in sections if sec.data_binding == "promise_table"), None)
     return {i: build(sec, ctx) for i, sec in enumerate(sections) if sec.data_binding in BUILDERS}
 
 

@@ -1,17 +1,20 @@
 """⑤ 조건 점검 — 조건 창과 같은 읽기(ctx.conditions() = conditions.service.get_conditions)의 수와 줄. 새 계산 없음.
 
 줄은 겹(base → domain → mine → input) 차례로 위반 줄 먼저, 그다음 자동 점검 안 됨 줄. 낱말은 창의 상태 글(labels.ts
-STATE_LABEL), 「조건」 칸은 창의 이름표(labels.ts condLabel 과 같은 규칙 — cond_label), 「내용」은 창의 점검 글(message) 그대로.
+STATE_LABEL), 「조건」 칸은 창의 이름표(labels.ts condLabel 과 같은 규칙 — cond_label, 분야의 기한 낱말을 넘긴다).
+「내용」은 창의 점검 글(message) — 단 위반한 날짜 조건(finish_by · milestone_by · start_on)을 양식의 ① 표가 실제로 실은 줄이
+보이면(같은 종류 · 같은 기한 날, 마일스톤 기한 · 시작 지정일은 같은 액티비티) 「— ({① 절 제목} 표 참조)」(rulings R-36). ① 절이
+없는 양식은 마일스톤을 읽지 않는다.
 lead 의 세 수는 창의 summary, 기본·분야 규칙(base + domain — 분야 묶음이 넣음) · 건 조건(mine + input)의 수는 겹으로 가른 것
 (꺼진 조건은 summary 처럼 세지 않는다, rulings R-25).
-날짜 조건(finish_by · milestone_by · start_on) 줄의 「내용」은 ① 마일스톤 추적 표를 가리킨다(rulings R-7 · preflight A4 — 일수를
-① 과 다르게 세는 점검 글을 싣지 않는다).
 """
 
 from collections.abc import Sequence
+from datetime import date
 
 from app.programs.conditions.schemas import ConditionOut, ResourceOut
-from app.programs.reports import bindings, registry, schemas
+from app.programs.reports import bindings, schemas
+from app.programs.reports.bindings import promise_table
 from app.programs.reports.bindings.context import Ctx
 from app.programs.reports.schemas import ReportBlock, TemplateSection
 
@@ -20,7 +23,8 @@ EMPTY = "이 일정에는 조건이 없습니다"
 COLUMNS = ["구분", "조건", "내용"]
 STATES = (("violated", "위반"), ("uncheckable", "자동 점검 안 됨"))  # 위반 먼저
 COUNTED = ("passed", "violated", "uncheckable")  # summary 가 세는 상태(꺼짐 off 는 세지 않는다)
-DATED = ("finish_by", "milestone_by", "start_on")  # 날짜 조건 — 내용은 ① 표 참조
+DATED = ("finish_by", "milestone_by", "start_on")  # 날짜 조건 — ① 표에 실린 기한이면 내용은 ① 표 참조
+REF = "— ({} 표 참조)"
 
 
 def _s(v: object) -> str:
@@ -71,11 +75,25 @@ def _cell(text: str) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
-def _content(c: ConditionOut) -> str:
-    """「내용」 칸: 날짜 조건은 ① 표를 가리키는 글, 나머지는 창의 점검 글 그대로."""
-    if c.kind in DATED:
-        return f"— ({registry.spec_of('promise_table').label} 표 참조)"
-    return c.message or ""
+def _key(kind: str, activity_id: object, day: object) -> tuple:
+    """짝짓는 열쇠: 종류 · 기한 날 · (마일스톤 기한 · 시작 지정일이면) 액티비티. 준공 기한은 액티비티를 보지 않는다."""
+    return kind, None if kind == "finish_by" else activity_id, day
+
+
+def _shown_deadlines(ctx: Ctx) -> set[tuple]:
+    """양식의 ① 표에 실린 줄의 기한 열쇠. ① 절이 없거나 ① 이 읽지 못하면(그 블록은 실패 한 줄) 빈 집합."""
+    try:
+        rows, _ = promise_table.shown(ctx.milestones())
+    except Exception:  # noqa: BLE001 — ① 블록이 그 까닭을 보인다. ⑤ 는 점검 글 그대로
+        return set()
+    return {_key(r.kind, r.id, r.deadline) for r in rows if r.deadline is not None}
+
+
+def _dated_key(c: ConditionOut) -> tuple | None:
+    try:
+        return _key(c.kind, c.params.get("activity_id"), date.fromisoformat(str(c.params.get("date"))))
+    except ValueError:
+        return None
 
 
 def build(sec: TemplateSection, ctx: Ctx) -> ReportBlock:
@@ -92,7 +110,11 @@ def build(sec: TemplateSection, ctx: Ctx) -> ReportBlock:
         lead = f"이 일정에 따로 건 조건은 없습니다 — 기본·분야 규칙 {rules}개: {counts}"
     else:
         lead = f"기본·분야 규칙 {rules}개 · 건 조건 {mine}개 — {counts}"
-    rows = [[word, _cell(cond_label(c, out.resources, out.deadline_label)), _cell(_content(c))]
-            for state, word in STATES for layer in layers for c in layer if c.state == state]
+    listed = [(word, c) for state, word in STATES for layer in layers for c in layer if c.state == state]
+    dated = [c for _, c in listed if c.state == "violated" and c.kind in DATED]
+    shown = _shown_deadlines(ctx) if ctx.promise_heading is not None and dated else set()
+    refer = {c.id for c in dated if _dated_key(c) in shown}
+    rows = [[word, _cell(cond_label(c, out.resources, out.deadline_label)),
+             _cell(REF.format(ctx.promise_heading) if c.id in refer else c.message or "")] for word, c in listed]
     tables = [bindings.table(COLUMNS, rows, cap=CAP)] if rows else []
     return ReportBlock(**head, lead=lead, tables=tables)
