@@ -6,9 +6,17 @@ from html import escape
 from xml.sax.saxutils import escape as xml_escape
 
 from app.programs.reports import export_blocks
+from app.programs.reports.fmt import format_date
 from app.store.tables import ReportRow
 
 CADENCE_LABEL = {"monthly": "월간", "quarterly": "분기별"}
+
+
+def _period(report: ReportRow) -> str:
+    """머리의 기간 — 화면 머리 줄과 같은 꼴 「{이름표}({시작}~{끝})」, 날짜 없는 옛 보고서는 이름표만(실행 확인 8)."""
+    start, end = getattr(report, "period_start", None), getattr(report, "period_end", None)
+    span = f"({format_date(start, 'YYYY.MM.DD')}~{format_date(end, 'YYYY.MM.DD')})" if start and end else ""
+    return f"{report.period_label}{span}"
 
 
 def _fmt_num(v: object) -> str:
@@ -165,7 +173,7 @@ def render_html(report: ReportRow, project_name: str) -> str:
   <div class="head">
     <div><span class="badge">{escape(cadence_kr)} 보고서</span><span class="meta">적용 양식: {escape(report.template_name)}</span></div>
     <h1>{escape(report.title)}</h1>
-    <div class="meta">프로젝트: {escape(project_name)} · 기간: {escape(report.period_label)} · 기준일(Data Date): {escape(report.data_date)} · 버전 v{report.schedule_version} · 작성 {escape(report.created_by)}</div>
+    <div class="meta">프로젝트: {escape(project_name)} · 기간: {escape(_period(report))} · 기준일(Data Date): {escape(report.data_date)} · 버전 v{report.schedule_version} · 작성 {escape(report.created_by)}</div>
   </div>
   {body_html}
 </div>
@@ -179,12 +187,14 @@ def _safe_xml(val: object) -> str:
     return xml_escape(clean)
 
 
-def _w_p(text: str, *, bold: bool = False, size_half_pt: int = 21, color: str = "182132", spacing_after: int = 80) -> str:
+def _w_p(text: str, *, bold: bool = False, size_half_pt: int = 21, color: str = "182132", spacing_after: int = 80,
+         keep: bool = False) -> str:
     rpr = f'<w:rPr><w:sz w:val="{size_half_pt}"/><w:szCs w:val="{size_half_pt}"/><w:color w:val="{color}"/>'
     if bold:
         rpr += "<w:b/>"
     rpr += "</w:rPr>"
-    return f'<w:p><w:pPr><w:spacing w:after="{spacing_after}"/></w:pPr><w:r>{rpr}<w:t xml:space="preserve">{_safe_xml(text)}</w:t></w:r></w:p>'
+    ppr = ("<w:keepNext/>" if keep else "") + f'<w:spacing w:after="{spacing_after}"/>'
+    return f'<w:p><w:pPr>{ppr}</w:pPr><w:r>{rpr}<w:t xml:space="preserve">{_safe_xml(text)}</w:t></w:r></w:p>'
 
 
 def _w_table(cols: list[str], rows: list[list[object]]) -> str:
@@ -217,7 +227,7 @@ def render_docx(report: ReportRow, project_name: str) -> bytes:
     body: list[str] = [
         _w_p(report.title, bold=True, size_half_pt=34, color="1B2845", spacing_after=60),
         _w_p(
-            f"[{cadence_kr} 보고서] 프로젝트: {project_name} | 기간: {report.period_label} | "
+            f"[{cadence_kr} 보고서] 프로젝트: {project_name} | 기간: {_period(report)} | "
             f"기준일: {report.data_date} | 버전 v{report.schedule_version} | 양식: {report.template_name}",
             size_half_pt=18,
             color="566175",
@@ -225,7 +235,8 @@ def render_docx(report: ReportRow, project_name: str) -> bytes:
         ),
     ]
     for blk in report.blocks_json:
-        body.append(_w_p(str(blk.get("heading", "")), bold=True, size_half_pt=25, color="1B2845", spacing_after=80))
+        # 제목 문단은 다음 문단과 붙인다 — 쪽 끝에 제목만 남지 않게(실행 확인 8)
+        body.append(_w_p(str(blk.get("heading", "")), bold=True, size_half_pt=25, color="1B2845", spacing_after=80, keep=True))
         kind = blk.get("block_kind")
         if export_blocks.is_new(blk):
             body.extend(export_blocks.docx_body(blk))

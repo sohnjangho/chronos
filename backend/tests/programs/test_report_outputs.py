@@ -371,3 +371,21 @@ def test_word_with_new_tables_opens_with_the_docx_reader(tmp_path):
     read = docx_reader.read_docx(path)
     assert "| 상태 | 기한 기준 · 마일스톤 | 기한 기준 · 기한 | 기한 기준 · 예상 |" in read.skeleton  # 가로 병합이 열 셋에 걸쳐 읽힌다
     assert read.counts["tables"] == 2
+
+
+# 실행 확인 8(abc-fix 11): PDF · Word 머리에 보고 기간 범위(화면 머리 줄과 같은 꼴), 날짜 없는 옛 보고서는 이름표만.
+# Word 의 블록 제목 문단은 다음 문단과 붙는다(keepNext) — 제목이 쪽 끝에 혼자 남지 않게.
+def test_head_shows_the_period_range_like_the_screen():
+    blk = {"id": "p", "heading": "1. 글", "block_kind": "manual", "data_binding": "manual_input", "text": "글"}
+    dated = report_kit.row([blk], period_start="2027-03-04", period_end="2027-03-31")
+    assert "기간: 2027년 3월(2027.03.04~2027.03.31) ·" in export.render_html(dated, report_kit.PROJECT)
+    with zipfile.ZipFile(io.BytesIO(export.render_docx(dated, report_kit.PROJECT))) as z:
+        assert "기간: 2027년 3월(2027.03.04~2027.03.31) |" in z.read("word/document.xml").decode("utf-8")
+    assert "기간: 2027년 3월 ·" in report_kit.html([blk]) and "기간: 2027년 3월 |" in report_kit.document_xml([blk])  # 날짜 없는 옛 줄
+
+
+def test_word_block_headings_keep_with_the_next_paragraph():
+    blk = {"id": "p", "heading": "5. 마일스톤 추적", "block_kind": "manual", "data_binding": "manual_input", "text": "글"}
+    xml = report_kit.document_xml([blk])
+    assert '<w:p><w:pPr><w:keepNext/><w:spacing w:after="80"/></w:pPr><w:r><w:rPr><w:sz w:val="25"/>' in xml
+    assert xml.count("<w:keepNext/>") == 1  # 제목만(본문 문단은 아니다)
