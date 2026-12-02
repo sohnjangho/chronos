@@ -397,6 +397,37 @@ test('an open analysis panel keeps the seven columns of the window, within the s
   expect(colNames()).toEqual(['상태', '마일스톤', '차이']);
 });
 
+// Fix round 1(M-6): 꼴이 바뀌어도 고른 줄 · 켠 칩 · 「기한만」 · 찾기 글이 그대로다(상태는 창에 있고 꼴은 칸만 바꾼다).
+test('a picked row and the open panel survive a shape change', async () => {
+  const width = fakeWidth(1568);
+  show();
+  await screen.findByRole('table', { name: '마일스톤 표' });
+  await userEvent.click(screen.getByRole('row', { name: /골조 완료/ }));
+  for (const w of [1000, 700, 400, 300, 1568]) {
+    width.resize(w);
+    expect(screen.getByRole('row', { name: /골조 완료/ })).toHaveAttribute('aria-current', 'true');
+    expect(screen.getByRole('complementary', { name: '지연 분석' })).toBeVisible();
+  }
+});
+
+test('the chip, the scope and the search text survive a shape change', async () => {
+  const width = fakeWidth(1568);
+  show();
+  await screen.findByRole('table', { name: '마일스톤 표' });
+  await userEvent.click(screen.getByRole('button', { name: '▲ 지연 전망 2' }));
+  await userEvent.click(screen.getByRole('button', { name: '기한 있는 것만' }));
+  await userEvent.type(screen.getByRole('searchbox', { name: '마일스톤 찾기' }), '골조');
+  expect(names()).toEqual(['골조 완료']);
+  for (const w of [700, 300, 1000]) {
+    width.resize(w);
+    expect(screen.getByRole('button', { name: '▲ 지연 전망 1' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(screen.getByRole('group', { name: '기한 종류로 거르기' })).getAllByRole('button')[0]).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('searchbox', { name: '마일스톤 찾기' })).toHaveValue('골조');
+    expect(dataRows()).toHaveLength(1);
+    expect(dataRows()[0]).toHaveTextContent('골조 완료');
+  }
+});
+
 test('MANY at 라 keeps grouping, search and risky groups open in the window', async () => {
   fakeWidth(420);
   stubMilestonesApi(MANY);

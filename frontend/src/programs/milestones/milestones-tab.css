@@ -87,9 +87,12 @@
 .ms-search:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .ms-table-box { flex: 1; min-height: 0; overflow: auto; }
 
-/* 표는 꼴(shape.ts)마다 칸을 줄여 표 자리 폭 안에 든다 — 최소 폭이 없어 가로로 밀리지 않는다. 이름 칸이 남는 폭을 받는다. */
-.ms-table { table-layout: fixed; font-size: var(--fs-13); }
-.ms-table th { height: 30px; font-size: var(--fs-11); z-index: 1; }
+/* 표는 꼴(shape.ts)마다 칸을 줄여 표 자리 폭 안에 든다 — 최소 폭이 없어 가로로 밀리지 않는다.
+   칸 폭(R-20): 수가 든 칸은 내용 폭(줄바꿈 없음 — 수를 자르지 않는다), 이름 칸이 남는 폭을 받고 줄어든다(말줄임 + title).
+   .ms-fill: 폭 셈(내용 폭)에 끼지 않는 안쪽 상자 — 이름 · 사유 · 묶음 줄 글이 표를 넓히지 않고 칸 폭에서 말줄임한다. */
+.ms-table { table-layout: auto; font-size: var(--fs-13); }
+.ms-table th { height: 30px; font-size: var(--fs-11); z-index: 1; white-space: nowrap; }
+.ms-fill { width: 0; min-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ms-table td { height: 36px; font-variant-numeric: tabular-nums; }
 .ms-table tbody tr { scroll-margin-top: 32px; } /* 고른 줄로 옮길 때 고정 머리 줄(30px + 테두리) 밑에 가리지 않게 */
 .ms-table.has-groups tbody tr { scroll-margin-top: 56px; } /* 묶음 머리 줄(24px)이 위에 더 있다 */

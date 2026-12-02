@@ -7,10 +7,13 @@ export const TITLE = '마일스톤 추적';
 /** 기한이 무엇인가 — 머리와 PDF 상태 범례가 같은 낱말로 쓴다(최종 검토 F-M). */
 export const DEADLINE_NOTE = '기한 = 날짜 조건의 날, 없으면 Plan 과 비교';
 
-/** 표 칸 이름(표와 PDF 가 함께 쓴다). delta = 묶음 안 차이 칸(「◇ 기한 대비」 · 「─ Plan 대비」 밑의 「차이」). */
+/**
+ * 표 칸 이름(표와 PDF 가 함께 쓴다). delta = 묶음 안 차이 칸(「◇ 기한 대비」 · 「─ Plan 대비」 밑의 「차이」).
+ * planDelta = Plan 대비 칸의 온 이름(숨은 칸 풀이 · 「차이」 머리의 접근 이름).
+ */
 export const COL = {
   status: '상태', name: '마일스톤', kind: '기한 종류', forecast: '실적·예측', deadline: '기한', deadlineDelta: '기한 대비',
-  plan: 'Plan', left: '잔여일', critical: '크리티컬', reason: '사유', delta: '차이',
+  plan: 'Plan', left: '잔여일', critical: '크리티컬', reason: '사유', delta: '차이', planDelta: 'Plan 대비',
 } as const;
 
 /** 두 기준의 모양 글자: 기한 ◇ · Plan ─(색만으로 말하지 않는다 — 글과 함께 간다). */
@@ -18,7 +21,7 @@ const BASIS_GLYPH = { deadline: '◇', plan: '─' } as const;
 
 /** 표 머리 위 묶음 머리(라 꼴은 짧은 글). */
 export const GROUP_HEAD = {
-  deadline: `${BASIS_GLYPH.deadline} ${COL.deadlineDelta}`, plan: `${BASIS_GLYPH.plan} ${COL.plan} 대비`,
+  deadline: `${BASIS_GLYPH.deadline} ${COL.deadlineDelta}`, plan: `${BASIS_GLYPH.plan} ${COL.planDelta}`,
   deadlineShort: `${BASIS_GLYPH.deadline} ${COL.deadline}`, planShort: `${BASIS_GLYPH.plan} ${COL.plan}`,
 } as const;
 

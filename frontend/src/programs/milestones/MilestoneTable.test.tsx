@@ -7,7 +7,7 @@ import type { MilestonesData } from '../../shared/milestones/milestonesApi';
 import { M, MANY } from '../../shared/milestones/testKit';
 import css from './milestones-tab.css?raw';
 import MilestoneTable from './MilestoneTable';
-import { SHAPE_COLS, type Shape } from './shape';
+import { SHAPE_COLS, type ColKey, type Shape } from './shape';
 import { initialTable } from './tableState';
 
 const original = Element.prototype.scrollIntoView;
@@ -73,14 +73,16 @@ test('나: nine columns without 잔여일 and 사유; the row title carries the 
   show('b');
   expect(colNames()).toEqual(['상태', '마일스톤', '기한 종류', '실적·예측', '기한', '차이', 'Plan', '차이', '크리티컬']);
   expect(groupHeads().map((g) => g[0])).toEqual(['◇ 기한 대비', '─ Plan 대비']);
-  expect(rowOf(/골조 완료/)).toHaveAttribute('title', M.rows[1].reason_full);
+  // Fix round 1(R-18 ①): 줄 title 은 사유만이 아니라 숨은 칸 모두(아래 test.each) — 사유가 그 안에 있다.
+  expect(rowOf(/골조 완료/).getAttribute('title')).toContain(`사유: ${M.rows[1].reason_full}`);
 });
 
 test('다: seven columns with both group heads', () => {
   show('c');
   expect(colNames()).toEqual(['상태', '마일스톤', '실적·예측', '기한', '차이', 'Plan', '차이']);
   expect(groupHeads().map((g) => g.slice(0, 2))).toEqual([['◇ 기한 대비', 2], ['─ Plan 대비', 2]]);
-  expect(rowOf(/골조 완료/)).toHaveAttribute('title', M.rows[1].reason_full);
+  // Fix round 1(R-18 ①): 줄 title 은 사유만이 아니라 숨은 칸 모두(아래 test.each) — 사유가 그 안에 있다.
+  expect(rowOf(/골조 완료/).getAttribute('title')).toContain(`사유: ${M.rows[1].reason_full}`);
 });
 
 test('라: four columns and a second line with the dates', () => {
@@ -142,15 +144,77 @@ test('MANY at 라 keeps grouping, search and risky groups open', () => {
   expect(screen.getByRole('button', { name: '모두 펼치기' })).toBeInTheDocument();
 });
 
-// 넘침 없음: 꼴마다 고정 칸 폭의 합이 그 꼴의 가장 좁은 폭(경계) 안 — 이름 칸이 남는 폭을 받는다. 표 자체의 최소 폭은 없다.
-test('fixed widths of each shape fit inside its narrowest width and leave room for the name', () => {
-  for (const [shape, min, room] of [['a', 1200, 160], ['b', 860, 160], ['c', 580, 80], ['d', 360, 60], ['e', 200, 60]] as const) {
+// Fix round 1(R-20): 고정 칸 폭의 합 시험을 바꿨다 — 수가 든 칸은 고정 폭 대신 내용 폭(줄바꿈 없음)이고, 줄어드는 것은
+// 이름 칸(남는 폭 100% · 안쪽 상자가 폭 셈에 끼지 않아 말줄임)이다. 폭을 가진 칸은 이름(100%)과 사유(260)뿐. 표의 최소 폭은 없다.
+test('only the name and reason columns carry widths; the others size to their content', () => {
+  for (const shape of ['a', 'b', 'c', 'd', 'e'] as const) {
     const { unmount } = show(shape);
-    const widths = [...table().querySelectorAll('col')].map((c) => parseFloat((c as HTMLElement).style.width) || 0);
-    const nameAt = SHAPE_COLS[shape].indexOf('name');
-    expect(widths[nameAt]).toBe(0); // 이름 칸은 폭을 주지 않는다(남는 폭)
-    expect(widths.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(min - 2 - room);
+    const widths = Object.fromEntries([...table().querySelectorAll('col')].map((c, i) => [SHAPE_COLS[shape][i], (c as HTMLElement).style.width]));
+    for (const [k, w] of Object.entries(widths)) expect([k, w]).toEqual([k, k === 'name' ? '100%' : k === 'reason' ? '260px' : '']);
+    expect(within(rowOf(/골조 완료/)).getAllByRole('cell')[1].firstElementChild).toHaveClass('ms-fill');
     unmount();
   }
   expect(css).not.toMatch(/\.ms-table\s*\{[^}]*min-width:\s*\d/);
+  expect(css).not.toMatch(/\.ms-table\s*\{[^}]*table-layout:\s*fixed/);
+  expect(css).toMatch(/\.ms-fill\s*\{[^}]*width:\s*0[^}]*min-width:\s*100%/);
+  expect(css).toMatch(/\.ms-table th\s*\{[^}]*white-space:\s*nowrap/);
+});
+
+// Fix round 1(R-20 · I-3): 세 자리 수도 칸에 다 있고 그 칸의 title 에도 있다(자료는 손대지 않고 시험 안에서 줄을 만든다).
+test('three-digit numbers are whole in the cell and in its title', () => {
+  const big: MilestonesData = {
+    ...M,
+    rows: M.rows.map((r) =>
+      r.id === 'M2' ? { ...r, status_text: '지연 전망 · 120일', deadline_delta_text: '+120일 초과', plan_delta_text: '+123일 지연', days_left: 120 } : r,
+    ),
+  };
+  for (const shape of ['a', 'd'] as const) {
+    const { unmount } = show(shape, big);
+    const heads = colNames();
+    const cells = within(rowOf(/골조 완료/)).getAllByRole('cell');
+    const at = (k: ColKey) => cells[SHAPE_COLS[shape].indexOf(k)];
+    expect(heads.length).toBe(cells.length);
+    for (const [k, text] of [['status', '▲ 지연 전망 · 120일'], ['deadlineDelta', '+120일 초과'], ['planDelta', '+123일 지연'], ['left', '120일']] as const) {
+      if (!SHAPE_COLS[shape].includes(k)) continue;
+      expect(at(k)).toHaveTextContent(new RegExp(`^${text.replace('+', '\\+')}$`));
+      expect(at(k)).toHaveAttribute('title', text);
+    }
+    unmount();
+  }
+});
+
+// Fix round 1(R-18 ① · I-1 · I-2): 지금 칸(cols)에 없는 칸은 줄 title 에 「칸 이름: 값」으로(가의 차례, 서버 글, null 은 「—」).
+// 보이는 칸은 되풀이하지 않는다. 이름 칸이 줄의 대부분을 덮으므로 이름 칸 title 도 「이름」 다음 줄에 같은 글을 싣는다.
+test.each([
+  ['a', undefined, ''],
+  ['b', undefined, `잔여일: 19일\n사유: ${M.rows[1].reason_full}`],
+  ['c', undefined, `기한 종류: 마일스톤 기한\n잔여일: 19일\n크리티컬: —\n사유: ${M.rows[1].reason_full}`],
+  ['d', undefined, `기한 종류: 마일스톤 기한\n실적·예측: 03.24\n기한: 03.22\nPlan: 03.19\n잔여일: 19일\n크리티컬: —\n사유: ${M.rows[1].reason_full}`],
+  ['e', undefined, `기한 종류: 마일스톤 기한\n실적·예측: 03.24\n기한: 03.22\n기한 대비: +2일 초과\nPlan: 03.19\nPlan 대비: +3일 지연\n잔여일: 19일\n크리티컬: —\n사유: ${M.rows[1].reason_full}`],
+  ['a', SHAPE_COLS.c, `기한 종류: 마일스톤 기한\n잔여일: 19일\n크리티컬: —\n사유: ${M.rows[1].reason_full}`],
+] as const)('%s with cols %j: hidden columns go to the row and name titles', (shape, cols, hidden) => {
+  render(<MilestoneTable data={M} state={initialTable(M)} onState={() => {}} selected={null} onPick={() => {}} shape={shape} cols={cols} />);
+  const tr = rowOf(/골조 완료/);
+  const name = within(tr).getAllByRole('cell')[1];
+  if (!hidden) {
+    expect(tr).not.toHaveAttribute('title');
+    expect(name).toHaveAttribute('title', '골조 완료');
+    return;
+  }
+  expect(tr).toHaveAttribute('title', hidden);
+  expect(name).toHaveAttribute('title', `골조 완료\n${hidden}`);
+  expect(tr).toHaveAccessibleDescription(hidden); // title 이 줄의 접근 설명이 된다(이름은 칸 내용 그대로)
+});
+
+test('a critical row says 크리티컬 in the hidden columns; a plan row shows dashes', () => {
+  show('e');
+  expect(rowOf(/준공/).getAttribute('title')).toContain('\n크리티컬\n');
+  expect(rowOf(/기초 완료/).getAttribute('title')).toContain('기한: —\n기한 대비: —\nPlan: 03.05\nPlan 대비: +3일 지연\n잔여일: —');
+});
+
+// Fix round 1(M-2): 두 「차이」 머리는 보이는 글은 같고 접근 이름이 묶음을 말한다.
+test('the two 차이 heads are named after their group', () => {
+  show('a');
+  expect(screen.getByRole('columnheader', { name: '기한 대비 차이' })).toHaveTextContent(/^차이$/);
+  expect(screen.getByRole('columnheader', { name: 'Plan 대비 차이' })).toHaveTextContent(/^차이$/);
 });

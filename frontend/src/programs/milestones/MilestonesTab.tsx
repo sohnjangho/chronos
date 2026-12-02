@@ -1,7 +1,7 @@
 // 「마일스톤」 화면(ScheduleFrame 의 children): 머리 → 한 문장 띠 → 차트 카드 → 표 카드(위에서 아래로, 시안 2).
 // 모든 값은 마일스톤 읽기 API 한 응답(서버 계산)이다 — 화면은 다시 세지 않는다. 일정 버전이나 지연 기록(delaysToken)이
 // 바뀌면 다시 읽는다. 미리 보기 중에도 저장된 일정을 보인다(자료가 서버 계산이라 — 공정률 창과 같다).
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useCurrentSchedule } from '../../os/currentSchedule';
 import { useSchedulePreview } from '../../os/schedulePreview';
 import { ApiError } from '../../shared/api';
@@ -38,11 +38,14 @@ function useMilestones(id: number, version: number | undefined, delaysToken: num
   return state;
 }
 
-/** 차트 그림 칸 · 표 자리의 안쪽 폭(창 크기를 바꾸면 다시). ResizeObserver 가 없으면(시험 환경) 처음 값. */
+/**
+ * 차트 그림 칸 · 표 자리의 안쪽 폭(창 크기를 바꾸면 다시). ResizeObserver 가 없으면(시험 환경) 처음 값. 그리기 전에(layout effect)
+ * 재어 첫 화면부터 맞는 꼴이다 — 좁은 자리에 넓은 꼴이 한 번 그려졌다 바뀌지 않게. 폭 0(숨은 창)은 200 으로 — 다시 보이면 고친다.
+ */
 function useWidth(fallback: number) {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(fallback);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = ref.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
     const measure = () => setWidth(Math.max(Math.floor(el.clientWidth), 200));

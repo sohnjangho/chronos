@@ -1,32 +1,24 @@
 // 마일스톤 표 카드: 위 줄(상태 칩 · 기한 종류 거르기 · 많을 때 모두 펼치기/접기 · 찾기)과 표.
 // 칸 글은 서버 값을 글 꼴(shared/milestones/format)로 바꾸기만 한다 — 차이 칸은 서버 글, 없으면 「—」. 줄을 누르면 고른다(다시 누르면 푼다).
 // 칸은 너비별 꼴(shape.ts)의 꾸러미 — 표 머리 위 한 줄에 묶음 머리 「◇ 기한 대비」 · 「─ Plan 대비」(colgroup · scope="colgroup").
-// 좁은 꼴에서 빠지는 칸: 사유는 줄의 마우스 풀이(나~마), 날짜는 라 꼴 이름 칸 둘째 줄, 두 기준은 마 꼴 이름 칸 둘째 줄.
+// 지금 칸에 없는 칸은 줄 · 이름 칸의 title 에 「칸 이름: 값」으로(R-18 ①). 날짜는 라 꼴, 두 기준은 마 꼴 이름 칸 둘째 줄에도.
+// 칸 폭(R-20): 수가 든 칸은 내용 폭(자르지 않는다), 줄어드는 것은 이름 칸(남는 폭 · 말줄임 + title). 사유만 260px.
 import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
-import {
-  chipShort, COL, CRITICAL_TIP, dash, daysLeftText, forecastText, GROUP_HEAD, mdDot, PLAN_TIP, rowSub, SCOPE, TONE,
-} from '../../shared/milestones/format';
+import { chipShort, COL, CRITICAL_TIP, GROUP_HEAD, PLAN_TIP, rowSub, SCOPE, TONE } from '../../shared/milestones/format';
 import type { MilestoneRow, MilestonesData } from '../../shared/milestones/milestonesApi';
 import Button from '../../shared/ui/Button';
+import { hiddenText, LABEL, textOf } from './rowText';
 import { GROUPS, SHAPE_COLS, type ColKey, type Shape } from './shape';
 import { chips, sections, type TableState } from './tableState';
 
-/** 칸 이름 — 묶음 안 차이 칸은 「차이」(묶음 머리가 어느 기준인지 말한다). */
-const HEAD: Record<ColKey, string> = {
-  status: COL.status, name: COL.name, kind: COL.kind, forecast: COL.forecast, deadline: COL.deadline, deadlineDelta: COL.delta,
-  plan: COL.plan, planDelta: COL.delta, left: COL.left, critical: COL.critical, reason: COL.reason,
-};
-/** 칸 폭(px, table-layout fixed). 이름 칸은 폭이 없다(남는 폭). 꼴마다 합이 그 꼴의 가장 좁은 폭 안이다(MilestoneTable.test). */
-const WIDTH: Record<ColKey, number> = {
-  status: 136, name: 0, kind: 96, forecast: 84, deadline: 56, deadlineDelta: 80, plan: 56, planDelta: 80, left: 64, critical: 76, reason: 260,
-};
-/** 라 · 마 꼴의 좁힌 폭(칸 안 여백도 줄인다 — milestones-tab.css). */
-const SLIM: Partial<Record<ColKey, number>> = { status: 128, deadlineDelta: 72, planDelta: 72 };
+/** 칸 폭: 이름은 남는 폭 전부, 사유는 260px, 나머지는 내용 폭(줄바꿈 없음 — milestones-tab.css). */
+const COL_WIDTH: Partial<Record<ColKey, string>> = { name: '100%', reason: '260px' };
 const RIGHT: readonly ColKey[] = ['deadlineDelta', 'planDelta', 'left'];
+/** 수가 든 칸: 전체 글을 그 칸의 title 에도(표가 넘쳐 잘리는 경우에도 읽게). */
+const NUMBERED: readonly ColKey[] = ['status', 'deadlineDelta', 'planDelta', 'left'];
 /** 다~마: 칩은 모양과 수만 · 거르기는 「기한만」 · 도구 줄이 줄을 바꾼다. */
 const COMPACT: readonly Shape[] = ['c', 'd', 'e'];
 
-const widthOf = (k: ColKey, shape: Shape) => (shape === 'd' || shape === 'e' ? (SLIM[k] ?? WIDTH[k]) : WIDTH[k]);
 const groupOf = (k: ColKey) => GROUPS.find((g) => g.cols.includes(k))?.key ?? null;
 
 interface Segment {
@@ -60,42 +52,40 @@ interface Props {
 
 /** 차이 칸의 색: 수(deadline_delta)의 부호로 고른다 — 글은 서버 글. Plan 쪽은 회색 기준이라 색이 없다. */
 const deltaClass = (d: number | null) => (d === null || d === 0 ? '' : d > 0 ? 'is-late' : 'is-early');
+const CELL_CLASS: Partial<Record<ColKey, (r: MilestoneRow) => string>> = {
+  forecast: () => 'ms-num', deadline: () => 'ms-num', plan: () => 'ms-num is-plan', left: () => 'ms-num is-right',
+  deadlineDelta: (r) => `ms-num is-right ${deltaClass(r.deadline_delta)}`, planDelta: () => 'ms-num is-right is-plan',
+};
 
-function cellOf(k: ColKey, r: MilestoneRow, sub: string): ReactNode {
+/** 칸 하나. 이름 · 사유는 안쪽 상자(.ms-fill — 폭 셈에 끼지 않아 칸 폭에 맞춰 말줄임). nameTitle = 이름 + 숨은 칸 풀이. */
+function cellOf(k: ColKey, r: MilestoneRow, sub: string, nameTitle: string): ReactNode {
+  const title = NUMBERED.includes(k) ? textOf(k, r) : undefined;
   switch (k) {
     case 'status':
-      return <td key={k}><span className={`ms-st ${TONE[r.status]}`}>{`${r.glyph} ${r.status_text}`}</span></td>;
+      return <td key={k} title={title}><span className={`ms-st ${TONE[r.status]}`}>{textOf(k, r)}</span></td>;
     case 'name':
       return (
-        <td key={k} className={`ms-name${sub ? ' has-sub' : ''}`} title={r.name}>
-          {sub ? (
-            <>
-              <span className="ms-name-main">{r.name}</span>
-              <span className="ms-name-sub">{sub}</span>
-            </>
-          ) : (
-            r.name
-          )}
+        <td key={k} className={`ms-name${sub ? ' has-sub' : ''}`} title={nameTitle}>
+          <div className="ms-fill">
+            {sub ? (
+              <>
+                <span className="ms-name-main">{r.name}</span>
+                <span className="ms-name-sub">{sub}</span>
+              </>
+            ) : (
+              r.name
+            )}
+          </div>
         </td>
       );
     case 'kind':
       return <td key={k}><span className={`ms-kind${r.kind === 'plan' ? '' : ' is-promise'}`}>{r.kind_label}</span></td>;
-    case 'forecast':
-      return <td key={k} className="ms-num">{forecastText(r)}</td>;
-    case 'deadline':
-      return <td key={k} className="ms-num">{mdDot(r.deadline)}</td>;
-    case 'deadlineDelta':
-      return <td key={k} className={`ms-num is-right ${deltaClass(r.deadline_delta)}`}>{dash(r.deadline_delta_text)}</td>;
-    case 'plan':
-      return <td key={k} className="ms-num is-plan">{mdDot(r.plan)}</td>;
-    case 'planDelta':
-      return <td key={k} className="ms-num is-right is-plan">{dash(r.plan_delta_text)}</td>;
-    case 'left':
-      return <td key={k} className="ms-num is-right">{daysLeftText(r)}</td>;
     case 'critical':
       return <td key={k}>{r.critical && <span className="ms-crit" title={CRITICAL_TIP}>{COL.critical}</span>}</td>;
     case 'reason':
-      return <td key={k} title={r.reason_full}>{r.reason}</td>;
+      return <td key={k} title={r.reason_full}><div className="ms-fill">{r.reason}</div></td>;
+    default:
+      return <td key={k} className={CELL_CLASS[k]?.(r)} title={title}>{textOf(k, r)}</td>;
   }
 }
 
@@ -111,23 +101,25 @@ function Row({ r, selected, onPick, cols, shape }: { r: MilestoneRow; selected: 
     onPick(r.id);
   };
   const sub = shape === 'd' ? rowSub(r, 'dates') : shape === 'e' ? rowSub(r, 'deltas') : '';
+  // 숨은 칸 풀이: 줄의 title(접근 설명)과 이름 칸의 title — 이름 칸이 줄의 대부분을 덮어 그 위에서도 보이게(I-2).
+  const hidden = hiddenText(r, cols);
   return (
     <tr
       ref={ref}
       data-row={r.id}
       className={`ui-row-click${r.done ? ' is-done' : ''}`}
-      title={cols.includes('reason') ? undefined : r.reason_full || undefined}
+      title={hidden || undefined}
       tabIndex={0}
       aria-current={selected ? 'true' : undefined}
       onClick={() => onPick(r.id)}
       onKeyDown={key}
     >
-      {cols.map((k) => cellOf(k, r, k === 'name' ? sub : ''))}
+      {cols.map((k) => cellOf(k, r, k === 'name' ? sub : '', hidden ? `${r.name}\n${hidden}` : r.name))}
     </tr>
   );
 }
 
-/** 칸 폭(colgroup — 묶음마다 하나) · 묶음 머리 줄(마 꼴은 없음, 라 꼴은 짧은 글) · 칸 이름 줄. */
+/** 칸 폭(colgroup — 묶음마다 하나) · 묶음 머리 줄(마 꼴은 없음, 라 꼴은 짧은 글) · 칸 이름 줄(두 「차이」는 접근 이름이 묶음을 말한다). */
 function Head({ cols, shape }: { cols: readonly ColKey[]; shape: Shape }) {
   const segs = segments(cols);
   const grouped = shape !== 'e' && segs.some((s) => s.group);
@@ -137,7 +129,7 @@ function Head({ cols, shape }: { cols: readonly ColKey[]; shape: Shape }) {
       {segs.map((s) => (
         <colgroup key={s.cols[0]}>
           {s.cols.map((k) => (
-            <col key={k} style={widthOf(k, shape) ? { width: widthOf(k, shape) } : undefined} />
+            <col key={k} style={COL_WIDTH[k] ? { width: COL_WIDTH[k] } : undefined} />
           ))}
         </colgroup>
       ))}
@@ -157,8 +149,13 @@ function Head({ cols, shape }: { cols: readonly ColKey[]; shape: Shape }) {
         )}
         <tr>
           {cols.map((k) => (
-            <th key={k} scope="col" className={[RIGHT.includes(k) ? 'is-right' : '', groupOf(k) ? `in-${groupOf(k)}` : ''].filter(Boolean).join(' ') || undefined}>
-              {HEAD[k]}
+            <th
+              key={k}
+              scope="col"
+              className={[RIGHT.includes(k) ? 'is-right' : '', groupOf(k) ? `in-${groupOf(k)}` : ''].filter(Boolean).join(' ') || undefined}
+              aria-label={k === 'deadlineDelta' || k === 'planDelta' ? `${LABEL[k]} ${COL.delta}` : undefined}
+            >
+              {k === 'deadlineDelta' || k === 'planDelta' ? COL.delta : LABEL[k]}
             </th>
           ))}
         </tr>
@@ -245,10 +242,12 @@ export default function MilestoneTable({ data, state, onState, selected, onPick,
               s.group && (
                 <tr key={`g-${s.group.code}`} className="ms-group-row">
                   <th colSpan={cols.length} scope="rowgroup">
-                    <button type="button" className="ms-group-btn" aria-expanded={s.shown} onClick={() => toggle(s.group!.code)}>
-                      {s.group.name}
-                    </button>
-                    <span className="ms-group-note">{s.note}</span>
+                    <div className="ms-fill">
+                      <button type="button" className="ms-group-btn" aria-expanded={s.shown} onClick={() => toggle(s.group!.code)}>
+                        {s.group.name}
+                      </button>
+                      <span className="ms-group-note">{s.note}</span>
+                    </div>
                   </th>
                 </tr>
               ),

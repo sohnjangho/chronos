@@ -38,9 +38,9 @@ test('titles', () => {
   expect(groupNote({ code: '1', name: '토공', total: 4, late: 0, tight: 0 })).toBe('4개');
 });
 
-// Task 5: 묶음 안 칸 이름 「차이」(용어 표 19)를 COL 끝에 더했다 — 10 → 11.
+// Task 5: 묶음 안 칸 이름 「차이」(용어 표 19)를 COL 끝에 더했다 — 10 → 11. Fix round 1: 숨은 칸 풀이 · 「차이」 접근 이름에 쓰는 「Plan 대비」 — 12.
 test('screen-only words live here', () => {
-  expect(Object.values(COL)).toEqual(['상태', '마일스톤', '기한 종류', '실적·예측', '기한', '기한 대비', 'Plan', '잔여일', '크리티컬', '사유', '차이']);
+  expect(Object.values(COL)).toEqual(['상태', '마일스톤', '기한 종류', '실적·예측', '기한', '기한 대비', 'Plan', '잔여일', '크리티컬', '사유', '차이', 'Plan 대비']);
   expect(CHIP).toEqual({ all: '모두', late: '▲ 지연 전망', tight: '◐ 여유 부족', ok: '● 기한·계획 내', done: '✓ 완료' });
   expect(LEGEND).toEqual(['기한(없으면 Plan)', '예측(완료는 실적)', '기한 초과', '기한까지 여유']);
   expect(DEADLINE_NOTE).toBe('기한 = 날짜 조건의 날, 없으면 Plan 과 비교');
