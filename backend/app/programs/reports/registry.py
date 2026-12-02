@@ -69,6 +69,9 @@ _SPECS: tuple[BindingSpec, ...] = (
     BindingSpec("delay_analysis", "지연 분석과 만회안 효과", "지연·만회", "table", False,
                 words=("지연분석", "영향분석", "귀책", "만회효과", "만회대책"), window="delays",
                 hint="지연별 흡수·준공 영향·책임별 합과 만회안마다 당김이 준공에 반영되는 정도"),
+    BindingSpec("critical_path", "주공정(크리티컬 패스)", "위험·조건", "table", False,
+                words=("주공정", "크리티컬", "criticalpath", "임계경로"), window="gantt",
+                hint="남은 주공정 작업(시작 순)"),
     BindingSpec("manual_input", "직접 입력", "그 밖", "manual", True,
                 hint="위 ChronOS 공정 데이터와 무관한 순수 자유 기입란(예: 현장 안전 특기사항, 발주처 일반 전달메모)에만 사용"),
 )

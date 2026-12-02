@@ -104,14 +104,16 @@ async def test_docx_is_read_from_the_original_without_llm(session, admin_user):
     # 낱말 「계약조건」(Task 10)이 견본의 「10. 계약 조건 준수」를 condition_check 로 이어 bound 7 → 8 · manual 9 → 8(R-11)
     # 낱말 「전월대비」·「변경사항」(Task 16)이 견본의 「5. 전월 대비 변경 사항」을 changes_since 로 이어 bound 8 → 9 · manual 8 → 7(R-11)
     # 낱말 「추진실적」(Task 17)이 견본의 「4. 금월 추진 실적」을 period_actuals 로 이어 bound 9 → 10 · manual 7 → 6(R-11)
-    assert _cov(got.coverage) == ("docx", "failed", 16, 16, 10, 6, 14, 6, 6, True)
+    # 낱말 「주공정」(Task 23)이 견본의 「7. 주공정 현황」을 critical_path 로 이어 bound 10 → 11 · manual 6 → 5(R-11)
+    assert _cov(got.coverage) == ("docx", "failed", 16, 16, 11, 5, 14, 6, 6, True)
     assert report_samples.summary({"coverage": got.coverage.model_dump()}) == e["summary"]  # 판정 R-X4
     assert got.style.tone == e["tone"] and got.style.date_format == e["date_format"]
     assert "표 안의 표 1개는 바깥 칸의 글로만 읽었습니다" in got.notes and got.notes[-1] == FAILED
     # 같은 까닭(Task 10 의 「계약조건」 — 「10. 계약 조건 준수」가 condition_check)으로 직접 입력 9 → 8(R-11)
     # 같은 까닭(Task 16 의 「전월대비」·「변경사항」 — 「5. 전월 대비 변경 사항」이 changes_since)으로 직접 입력 8 → 7(R-11)
     # 같은 까닭(Task 17 의 「추진실적」 — 「4. 금월 추진 실적」이 period_actuals)으로 직접 입력 7 → 6(R-11)
-    assert got.summary.endswith("자료와 잇지 못한 항목 6개는 직접 입력으로 두었습니다.")
+    # 항목 6개 → 5개: 위 manual 6 → 5(Task 23, R-11)
+    assert got.summary.endswith("자료와 잇지 못한 항목 5개는 직접 입력으로 두었습니다.")
     assert len(got.outline) == 30 and {i.decided_by for i in got.outline} == {"rule"}
 
 
@@ -224,7 +226,8 @@ async def test_agent_removes_a_draft_item_with_a_reason(session, admin_user, mon
     # 낱말 「계약조건」(Task 10)이 견본의 「10. 계약 조건 준수」를 condition_check 로 이어 직접 입력이 하나 줄어 manual 8 → 7(R-11)
     # 낱말 「전월대비」·「변경사항」(Task 16)이 견본의 「5. 전월 대비 변경 사항」을 changes_since 로 이어 manual 7 → 6(R-11)
     # 낱말 「추진실적」(Task 17)이 견본의 「4. 금월 추진 실적」을 period_actuals 로 이어 manual 6 → 5(R-11)
-    assert (c.headings_total, c.captured, c.manual, c.dropped) == (16, 15, 5, 15)
+    # 낱말 「주공정」(Task 23)이 견본의 「7. 주공정 현황」을 critical_path 로 이어 manual 5 → 4(R-11)
+    assert (c.headings_total, c.captured, c.manual, c.dropped) == (16, 15, 4, 15)
 
 
 async def test_ids_are_read_leniently_and_unknown_ones_are_discarded_and_said(session, admin_user, monkeypatch):

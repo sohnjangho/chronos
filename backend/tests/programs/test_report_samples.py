@@ -91,10 +91,11 @@ def test_expected_answers_add_up():
     # 낱말 「계약조건」(Task 10)이 견본의 「10. 계약 조건 준수」를 condition_check 로 이어 bound 7 → 8 · manual 9 → 8(R-11)
     # 낱말 「전월대비」·「변경사항」(Task 16)이 견본의 「5. 전월 대비 변경 사항」을 changes_since 로 이어 bound 8 → 9 · manual 8 → 7(R-11)
     # 낱말 「추진실적」(Task 17)이 견본의 「4. 금월 추진 실적」을 period_actuals 로 이어 bound 9 → 10 · manual 7 → 6(R-11)
-    assert sum(s["binding"] != "manual_input" for s in e["sections"]) == 10
+    # 낱말 「주공정」(Task 23)이 견본의 「7. 주공정 현황」을 critical_path 로 이어 bound 10 → 11 · manual 6 → 5(R-11)
+    assert sum(s["binding"] != "manual_input" for s in e["sections"]) == 11
     assert [s["source"] for s in e["sections"]] == ["style"] * 13 + ["hand", "hand", "bold"]
     assert [d["why"] for d in e["dropped"]].count("sub") == 10 and [d["why"] for d in e["dropped"]].count("list") == 4
-    assert e["coverage"] == {"source": "docx", "headings_total": 16, "captured": 16, "bound": 10, "manual": 6,
+    assert e["coverage"] == {"source": "docx", "headings_total": 16, "captured": 16, "bound": 11, "manual": 5,
                              "dropped": 14, "tables_total": 6, "tables_with_columns": 6, "order_kept": True}
     assert e["counts"] == {"tables": 8, "cover_tables": 2, "nested_tables": 1, "textboxes": 1, "images": 1}
     q = report_samples.expected("quarterly")

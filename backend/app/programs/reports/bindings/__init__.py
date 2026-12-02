@@ -14,6 +14,7 @@ from app.errors import ApiError
 from app.programs.reports.bindings import (
     changes_since,
     condition_check,
+    critical_path,
     delay_analysis,
     period_actuals,
     plan_variance,
@@ -93,3 +94,4 @@ BUILDERS["points_table"] = points_table.build
 BUILDERS["changes_since"] = changes_since.build
 BUILDERS["period_actuals"] = period_actuals.build
 BUILDERS["delay_analysis"] = delay_analysis.build
+BUILDERS["critical_path"] = critical_path.build

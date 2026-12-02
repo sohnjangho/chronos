@@ -62,7 +62,8 @@ def test_unmatched_section_with_a_table_is_manual_and_keeps_the_columns_as_a_not
     item = next(i for i in o.items if i.heading == sec.heading)
     assert (item.status, item.section_id, item.table_columns) == ("manual", sec.id, ["자원", "계획", "투입", "과부족"])
     assert item.reason == "맞는 연결 자료가 없습니다 — 원본 표 열을 항목 지시에 남겼습니다"
-    assert next(i for i in o.items if i.heading == "7. 주공정 현황").reason == "맞는 연결 자료가 없습니다"
+    # 「7. 주공정 현황」은 Task 23 의 낱말 「주공정」으로 이어졌다 — 못 맞춘 절의 예는 「12. 기상 현황」으로(R-11)
+    assert next(i for i in o.items if i.heading == "12. 기상 현황").reason == "맞는 연결 자료가 없습니다"
 
 
 def test_section_with_only_a_picture_does_not_take_the_next_sections_table():  # R-T2
@@ -160,7 +161,8 @@ def test_hand_number_levels_follow_the_kinds_that_appear():
 
 
 def test_a_table_does_not_send_an_unmatched_heading_to_wbs():
-    assert infer_binding("7. 주공정 현황") == ("manual", "manual_input")
+    # 「7. 주공정 현황」은 Task 23 의 낱말 「주공정」으로 이어졌다 — 못 맞춘 제목의 예는 「12. 기상 현황」으로(R-11)
+    assert infer_binding("12. 기상 현황") == ("manual", "manual_input")
     assert infer_binding("3. 공종별 진도 현황") == ("table", "wbs_table")
 
 
@@ -171,7 +173,8 @@ def test_coverage_counts():
     # 낱말 「계약조건」(Task 10)이 견본의 「10. 계약 조건 준수」를 condition_check 로 이어 bound 7 → 8 · manual 9 → 8(R-11)
     # 낱말 「전월대비」·「변경사항」(Task 16)이 견본의 「5. 전월 대비 변경 사항」을 changes_since 로 이어 bound 8 → 9 · manual 8 → 7(R-11)
     # 낱말 「추진실적」(Task 17)이 견본의 「4. 금월 추진 실적」을 period_actuals 로 이어 bound 9 → 10 · manual 7 → 6(R-11)
-    assert (c.headings_total, c.captured, c.bound, c.manual, c.dropped, c.order_kept) == (16, 16, 10, 6, 14, True)
+    # 낱말 「주공정」(Task 23)이 견본의 「7. 주공정 현황」을 critical_path 로 이어 bound 10 → 11 · manual 6 → 5(R-11)
+    assert (c.headings_total, c.captured, c.bound, c.manual, c.dropped, c.order_kept) == (16, 16, 11, 5, 14, True)
     assert report_samples.summary({"coverage": c.model_dump()}) == report_samples.expected("monthly")["summary"]
     assert (c.source, c.llm) == ("docx", "skipped")
     c = coverage_of(o, list(reversed(o.sections)), "docx", "used")
