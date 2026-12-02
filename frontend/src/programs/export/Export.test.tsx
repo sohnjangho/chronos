@@ -270,16 +270,17 @@ describe('대상 「마일스톤」', () => {
     await renderExport({ id: '3', target: 'milestones', format: 'pdf', step: '1' });
     await userEvent.click(chip(2));
     expect(within(screen.getByRole('group', { name: '용지' })).getByRole('button', { name: 'A4' })).toHaveAttribute('aria-pressed', 'true');
-    for (const name of ['계획 마일스톤도 넣기', '끝난 것 넣기', '왜 상자 넣기']) expect(screen.getByRole('checkbox', { name })).toBeChecked();
-    await userEvent.click(screen.getByRole('checkbox', { name: '왜 상자 넣기' }));
-    expect(screen.getByRole('checkbox', { name: '왜 상자 넣기' })).not.toBeChecked();
+    // Task 3: 옵션 글을 실무 용어로(용어 표 66 · 67)
+    for (const name of ['기한 없는 마일스톤(Plan 비교)도 넣기', '완료한 것 넣기', '지연 분석 상자 넣기']) expect(screen.getByRole('checkbox', { name })).toBeChecked();
+    await userEvent.click(screen.getByRole('checkbox', { name: '지연 분석 상자 넣기' }));
+    expect(screen.getByRole('checkbox', { name: '지연 분석 상자 넣기' })).not.toBeChecked();
   });
 
   test('창에서 열면 ③ 쪽 미리보기에 마일스톤 쪽', async () => {
     setup(undefined, { '/api/schedules/3/milestones': () => json(200, M) });
     await renderExport({ id: '3', target: 'milestones', format: 'pdf', from: '마일스톤' });
     expect(chip(3)).toHaveAttribute('aria-current', 'step');
-    await waitFor(() => expect(document.querySelector('.xp-pv-main .xp-page')).toHaveTextContent('시험 일정 — 약속한 날(마일스톤) 현황'));
+    await waitFor(() => expect(document.querySelector('.xp-pv-main .xp-page')).toHaveTextContent('시험 일정 — 마일스톤 추적'));
     expect(screen.getByRole('group', { name: '고른 것' })).toHaveTextContent('마일스톤');
   });
 });

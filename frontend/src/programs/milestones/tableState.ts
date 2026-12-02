@@ -1,12 +1,13 @@
 // 마일스톤 표의 거르기·찾기·묶음(순수 함수). 줄·수·묶음은 서버 값 그대로 — 고르고 나누기만 하고 다시 세지 않는다.
+import { CHIP, groupNote } from '../../shared/milestones/format';
 import type { MilestoneGroup, MilestoneRow, MilestonesData, Status } from '../../shared/milestones/milestonesApi';
 
-/** 상태 칩. planned(예정)은 칩이 없다 — 「모두」에만 보인다. */
+/** 상태 칩. planned(Plan 없음)은 칩이 없다 — 「모두」에만 보인다. */
 export type Filter = 'all' | Exclude<Status, 'planned'>;
 
 export interface TableState {
   filter: Filter;
-  /** 조건으로 약속한 것만(기준 계획 줄을 뺀다). */
+  /** 기한 있는 것만(Plan 줄을 뺀다). */
   promisedOnly: boolean;
   query: string;
   /** 펼친 묶음 코드(많을 때만 뜻이 있다). */
@@ -19,7 +20,7 @@ export interface Section {
   /** 줄을 보이는가(펼침 또는 찾기에 맞음). */
   shown: boolean;
   rows: MilestoneRow[];
-  /** 묶음 머리의 글: 「{n}개 · 늦을 전망 {a} · 빠듯함 {b}」(0 인 조각은 뺀다). */
+  /** 묶음 머리의 글: 「{n}개 · 지연 전망 {a} · 여유 부족 {b}」(0 인 조각은 뺀다 — format.ts 의 groupNote). */
   note: string;
 }
 
@@ -35,7 +36,7 @@ function matches(d: MilestonesData, r: MilestoneRow, query: string): boolean {
   return r.name.toLowerCase().includes(query) || group.toLowerCase().includes(query);
 }
 
-/** 상태 칩 → 조건으로 약속한 것만 → 찾기(이름 또는 묶음 이름, 대소문자 무시). 차례는 서버 차례. */
+/** 상태 칩 → 기한 있는 것만 → 찾기(이름 또는 묶음 이름, 대소문자 무시). 차례는 서버 차례. */
 export function visibleRows(d: MilestonesData, s: TableState): MilestoneRow[] {
   const query = s.query.trim().toLowerCase();
   return d.rows.filter(
@@ -44,7 +45,7 @@ export function visibleRows(d: MilestonesData, s: TableState): MilestoneRow[] {
 }
 
 /**
- * 묶음의 수(개수 · 늦을 전망 · 빠듯함): 「모두」 범위면 서버 값 그대로, 「조건으로 약속한 것만」이면 그 범위의 줄을 서버 상태
+ * 묶음의 수(개수 · 지연 전망 · 여유 부족): 「모두」 범위면 서버 값 그대로, 「기한 있는 것만」이면 그 범위의 줄을 서버 상태
  * 그대로 센다(칩 수와 같은 방식 — 상태를 다시 정하지 않는다). 표 묶음 머리와 흐름의 묶음 이름 칸이 쓴다.
  */
 export function scopedGroups(d: MilestonesData, scope: Pick<TableState, 'promisedOnly'>): MilestoneGroup[] {
@@ -54,9 +55,6 @@ export function scopedGroups(d: MilestonesData, scope: Pick<TableState, 'promise
     return { ...g, total: rows.length, late: rows.filter((r) => r.status === 'late').length, tight: rows.filter((r) => r.status === 'tight').length };
   });
 }
-
-const noteOf = (g: MilestoneGroup) =>
-  [`${g.total}개`, g.late ? `늦을 전망 ${g.late}` : '', g.tight ? `빠듯함 ${g.tight}` : ''].filter(Boolean).join(' · ');
 
 /**
  * 많지 않으면 한 덩어리. 많으면 묶음마다(위험한 것이 있는 묶음 먼저, 그 밖은 서버 차례) — 보일 줄이 없는 묶음은 뺀다.
@@ -68,12 +66,12 @@ export function sections(d: MilestonesData, s: TableState): Section[] {
   const searching = s.query.trim() !== '';
   const groups = scopedGroups(d, s);
   return [...groups.filter(risky), ...groups.filter((g) => !risky(g))]
-    .map((g) => ({ group: g, shown: searching || s.open.includes(g.code), rows: rows.filter((r) => r.group === g.code), note: noteOf(g) }))
+    .map((g) => ({ group: g, shown: searching || s.open.includes(g.code), rows: rows.filter((r) => r.group === g.code), note: groupNote(g) }))
     .filter((sec) => sec.rows.length > 0);
 }
 
 /**
- * 상태 칩: 모두 · ▲ 늦을 전망 · ◐ 빠듯함 · ● 지킬 전망 · ✓ 끝남. 수는 서버 counts — 「조건으로 약속한 것만」이면
+ * 상태 칩(format.ts 의 CHIP): 모두 · ▲ 지연 전망 · ◐ 여유 부족 · ● 기한·계획 내 · ✓ 완료. 수는 서버 counts — 「기한 있는 것만」이면
  * 그 범위의 줄을 서버 상태 그대로 센다(상태를 다시 정하지 않는다. 칩을 누르면 그 수만큼 줄이 나오게 — fix round 1 판정).
  */
 export function chips(d: MilestonesData, scope: Pick<TableState, 'promisedOnly'> = { promisedOnly: false }): { key: Filter; label: string; n: number }[] {
@@ -81,11 +79,11 @@ export function chips(d: MilestonesData, scope: Pick<TableState, 'promisedOnly'>
   const n = (k: Filter) => (k === 'all' ? rows.length : rows.filter((r) => r.status === k).length);
   const c = scope.promisedOnly ? { all: n('all'), late: n('late'), tight: n('tight'), ok: n('ok'), done: n('done') } : d.counts;
   return [
-    { key: 'all', label: '모두', n: c.all },
-    { key: 'late', label: '▲ 늦을 전망', n: c.late },
-    { key: 'tight', label: '◐ 빠듯함', n: c.tight },
-    { key: 'ok', label: '● 지킬 전망', n: c.ok },
-    { key: 'done', label: '✓ 끝남', n: c.done },
+    { key: 'all', label: CHIP.all, n: c.all },
+    { key: 'late', label: CHIP.late, n: c.late },
+    { key: 'tight', label: CHIP.tight, n: c.tight },
+    { key: 'ok', label: CHIP.ok, n: c.ok },
+    { key: 'done', label: CHIP.done, n: c.done },
   ];
 }
 

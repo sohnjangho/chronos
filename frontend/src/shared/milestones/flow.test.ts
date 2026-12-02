@@ -99,7 +99,7 @@ test('names carry the glyph and the second line is the sub label', () => {
   const { marks } = layoutOne(M.rows, flowSpan(M, 'all'), 1200);
   expect(marks.map((m) => m.row.id)).toEqual(['M1', 'M2', 'M3']); // min(◇, ◆) 차례
   expect(marks.map((m) => m.name)).toEqual(['▲ 기초 완료', '▲ 골조 완료', '◐ 준공']);
-  expect(marks[1].sub).toBe('◇3/22 → ◆3/24 · 2일 늦음');
+  expect(marks[1].sub).toBe('◇3/22 → ◆3/24 · +2일 초과'); // Task 3: 끝 조각은 서버 차이 글(deadline_delta_text)
   expect(marks.map((m) => m.glyphOnly)).toEqual([false, false, false]);
   inRange(marks, 0, 1200);
 });
@@ -189,7 +189,7 @@ test('an unfinished row whose promise and forecast straddle the window is laid o
 
 test('a finished row is laid out only when its actual date is in the window', () => { // fix round 2 — 3
   const done = (id: string, forecast: string): MilestoneRow => ({
-    ...row('M1'), id, done: true, status: 'done', glyph: '✓', status_text: '끝남 · 2일 일찍', promise: '2027-06-15', forecast, delta: -2, days_left: null,
+    ...row('M1'), id, done: true, status: 'done', glyph: '✓', status_text: '완료 · 2일 앞섬', promise: '2027-06-15', forecast, delta: -2, days_left: null,
   });
   const { marks } = layoutOne([done('early', '2027-05-28'), done('in', '2027-06-11')], NEXT3, 1028);
   expect(marks.map((m) => [m.row.id, m.xpCut, m.xfCut])).toEqual([['in', false, false]]); // 실적이 창 앞이면 놓지 않음

@@ -18,9 +18,15 @@ OLD = (r"약속|지킬 전망|늦을 전망|빠듯|기준 계획|남은 날|까�
 SCOPE = [  # 파일 통째(폴더는 그 아래 *.py·*.ts·*.tsx·*.css·*.md, 시험 파일 *.test.* 과 __fixtures__ 는 뺀다)
     "backend/app/programs/milestones", "backend/app/tools/data/read_milestones.py", "backend/app/programs/export/book_milestones.py",
     "backend/app/programs/devconsole/harness_milestones.py", "backend/app/agent/prompts/guides/milestones.md",  # Task 2
+    "frontend/src/shared/milestones", "frontend/src/programs/export/pdf/MilestonePages.tsx",
+    "frontend/src/programs/milestones",  # Task 3(Task 7 에서 frontend/src/programs/progress/milestones 로 옮긴다)
 ]
-LINES: dict[str, str] = {}  # 그 파일에서 needle 이 든 줄만 본다(다른 기능의 말이 같은 파일에 있다) — 뒤 Task 가 더한다
-EXTRA: dict[str, str] = {}  # 파일마다 OLD 에 더해 볼 옛 말(판정 R-15) — 뒤 Task 가 더한다
+LINES: dict[str, str] = {  # 그 파일에서 needle 이 든 줄만 본다(다른 기능의 말이 같은 파일에 있다) — 뒤 Task 가 더한다
+    "frontend/src/programs/export/StepOptions.tsx": "ms",  # Task 3: msPlan · msDone · msWhy 줄
+}
+EXTRA: dict[str, str] = {  # 파일마다 OLD 에 더해 볼 옛 말(판정 R-15) — 뒤 Task 가 더한다
+    "frontend/src/programs/export/StepOptions.tsx": "계획 마일스톤|끝난 것|왜 상자",  # Task 3: 용어 표 66 · 67
+}
 SUFFIXES = {".py", ".ts", ".tsx", ".css", ".md"}
 _SOURCE_COMMENT = re.compile(r"^\s*(//|\*|/\*|\{/\*)")
 _COMMENT_ONLY = {".py": re.compile(r"^\s*#"), ".ts": _SOURCE_COMMENT, ".tsx": _SOURCE_COMMENT, ".css": _SOURCE_COMMENT}  # .md 는 없음

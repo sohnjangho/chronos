@@ -1,4 +1,4 @@
-/* 「마일스톤」 창(시안 2): 머리 → 한 문장 띠 → 흐름 카드 → 표 카드. 색·글꼴은 tokens.css 변수만(두 테마).
+/* 「마일스톤」 창(시안 2): 머리 → 한 문장 띠 → 차트 카드 → 표 카드. 색·글꼴은 tokens.css 변수만(두 테마).
    창·카드는 가로로 밀리지 않는다 — 표 몸통 상자만 세로로 스크롤한다(좁은 창에서는 그 상자만 가로로 밀린다).
    상태 색은 늘 모양(▲◐●✓○)·글과 함께 간다. */
 .ms-tab { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; background: var(--bg-app); }
@@ -40,7 +40,7 @@
 .ms-flow-card { flex: none; }
 .ms-flow-box { min-width: 0; overflow: hidden; padding: 0 0 6px; }
 
-/* 둘 가운데 하나(흐름 기간 · 약속 종류) */
+/* 둘 가운데 하나(차트 기간 · 기한 종류) */
 .ms-seg { flex: none; display: inline-flex; }
 .ms-seg button {
   font: inherit; font-size: var(--fs-12); color: var(--fg); background: var(--bg-panel);
@@ -55,7 +55,7 @@
 /* 표 카드 */
 .ms-table-card { flex: 1 0 240px; min-height: 240px; }
 
-/* 표 + 「왜」 판: 판이 열리면 가로로 나뉜다(표 44% · 판 56%). 표는 좁은 칸만 남겨 가로로 밀리지 않고, 판은 안쪽만 세로로 스크롤한다. */
+/* 표 + 지연 분석 판: 판이 열리면 가로로 나뉜다(표 44% · 판 56%). 표는 좁은 칸만 남겨 가로로 밀리지 않고, 판은 안쪽만 세로로 스크롤한다. */
 .ms-split { flex: 1 0 auto; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
 .ms-split.has-panel { flex-direction: row; gap: 12px; flex: 1 0 340px; }
 .ms-split.has-panel .ms-table-card { flex: 0 0 44%; min-width: 0; min-height: 0; }

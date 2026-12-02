@@ -12,8 +12,10 @@ test('one line: a promise diamond and a forecast diamond per row, joined when th
   const { container } = render(<FlowSvg data={M} rows={M.rows} mode="all" width={1200} />);
   expect(container.querySelectorAll('[data-ms]')).toHaveLength(3);
   expect(container.querySelector('[data-ms="M2"] .ms-link')).toHaveClass('ms-late');
-  expect(screen.getByText('▲ 골조 완료')).toBeInTheDocument(); expect(screen.getByText('◇3/22 → ◆3/24 · 2일 늦음')).toBeInTheDocument();
-  expect(screen.getByText(/오늘\(기준일\) 3\/3/)).toBeInTheDocument();
+  // Task 3: 이름표 끝 조각은 서버 차이 글 · 기준일 선은 「Data Date」(용어 표 54 · 58), 그림 이름은 「마일스톤 차트」(부록 5)
+  expect(screen.getByText('▲ 골조 완료')).toBeInTheDocument(); expect(screen.getByText('◇3/22 → ◆3/24 · +2일 초과')).toBeInTheDocument();
+  expect(screen.getByText('Data Date 3/3')).toBeInTheDocument();
+  expect(container.querySelector('svg')).toHaveAttribute('aria-label', '마일스톤 차트');
   for (const g of marks(container)) {
     expect(g.querySelectorAll('.ms-promise')).toHaveLength(1);
     expect(g.querySelectorAll('.ms-forecast')).toHaveLength(1);
@@ -30,11 +32,12 @@ test('status is said by glyph and title, not colour alone', () => {
     expect(g).toHaveAttribute('data-status', r.status);
     expect(g.querySelector('.ms-name')?.textContent).toMatch(/^[▲◐●✓○] /);
   }
-  expect(container.querySelector('[data-ms="M2"] title')?.textContent).toBe('골조 완료 · 늦을 전망 · 2일');
+  expect(container.querySelector('[data-ms="M2"] title')?.textContent).toBe('골조 완료 · 지연 전망 · 2일');
 });
 
 test('many: one lane per group with risk counts, labels only on risky rows', () => {
   const { container } = render(<FlowSvg data={MANY} rows={MANY.rows} mode="all" width={1500} />);
+  expect(container.querySelector('svg')).toHaveAttribute('aria-label', '마일스톤 차트(묶음마다 한 줄)');
   for (const g of MANY.groups) expect(screen.getByText(g.name)).toBeInTheDocument();
   expect(container.querySelectorAll('.ms-lane')).toHaveLength(5);
   expect(screen.getByText('▲2')).toBeInTheDocument();
@@ -80,7 +83,7 @@ test('focus dims the others', () => {
 });
 
 test('finished rows are faded when nothing is focused', () => {
-  const done: MilestoneRow = { ...row('M1'), status: 'done', done: true, status_text: '끝남 · 3일 늦게', glyph: '✓' };
+  const done: MilestoneRow = { ...row('M1'), status: 'done', done: true, status_text: '완료 · 3일 지연', glyph: '✓' };
   const { container } = render(<FlowSvg data={M} rows={[done, row('M2')]} mode="all" width={1200} />);
   expect(container.querySelector('[data-ms="M1"]')).toHaveAttribute('opacity', '0.55');
   expect(container.querySelector('[data-ms="M2"]')).toHaveAttribute('opacity', '1');
@@ -118,7 +121,7 @@ test('a 80-character name is ellipsised inside the picture', () => {
 });
 
 test('a row with no promise date has no promise diamond and no joining line', () => {
-  const planned: MilestoneRow = { ...row('M1'), promise: null, delta: null, status: 'planned', status_text: '예정', glyph: '○' };
+  const planned: MilestoneRow = { ...row('M1'), promise: null, delta: null, plan_delta_text: null, status: 'planned', status_text: 'Plan 없음', glyph: '○' };
   const { container } = render(<FlowSvg data={M} rows={[planned, row('M2')]} mode="all" width={1200} />);
   const g = container.querySelector('[data-ms="M1"]')!;
   expect(g.querySelector('.ms-promise, [data-cut="promise"]')).toBeNull();
@@ -138,13 +141,13 @@ test('a marker outside the window is drawn as an arrow at the edge, not a diamon
 
 test('the data date line is not drawn outside the window', () => {
   render(<FlowSvg data={{ ...M, data_date: '2028-01-05' }} rows={M.rows} mode="all" width={1200} />);
-  expect(screen.queryByText(/오늘\(기준일\)/)).toBeNull();
+  expect(screen.queryByText(/Data Date/)).toBeNull();
 });
 
-// 최종 검토 F-M: 기준 계획 줄도 같은 ◇ 로 그리므로 범례가 「약속일(없으면 기준 계획)」이라고 밝힌다.
+// 최종 검토 F-M: Plan 줄도 같은 ◇ 로 그리므로 범례가 「기한(없으면 Plan)」이라고 밝힌다(Task 3: 용어 표 55~57).
 test('legend says each mark in words', () => {
   render(<Legend />);
-  for (const t of ['약속일(없으면 기준 계획)', '지금 예상일(끝났으면 실적)', '약속보다 늦음', '약속까지 여유']) expect(screen.getByText(t)).toBeInTheDocument();
+  for (const t of ['기한(없으면 Plan)', '예측(완료는 실적)', '기한 초과', '기한까지 여유']) expect(screen.getByText(t)).toBeInTheDocument();
 });
 
 // Task 8 화면 확인: 묶음 줄 그림에서 「오늘(기준일)」 글이 첫 줄의 ◇ 위에 겹쳤다(MANY — 기준일 3/1, 토공 3/2 표식).

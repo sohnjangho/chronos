@@ -1,15 +1,15 @@
-// 마일스톤 표 카드: 위 줄(상태 칩 · 약속 종류 거르기 · 많을 때 모두 펼치기/접기 · 찾기)과 표.
-// 칸 글은 서버 값을 글 꼴(shared/milestones/format)로 바꾸기만 한다. 줄을 누르면 고른다(다시 누르면 푼다).
+// 마일스톤 표 카드: 위 줄(상태 칩 · 기한 종류 거르기 · 많을 때 모두 펼치기/접기 · 찾기)과 표.
+// 칸 글은 서버 값을 글 꼴(shared/milestones/format)로 바꾸기만 한다 — 차이 칸은 서버 글, 없으면 「—」. 줄을 누르면 고른다(다시 누르면 푼다).
 import { useEffect, useRef, type KeyboardEvent } from 'react';
-import { daysLeftText, deltaText, forecastText, mdDot, TONE } from '../../shared/milestones/format';
+import { COL, CRITICAL_TIP, dash, daysLeftText, forecastText, mdDot, SCOPE, TONE } from '../../shared/milestones/format';
 import type { MilestoneRow, MilestonesData } from '../../shared/milestones/milestonesApi';
 import Button from '../../shared/ui/Button';
 import { chips, sections, type TableState } from './tableState';
 
-const COLS = ['상태', '마일스톤', '약속 종류', '약속일', '지금 예상·실적', '약속 대비', '남은 날', '기준 계획', '크리티컬', '까닭'];
-/** 칸 폭(px, table-layout fixed). 까닭은 나머지. */
+const COLS = [COL.status, COL.name, COL.kind, COL.deadline, COL.forecast, COL.deadlineDelta, COL.left, COL.plan, COL.critical, COL.reason];
+/** 칸 폭(px, table-layout fixed). 사유는 나머지. */
 const WIDTHS = [170, 220, 96, 70, 104, 96, 70, 76, 76];
-/** 「왜」 판이 열렸을 때 남기는 칸(상태 ~ 약속 대비 + 크리티컬)과 그 폭 — 표가 가로로 밀리지 않는다. */
+/** 지연 분석 판이 열렸을 때 남기는 칸(상태 ~ 기한 대비 + 크리티컬)과 그 폭 — 표가 가로로 밀리지 않는다. */
 const NARROW = [0, 1, 2, 3, 4, 5, 8];
 const NARROW_WIDTHS: Record<number, number> = { 0: 132, 1: 120, 2: 78, 3: 54, 4: 88, 5: 82, 8: 70 };
 
@@ -19,10 +19,11 @@ interface Props {
   onState: (s: TableState) => void;
   selected: string | null;
   onPick: (id: string) => void;
-  /** 「왜」 판이 열려 있어 표가 좁다. */
+  /** 지연 분석 판이 열려 있어 표가 좁다. */
   narrow?: boolean;
 }
 
+/** 차이 칸의 색: 수(deadline_delta)의 부호로 고른다 — 글은 서버 글. */
 const deltaClass = (d: number | null) => (d === null || d === 0 ? '' : d > 0 ? 'is-late' : 'is-early');
 
 function Row({ r, selected, onPick, cols }: { r: MilestoneRow; selected: boolean; onPick: (id: string) => void; cols: number[] }) {
@@ -56,19 +57,25 @@ function Row({ r, selected, onPick, cols }: { r: MilestoneRow; selected: boolean
         <td key="kind">
           <span className={`ms-kind${r.kind === 'plan' ? '' : ' is-promise'}`}>{r.kind_label}</span>
         </td>,
-        <td key="promise" className="ms-num">{mdDot(r.promise)}</td>,
+        <td key="deadline" className="ms-num">{mdDot(r.deadline)}</td>,
         <td key="forecast" className="ms-num">{forecastText(r)}</td>,
-        <td key="delta" className={`ms-num is-right ${deltaClass(r.delta)}`}>{deltaText(r.delta)}</td>,
+        <td key="delta" className={`ms-num is-right ${deltaClass(r.deadline_delta)}`}>{dash(r.deadline_delta_text)}</td>,
         <td key="left" className="ms-num is-right">{daysLeftText(r)}</td>,
         <td key="plan" className="ms-num">{mdDot(r.plan)}</td>,
-        <td key="crit">{r.critical && <span className="ms-crit">크리티컬</span>}</td>,
+        <td key="crit">
+          {r.critical && (
+            <span className="ms-crit" title={CRITICAL_TIP}>
+              크리티컬
+            </span>
+          )}
+        </td>,
         <td key="reason" title={r.reason_full}>{r.reason}</td>,
       ].filter((_, i) => cols.includes(i))}
     </tr>
   );
 }
 
-/** 위 줄: 상태 칩(0 개인 칩은 고른 때만 보인다) · 약속 종류 거르기 · 많을 때 모두 펼치기/접기 · 찾기. */
+/** 위 줄: 상태 칩(0 개인 칩은 고른 때만 보인다) · 기한 종류 거르기 · 많을 때 모두 펼치기/접기 · 찾기. */
 function Tools({ data, state, onState }: Pick<Props, 'data' | 'state' | 'onState'>) {
   const set = (over: Partial<TableState>) => onState({ ...state, ...over });
   return (
@@ -82,12 +89,12 @@ function Tools({ data, state, onState }: Pick<Props, 'data' | 'state' | 'onState
             </button>
           ))}
       </div>
-      <div role="group" aria-label="약속 종류로 거르기" className="ms-seg">
+      <div role="group" aria-label={SCOPE.label} className="ms-seg">
         <button type="button" aria-pressed={state.promisedOnly} onClick={() => set({ promisedOnly: true })}>
-          조건으로 약속한 것만
+          {SCOPE.only}
         </button>
         <button type="button" aria-pressed={!state.promisedOnly} onClick={() => set({ promisedOnly: false })}>
-          모두
+          {SCOPE.all}
         </button>
       </div>
       <span className="ms-gap" />

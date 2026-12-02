@@ -1,4 +1,4 @@
-// 「마일스톤」 화면(ScheduleFrame 의 children): 머리 → 한 문장 띠 → 흐름 카드 → 표 카드(위에서 아래로, 시안 2).
+// 「마일스톤」 화면(ScheduleFrame 의 children): 머리 → 한 문장 띠 → 차트 카드 → 표 카드(위에서 아래로, 시안 2).
 // 모든 값은 마일스톤 읽기 API 한 응답(서버 계산)이다 — 화면은 다시 세지 않는다. 일정 버전이나 지연 기록(delaysToken)이
 // 바뀌면 다시 읽는다. 미리 보기 중에도 저장된 일정을 보인다(자료가 서버 계산이라 — 공정률 창과 같다).
 import { useEffect, useRef, useState } from 'react';
@@ -8,7 +8,7 @@ import { ApiError } from '../../shared/api';
 import { openExport, PREVIEW_NO_EXPORT } from '../../shared/export/open';
 import { flowSpan, type Span } from '../../shared/milestones/flow';
 import { FlowSvg, Legend } from '../../shared/milestones/FlowSvg';
-import { PROMISE_DAY_NOTE } from '../../shared/milestones/format';
+import { CHART, chartTitle, DEADLINE_NOTE, TITLE } from '../../shared/milestones/format';
 import { getMilestones, type MilestonesData } from '../../shared/milestones/milestonesApi';
 import { dot } from '../../shared/schedule/format';
 import { useSchedule, useScheduleStore } from '../../shared/schedule/scope';
@@ -33,7 +33,7 @@ function useMilestones(id: number, version: number | undefined, delaysToken: num
   return state;
 }
 
-/** 흐름 그림 칸의 안쪽 폭(창 크기를 바꾸면 다시). ResizeObserver 가 없으면(시험 환경) 처음 값. */
+/** 차트 그림 칸의 안쪽 폭(창 크기를 바꾸면 다시). ResizeObserver 가 없으면(시험 환경) 처음 값. */
 function useWidth(fallback: number) {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(fallback);
@@ -50,13 +50,13 @@ function useWidth(fallback: number) {
 }
 
 /**
- * 창 머리: 약속한 날 · 마일스톤 수 · 일정 버전 · 약속일 설명 한 줄(PDF 상태 범례와 같은 글, 좁으면 말줄임). 기준일은 일정 틀 띠(Data Date)에 있어 쓰지 않는다 — 서버가 오늘로 가정한
+ * 창 머리: 마일스톤 추적 · 마일스톤 수 · 일정 버전 · 기한 설명 한 줄(PDF 상태 범례와 같은 글, 좁으면 말줄임). 기준일은 일정 틀 띠(Data Date)에 있어 쓰지 않는다 — 서버가 오늘로 가정한
  * 때만 그 알림(fix round 1 판정). 오른쪽 끝 [내보내기…]: 대상 「마일스톤」 · 인쇄용 PDF 로(③ 미리보기에서 열림) — 미리 보기 중에는 꺼짐.
  */
 function Head({ data, scheduleId, previewing }: { data: MilestonesData | null; scheduleId: number; previewing: boolean }) {
   return (
     <div role="group" aria-label="마일스톤 도구" className="ms-head">
-      <span className="ms-head-title">약속한 날</span>
+      <span className="ms-head-title">{TITLE}</span>
       {data && (
         <>
           <span className="ms-head-n">{`마일스톤 ${data.counts.all}개`}</span>
@@ -64,7 +64,7 @@ function Head({ data, scheduleId, previewing }: { data: MilestonesData | null; s
             <span className="ms-assumed" title="일정에 Data Date 가 없어 오늘 날짜로 계산했습니다">{`오늘로 가정 ${dot(data.data_date)}`}</span>
           )}
           <span className="ms-head-ver">{`일정 v${data.version}`}</span>
-          <span className="ms-head-note" title={PROMISE_DAY_NOTE}>{PROMISE_DAY_NOTE}</span>
+          <span className="ms-head-note" title={DEADLINE_NOTE}>{DEADLINE_NOTE}</span>
         </>
       )}
       <span className="ms-gap" />
@@ -105,17 +105,17 @@ function periodText(span: Span): string {
 
 const MODES = [['all', '전체 기간'], ['next3', '앞으로 3달']] as const;
 
-/** 흐름 카드: 제목 · 기간 전환 · FlowSvg(폭은 카드 안쪽 폭, 높이는 그림이 정한다). */
+/** 차트 카드: 제목 · 기간 전환 · FlowSvg(폭은 카드 안쪽 폭, 높이는 그림이 정한다). */
 function FlowCard({ data, rows, focus, onPick }: { data: MilestonesData; rows: MilestonesData['rows']; focus: string | null; onPick: (id: string) => void }) {
   const [mode, setMode] = useState<'all' | 'next3'>('all');
   const { ref, width } = useWidth(1500);
-  const title = data.many ? `한 줄 흐름 — 묶음마다 한 줄(${data.counts.all}개)` : `한 줄 흐름 — ${periodText(flowSpan(data, mode))}`;
+  const title = chartTitle(data.many, data.counts.all, periodText(flowSpan(data, mode)));
   return (
     <section className="ms-card ms-flow-card">
       <div className="ms-card-head">
         <h3 className="ms-card-title">{title}</h3>
         <span className="ms-gap" />
-        <div role="group" aria-label="흐름 기간" className="ms-seg">
+        <div role="group" aria-label={CHART.period} className="ms-seg">
           {MODES.map(([m, label]) => (
             <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)}>
               {label}
@@ -130,7 +130,7 @@ function FlowCard({ data, rows, focus, onPick }: { data: MilestonesData; rows: M
   );
 }
 
-/** 읽은 뒤의 본문: 한 문장 띠 → 흐름 → 표. 마일스톤이 없으면 그 한 문장만. */
+/** 읽은 뒤의 본문: 한 문장 띠 → 차트 → 표. 마일스톤이 없으면 그 한 문장만. */
 function Body({ data, scheduleId }: { data: MilestonesData; scheduleId: number }) {
   const [table, setTable] = useState<TableState>(() => initialTable(data));
   const [selected, setSelected] = useState<string | null>(null);
@@ -141,7 +141,7 @@ function Body({ data, scheduleId }: { data: MilestonesData; scheduleId: number }
     setTable(reopenRisky(seen, data, table));
   }
   const rows = visibleRows(data, table);
-  // 고른 줄이 거르기·찾기·범위로 빠지면 고름을 푼다(흐름이 통째로 흐려지지 않게, 「왜」 판이 표에 없는 줄을 띄우지 않게).
+  // 고른 줄이 거르기·찾기·범위로 빠지면 고름을 푼다(차트가 통째로 흐려지지 않게, 지연 분석 판이 표에 없는 줄을 띄우지 않게).
   if (selected !== null && !rows.some((r) => r.id === selected)) setSelected(null);
   if (data.summary.basis === 'none') {
     return (

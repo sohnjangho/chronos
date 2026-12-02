@@ -1,28 +1,28 @@
-// 「왜」 본문 — 창의 「왜」 판과 PDF 상자가 함께 쓴다. 서버가 준 사실(날짜 · 이르는 작업 · 반영된 지연 기록)을 놓기만 한다.
-// 원인을 짐작해 적지 않는다: 지연 기록이 없으면 NO_DELAYS 만(설계 4절).
+// 지연 분석 본문 — 창의 지연 분석 판과 PDF 상자가 함께 쓴다. 서버가 준 사실(날짜 · 선행 작업 경로 · 반영된 지연 사건)을 놓기만 한다.
+// 원인을 짐작해 적지 않는다: 반영된 지연 사건이 없으면 NO_DELAYS 만(설계 4절).
 import { useId, type CSSProperties, type ReactNode } from 'react';
 import Badge from '../ui/Badge';
 import { PAD, xOf, type Span } from './flow';
-import { deltaText, md } from './format';
+import { md, NO_DELAYS, openDelays, WHY } from './format';
 import type { ChainItem, MilestoneRow, Why } from './milestonesApi';
 import './milestones.css';
 
-export const NO_DELAYS = '기록된 지연이 없습니다';
-
-/** 약속일 쪽 말: 계획 줄(약속 아님)은 「기준 계획」, 그 밖은 「약속」(R1·R3 — 「약속」은 약속 줄에만). */
-const promiseWord = (row: MilestoneRow) => (row.kind === 'plan' ? '기준 계획' : '약속');
-/** 예상일 쪽 말: 끝난 줄은 실적. */
-const forecastWord = (row: MilestoneRow) => (row.done ? '실적' : '예상');
+/** 견주는 날 쪽 말: 기한 없는 줄은 「Plan」, 그 밖은 「기한」(R1·R3 — 「기한」은 기한 줄에만). */
+const promiseWord = (row: MilestoneRow) => (row.kind === 'plan' ? 'Plan' : '기한');
+/** 예측 쪽 말: 완료한 줄은 실적. */
+const forecastWord = (row: MilestoneRow) => (row.done ? '실적' : '예측');
 
 /**
- * 날짜 한 줄 「약속 3/22 → 예상 3/24(+2일 늦음) · 기준 계획 3/19」 — 없는 값은 그 조각을 뺀다.
- * 계획 줄은 약속일이 곧 기준 계획이라 「기준 계획 3/5 → 예상 3/10(+3일 늦음)」(뒤 조각을 되풀이하지 않는다).
+ * 날짜 한 줄 「기한 3/22 → 예측 3/24(+2일 초과) · Plan 3/19」 — 없는 값은 그 조각을 뺀다. 괄호 속은 서버 차이 글
+ * (기한 줄은 deadline_delta_text, 기한 없는 줄은 plan_delta_text). 기한 없는 줄은 견주는 날이 곧 Plan 이라
+ * 「Plan 3/5 → 예측 3/10(+3일 지연)」(뒤 조각을 되풀이하지 않는다).
  */
 function dateLine(row: MilestoneRow): string {
   const w = row.why;
+  const diff = row.deadline_delta_text ?? row.plan_delta_text;
   const head = w.promise ? `${promiseWord(row)} ${md(w.promise)} → ` : '';
-  const delta = w.promise && w.delta !== null ? `(${deltaText(w.delta)})` : '';
-  const tail = w.plan && row.kind !== 'plan' ? ` · 기준 계획 ${md(w.plan)}` : '';
+  const delta = w.promise && diff !== null ? `(${diff})` : '';
+  const tail = w.plan && row.kind !== 'plan' ? ` · Plan ${md(w.plan)}` : '';
   return `${head}${forecastWord(row)} ${md(w.forecast)}${delta}${tail}`;
 }
 
@@ -32,8 +32,8 @@ const pct = (span: Span, d: string) => xOf(span, 100 + 2 * PAD, d) - PAD;
 const place = (at: number, len?: number) => ({ '--at': at / 100, ...(len === undefined ? {} : { '--len': len / 100 }) }) as CSSProperties;
 
 /**
- * 막대 칸의 기간: 사슬의 시작·끝 · 약속일 · 예상일 가운데 가장 이른 날 ~ 가장 늦은 날(날짜 글은 YYYY-MM-DD 라 글 차례가
- * 날 차례). 사슬이 잘려 약속일이 첫 시작보다 앞이어도 ◇·선이 막대 칸 밖으로 나가지 않는다. 기준일은 넣지 않는다 —
+ * 막대 칸의 기간: 사슬의 시작·끝 · 견주는 날(◇) · 예측 가운데 가장 이른 날 ~ 가장 늦은 날(날짜 글은 YYYY-MM-DD 라 글 차례가
+ * 날 차례). 사슬이 잘려 ◇ 가 첫 시작보다 앞이어도 ◇·선이 막대 칸 밖으로 나가지 않는다. 기준일은 넣지 않는다 —
  * 사슬보다 한참 앞이면 막대가 한쪽 끝에 몰린다(후속 판정). 기준일 선은 이 기간 안일 때만 그린다.
  */
 function chainSpan(chain: ChainItem[], why: Why): Span {
@@ -47,7 +47,7 @@ const Diamond = ({ hollow, mark }: { hollow: boolean; mark: string }) => (
   </svg>
 );
 
-/** 이 날짜에 이르는 작업: 이른 것부터(막대가 ◆ 로 이어지게) 이름 · 「m/d~m/d」 · 작은 막대, 기준일 세로선, 약속일 ◇ · 예상일 ◆(chainSpan 안, 기준일 선은 안일 때만). */
+/** 선행 작업 경로: 이른 것부터(막대가 ◆ 로 이어지게) 이름 · 「m/d~m/d」 · 작은 막대, 기준일 세로선, ◇ 기한(없으면 Plan) · ◆ 예측(chainSpan 안, 기준일 선은 안일 때만). */
 function Chain({ row, dataDate, labelId }: { row: MilestoneRow; dataDate: string; labelId: string }) {
   const why = row.why;
   if (!why.chain.length) return <p className="ms-why-empty">선행 작업이 없습니다</p>;
@@ -86,14 +86,14 @@ function Chain({ row, dataDate, labelId }: { row: MilestoneRow; dataDate: string
   );
 }
 
-/** 밀린 까닭: 일정에 반영된 지연 기록 표(작업 · 일수 · 까닭 · 날짜) 또는 NO_DELAYS + 열린 지연 한 줄. */
+/** 반영된 지연 사건 표(대상 액티비티 · 일수 · 사건(원인) · 발생) 또는 NO_DELAYS + 열린 지연 사건 한 줄. */
 function Delays({ why, labelId }: { why: Why; labelId: string }) {
   return (
     <>
       {why.delays.length ? (
         <table className="ms-delays" aria-labelledby={labelId}>
           <thead>
-            <tr><th>작업</th><th className="num">일수</th><th>까닭</th><th>날짜</th></tr>
+            <tr><th>{WHY.head[0]}</th><th className="num">{WHY.head[1]}</th><th>{WHY.head[2]}</th><th>{WHY.head[3]}</th></tr>
           </thead>
           <tbody>
             {why.delays.map((d, i) => (
@@ -109,12 +109,12 @@ function Delays({ why, labelId }: { why: Why; labelId: string }) {
       ) : (
         <p className="ms-why-empty">{NO_DELAYS}</p>
       )}
-      {why.open_count > 0 && <p className="ms-why-open">{`아직 일정에 반영하지 않은 지연 ${why.open_count}건(${why.open_names.join(', ')})`}</p>}
+      {why.open_count > 0 && <p className="ms-why-open">{openDelays(why.open_count, why.open_names)}</p>}
     </>
   );
 }
 
-/** 「왜」 본문: ① 날짜 한 줄(+ 조건 위반 · 기준 계획 메모) ② 이 날짜에 이르는 작업 ③ 밀린 까닭. compact 면 가로 세 칸(PDF). */
+/** 지연 분석 본문: ① 날짜 한 줄(+ 조건 위반 · Plan 메모) ② 선행 작업 경로 ③ 반영된 지연 사건. compact 면 가로 세 칸(PDF). */
 export function WhyBody({ row, dataDate, compact = false }: { row: MilestoneRow; dataDate: string; compact?: boolean }): ReactNode {
   const id = useId();
   return (
@@ -127,11 +127,11 @@ export function WhyBody({ row, dataDate, compact = false }: { row: MilestoneRow;
         {row.why.plan_note && <p className="ms-why-note">{row.why.plan_note}</p>}
       </section>
       <section>
-        <h4 id={`${id}-chain`}>이 날짜에 이르는 작업</h4>
+        <h4 id={`${id}-chain`}>{WHY.chain}</h4>
         <Chain row={row} dataDate={dataDate} labelId={`${id}-chain`} />
       </section>
       <section>
-        <h4 id={`${id}-delays`}>밀린 까닭(지연 기록)</h4>
+        <h4 id={`${id}-delays`}>{WHY.delays}</h4>
         <Delays why={row.why} labelId={`${id}-delays`} />
       </section>
     </div>

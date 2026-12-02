@@ -6,7 +6,8 @@ import type { MilestonesData } from '../../../shared/milestones/milestonesApi';
 import { M, MANY, NONE, QUIET } from '../../../shared/milestones/testKit';
 import { initial, type Options, type State } from '../exportState';
 import { capsOf, NOT_IMPORTED } from '../testKit';
-import { MS_GAP, MS_LANE_H, MS_LEGEND_H, MS_SENT_H, MS_WHY_H, milestonePages, pdfRows, planMilestonePages, STATUS_LEGEND, whyRow } from './MilestonePages';
+import { STATUS_LEGEND } from '../../../shared/milestones/format';
+import { MS_GAP, MS_LANE_H, MS_LEGEND_H, MS_SENT_H, MS_WHY_H, milestonePages, pdfRows, planMilestonePages, whyRow } from './MilestonePages';
 import { TH_H, TR_H } from './TablePages';
 
 const AT = '2026-12-01 10:00';
@@ -20,7 +21,7 @@ function stateFor(target: 'milestones', o: Partial<Options> = {}): State {
 /** M 의 M3(준공)를 끝난 줄로 바꾼 자료 — 시험 자료에 끝난 줄이 없다. */
 const WITH_DONE: MilestonesData = {
   ...M,
-  rows: M.rows.map((r) => (r.id === 'M3' ? { ...r, done: true, status: 'done', status_text: '끝남 · 약속대로', glyph: '✓', delta: 0, days_left: null } : r)),
+  rows: M.rows.map((r) => (r.id === 'M3' ? { ...r, done: true, status: 'done', status_text: '완료 · 기한 당일', glyph: '✓', delta: 0, days_left: null } : r)),
 };
 
 const ids = (rows: { id: string }[]) => rows.map((r) => r.id);
@@ -79,13 +80,16 @@ describe('milestonePages', () => {
     render(<>{set.render(1, AT)}</>);
     expect(set.total).toBe(1);
     expect(set.box.w).toBeCloseTo(1122.5, 0); // A4 가로
-    expect(screen.getByText('시험 일정 — 약속한 날(마일스톤) 현황')).toBeInTheDocument();
+    // Task 3: 쪽 제목 · 범례 · 상자 제목을 실무 용어로(용어 표 2 · 30 · 44)
+    expect(screen.getByText('시험 일정 — 마일스톤 추적')).toBeInTheDocument();
     expect(screen.getByText('기준일 2027.03.03 · v2 · A4 가로')).toBeInTheDocument();
-    expect(screen.getByText('남은 약속 2개 중 1개 지킬 전망')).toBeInTheDocument();
+    expect(screen.getByText('남은 기한 마일스톤 2개 중 1개 기한 내 전망')).toBeInTheDocument();
     expect(screen.getByText(M.summary.detail!)).toBeInTheDocument();
     expect(document.querySelectorAll('[data-ms]')).toHaveLength(3);
     expect(screen.getByText(STATUS_LEGEND)).toBeInTheDocument();
-    expect(screen.getByText(/왜 늦을 전망인가/)).toHaveTextContent('▲ 골조 완료 — 왜 늦을 전망인가');
+    expect(STATUS_LEGEND).toBe('▲ 지연 전망 · ◐ 여유 부족(기한까지 여유 7근무일 이하) · ● 기한·계획 내 · ✓ 완료 — 기한 = 날짜 조건의 날, 없으면 Plan 과 비교');
+    expect(screen.getByText(/지연 분석/)).toHaveTextContent('▲ 골조 완료 — 지연 분석');
+    for (const t of ['기한(없으면 Plan)', '예측(완료는 실적)', '기한 초과', '기한까지 여유']) expect(screen.getByText(t)).toBeInTheDocument();
     expect(screen.getByText('ChronOS · 쪽 1 / 1 · 출력 2026-12-01 10:00')).toBeInTheDocument();
   });
 
@@ -94,26 +98,29 @@ describe('milestonePages', () => {
     render(<>{set.render(1, AT)}</>);
     const table = document.querySelector<HTMLElement>('.xp-tbl')!;
     expect([...table.querySelectorAll('th')].map((h) => h.textContent)).toEqual([
-      '상태', '마일스톤', '약속 종류', '약속일', '지금 예상·실적', '약속 대비', '남은 날', '기준 계획', '크리티컬', '까닭',
+      '상태', '마일스톤', '기한 종류', '기한', '실적·예측', '기한 대비', '잔여일', 'Plan', '크리티컬', '사유',
     ]);
     const m2 = table.querySelector<HTMLElement>('tr[data-id="M2"]')!;
     expect([...within(m2).getAllByRole('cell')].map((c) => c.textContent)).toEqual([
-      '▲ 늦을 전망 · 2일', '골조 완료', '기한 조건', '03.22', '03.24', '+2일 늦음', '19일', '03.19', '', M.rows[1].reason,
+      '▲ 지연 전망 · 2일', '골조 완료', '마일스톤 기한', '03.22', '03.24', '+2일 초과', '19일', '03.19', '', M.rows[1].reason,
     ]);
+    // 기한 없는 줄(M1)은 기한 · 기한 대비 · 잔여일이 「—」 — Plan 날짜를 기한 칸에 쓰지 않는다
+    const m1 = table.querySelector<HTMLElement>('tr[data-id="M1"]')!;
+    expect([...within(m1).getAllByRole('cell')].map((c) => c.textContent).slice(2, 8)).toEqual(['Plan', '—', '03.10', '—', '—', '03.05']);
     // A4 가로에서 줄이지 않는다(칸 폭 합 ≤ 안쪽 폭)
     expect(table.closest<HTMLElement>('.xp-fit')!.style.transform).toBe('scale(1)');
   });
 
-  test('a finished plan row reads 끝남 · 계획대로 and is never 빠듯함', () => {
-    const done: MilestonesData = { ...M, rows: M.rows.map((r) => (r.id === 'M1' ? { ...r, done: true, status: 'done', status_text: '끝남 · 계획대로', glyph: '✓', days_left: null } : r)) };
+  test('a finished plan row reads 완료 · Plan 대로 and is never 여유 부족', () => {
+    const done: MilestonesData = { ...M, rows: M.rows.map((r) => (r.id === 'M1' ? { ...r, done: true, status: 'done', status_text: '완료 · Plan 대로', glyph: '✓', days_left: null } : r)) };
     render(<>{milestonePages(done, stateFor('milestones')).render(1, AT)}</>);
-    expect(document.querySelector('tr[data-id="M1"] td')).toHaveTextContent('✓ 끝남 · 계획대로');
-    expect(document.querySelector('tr[data-id="M1"]')).not.toHaveTextContent('빠듯');
+    expect(document.querySelector('tr[data-id="M1"] td')).toHaveTextContent('✓ 완료 · Plan 대로');
+    expect(document.querySelector('tr[data-id="M1"]')).not.toHaveTextContent('여유 부족');
   });
 
   test('msWhy off removes the box', () => {
     render(<>{milestonePages(M, stateFor('milestones', { msWhy: false })).render(1, AT)}</>);
-    expect(screen.queryByText(/왜 늦을 전망인가/)).toBeNull();
+    expect(screen.queryByText(/지연 분석/)).toBeNull();
     expect(screen.getByText(STATUS_LEGEND)).toBeInTheDocument();
   });
 
@@ -122,8 +129,8 @@ describe('milestonePages', () => {
     render(<>{set.render(1, AT)}</>);
     expect(document.querySelector('.ms-legend')).not.toBeNull(); // 흐름이 있으면 머리에 흐름 범례
     expect(set.total).toBe(1);
-    expect(screen.queryByText(/왜 .*인가/)).toBeNull();
-    expect(screen.getByText('남은 약속 3개 모두 지킬 전망')).toBeInTheDocument();
+    expect(screen.queryByText(/분석/)).toBeNull();
+    expect(screen.getByText('남은 기한 마일스톤 3개 모두 기한 내 전망')).toBeInTheDocument();
   });
 
   test('schedule without milestones prints the sentence and an empty table', () => {
@@ -170,7 +177,7 @@ describe('milestonePages', () => {
     // 「왜」 상자(서버 focus K13)와 범례는 마지막 쪽에 한 번
     const box = pages.map((p) => p.querySelectorAll('.xp-ms-box').length);
     expect(box.reduce((a, b) => a + b, 0)).toBe(1);
-    expect(pages.at(-1)!.querySelector('.xp-ms-box')).toHaveTextContent(`${MANY.rows[0].glyph} ${MANY.rows[0].name} — 왜 늦을 전망인가`);
+    expect(pages.at(-1)!.querySelector('.xp-ms-box')).toHaveTextContent(`${MANY.rows[0].glyph} ${MANY.rows[0].name} — 지연 분석`);
     expect(pages.at(-1)).toHaveTextContent(STATUS_LEGEND);
     // 이어지는 쪽도 머리 줄을 되풀이한다
     expect(pages[1].querySelector('.xp-tbl th')).toHaveTextContent('상태');

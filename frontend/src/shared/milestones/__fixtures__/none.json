@@ -19,7 +19,7 @@
   "done": 0,
   "done_late": 0,
   "tone": "none",
-  "headline": "이 일정에는 마일스톤이 없습니다 — 기간 0 인 작업이 마일스톤입니다",
+  "headline": "이 일정에는 마일스톤이 없습니다 — 기간이 0인 액티비티가 마일스톤입니다",
   "detail": null,
   "focus_id": null
  },
@@ -31,5 +31,6 @@
   "done": 0
  },
  "groups": [],
- "rows": []
+ "rows": [],
+ "deadline_label": "준공 기한"
 }

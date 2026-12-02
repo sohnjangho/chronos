@@ -2,22 +2,35 @@ import { render, screen, within } from '@testing-library/react';
 import { expect, test } from 'vitest';
 import css from './milestones.css?raw';
 import type { MilestoneRow } from './milestonesApi';
+import { NO_DELAYS } from './format';
 import { M, QUIET, row } from './testKit';
-import { NO_DELAYS, WhyBody } from './WhyBody';
+import { WhyBody } from './WhyBody';
 
 /** 막대 칸 안의 자리(%) — 부품이 CSS 변수 --at(0~1)로 준다. */
 const at = (e: Element) => Number((e as HTMLElement).style.getPropertyValue('--at')) * 100;
 
+// Task 3: 날짜 줄 · 소제목 · 지연 표 머리를 실무 용어로(용어 표 45 · 47~51), 괄호 속은 서버 차이 글.
+test('date line and section names', () => {
+  render(<WhyBody row={row('M2')} dataDate="2027-03-03" />);
+  expect(screen.getByText('기한 3/22 → 예측 3/24(+2일 초과) · Plan 3/19')).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: '선행 작업 경로' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: '반영된 지연 사건' })).toBeInTheDocument();
+  const head = screen.getByRole('table', { name: '반영된 지연 사건' }).querySelectorAll('th');
+  expect([...head].map((h) => h.textContent)).toEqual(['대상 액티비티', '일수', '사건(원인)', '발생']);
+  expect(screen.getByText('열린 지연 사건 1건(골조 공사) — 예측에 아직 반영 안 됨')).toBeInTheDocument();
+  expect(screen.getByText('◇ 기한 3/22 · ◆ 예측 3/24')).toBeInTheDocument();
+});
+
 test('why: dates, chain, delay facts', () => {
   render(<WhyBody row={row('M2')} dataDate="2027-03-03" />);
-  expect(screen.getByText(/약속 3\/22 → 예상 3\/24\(\+2일 늦음\) · 기준 계획 3\/19/)).toBeInTheDocument();
-  expect(screen.getByText('조건 위반')).toBeInTheDocument(); expect(screen.getByText('이 날짜에 이르는 작업')).toBeInTheDocument();
-  expect(within(screen.getByRole('table', { name: '밀린 까닭(지연 기록)' })).getByText('비로 타설 중지')).toBeInTheDocument();
-  const table = screen.getByRole('table', { name: '밀린 까닭(지연 기록)' });
+  expect(screen.getByText(/기한 3\/22 → 예측 3\/24\(\+2일 초과\) · Plan 3\/19/)).toBeInTheDocument();
+  expect(screen.getByText('조건 위반')).toBeInTheDocument(); expect(screen.getByText('선행 작업 경로')).toBeInTheDocument();
+  expect(within(screen.getByRole('table', { name: '반영된 지연 사건' })).getByText('비로 타설 중지')).toBeInTheDocument();
+  const table = screen.getByRole('table', { name: '반영된 지연 사건' });
   expect(within(table).getByText('기초 공사')).toBeInTheDocument();
   expect(within(table).getByText('+3일')).toBeInTheDocument();
   expect(within(table).getByText('3/3')).toBeInTheDocument();
-  const chain = screen.getByRole('list', { name: '이 날짜에 이르는 작업' });
+  const chain = screen.getByRole('list', { name: '선행 작업 경로' });
   expect(within(chain).getAllByRole('listitem').map((li) => li.dataset.chain)).toEqual(['A', 'B']); // 이른 것부터 — 막대가 ◆ 로 이어진다
   expect(within(chain).getByText('3/11~3/24')).toBeInTheDocument();
   expect(document.querySelector('.ms-chain [data-mark="promise"]')).not.toBeNull();
@@ -31,34 +44,36 @@ test('why without delay records says only that', () => {
   expect(screen.queryByRole('table')).toBeNull();
   expect(container.textContent).not.toMatch(/원인|때문/);
   expect(screen.queryByText('조건 위반')).toBeNull();
-  expect(screen.queryByText(/아직 일정에 반영하지 않은 지연/)).toBeNull();
+  expect(screen.queryByText(/열린 지연 사건/)).toBeNull();
 });
 
 test('open delays are a separate line', () => {
   render(<WhyBody row={row('M2')} dataDate="2027-03-03" />);
-  expect(screen.getByText('아직 일정에 반영하지 않은 지연 1건(골조 공사)')).toBeInTheDocument();
+  expect(screen.getByText('열린 지연 사건 1건(골조 공사) — 예측에 아직 반영 안 됨')).toBeInTheDocument();
 });
 
 test('missing values drop their piece of the date line', () => {
   const r = row('M3');
   const planned: MilestoneRow = { ...r, promise: null, delta: null, why: { ...r.why, promise: null, delta: null, plan: null } };
   render(<WhyBody row={planned} dataDate="2027-03-03" />);
-  expect(screen.getByText('예상 3/31')).toBeInTheDocument();
+  expect(screen.getByText('예측 3/31')).toBeInTheDocument();
   expect(document.querySelector('.ms-chain [data-mark="promise"]')).toBeNull();
 });
 
-test('a plan row says 기준 계획, not 약속', () => {
+// Task 3: 기한 없는 줄은 「Plan … → 예측 …(Plan 대비 서버 글)」, 「기한」이라는 말이 없다.
+test('a plan row says Plan, not 기한', () => {
   render(<WhyBody row={row('M1')} dataDate="2027-03-03" />);
-  expect(screen.getByText('기준 계획 3/5 → 예상 3/10(+3일 늦음)')).toBeInTheDocument();
-  expect(screen.queryByText(/약속/)).toBeNull();
+  expect(screen.getByText('Plan 3/5 → 예측 3/10(+3일 지연)')).toBeInTheDocument();
+  expect(screen.getByText('◇ Plan 3/5 · ◆ 예측 3/10')).toBeInTheDocument();
+  expect(screen.queryByText(/기한/)).toBeNull();
 });
 
 test('a finished row shows its actual date and the plan note', () => {
   const r = row('M3');
-  const done: MilestoneRow = { ...r, done: true, status: 'done', why: { ...r.why, plan_note: '기준 계획이 약속일보다 2일 늦게 잡혀 있습니다' } };
+  const done: MilestoneRow = { ...r, done: true, status: 'done', why: { ...r.why, plan_note: 'Plan 이 기한보다 2일 늦게 잡혀 있습니다' } };
   render(<WhyBody row={done} dataDate="2027-03-03" />);
-  expect(screen.getByText(/약속 4\/9 → 실적 3\/31\(7일 일찍\)/)).toBeInTheDocument();
-  expect(screen.getByText('기준 계획이 약속일보다 2일 늦게 잡혀 있습니다')).toBeInTheDocument();
+  expect(screen.getByText(/기한 4\/9 → 실적 3\/31\(여유 7일\)/)).toBeInTheDocument();
+  expect(screen.getByText('Plan 이 기한보다 2일 늦게 잡혀 있습니다')).toBeInTheDocument();
 });
 
 test('a promise before the earliest chain start stays inside the bar column', () => {

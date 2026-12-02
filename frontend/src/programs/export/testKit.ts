@@ -17,7 +17,7 @@ export const WHY = {
   notForTarget: '원본 양식은 간트·스케줄표·초안에서만 냅니다',
   wordReport: 'Word 는 보고서만 냅니다',
   noXlsx: '보고서는 엑셀로 내지 않습니다',
-  milestonesOnly: '마일스톤 현황은 엑셀·PDF 로 냅니다',
+  milestonesOnly: '마일스톤 추적은 엑셀·PDF 로 냅니다',
 } as const;
 
 const on: FormatState = { on: true, reason: null };

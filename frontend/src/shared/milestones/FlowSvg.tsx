@@ -1,4 +1,4 @@
-// 마일스톤 흐름 그림(SVG) — 창과 PDF 가 함께 쓴다. 좌표·이름표 자리·높이는 flow.ts 가 세고 여기서는 그리기만 한다
+// 마일스톤 차트(SVG) — 창과 PDF 가 함께 쓴다. 좌표·이름표 자리·높이는 flow.ts 가 세고 여기서는 그리기만 한다
 // (날짜·일수·상태·글은 서버 값). ◇·◆ 꼴은 shared/gantt/Bars.tsx 의 마름모와 같은 path. 색은 milestones.css 의 class.
 // 글 크기는 flow.ts 의 NAME_PX·SUB_PX·LANE_PX(이름표 폭을 그 크기로 쟀다) — CSS 에서 font-size 를 주지 않는다.
 import type { KeyboardEvent, ReactNode } from 'react';
@@ -6,7 +6,7 @@ import {
   AXIS_Y, FLOW_H, flowSpan, GROUP_NAME_W, GROUP_ROW, labelW, LANE_PX, laneLabelY, layoutGroups, layoutOne, monthTicks, NAME_PX, PAD,
   SUB_PX, TOP, xOf, type GroupLane, type Mark, type Span,
 } from './flow';
-import { md } from './format';
+import { CHART, dataDateLabel, LEGEND } from './format';
 import type { MilestoneGroup, MilestoneRow, MilestonesData } from './milestonesApi';
 import './milestones.css';
 
@@ -36,7 +36,7 @@ const diamond = (cx: number, cy: number, r: number) => `M ${cx} ${cy - r} L ${cx
 const arrow = (x: number, cy: number, r: number, right: boolean) =>
   right ? `M ${x - r} ${cy - r} L ${x + 2} ${cy} L ${x - r} ${cy + r} Z` : `M ${x + r} ${cy - r} L ${x - 2} ${cy} L ${x + r} ${cy + r} Z`;
 
-/** ◇ 약속일 · ◆ 예상일 · 둘을 잇는 선(같은 자리면 없음). 잘린 표식은 끝의 세모(data-cut). */
+/** ◇ 기한(없으면 Plan) · ◆ 예측 · 둘을 잇는 선(같은 자리면 없음). 잘린 표식은 끝의 세모(data-cut). */
 function Diamonds({ m, y, w, big }: { m: Mark; y: number; w: number; big: boolean }) {
   const [rp, rf] = big ? [8, 6] : [7, 5];
   const edge = (x: number) => x >= w - PAD;
@@ -85,14 +85,14 @@ const GlyphOnly = ({ m, y }: { m: Mark; y: number }) => (
 );
 
 /**
- * 바탕: 기준일 왼쪽 옅게 + 「지난 기간」 · 월 눈금 · 기준일 세로선 + 「오늘(기준일) m/d」(기간 밖이면 없음). base = 축(또는 묶음 줄 끝)의 y.
- * 「오늘」 글은 세로선 오른쪽에 — 들어가지 않거나 avoid(그 높이에 그린 것의 가로 범위)에 닿고 왼쪽은 비었으면 왼쪽에.
+ * 바탕: 기준일 왼쪽 옅게 + 「지난 기간」 · 월 눈금 · 기준일 세로선 + 「Data Date m/d」(기간 밖이면 없음). base = 축(또는 묶음 줄 끝)의 y.
+ * 기준일 글은 세로선 오른쪽에 — 들어가지 않거나 avoid(그 높이에 그린 것의 가로 범위)에 닿고 왼쪽은 비었으면 왼쪽에.
  */
 function Frame({ span, w, left, base, dataDate, lanes, avoid = [] }: { span: Span; w: number; left: number; base: number; dataDate: string; lanes: boolean; avoid?: [number, number][] }) {
   const x0 = left + PAD, x1 = w - PAD;
   const xt = xOf(span, w, dataDate, left);
   const past = Math.min(Math.max(xt, x0), x1) - x0;
-  const today = `오늘(기준일) ${md(dataDate)}`;
+  const today = dataDateLabel(dataDate);
   const lw = labelW(today, MONTH_PX);
   const clear = (a: number, b: number) => !avoid.some(([l, r]) => a < r && l < b);
   const fitsLeft = xt - 5 - lw >= 4 && clear(xt - 5 - lw, xt - 5);
@@ -121,7 +121,7 @@ function Frame({ span, w, left, base, dataDate, lanes, avoid = [] }: { span: Spa
   );
 }
 
-/** 한 줄 흐름의 표식: 이름표가 있으면 그 단에(예상일에서 축까지 가는 점선), 없으면 축 위에(위험한 줄은 모양 글자). */
+/** 한 줄 차트의 표식: 이름표가 있으면 그 단에(예측에서 축까지 가는 점선), 없으면 축 위에(위험한 줄은 모양 글자). */
 function OneMark({ m, y, axisY, w, focus, onPick }: PickProps & { m: Mark; y: number; axisY: number; w: number }) {
   const labelled = m.tier !== null;
   return (
@@ -152,7 +152,7 @@ function OneMark({ m, y, axisY, w, focus, onPick }: PickProps & { m: Mark; y: nu
 const tailW = (g: MilestoneGroup) =>
   [`${g.total}개`, g.late ? `▲${g.late}` : '', g.tight ? `◐${g.tight}` : ''].filter(Boolean).reduce((s, t) => s + labelW(t, LANE_PX) + 4, 0);
 
-/** 첫 묶음 줄이 그림 맨 위(「오늘」 글 높이)에 그리는 것의 가로 범위: 묶음 이름 · ◇◆ · 줄 위 이름표. */
+/** 첫 묶음 줄이 그림 맨 위(기준일 글 높이)에 그리는 것의 가로 범위: 묶음 이름 · ◇◆ · 줄 위 이름표. */
 function firstLaneSpans(lane: GroupLane | undefined): [number, number][] {
   if (!lane) return [];
   const name: [number, number] = [0, 4 + labelW(lane.group.name, NAME_PX) + tailW(lane.group)];
@@ -205,7 +205,7 @@ export interface FlowSvgProps {
   rows: MilestoneRow[];
   mode: 'all' | 'next3';
   width: number;
-  /** 한 줄 흐름의 그림 높이(PDF). 축은 height − 28 — 단 간격은 layoutOne 이 그 축에 맞춘다. 없으면 FLOW_H. */
+  /** 한 줄 차트의 그림 높이(PDF). 축은 height − 28 — 단 간격은 layoutOne 이 그 축에 맞춘다. 없으면 FLOW_H. */
   height?: number;
   /** 많을 때 묶음 한 줄의 높이(PDF). layoutGroups 의 인자로 넘기고, 그림 높이는 그 함수가 돌려준 값. 없으면 GROUP_ROW. */
   laneH?: number;
@@ -213,13 +213,13 @@ export interface FlowSvgProps {
   onPick?(id: string): void;
 }
 
-/** 흐름 그림: data.many 면 묶음마다 한 줄(layoutGroups), 아니면 한 줄(layoutOne). */
+/** 차트 그림: data.many 면 묶음마다 한 줄(layoutGroups), 아니면 한 줄(layoutOne). */
 export function FlowSvg({ data, rows, mode, width, height, laneH = GROUP_ROW, focus = null, onPick }: FlowSvgProps): ReactNode {
   const span = flowSpan(data, mode);
   if (data.many) {
     const { lanes, height: h, dividers } = layoutGroups(data, rows, span, width, laneH);
     return (
-      <svg className="ms-svg is-lanes" width={width} height={h} aria-label="마일스톤 흐름(묶음마다 한 줄)">
+      <svg className="ms-svg is-lanes" width={width} height={h} aria-label={CHART.lanes}>
         <Frame span={span} w={width} left={GROUP_NAME_W} base={h - FOOT} dataDate={data.data_date} lanes avoid={firstLaneSpans(lanes[0])} />
         {dividers.map((y) => <line key={y} className="ms-grid ms-lane-divider" x1={0} x2={width - PAD} y1={y} y2={y} />)}
         {lanes.map((l) => <Lane key={l.group.code} lane={l} w={width} focus={focus} onPick={onPick} />)}
@@ -229,7 +229,7 @@ export function FlowSvg({ data, rows, mode, width, height, laneH = GROUP_ROW, fo
   const axisY = height === undefined ? AXIS_Y : height - FOOT;
   const { marks, tierGap } = layoutOne(rows, span, width, axisY);
   return (
-    <svg className="ms-svg" width={width} height={axisY + FOOT} aria-label="마일스톤 흐름">
+    <svg className="ms-svg" width={width} height={axisY + FOOT} aria-label={CHART.name}>
       <Frame span={span} w={width} left={0} base={axisY} dataDate={data.data_date} lanes={false} />
       {marks.map((m) => (
         <OneMark key={m.row.id} m={m} y={m.tier === null ? axisY : TOP + m.tier * tierGap} axisY={axisY} w={width} focus={focus} onPick={onPick} />
@@ -238,14 +238,14 @@ export function FlowSvg({ data, rows, mode, width, height, laneH = GROUP_ROW, fo
   );
 }
 
-/** 범례: ◇ 약속일(없으면 기준 계획 — 기준 계획 줄도 ◇ 로 그린다) · ◆ 지금 예상일(끝났으면 실적) · 빨간 실선 = 약속보다 늦음 · 초록 점선 = 약속까지 여유. 모양과 글이 함께. */
+/** 범례(LEGEND): ◇ 기한(없으면 Plan — Plan 줄도 ◇ 로 그린다) · ◆ 예측(완료는 실적) · 빨간 실선 = 기한 초과 · 초록 점선 = 기한까지 여유. 모양과 글이 함께. */
 export function Legend(): ReactNode {
   return (
     <span className="ms-legend">
-      <span className="ms-legend-item"><svg width={16} height={16} aria-hidden="true"><path className="ms-promise" d={diamond(8, 8, 7)} /></svg>약속일(없으면 기준 계획)</span>
-      <span className="ms-legend-item"><svg width={14} height={14} aria-hidden="true"><path className="ms-forecast" d={diamond(7, 7, 6)} /></svg>지금 예상일(끝났으면 실적)</span>
-      <span className="ms-legend-item"><svg width={26} height={8} aria-hidden="true"><line className="ms-link ms-late" x1={0} x2={26} y1={4} y2={4} /></svg>약속보다 늦음</span>
-      <span className="ms-legend-item"><svg width={26} height={8} aria-hidden="true"><line className="ms-link ms-ok" x1={0} x2={26} y1={4} y2={4} /></svg>약속까지 여유</span>
+      <span className="ms-legend-item"><svg width={16} height={16} aria-hidden="true"><path className="ms-promise" d={diamond(8, 8, 7)} /></svg>{LEGEND[0]}</span>
+      <span className="ms-legend-item"><svg width={14} height={14} aria-hidden="true"><path className="ms-forecast" d={diamond(7, 7, 6)} /></svg>{LEGEND[1]}</span>
+      <span className="ms-legend-item"><svg width={26} height={8} aria-hidden="true"><line className="ms-link ms-late" x1={0} x2={26} y1={4} y2={4} /></svg>{LEGEND[2]}</span>
+      <span className="ms-legend-item"><svg width={26} height={8} aria-hidden="true"><line className="ms-link ms-ok" x1={0} x2={26} y1={4} y2={4} /></svg>{LEGEND[3]}</span>
     </span>
   );
 }

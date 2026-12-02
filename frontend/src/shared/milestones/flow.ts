@@ -1,11 +1,11 @@
-// 한 줄 흐름의 셈(순수 함수): 기간 · 월 눈금 · x 좌표 · 이름표 단. 날짜는 서버 값을 놓기만 한다(다시 세지 않는다).
+// 마일스톤 차트의 셈(순수 함수): 기간 · 월 눈금 · x 좌표 · 이름표 단. 날짜는 서버 값을 놓기만 한다(다시 세지 않는다).
 // 치수는 시안 2 의 timeline() 그대로. 축 높이·묶음 줄 높이는 인자(기본 = 화면 값) — PDF 는 그 인자로 낮춘다(판정 P5).
 import { subLabel } from './format';
 import type { MilestoneGroup, MilestoneRow, MilestonesData } from './milestonesApi';
 
 export const PAD = 14, AXIS_Y = 262, TOP = 46, MAX_TIERS = 4, FLOW_H = AXIS_Y + 28; // 한 줄(시안 2 의 timeline())
 export const GROUP_ROW = 44, GROUP_NAME_W = 200; // 많을 때: 묶음 한 줄의 높이 · 왼쪽 이름 칸
-/** 이름표 글 크기(px) — 한 줄 흐름의 이름 · 둘째 줄 · 묶음 줄의 이름. 그리는 쪽도 이 값으로 쓴다(폭을 이 값으로 쟀다). */
+/** 이름표 글 크기(px) — 한 줄 차트의 이름 · 둘째 줄 · 묶음 줄의 이름. 그리는 쪽도 이 값으로 쓴다(폭을 이 값으로 쟀다). */
 export const NAME_PX = 13, SUB_PX = 12, LANE_PX = 11;
 /**
  * 묶음 줄 이름표 단 사이(px)이자 이웃 묶음의 글 사이 빈 띠의 최소. 11px 글(Noto Sans KR)의 줄 상자는 약 16px —
@@ -65,7 +65,7 @@ export const labelW = (text: string, size: number) =>
 
 export interface Mark {
   row: MilestoneRow;
-  /** ◇ 약속일(없으면 null) · ◆ 예상일. 기간 밖이면 끝(left + PAD 또는 w − PAD)으로 자르고 xpCut·xfCut 를 켠다. */
+  /** ◇ 기한(없으면 Plan, 둘 다 없으면 null) · ◆ 예측. 기간 밖이면 끝(left + PAD 또는 w − PAD)으로 자르고 xpCut·xfCut 를 켠다. */
   xp: number | null;
   xf: number;
   xpCut: boolean;
@@ -79,7 +79,7 @@ export interface Mark {
   /** 이름표 상자(잘리지 않은 표식 + 이름표 글)의 가로 범위 — 겹침 셈에 쓴 값. 잘린 표식까지의 선은 넣지 않는다. */
   L: number;
   R: number;
-  /** 이름표 자리가 없는 위험한 줄(늦을 전망·빠듯함): 점 대신 모양 글자(▲/◐)만 남긴다(이름은 올리면). */
+  /** 이름표 자리가 없는 위험한 줄(지연 전망·여유 부족): 점 대신 모양 글자(▲/◐)만 남긴다(이름은 올리면). */
   glyphOnly: boolean;
 }
 
@@ -129,7 +129,7 @@ function place(rows: MilestoneRow[], span: Span, w: number, left: number, width:
 }
 
 /**
- * 한 줄 흐름: 이름표는 「그 단의 마지막 R < L − 12」인 첫 단에, MAX_TIERS 를 넘으면 tier = null —
+ * 한 줄 차트: 이름표는 「그 단의 마지막 R < L − 12」인 첫 단에, MAX_TIERS 를 넘으면 tier = null —
  * 위험한 줄은 모양 글자만(glyphOnly), 나머지는 점만. tierGap 은 축 높이에 맞춘 단 간격(0 이상).
  */
 export function layoutOne(rows: MilestoneRow[], span: Span, w: number, axisY = AXIS_Y): { marks: Mark[]; tiers: number; tierGap: number } {
@@ -178,7 +178,7 @@ function laneMarks(rows: MilestoneRow[], span: Span, w: number) {
 }
 
 /**
- * 많을 때: 묶음마다 한 줄. 이름표(한 줄, name)는 늦을 전망·빠듯함 줄만 — 위·아래 단을 둘씩까지, 그 묶음 줄에 이미 놓인
+ * 많을 때: 묶음마다 한 줄. 이름표(한 줄, name)는 지연 전망·여유 부족 줄만 — 위·아래 단을 둘씩까지, 그 묶음 줄에 이미 놓인
  * 어느 이름표 글 상자와도 닿지 않는 첫 자리에. 네 자리 모두 닿으면 모양 글자만(glyphOnly). 나머지 줄은 점만(tier = null).
  * 줄 사이 = max(row, 위 줄 아래 글 깊이 + LANE_STEP + 아래 줄 위 글 높이) — 이웃 묶음의 글 사이에 LANE_STEP 이상 빈 띠.
  * 줄마다의 y · 전체 높이 · 묶음 사이 구분선 y(dividers, 그 빈 띠의 가운데)를 돌려준다.

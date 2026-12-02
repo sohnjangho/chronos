@@ -5,13 +5,14 @@ import { chips, initialTable, reopenRisky, sections, visibleRows, type TableStat
 const ids = (rows: { id: string }[]) => rows.map((r) => r.id);
 const at = (over: Partial<TableState>, d = M): TableState => ({ ...initialTable(d), ...over });
 
+// Task 3: 칩 이름은 format.ts 의 CHIP(용어 표 28).
 test('chips carry the server counts in the fixed order', () => {
   expect(chips(M).map((c) => [c.key, c.label, c.n])).toEqual([
     ['all', '모두', 3],
-    ['late', '▲ 늦을 전망', 2],
-    ['tight', '◐ 빠듯함', 1],
-    ['ok', '● 지킬 전망', 0],
-    ['done', '✓ 끝남', 0],
+    ['late', '▲ 지연 전망', 2],
+    ['tight', '◐ 여유 부족', 1],
+    ['ok', '● 기한·계획 내', 0],
+    ['done', '✓ 완료', 0],
   ]);
   expect(chips(MANY).map((c) => c.n)).toEqual([19, 5, 1, 13, 0]);
 });
@@ -47,11 +48,12 @@ test('a few milestones are one section without a group', () => {
   expect(sections(M, initialTable(M)).map((s) => [s.group, s.shown, ids(s.rows), s.note])).toEqual([[null, true, ['M1', 'M2', 'M3'], '']]);
 });
 
+// Task 3: 묶음 머리 글은 format.ts 의 groupNote(용어 표 29).
 test('many: risky groups first, open; the rest folded; rows in the server order; notes drop the zero parts', () => {
   const got = sections(MANY, initialTable(MANY));
   expect(got.map((s) => [s.group?.name, s.shown, s.note])).toEqual([
-    ['골조', true, '4개 · 늦을 전망 3 · 빠듯함 1'],
-    ['외장', true, '3개 · 늦을 전망 2'],
+    ['골조', true, '4개 · 지연 전망 3 · 여유 부족 1'],
+    ['외장', true, '3개 · 지연 전망 2'],
     ['토공', false, '4개'],
     ['기초', false, '4개'],
     ['지하', false, '4개'],

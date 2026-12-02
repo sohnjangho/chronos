@@ -1,21 +1,24 @@
-// 「왜」 판: 표에서 고른 줄의 서버 사실(WhyBody)과 [간트에서 보기]. 글·수는 만들지 않는다 — 제목의 틀만 상태(late · tight)로 고른다.
+// 지연 분석 판: 표에서 고른 줄의 서버 사실(WhyBody)과 [간트에서 보기]. 글·수는 만들지 않는다 — 제목의 틀만 상태(late · tight)로 고른다(format.ts).
 import type { ReactNode } from 'react';
 import { useWindows } from '../../os/windowStore';
+import { CRITICAL_TIP, WHY, whyTitle } from '../../shared/milestones/format';
 import { WhyBody } from '../../shared/milestones/WhyBody';
 import type { MilestoneRow } from '../../shared/milestones/milestonesApi';
 import Button from '../../shared/ui/Button';
 
-const titleOf = (row: MilestoneRow) => (row.status === 'late' ? `왜 늦을 전망인가 — ${row.name}` : row.status === 'tight' ? `왜 빠듯한가 — ${row.name}` : row.name);
-
 export default function WhyPanel(p: { row: MilestoneRow; scheduleId: number; dataDate: string; onClose(): void }): ReactNode {
   const { row } = p;
   return (
-    <aside className="ms-why-panel" aria-label="왜">
+    <aside className="ms-why-panel" aria-label={WHY.panel}>
       <div className="ms-why-head">
-        <h3 className="ms-why-title" title={titleOf(row)}>
-          {titleOf(row)}
+        <h3 className="ms-why-title" title={whyTitle(row)}>
+          {whyTitle(row)}
         </h3>
-        {row.critical && <span className="ms-crit">크리티컬</span>}
+        {row.critical && (
+          <span className="ms-crit" title={CRITICAL_TIP}>
+            크리티컬
+          </span>
+        )}
         <span className="ms-gap" />
         <Button onClick={() => useWindows.getState().open('gantt', { id: String(p.scheduleId), activity: row.id })}>간트에서 보기</Button>
         <button type="button" className="ms-why-close" aria-label="닫기" onClick={p.onClose}>
