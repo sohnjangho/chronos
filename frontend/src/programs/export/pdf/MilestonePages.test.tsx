@@ -8,7 +8,7 @@ import { initial, type Options, type State } from '../exportState';
 import { capsOf, NOT_IMPORTED } from '../testKit';
 import { STATUS_LEGEND } from '../../../shared/milestones/format';
 import css from '../export.css?raw';
-import { MS_GAP, MS_LANE_H, MS_LEGEND_H, MS_SENT_H, MS_WHY_H, milestonePages, msRowH, pdfRows, planMilestonePages, whyRow } from './MilestonePages';
+import { MS_GAP, MS_LANE_H, MS_LEGEND_H, MS_SENT_H, MS_WHY_H, milestonePages, msRowHeights, msTextW, pdfRows, planMilestonePages, whyRow } from './MilestonePages';
 import { TG_H, TH_H, TR_H } from './TablePages';
 
 const AT = '2026-12-01 10:00';
@@ -59,13 +59,18 @@ describe('planMilestonePages', () => {
     expect(p.bands).toEqual([{ first: 0, last: per1 - 1 }, { first: per1, last: per1 + perN - 1 }, { first: per1 + perN, last: per1 + perN }]);
   });
 
-  test('a taller row height is what every page counts with', () => {
+  // Fix round 1(R-31): 줄 높이는 줄마다(heights) — 접힌 줄만 높게 센다
+  test('taller rows are what every page counts with', () => {
     const innerH = 634, flowH = 176, rowH = 30;
     const per1 = Math.floor((innerH - MS_SENT_H - flowH - 2 * MS_GAP - TH_H - TG_H) / rowH);
     const perN = Math.floor((innerH - TH_H - TG_H) / rowH);
-    expect(planMilestonePages({ rows: per1 + perN, innerH, flowH, why: false, rowH }).bands).toEqual([
+    const heights = Array.from({ length: per1 + perN }, () => rowH);
+    expect(planMilestonePages({ rows: per1 + perN, innerH, flowH, why: false, heights }).bands).toEqual([
       { first: 0, last: per1 - 1 }, { first: per1, last: per1 + perN - 1 },
     ]);
+    // 한 줄만 높으면 그 줄만 자리를 더 쓴다: 1쪽 자리 = 16 × 22 + 8 → 높은 줄(30) 하나 + 22 줄 15개
+    const mixed = [30, ...Array.from({ length: 20 }, () => TR_H)];
+    expect(planMilestonePages({ rows: 21, innerH, flowH, why: false, heights: mixed }).bands[0]).toEqual({ first: 0, last: 15 });
   });
 
   test('no rows is one page', () => {
@@ -184,54 +189,95 @@ describe('milestonePages', () => {
     const widths = [...fit.querySelectorAll('col')].map((c) => parseFloat(c.style.width));
     expect(widths).toHaveLength(11);
     expect(widths.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(set.box.innerW);
-    expect(widths.at(-1)).toBe(176); // 사유 258 → 176(차이 칸 하나가 늘어난 만큼)
+    // Fix round 1(R-31): 사유도 접게 되어 남는 폭을 이름 150 · 사유 186 으로 나눴다(brief 의 176 → 186)
+    expect(widths.at(-1)).toBe(186);
   });
 
-  test('a long reason is ellipsised in its narrower column, the box keeps the full text', () => {
-    const reason = '골조 공사 종료가 Plan 보다 3일 늦음 · 기초 공사 3일 지연(비로 타설 중지) · 자재 반입 2일 지연(…';
+  // Fix round 1(R-31): 종이에는 풀이가 없어 사유도 끝까지 읽혀야 한다 — 말줄임(한 줄)이 아니라 띄어쓰기에서 접는다
+  test('a 60-character reason is printed whole, wrapped at spaces', () => {
+    const reason = '골조 공사 종료가 Plan 보다 3일 늦음 · 기초 공사 3일 지연(비로 타설 중지) · 자재 반입 지연(…';
+    expect([...reason]).toHaveLength(60);
     const long: MilestonesData = { ...M, rows: M.rows.map((r) => (r.id === 'M2' ? { ...r, reason } : r)) };
     render(<>{milestonePages(long, stateFor('milestones')).render(1, AT)}</>);
     const cell = document.querySelector<HTMLElement>('tr[data-id="M2"] td:last-child')!;
-    // 서버 글 그대로(화면이 자르거나 다시 쓰지 않는다) — 한 줄 말줄임은 CSS(.xp-tbl td 의 nowrap · ellipsis), 접지 않는다
-    expect(cell).toHaveTextContent(reason);
-    expect(cell).not.toHaveClass('is-wrap');
+    // 서버 글 그대로(화면이 자르거나 다시 쓰지 않는다), 접는 칸(is-wrap — 말줄임 없음 · 줄 수 제한 없음)
+    expect(cell.textContent).toBe(reason);
+    expect(cell).toHaveClass('is-wrap');
+    expect(cell.style.webkitLineClamp).toBe('');
     // 사유의 바탕(반영된 지연 사건 · 선행 작업 경로)은 지연 분석 상자에 다 있다
     const box = document.querySelector<HTMLElement>('.xp-ms-box')!;
     expect(box).toHaveTextContent('비로 타설 중지');
     expect(box).toHaveTextContent('기초 공사');
   });
 
-  // R-20(종이): 수가 든 칸 · 상태 · 이름은 자르지 않는다 — 띄어쓰기에서만 접고(keep-all) 쪽 나눔이 그 높이를 센다
-  test('names, statuses and numbers wrap instead of being cut; numbers never break inside a token', () => {
+  // R-20 · R-31(종이): 이름 · 기한 종류 · 사유는 자르지 않고 띄어쓰기에서 접는다(keep-all). 쪽 나눔이 그 높이를 센다
+  // Fix round 1: 수 · 상태 · 날짜 · 크리티컬 칸은 접지 않는다(nowrap — 낱말 가운데서 끊기지 않게) — 폭은 세 자리 일수가 드는 만큼
+  test('names, kinds and reasons wrap; number-bearing and single-word cells stay on one line', () => {
     render(<>{milestonePages(M, stateFor('milestones')).render(1, AT)}</>);
     const m2 = document.querySelector<HTMLElement>('tr[data-id="M2"]')!;
     const wraps = [...m2.querySelectorAll('td')].map((c) => c.classList.contains('is-wrap'));
-    // 사유만 한 줄 말줄임
-    expect(wraps).toEqual([true, true, true, true, true, true, true, true, true, true, false]);
+    expect(wraps).toEqual([false, true, true, false, false, false, false, false, false, false, true]);
     const rule = /\.xp-tbl td\.is-wrap\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
     expect(rule).toMatch(/white-space:\s*normal/);
     expect(rule).toMatch(/word-break:\s*keep-all/);
     expect(rule).toMatch(/text-overflow:\s*clip/);
   });
 
-  test('three-digit days stay on one line; a long name makes every page count a taller row', () => {
+  // Fix round 1: 접지 않는 칸은 세 자리 일수 글이 어림(상한)으로 칸 안쪽(폭 − 여백 12)에 든다
+  test('three-digit days fit their one-line columns by the upper-bound estimate', () => {
     const big = (r: MilestoneRow): MilestoneRow => ({
-      ...r, status_text: '지연 전망 · 120일', deadline_delta_text: '+120일 초과', plan_delta_text: '+123일 지연', days_left: -120,
+      ...r, status_text: '지연 전망 · 123일', deadline_delta_text: '+123일 초과', plan_delta_text: '+123일 지연', days_left: -123, critical: true,
     });
-    expect(msRowH(M.rows.map(big))).toBe(TR_H);
-    expect(msRowH(MANY.rows)).toBe(TR_H);
+    const done = (r: MilestoneRow): MilestoneRow => ({ ...big(r), status_text: '완료 · 123일 지연', glyph: '✓', deadline_delta_text: '여유 123일', plan_delta_text: '123일 앞섬' });
+    for (const make of [big, done]) {
+      const { unmount } = render(<>{milestonePages({ ...M, rows: M.rows.map(make) }, stateFor('milestones')).render(1, AT)}</>);
+      const widths = [...document.querySelectorAll<HTMLElement>('.xp-tbl col')].map((c) => parseFloat(c.style.width));
+      for (const tr of document.querySelectorAll('tr[data-id]')) {
+        [...tr.querySelectorAll('td')].forEach((td, i) => {
+          if (!td.classList.contains('is-wrap')) expect(msTextW(td.textContent ?? ''), `${td.textContent}`).toBeLessThanOrEqual(widths[i] - 12);
+        });
+      }
+      expect(document.querySelector('tr[data-id="M2"]')).toHaveTextContent('123일 지남');
+      unmount();
+    }
+    expect(msTextW('크리티컬')).toBeLessThanOrEqual(60 - 12);
+  });
+
+  // Fix round 1 Minor 2: 어림은 상한 — 대문자 영문 30자 이름은 0.8em 으로 센 줄 수보다 적게 세지 않는다
+  test('an upper-case 30-character name is counted at least as wide as 0.8em per letter', () => {
+    const name = 'WWMMWWMMWWMMWWMMWWMMWWMMWWMMWW';
+    expect(name).toHaveLength(30);
+    render(<>{milestonePages(M, stateFor('milestones')).render(1, AT)}</>);
+    const nameW = parseFloat(document.querySelectorAll<HTMLElement>('.xp-tbl col')[1].style.width);
+    const lines = Math.ceil((30 * 0.8 * 11) / (nameW - 12));
+    expect(lines).toBeGreaterThan(1);
+    expect(msRowHeights([{ ...M.rows[1], name }])[0]).toBeGreaterThanOrEqual(lines * 14 + 2);
+  });
+
+  // Fix round 1(R-31): 긴 사유 · 긴 이름은 그 줄만 높이고, 쪽마다 든 줄의 높이 합이 표 자리를 넘지 않는다
+  test('long reasons make taller rows and every page holds only what fits', () => {
+    const reason = '골조 공사 종료가 Plan 보다 3일 늦음 · 기초 공사 3일 지연(비로 타설 중지) · 자재 반입 지연(…';
     const name = '지하 2층 기계실 및 전기실 골조 공사 완료 후 방수층 시공 검측';
-    const tall = msRowH([{ ...M.rows[1], name }]);
-    expect(tall).toBeGreaterThan(TR_H);
-    const data: MilestonesData = { ...MANY, rows: MANY.rows.map((r, n) => (n === 0 ? { ...r, name } : r)) };
-    const s = stateFor('milestones');
-    const set = milestonePages(data, s);
+    expect(msRowHeights(MANY.rows.slice(0, 1).map((r) => ({ ...r, reason: '자재' })))).toEqual([TR_H]);
+    const data: MilestonesData = { ...MANY, rows: MANY.rows.map((r, n) => ({ ...r, reason, name: n === 0 ? name : r.name })) };
+    const heights = msRowHeights(data.rows);
+    expect(Math.min(...heights)).toBeGreaterThanOrEqual(3 * 14 + 2); // 60자 사유는 186 칸에서 세 줄 이상
+    const set = milestonePages(data, stateFor('milestones'));
     const flowH = layoutGroups(data, data.rows, flowSpan(data, 'all'), set.box.innerW, MS_LANE_H).height;
-    const per1 = Math.floor((set.box.innerH - MS_SENT_H - flowH - 2 * MS_GAP - TH_H - TG_H) / tall);
+    const room1 = set.box.innerH - MS_SENT_H - flowH - 2 * MS_GAP - TH_H - TG_H, roomN = set.box.innerH - TH_H - TG_H;
     const { container } = render(<>{Array.from({ length: set.total }, (_, n) => <div key={n}>{set.render(n + 1, AT)}</div>)}</>);
-    const first = container.querySelector('.xp-page')!;
-    expect(first.querySelectorAll('tr[data-id]')).toHaveLength(per1);
-    expect(first.querySelector('tr[data-id] td.is-wrap:nth-child(2)')).toHaveTextContent(name);
+    const pages = [...container.querySelectorAll<HTMLElement>('.xp-page')];
+    const onPage = pages.map((p) => [...p.querySelectorAll('tr[data-id]')].map((r) => data.rows.findIndex((x) => x.id === r.getAttribute('data-id'))));
+    expect(onPage.flat()).toEqual(data.rows.map((_, n) => n));
+    onPage.forEach((idx, n) => {
+      const used = idx.reduce((a, i) => a + heights[i], 0);
+      expect(used).toBeLessThanOrEqual(n === 0 ? room1 : roomN);
+      // 다음 줄 하나가 더 들어갈 자리는 없었다(쪽을 낭비하지 않는다)
+      const next = idx.length ? idx[idx.length - 1] + 1 : 0;
+      if (next < heights.length && idx.length) expect(used + heights[next]).toBeGreaterThan(n === 0 ? room1 : roomN);
+    });
+    expect(pages[0].querySelector('tr[data-id] td:nth-child(2)')).toHaveTextContent(name);
+    expect(pages[0].querySelector('tr[data-id] td:last-child')!.textContent).toBe(reason);
   });
 
   test('a finished plan row reads 완료 · Plan 대로 and is never 여유 부족', () => {
@@ -276,8 +322,9 @@ describe('milestonePages', () => {
     const fit = document.querySelector<HTMLElement>('.xp-fit')!;
     const k = Number(/scale\(([\d.]+)\)/.exec(fit.style.transform)![1]);
     expect(k).toBeLessThan(1);
-    // Task 9: 머리가 묶음 머리 줄(TG_H)만큼 높다
-    expect(parseFloat(fit.parentElement!.style.height)).toBeCloseTo((TH_H + TG_H + 3 * TR_H) * k, 3);
+    // Task 9: 머리가 묶음 머리 줄(TG_H)만큼 높다. Fix round 1(R-31): 줄 높이는 줄마다(사유가 접히면 높다)
+    const body = msRowHeights(M.rows).reduce((a, h) => a + h, 0);
+    expect(parseFloat(fit.parentElement!.style.height)).toBeCloseTo((TH_H + TG_H + body) * k, 3);
   });
 
   // controller 판정: 묶음 줄 높이는 화면 값 44(MS_LANE_H) · 흐름 높이는 layoutGroups 가 돌려준 값 — 1쪽 줄 수는 그 값으로 센다.
@@ -286,8 +333,10 @@ describe('milestonePages', () => {
     const set = milestonePages(MANY, s);
     const flowH = layoutGroups(MANY, MANY.rows, flowSpan(MANY, 'all'), set.box.innerW, MS_LANE_H).height;
     expect(MS_LANE_H).toBe(44);
-    // Task 9: 머리 = 칸 이름 줄 + 묶음 머리 줄
-    const per1 = Math.floor((set.box.innerH - MS_SENT_H - flowH - 2 * MS_GAP - TH_H - TG_H) / TR_H);
+    // Task 9: 머리 = 칸 이름 줄 + 묶음 머리 줄. Fix round 1(R-31): 줄 높이는 줄마다(접히는 사유) — 높이 합이 1쪽 자리에 드는 데까지
+    const room1 = set.box.innerH - MS_SENT_H - flowH - 2 * MS_GAP - TH_H - TG_H;
+    let per1 = 0;
+    for (let sum = 0, hs = msRowHeights(MANY.rows); per1 < hs.length && sum + hs[per1] <= room1; per1++) sum += hs[per1];
     expect(per1).toBeGreaterThan(0);
     expect(per1).toBeLessThan(MANY.rows.length);
     const { container } = render(<>{Array.from({ length: set.total }, (_, i) => <div key={i}>{set.render(i + 1, AT)}</div>)}</>);
