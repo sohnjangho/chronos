@@ -286,7 +286,8 @@ test('blocks the server could not read are tagged, and the head counts them with
   };
   stubReportsFetch(broken as typeof SAMPLE_REPORT);
   render(<Reports windowId="w1" params={{ id: '1' }} />);
-  const line = await screen.findByRole('status', { name: '읽지 못한 항목' });
+  // 재검토 m-2: 이름에 수가 든다(읽기 프로그램이 「읽지 못한 항목 1개」로 읽는다)
+  const line = await screen.findByRole('status', { name: '읽지 못한 항목 1개' });
   expect(line).toHaveTextContent('읽지 못한 항목 1개 —');
   const head = screen.getByRole('heading', { name: /3\. 조건 점검/ });
   expect(head).toHaveTextContent('3. 조건 점검⚠ 읽지 못함');
@@ -299,8 +300,38 @@ test('a report with no unread block has no unread line', async () => {
   stubReportsFetch();
   render(<Reports windowId="w1" params={{ id: '1' }} />);
   await screen.findByText('실적 공정률 28.1%, SPI 0.92입니다.');
-  expect(screen.queryByRole('status', { name: '읽지 못한 항목' })).toBeNull();
+  expect(screen.queryByRole('status', { name: /읽지 못한 항목/ })).toBeNull();
   expect(screen.queryByText(/읽지 못함/)).toBeNull();
+});
+
+// 재검토 m-3: 읽지 못한 직접 입력 블록에 사람이 글을 적으면 「읽지 못함」을 떼고, 저장 본문에도 실패 표시가 없다.
+test('typing into an unread block clears its tag, and the save carries no failed mark', async () => {
+  const broken = {
+    ...SAMPLE_REPORT,
+    blocks: [
+      ...SAMPLE_REPORT.blocks,
+      { id: 's3', heading: '3. 직접 입력', block_kind: 'manual', data_binding: 'weather_notes', text: '자료를 읽지 못했습니다 — 알 수 없는 오류',
+        metrics: [], table: null, chart: null, failed: true },
+    ],
+  };
+  const real = stubReportsFetch(broken as typeof SAMPLE_REPORT);
+  const sent: { blocks: { failed?: boolean }[] }[] = [];
+  vi.stubGlobal('fetch', async (u: RequestInfo | URL, i?: RequestInit) => {
+    if ((i?.method ?? 'GET').toUpperCase() === 'PATCH') {
+      const body = JSON.parse(String(i?.body));
+      sent.push(body);
+      return json(200, { ...broken, ...body });
+    }
+    return real(u, i);
+  });
+  render(<Reports windowId="w1" params={{ id: '1' }} />);
+  await screen.findByRole('status', { name: '읽지 못한 항목 1개' });
+  await userEvent.type(screen.getByLabelText('3. 직접 입력 본문'), ' 손으로 적음');
+  expect(screen.getByRole('heading', { name: '3. 직접 입력' })).not.toHaveTextContent('읽지 못함');
+  expect(screen.queryByRole('status', { name: /읽지 못한 항목/ })).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: '내용 저장' }));
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0].blocks.some((b) => b.failed)).toBe(false);
 });
 
 // Task 16: [내보내기…] — 보고서·Word, 보고 있는 보고서 id. [PDF 인쇄]·[Word (.docx)]는 그대로.

@@ -109,7 +109,8 @@ function ProseBlock({ c, blk, idx, onAsk }: { c: ReportsCtl; blk: ReportBlock; i
         placeholder={blk.block_kind === 'manual' ? '직접 입력할 내용을 적어 주세요.' : ''}
         onChange={(e) => {
           const text = e.target.value;
-          c.setDraftBlocks((prev) => prev.map((b, i) => (i === idx ? { ...b, text, auto_text: false } : b)));
+          // 사람이 고친 글은 자동 문안도, 읽지 못한 줄도 아니다(재검토 m-3 — 저장 본문에서 실패 표시가 빠진다)
+          c.setDraftBlocks((prev) => prev.map((b, i) => (i === idx ? { ...b, text, auto_text: false, failed: false } : b)));
         }}
       />
       <div className="rp-prose-foot">
@@ -143,7 +144,7 @@ function UnreadLine({ c, onAsk }: { c: ReportsCtl; onAsk: Ask }) {
   const n = c.draftBlocks.filter((b) => b.failed === true).length;
   if (n === 0) return null;
   return (
-    <p className="rp-unread-line" role="status" aria-label="읽지 못한 항목">
+    <p className="rp-unread-line" role="status" aria-label={`읽지 못한 항목 ${n}개`}>
       {`⚠ 읽지 못한 항목 ${n}개 — `}
       <button type="button" className="rp-mini-link" onClick={(e) => onAsk(e.currentTarget)} disabled={c.busy !== null}>
         다시 만들기
