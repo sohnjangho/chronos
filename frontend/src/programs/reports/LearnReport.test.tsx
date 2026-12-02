@@ -1,7 +1,9 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
+import { loadBindings, resetBindings } from '../../shared/reports/bindings';
 import type { LearnCoverage, LearnOutlineItem, TemplateLearnOut } from '../../shared/reports/reportsApi';
+import { json } from '../../test-helpers';
 import LearnReport from './LearnReportPanel'; // 「./LearnReport」는 대소문자를 가리지 않는 맥에서 learnReport.ts 로 풀린다
 import { filterOutline, headline, learnInfoOf, type LearnInfo } from './learnReport';
 
@@ -70,6 +72,11 @@ const OLD_LEARNED = {
   style: { tone: '', date_format: 'YYYY.MM.DD', number_precision: 1, header_note: '', learned_rules: [] },
   saved_template: null,
 } as TemplateLearnOut;
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  resetBindings();
+});
 
 const outlineRows = () => within(screen.getByRole('list', { name: '원본 절 목록' })).queryAllByRole('listitem');
 
@@ -274,4 +281,34 @@ test('the built-in fallback does not show a table count', () => {
   render(<LearnReport info={{ ...INFO, outline: [], coverage: { ...COV, source: 'builtin', tables_total: 0, tables_with_columns: 0, llm: 'failed' } }} />);
   expect(screen.queryByText(/표 0개 중 0개/)).toBeNull();
   expect(screen.getByText('AI 분석을 쓰지 못함 — 규칙으로만')).toBeVisible();
+});
+
+// Task 28: 새 연결 자료에 이어진 절은 서버 등록부의 이름으로 보인다(이름을 화면에 베껴 적지 않는다 — 등록부 응답을 흉내 낸다).
+test('a section bound to a new data source shows the name the server registry gives', async () => {
+  const outline = [
+    row({ order: 5, heading: '5. 전월 대비 변경 사항', status: 'bound', data_binding: 'changes_since', section_id: 's5' }),
+    row({ order: 6, heading: '6. 금월 실적 요약', status: 'bound', data_binding: 'period_actuals', section_id: 's6', decided_by: 'agent', reason: '에이전트가 항목으로 올렸습니다' }),
+  ];
+  const registry = {
+    groups: ['실적·변경'],
+    items: [
+      { id: 'changes_since', label: '지난 보고 이후 달라진 것', group: '실적·변경', kind: 'table', half: false, window: 'compare' },
+      { id: 'period_actuals', label: '기간 안의 실적', group: '실적·변경', kind: 'table', half: false, window: 'progress' },
+    ],
+  };
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => (String(input) === '/api/reports/bindings' ? json(200, registry) : json(404, {}))));
+  await loadBindings();
+  render(<LearnReport info={{ ...INFO, outline, coverage: { ...COV, headings_total: 2, captured: 2, bound: 2, manual: 0, dropped: 0 } }} />);
+  const rows = outlineRows();
+  expect(within(rows[0]).getByText('● 자료와 이음')).toBeVisible();
+  expect(within(rows[0]).getByText('지난 보고 이후 달라진 것')).toBeVisible();
+  expect(within(rows[1]).getByText('기간 안의 실적')).toBeVisible();
+  expect(within(rows[1]).getByText('에이전트 판단')).toBeVisible();
+  expect(screen.queryByText('알 수 없는 연결 자료')).toBeNull();
+  expect(filterOutline(outline, 'all', '달라진').map((r) => r.order)).toEqual([5]); // 찾기도 등록부의 이름으로
+});
+
+test('before the registry is read a new data source is named as unknown, not as another one', () => {
+  render(<LearnReport info={{ ...INFO, outline: [row({ order: 5, heading: '5. 전월 대비 변경 사항', status: 'bound', data_binding: 'changes_since', section_id: 's5' })] }} />);
+  expect(within(outlineRows()[0]).getByText('알 수 없는 연결 자료')).toBeVisible();
 });
