@@ -49,6 +49,7 @@ async def test_block_is_the_milestone_reading(session):
     assert [(r[4], r[6], r[7]) for r in t.rows] == [(r.deadline_delta_text or "—", r.plan_delta_text or "—", r.reason) for r in out.rows]
     assert [(r[2], r[3], r[5]) for r in t.rows] == [(_day(r.forecast), _day(r.deadline), _day(r.plan)) for r in out.rows]
     assert t.more == 0 and len(t.rows) == 3
+    assert t.note == "차이 · 여유는 근무일"  # 재검토 I-C · R-43 ③: 칸 이름이 위젯의 「차이」가 되며 사라진 단위를 표 아래 한 줄로
     report_kit.golden("promise_table", blk)
 
 
@@ -214,5 +215,7 @@ def test_promise_table_has_no_words_of_its_own():           # 마일스톤 낱�
     tree = ast.parse(Path(promise_table.__file__).read_text(encoding="utf-8"))
     docs = {ast.get_docstring(n) for n in ast.walk(tree) if isinstance(n, (ast.Module, ast.FunctionDef))}
     assert [c.value for c in ast.walk(tree) if isinstance(c, ast.Constant) and isinstance(c.value, str)
-            and c.value not in docs and c.value not in H and c.value != promise_table.DELTA and re.search("[가-힣]", c.value)] == []
+            and c.value not in docs and c.value not in H and c.value not in (promise_table.DELTA, promise_table.UNIT)
+            and re.search("[가-힣]", c.value)] == []
+    # 예외 둘째(R-43 ③): 표 아래 단위 한 줄 「차이 · 여유는 근무일」 — 위젯은 범례로 말하고 보고서는 그 범례를 싣지 않는다
     # 위 예외 하나(실행 확인 7): 칸 이름 「차이」는 위젯 · PDF 의 글(format.ts COL.delta — test_head_words_are_the_widget_and_pdf_words)

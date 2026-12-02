@@ -18,6 +18,7 @@ PLAN, PLAN_DELTA, REASON = "Plan", "Plan 대비(근무일)", "사유"
 PICKED = (STATUS, NAME, FORECAST, DEADLINE, DEADLINE_DELTA, PLAN, PLAN_DELTA, REASON)
 DELTA = "차이"  # 두 차이 칸의 이름 — 위젯 · PDF 의 칸 이름(frontend shared/milestones/format.ts COL.delta, 시험이 견준다)
 GLYPH = {DEADLINE_DELTA: "◇", PLAN_DELTA: "─"}  # 묶음 머리의 모양 글자(format.ts BASIS_GLYPH)
+UNIT = "차이 · 여유는 근무일"  # 표 아래 한 줄 — 칸 이름 「차이」에 단위가 없다(R-43 ③, 위젯은 범례로 말한다)
 
 
 def cut(rows: list[RowOut], cap: int) -> tuple[list[RowOut], int]:
@@ -72,6 +73,6 @@ def build(sec: TemplateSection, ctx: Ctx) -> ReportBlock:
         return ReportBlock(**head, text=s.headline)
     columns = column_names()
     kept, more = shown(out)
-    table = ReportTable(columns=columns, groups=_groups(), rows=[_row(r, ctx) for r in kept], more=more)
+    table = ReportTable(columns=columns, groups=_groups(), rows=[_row(r, ctx) for r in kept], more=more, note=UNIT)
     lead = " · ".join(x for x in (s.headline, s.detail) if x)  # 한 문장 · 자세한 글(전체 검토 M-3)
     return ReportBlock(**head, lead=lead, tables=[table])
