@@ -66,6 +66,16 @@ def test_old_blocks_render_the_same_html_and_word():
     )
 
 
+def test_old_blocks_render_the_same_after_a_round_trip_through_the_model():
+    """Task 3 검토 · Task 5: 저장 · 읽기를 거친 옛 블록(새 칸의 기본값 lead "" · tables [] · width "full" 이 붙은 것)도 옛 출력 그대로.
+    고정 자료를 다시 쓰지 않고 읽기만 한다."""
+    blocks = [ReportBlock.model_validate(b).model_dump() for b in OLD["blocks"]]
+    assert all(b["lead"] == "" and b["tables"] == [] and b["width"] == "full" for b in blocks)
+    row = SimpleNamespace(**OLD["report"], blocks_json=blocks)
+    assert body_of(export.render_html(row, "가상 현장")) == (FIX / "old_report.body.html").read_text(encoding="utf-8")
+    assert document_xml(export.render_docx(row, "가상 현장")) == (FIX / "old_report.document.xml").read_text(encoding="utf-8")
+
+
 def test_old_report_row_opens(client, session, admin, sid):
     r = OLD["report"]
     row = ReportRow(schedule_id=sid, template_id=None, status="draft", blocks_json=OLD["blocks"], style_json={}, **r)

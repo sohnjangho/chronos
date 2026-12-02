@@ -1,0 +1,14 @@
+{
+ "id": "k",
+ "heading": "핵심 지표",
+ "block_kind": "kpi",
+ "data_binding": "kpi_summary",
+ "text": "자료를 읽지 못했습니다 — 알 수 없는 오류",
+ "auto_text": false,
+ "metrics": [],
+ "table": null,
+ "chart": null,
+ "width": "full",
+ "lead": "",
+ "tables": []
+}

@@ -6,6 +6,7 @@ import zipfile
 from html import escape
 from xml.sax.saxutils import escape as xml_escape
 
+from app.programs.reports import export_blocks
 from app.store.tables import ReportRow
 
 CADENCE_LABEL = {"monthly": "월간", "quarterly": "분기별"}
@@ -91,7 +92,9 @@ def render_html(report: ReportRow, project_name: str) -> str:
     for blk in report.blocks_json:
         parts.append(f"<h2>{escape(str(blk.get('heading', '')))}</h2>")
         kind = blk.get("block_kind")
-        if kind == "kpi":
+        if export_blocks.is_new(blk):  # lead · tables(또는 카드 없는 kpi 의 글) — 옛 블록은 아래 옛 갈래 그대로
+            parts.append(export_blocks.html_body(blk))
+        elif kind == "kpi":
             cards = "".join(
                 f'<div class="kpi"><div class="kpi-l">{escape(str(m.get("label", "")))}</div>'
                 f'<div class="kpi-v">{escape(str(m.get("value", "")))}</div>'
@@ -110,6 +113,8 @@ def render_html(report: ReportRow, project_name: str) -> str:
             else:
                 parts.append(f'<p class="muted">{escape(str(blk.get("text") or "해당 자료가 없습니다."))}</p>')
         elif kind == "chart":
+            if blk.get("lead"):
+                parts.append(export_blocks.html_lead(blk))
             parts.append(_render_svg_chart(blk.get("chart") or {}))
             if blk.get("text"):
                 parts.append(f'<p class="caption">{escape(str(blk["text"]))}</p>')
@@ -145,6 +150,13 @@ def render_html(report: ReportRow, project_name: str) -> str:
   table {{ border-collapse: collapse; width: 100%; margin: 6px 0 10px; page-break-inside: avoid; }}
   th, td {{ border: 1px solid #cfd6e0; padding: 5px 8px; text-align: left; font-size: 11px; }}
   th {{ background: #f3f5f8; font-weight: 700; }}
+  .lead {{ margin: 4px 0 6px; }}
+  .keep {{ break-inside: avoid; page-break-inside: avoid; }}
+  .keep td, .keep th {{ overflow-wrap: anywhere; }}
+  .tcap {{ margin: 8px 0 2px; font-size: 11px; font-weight: 700; }}
+  th.grp {{ text-align: center; }}
+  .sub {{ display: block; font-size: 10px; color: #566175; }}
+  .more, .note {{ margin: -6px 0 8px; font-size: 11px; color: #566175; }}
   @media print {{ .no-print {{ display: none; }} .wrap {{ padding: 0; max-width: none; }} }}
 </style>
 </head>
@@ -214,7 +226,9 @@ def render_docx(report: ReportRow, project_name: str) -> bytes:
     for blk in report.blocks_json:
         body.append(_w_p(str(blk.get("heading", "")), bold=True, size_half_pt=25, color="1B2845", spacing_after=80))
         kind = blk.get("block_kind")
-        if kind == "kpi":
+        if export_blocks.is_new(blk):
+            body.extend(export_blocks.docx_body(blk))
+        elif kind == "kpi":
             metrics = blk.get("metrics") or []
             if metrics:
                 body.append(
@@ -232,6 +246,7 @@ def render_docx(report: ReportRow, project_name: str) -> bytes:
             else:
                 body.append(_w_p(str(blk.get("text") or "해당 자료가 없습니다."), color="566175"))
         elif kind == "chart":
+            body.extend(export_blocks.docx_lead(blk))
             chart = blk.get("chart") or {}
             points = chart.get("points") or []
             if blk.get("text"):
