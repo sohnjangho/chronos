@@ -2,9 +2,11 @@
 준공과, 비교판 요약 표와 같은 함수(scenarios.compare.summary)의 안마다 당김 효과(accel · accel_reason). 새 계산 없음 —
 고르고 자르고 글로 바꾸기만. 글은 지연 기록 창(책임 · 상태 · 표 칸)과 비교판 요약 표(준공 반영 · 다음 결정 줄)의 말.
 
-비용: compare.summary 한 번(ctx.once — 같은 양식에 ⑥ 절이 여럿이어도 한 번, 오류도 기억). 그 안에서 CPM + 자원 맞춤이
-지금 일정 1 · Plan 1 · 열린(open · submitted) 복사본마다 1, 만약에 복사본(source agent)은 당김 효과(copy_accel)로 2 더 돈다.
-지연이 하나도 없으면 부르지 않는다. 읽기만 한다(쓰지 않는다).
+비용: 열린(open · submitted) 복사본 줄을 SELECT 하나로 읽고(ctx.once), 그 수 k 가 MAX_OPEN_PLANS 이하일 때만
+compare.summary 를 한 번(ctx.once — 같은 양식에 ⑥ 절이 여럿이어도 한 번, 오류도 기억) 부른다. 그 한 번에 자원 맞춤
+(2 + k + 2 · 만약에 복사본 수)번 · CPM (2 + k)번(안마다 하네스 점검)이 돈다 — 안 = 지금 일정 · Plan · 열린 복사본 k(지연 반영안
+포함), 만약에 복사본(source agent)은 당김 효과(copy_accel)의 넣기 전 · 뒤 맞춤 2번이 더. 지연이 하나도 없으면 둘 다 읽지 않는다.
+읽기만 한다(쓰지 않는다).
 """
 
 from app.errors import ApiError
@@ -13,19 +15,26 @@ from app.programs.reports.bindings.context import Ctx
 from app.programs.reports.fmt import signed_number
 from app.programs.reports.schemas import ReportBlock, TemplateSection
 from app.programs.scenarios import compare
+from app.store import scenarios
 from app.store.visuals import STATUS_LABELS
 
 CAP_DELAYS = 12
 CAP_PLANS = 5  # 받은 차례(새것부터)의 앞 5개
+MAX_OPEN_PLANS = 10  # 열린 안이 이보다 많으면 비교판 요약을 부르지 않는다(안마다 CPM · 자원 맞춤 — 생성이 그만큼 느려진다)
 NONE = "—"
 EMPTY = "기록된 지연이 없습니다"
 NO_PLANS = "만회안이 없습니다"
 PLANS_BROKEN = "안을 계산할 수 없어 싣지 못했습니다"
+TOO_MANY = "열린 안이 {}개라 이 보고서에서는 견주지 않았습니다 — 비교판에서 보십시오"
 NOT_ANALYZED = "분석 전"
-# 지연 기록 창(frontend programs/delays/format.ts RESPONSIBILITIES)의 글과 차례 — 시험이 그 파일과 견준다
-RESP = {"owner": "발주처", "force": "불가항력", "ours": "우리", "undecided": "미정"}
+# 지연 기록 창(frontend programs/delays/format.ts RESPONSIBILITIES)의 차례와 글 — 시험이 그 파일과 견준다. 하나만 다르다:
+# 창의 「우리」는 시공사 자기 도구의 화면 글이라, 발주처가 읽는 보고서에서는 「시공사」(옛 delay_table 은 「시공사/우리」)
+RESP = {"owner": "발주처", "force": "불가항력", "ours": "시공사", "undecided": "미정"}
 PLAN_STATUS = {"open": "검토 중", "submitted": "승인 대기"}  # 비교판 요약 표 「승인 대기」
 STALE = " · 기준 일정이 바뀌었습니다"  # 비교판 요약 표의 낡음 배지(열린 복사본에만)
+# 안이 뜬 일정(R-29): 만회안(make_shortening)은 기본으로 열린 지연을 넣은 일정에서 뜨고 그 사건을 delay_event_ids 에 적는다
+BASE_PLAIN = "v{}에서 뜬 안"
+BASE_DELAYED = "v{}에 열린 지연 {}건을 넣고 뜬 안"
 DELAY_COLUMNS = ["작업", "사건(원인)", "지연(근무일)", "여유 흡수(근무일)", "준공 영향(근무일)", "책임", "상태"]
 PLAN_COLUMNS = ["안", "당긴 일수(근무일)", "준공 반영(근무일)", "예상 준공", "다음 결정 줄", "상태"]
 OPEN_BASIS = "열린 지연의 몫은 지금 일정(v{})에 넣어 본 값"
@@ -74,18 +83,20 @@ def _lead(rep: dict, ctx: Ctx) -> str:
     t = rep["totals"]
     by = " · ".join(f"{label} {t['by_responsibility'][key]}" for key, label in RESP.items())
     lead = (f"기록된 지연 {len(rep['events'])}건이 준공을 {t['finish_impact']}일 밀었고 {t['absorbed']}일은 여유로 흡수 — "
-            f"책임별: {by}일 · 열린 지연 {t['open_count']}건")
+            f"책임별 준공 영향(근무일): {by} · 열린 지연 {t['open_count']}건")
     if t["open_count"]:
         lead += f" · 열린 지연을 지금 일정(v{rep['version']})에 넣으면 준공 {ctx.day(rep['finish']['with_open'])}"
     return lead
 
 
-def _plan_row(s: dict, ctx: Ctx) -> list[str]:
-    """비교판 요약 표의 한 줄 — 준공 반영 「n일 중 m일」 · 다음 결정 줄 「 → 」(SummaryTable 과 같은 꼴)."""
+def _plan_row(s: dict, delayed: int, ctx: Ctx) -> list[str]:
+    """비교판 요약 표의 한 줄 — 준공 반영 「n일 중 m일」 · 다음 결정 줄 「 → 」(SummaryTable 과 같은 꼴).
+    delayed = 그 안이 넣고 뜬 열린 지연 수(저장된 delay_event_ids) — 당김 효과 · 예상 준공이 그 일정과 견준 값이다."""
     a = s["accel"]
     stale = STALE if s["stale"] and s["status"] == "open" else ""
     chain = " → ".join(c["name"] or c["activity_id"] for c in a["next_chain"]) if a else ""
-    return [_cell(f"{s['label']}\nv{s['version']}에서 뜬 안{stale}"),
+    base = BASE_DELAYED.format(s["version"], delayed) if delayed else BASE_PLAIN.format(s["version"])
+    return [_cell(f"{s['label']}\n{base}{stale}"),
             str(a["pulled_days"]) if a else NONE,
             f"{a['pulled_days']}일 중 {a['finish_gain']}일" if a else _cell(s["accel_reason"]),
             ctx.day(s["finish"]),
@@ -94,13 +105,17 @@ def _plan_row(s: dict, ctx: Ctx) -> list[str]:
 
 
 def _plans(ctx: Ctx) -> schemas.ReportTable:
+    opened = ctx.once("open_plans", lambda: scenarios.listed(ctx.session, ctx.schedule_id, compare.SUMMARY_STATUSES))
+    if len(opened) > MAX_OPEN_PLANS:  # 비교판 요약이 세는 안과 같은 거름(SELECT 하나) — 넘으면 요약을 부르지 않는다
+        return bindings.table(PLAN_COLUMNS, [], cap=CAP_PLANS, caption="만회안 효과", note=TOO_MANY.format(len(opened)))
+    delayed = {f"s:{row.id}": len(row.delay_event_ids) for row in opened}
     try:  # 같은 양식에 ⑥ 절이 여럿이어도 한 번 — 오류도 기억돼 절마다 같은 글
         sides = ctx.once("compare_summary", lambda: compare.summary(ctx.session, ctx.schedule_id))["sides"]
     except ApiError as exc:  # 계산이 안 되는 안이 하나라도 있으면 요약 전체가 422 — 이 표만 비운다
         if exc.status_code != 422:
             raise
         return bindings.table(PLAN_COLUMNS, [], cap=CAP_PLANS, caption="만회안 효과", note=PLANS_BROKEN)
-    rows = [_plan_row(s, ctx) for s in sides if s["ref"].startswith("s:") and (s["accel"] or s["accel_reason"])]
+    rows = [_plan_row(s, delayed.get(s["ref"], 0), ctx) for s in sides if s["ref"].startswith("s:") and (s["accel"] or s["accel_reason"])]
     return bindings.table(PLAN_COLUMNS, rows, cap=CAP_PLANS, caption="만회안 효과", note="" if rows else NO_PLANS)
 
 

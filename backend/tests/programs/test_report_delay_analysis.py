@@ -8,7 +8,7 @@ from datetime import date
 from pathlib import Path
 
 import pytest
-from sqlalchemy import event
+from sqlalchemy import event, select
 
 from app.errors import ApiError
 from app.programs.reports import bindings, fmt, learn_outline, registry
@@ -17,6 +17,9 @@ from app.programs.scenarios import compare
 from app.store import delays as delays_store
 from app.store import scenarios
 from app.store.schedules import load
+from app.store.tables import User
+from app.tools.context import ToolContext
+from app.tools.registry import call
 from tests import milestone_kit, report_kit
 
 FORMAT_TS = Path(__file__).resolve().parents[3] / "frontend/src/programs/delays/format.ts"
@@ -46,15 +49,18 @@ def _copy(session, sid: int, name: str, **ods) -> int:
     return row.id
 
 
-def _plan_rows(sides: list[dict], ctx) -> list[list[str]]:
-    """비교판 요약의 안(새것부터)에서 기대 줄 — 당김 효과가 있거나 셀 수 없는 까닭이 있는 복사본만."""
+def _plan_rows(sides: list[dict], ctx, delayed: dict[str, int] | None = None) -> list[list[str]]:
+    """비교판 요약의 안(새것부터)에서 기대 줄 — 당김 효과가 있거나 셀 수 없는 까닭이 있는 복사본만.
+    delayed = ref → 그 안이 넣고 뜬 열린 지연 수(저장된 delay_event_ids, 없으면 0)."""
     out = []
     for s in sides:
         if not s["ref"].startswith("s:") or not (s["accel"] or s["accel_reason"]):
             continue
         a = s["accel"]
         stale = " · 기준 일정이 바뀌었습니다" if s["stale"] and s["status"] == "open" else ""
-        out.append([f"{s['label']}\nv{s['version']}에서 뜬 안{stale}",
+        k = (delayed or {}).get(s["ref"], 0)
+        base = f"v{s['version']}에 열린 지연 {k}건을 넣고 뜬 안" if k else f"v{s['version']}에서 뜬 안"
+        out.append([f"{s['label']}\n{base}{stale}",
                     str(a["pulled_days"]) if a else "—",
                     f"{a['pulled_days']}일 중 {a['finish_gain']}일" if a else s["accel_reason"],
                     ctx.day(s["finish"]),
@@ -63,7 +69,8 @@ def _plan_rows(sides: list[dict], ctx) -> list[list[str]]:
     return out
 
 
-# 책임 「우리」 · 차례(발주처 · 불가항력 · 우리 · 미정)는 지연 기록 창의 말 그대로(지시서의 「시공사」 · 차례 대신 — R-5).
+# 책임 차례(발주처 · 불가항력 · 시공사 · 미정)는 지연 기록 창 그대로, ours 의 글만 문서 독자(발주처)를 위해 「시공사」(고침 1 I-1).
+# lead 의 책임별 합은 무엇의 합인지 말한다 — 창 KPI 「책임별 준공 영향」(근무일)(고침 1 m-3).
 # 칸은 글(schemas.Cell)이라 지시서의 수 2 · absorbed · finish_delta 는 창의 표 글(「2」 · 「0」 · 「+2」)로 견준다.
 async def test_totals_and_rows_are_the_delay_report(session):
     assert learn_outline.infer_binding("6. 지연 분석 및 만회 대책") == ("table", "delay_analysis")
@@ -76,7 +83,7 @@ async def test_totals_and_rows_are_the_delay_report(session):
     t = rep["totals"]
     ev = rep["events"][0]
     assert blk.lead == (f"기록된 지연 1건이 준공을 {t['finish_impact']}일 밀었고 {t['absorbed']}일은 여유로 흡수 — "
-                        f"책임별: 발주처 0 · 불가항력 0 · 우리 0 · 미정 {t['by_responsibility']['undecided']}일 · 열린 지연 1건"
+                        f"책임별 준공 영향(근무일): 발주처 0 · 불가항력 0 · 시공사 0 · 미정 {t['by_responsibility']['undecided']} · 열린 지연 1건"
                         f" · 열린 지연을 지금 일정(v2)에 넣으면 준공 {fmt.format_date(rep['finish']['with_open'], 'YYYY.MM.DD')}")
     first, plans = blk.tables
     assert (first.caption, first.columns) == ("지연별 영향", delay_analysis.DELAY_COLUMNS)
@@ -101,17 +108,17 @@ async def test_values_are_the_delay_windows(client, admin, session):
     t, f = win["totals"], win["finish"]
     by = t["by_responsibility"]
     assert blk.lead == (f"기록된 지연 4건이 준공을 {t['finish_impact']}일 밀었고 {t['absorbed']}일은 여유로 흡수 — "
-                        f"책임별: 발주처 {by['owner']} · 불가항력 {by['force']} · 우리 {by['ours']} · 미정 {by['undecided']}일 · "
+                        f"책임별 준공 영향(근무일): 발주처 {by['owner']} · 불가항력 {by['force']} · 시공사 {by['ours']} · 미정 {by['undecided']} · "
                         f"열린 지연 {t['open_count']}건 · 열린 지연을 지금 일정(v{win['version']})에 넣으면 준공 "
                         f"{fmt.format_date(f['with_open'], 'YYYY.MM.DD')}")
     events = {e["cause"]: e for e in win["events"]}
     applied = sorted((e for e in win["events"] if e["impact"] and e["impact"]["applied"]),
                      key=lambda e: e["impact"]["finish_delta"], reverse=True)
-    resp = {"owner": "발주처", "force": "불가항력", "ours": "우리", "undecided": "미정"}
+    resp = {"owner": "발주처", "force": "불가항력", "ours": "시공사", "undecided": "미정"}
     want = [[e["activity_name"], e["cause"], str(e["days"]), str(e["impact"]["absorbed"]),
              fmt.signed_number(e["impact"]["finish_delta"]), resp[e["responsibility"]], "열림"] for e in applied]
-    want += [["골조 완료", "마일스톤에 적음", "2", "—", "—", "우리", "열림"],
-             ["기초 공사", "옛 사건", "1", "—", "분석 전", "우리", "반영됨"]]
+    want += [["골조 완료", "마일스톤에 적음", "2", "—", "—", "시공사", "열림"],
+             ["기초 공사", "옛 사건", "1", "—", "분석 전", "시공사", "반영됨"]]
     assert blk.tables[0].rows == want
     assert events["마일스톤에 적음"]["impact"]["applied"] is False and events["옛 사건"]["impact"] is None
     assert len(applied) == 2  # 넣은 사건 둘이 준공 영향 큰 순으로 앞에
@@ -139,8 +146,10 @@ async def test_reflected_delay_keeps_its_analysis_and_says_so(session):
 def test_responsibility_words_are_the_delay_windows():
     """책임 글과 차례는 지연 기록 창의 RESPONSIBILITIES(frontend programs/delays/format.ts) 그대로 — 그 파일을 읽어 견준다."""
     body = re.search(r"RESPONSIBILITIES[^=]*=\s*\[(.*?)\];", FORMAT_TS.read_text(encoding="utf-8"), re.DOTALL)[1]
-    screen = re.findall(r"key: '(\w+)', label: '([^']*)'", body)
-    assert list(delay_analysis.RESP.items()) == screen
+    screen = dict(re.findall(r"key: '(\w+)', label: '([^']*)'", body))
+    # 예외 하나: 창의 「우리」는 시공사 자기 도구의 화면 글 — 발주처가 읽는 보고서에서는 누구인지 모호해 「시공사」(고침 1 I-1)
+    screen["ours"] = "시공사"
+    assert list(delay_analysis.RESP.items()) == list(screen.items())
 
 
 async def test_plans_are_the_compare_summary_sides(client, admin, session):
@@ -161,6 +170,43 @@ async def test_plans_are_the_compare_summary_sides(client, admin, session):
     assert plans.rows == want and (plans.more, plans.note) == (0, "")
     assert plans.rows[1][1:3] == ["—", "여러 가지를 함께 바꿔 당김 효과를 따로 셀 수 없습니다"]
     assert plans.rows[0][5] == "승인 대기" and plans.rows[2][5] == "검토 중"
+
+
+async def test_shortening_option_names_the_open_delays_it_was_made_on(session):
+    """만회안(make_shortening — 열린 지연을 넣은 일정에서 뜬다, include_open_delays 기본 참)과 만약에 복사본(지금 버전에서 뜬다)은
+    기준이 다르다 — 안 칸이 저장된 delay_event_ids 로 그 기준을 말한다(고침 1 I-2, R-29)."""
+    sid = milestone_kit.late(session)
+    eid = _event(session, sid, "B", 2, "자재 반입 지연", date(2027, 3, 11))
+    admin = session.scalars(select(User).where(User.login_id == "admin")).one()
+    r = await call("shorten.make", {}, ToolContext(session=session, user=admin, schedule_id=sid, emit=lambda e: None))
+    assert r.ok, r.error
+    session.commit()
+    made = [scenarios.get(session, o["scenario_id"]) for o in r.output["options"]]
+    assert made and all(m.source == "shorten" and m.delay_event_ids == [eid] for m in made)
+    _copy(session, sid, "골조 2일 줄임", B=8)
+    sides = compare.summary(session, sid)["sides"]
+    blk = await report_kit.one(session, sid, "delay_analysis")
+    delayed = {f"s:{m.id}": len(m.delay_event_ids) for m in made}
+    assert blk.tables[1].rows == _plan_rows(sides, report_kit.ctx(session, sid), delayed)[:delay_analysis.CAP_PLANS]
+    bases = [r[0].split("\n")[1] for r in blk.tables[1].rows]
+    assert bases[0] == "v2에서 뜬 안" and set(bases[1:]) == {"v2에 열린 지연 1건을 넣고 뜬 안"}  # 만약에 복사본이 새것
+
+
+async def test_too_many_open_plans_are_not_compared(session, monkeypatch):
+    """열린 안이 문턱(MAX_OPEN_PLANS)을 넘으면 비교판 요약을 부르지 않는다(안마다 CPM · 자원 맞춤이 돈다) — 표 1 은 그대로."""
+    sid = milestone_kit.late(session)
+    _event(session, sid, "B", 2, "자재 반입 지연", date(2027, 3, 11))
+    _copy(session, sid, "첫 안", B=8)
+    _copy(session, sid, "둘째 안", C=4)
+    calls, real = [], compare.summary
+    monkeypatch.setattr(compare, "summary", lambda *a: calls.append(a) or real(*a))
+    monkeypatch.setattr(delay_analysis, "MAX_OPEN_PLANS", 1)
+    blk = await report_kit.one(session, sid, "delay_analysis")
+    assert calls == [] and blk.tables[0].rows
+    assert (blk.tables[1].rows, blk.tables[1].note) == ([], "열린 안이 2개라 이 보고서에서는 견주지 않았습니다 — 비교판에서 보십시오")
+    monkeypatch.setattr(delay_analysis, "MAX_OPEN_PLANS", 2)  # 문턱과 같으면 견준다
+    blk = await report_kit.one(session, sid, "delay_analysis")
+    assert len(calls) == 1 and len(blk.tables[1].rows) == 2
 
 
 async def test_plan_made_on_an_older_version_says_the_base_changed(session):
