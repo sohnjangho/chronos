@@ -63,6 +63,9 @@ _SPECS: tuple[BindingSpec, ...] = (
     BindingSpec("changes_since", "지난 보고 이후 달라진 것", "실적·변경", "table", False,
                 words=("전월대비", "전회대비", "지난보고", "변경사항", "변동사항", "변경내역", "달라진"), window="compare",
                 hint="지난 보고서 때의 버전과 지금 일정의 작업별 차이(첫 보고는 Plan 과)"),
+    BindingSpec("period_actuals", "기간 안의 실적", "실적·변경", "table", False,
+                words=("금월실적", "당월실적", "금회실적", "추진실적", "수행실적", "주요실적", "분기실적"), window="progress",
+                hint="보고 기간 안에 착수·완료한 작업과 진도가 바뀐 작업"),
     BindingSpec("manual_input", "직접 입력", "그 밖", "manual", True,
                 hint="위 ChronOS 공정 데이터와 무관한 순수 자유 기입란(예: 현장 안전 특기사항, 발주처 일반 전달메모)에만 사용"),
 )

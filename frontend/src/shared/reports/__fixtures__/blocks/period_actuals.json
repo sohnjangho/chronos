@@ -1,0 +1,40 @@
+{
+ "id": "s1",
+ "heading": "시험 항목",
+ "block_kind": "table",
+ "data_binding": "period_actuals",
+ "text": "",
+ "auto_text": false,
+ "metrics": [],
+ "table": null,
+ "chart": null,
+ "width": "full",
+ "lead": "2027.03.01~2027.03.31(기준일 2027.03.03 까지) 착수 1개 · 완료 0개 · 진도 변화 0개 · 기간 시작 때의 버전이 없어 진도 변화는 싣지 않았습니다",
+ "tables": [
+  {
+   "caption": "",
+   "columns": [
+    "구분",
+    "작업",
+    "실적 날짜",
+    "Plan 날짜",
+    "차이(근무일)",
+    "진도"
+   ],
+   "groups": [],
+   "rows": [
+    [
+     "착수",
+     "기초 공사",
+     "2027.03.01",
+     "2027.03.01",
+     "0",
+     "—"
+    ]
+   ],
+   "more": 0,
+   "note": "",
+   "row_links": []
+  }
+ ]
+}

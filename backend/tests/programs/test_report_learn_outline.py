@@ -55,11 +55,12 @@ def test_samples_agree_with_the_answer_key(name):
 
 def test_unmatched_section_with_a_table_is_manual_and_keeps_the_columns_as_a_note():
     o = _docx_outline("monthly")
-    sec = next(s for s in o.sections if "금월 추진 실적" in s.heading)
+    # 「4. 금월 추진 실적」은 Task 17 의 낱말 「추진실적」으로 period_actuals 가 되었다 — 표가 있는 남은 직접 입력 절 「11. 자원 투입 현황」으로(R-11)
+    sec = next(s for s in o.sections if "자원 투입 현황" in s.heading)
     assert (sec.block_kind, sec.data_binding, sec.table_columns) == ("manual", "manual_input", [])
-    assert sec.section_prompt == "원본 표 열: 구분 · 작업 · 착수일 · 완료일 · 비고"
+    assert sec.section_prompt == "원본 표 열: 자원 · 계획 · 투입 · 과부족"
     item = next(i for i in o.items if i.heading == sec.heading)
-    assert (item.status, item.section_id, item.table_columns) == ("manual", sec.id, ["구분", "작업", "착수일", "완료일", "비고"])
+    assert (item.status, item.section_id, item.table_columns) == ("manual", sec.id, ["자원", "계획", "투입", "과부족"])
     assert item.reason == "맞는 연결 자료가 없습니다 — 원본 표 열을 항목 지시에 남겼습니다"
     assert next(i for i in o.items if i.heading == "7. 주공정 현황").reason == "맞는 연결 자료가 없습니다"
 
@@ -169,7 +170,8 @@ def test_coverage_counts():
     c = coverage_of(o, o.sections, "docx", "skipped")
     # 낱말 「계약조건」(Task 10)이 견본의 「10. 계약 조건 준수」를 condition_check 로 이어 bound 7 → 8 · manual 9 → 8(R-11)
     # 낱말 「전월대비」·「변경사항」(Task 16)이 견본의 「5. 전월 대비 변경 사항」을 changes_since 로 이어 bound 8 → 9 · manual 8 → 7(R-11)
-    assert (c.headings_total, c.captured, c.bound, c.manual, c.dropped, c.order_kept) == (16, 16, 9, 7, 14, True)
+    # 낱말 「추진실적」(Task 17)이 견본의 「4. 금월 추진 실적」을 period_actuals 로 이어 bound 9 → 10 · manual 7 → 6(R-11)
+    assert (c.headings_total, c.captured, c.bound, c.manual, c.dropped, c.order_kept) == (16, 16, 10, 6, 14, True)
     assert report_samples.summary({"coverage": c.model_dump()}) == report_samples.expected("monthly")["summary"]
     assert (c.source, c.llm) == ("docx", "skipped")
     c = coverage_of(o, list(reversed(o.sections)), "docx", "used")

@@ -83,16 +83,18 @@ def test_resaved_copy_really_differs_in_xml():
 def test_expected_answers_add_up():
     """R-H1~H5 로 다시 센 수: 월간 항목 16(제목 스타일 13 · 손 번호 2 · 스타일에서 굵기를 물려받은 굵은 글 1),
     싣지 않음 14(아래 단계 10 · 목록 4). 분기 항목 6, 싣지 않음 5(아래 단계 2 · 목록 3).
-    월간의 자료와 이은 항목 9 · 직접 입력 7(Task 10 의 「계약조건」 이 「10. 계약 조건 준수」를 condition_check 로,
-    Task 16 의 「전월대비」·「변경사항」이 「5. 전월 대비 변경 사항」을 changes_since 로)."""
+    월간의 자료와 이은 항목 10 · 직접 입력 6(Task 10 의 「계약조건」 이 「10. 계약 조건 준수」를 condition_check 로,
+    Task 16 의 「전월대비」·「변경사항」이 「5. 전월 대비 변경 사항」을 changes_since 로,
+    Task 17 의 「추진실적」이 「4. 금월 추진 실적」을 period_actuals 로)."""
     e = report_samples.expected("monthly")
     assert len(e["sections"]) == 16 and len(e["dropped"]) == 14
     # 낱말 「계약조건」(Task 10)이 견본의 「10. 계약 조건 준수」를 condition_check 로 이어 bound 7 → 8 · manual 9 → 8(R-11)
     # 낱말 「전월대비」·「변경사항」(Task 16)이 견본의 「5. 전월 대비 변경 사항」을 changes_since 로 이어 bound 8 → 9 · manual 8 → 7(R-11)
-    assert sum(s["binding"] != "manual_input" for s in e["sections"]) == 9
+    # 낱말 「추진실적」(Task 17)이 견본의 「4. 금월 추진 실적」을 period_actuals 로 이어 bound 9 → 10 · manual 7 → 6(R-11)
+    assert sum(s["binding"] != "manual_input" for s in e["sections"]) == 10
     assert [s["source"] for s in e["sections"]] == ["style"] * 13 + ["hand", "hand", "bold"]
     assert [d["why"] for d in e["dropped"]].count("sub") == 10 and [d["why"] for d in e["dropped"]].count("list") == 4
-    assert e["coverage"] == {"source": "docx", "headings_total": 16, "captured": 16, "bound": 9, "manual": 7,
+    assert e["coverage"] == {"source": "docx", "headings_total": 16, "captured": 16, "bound": 10, "manual": 6,
                              "dropped": 14, "tables_total": 6, "tables_with_columns": 6, "order_kept": True}
     assert e["counts"] == {"tables": 8, "cover_tables": 2, "nested_tables": 1, "textboxes": 1, "images": 1}
     q = report_samples.expected("quarterly")
