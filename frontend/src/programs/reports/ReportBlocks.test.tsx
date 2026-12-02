@@ -11,7 +11,7 @@ import type { ReportBlock, TemplateSection } from '../../shared/reports/reportsA
 import { forgetSchedules } from '../../shared/schedule/scheduleStore';
 import { setup } from '../../shared/schedule/testKit';
 import { json } from '../../test-helpers';
-import { BlockBody, Tables } from './ReportBlockBody';
+import { BlockBody, Tables, safeHref } from './ReportBlockBody';
 import Reports from './Reports';
 
 /** 서버가 내보내는 모양 — 손으로 적은 고정 자료(_frame.json)에 빠진 칸은 서버 모델의 기본값(ReportBlock.model_validate 와 같다). */
@@ -57,7 +57,8 @@ describe.each(Object.entries(files))('%s', (_name, raw) => {
     const blk = served(raw);
     render(<BlockBody blk={blk} />);
     expect(textsOf(blk).length).toBeGreaterThan(0);
-    for (const t of textsOf(blk)) expect(screen.getAllByText(t, { exact: false }).length, t).toBeGreaterThan(0);
+    // 정확히 같은 글의 요소(부분 일치가 아니다 — 짧은 열 이름이 다른 글에 걸려 거짓 통과하지 않게)
+    for (const t of textsOf(blk)) expect(screen.getAllByText(t).length, t).toBeGreaterThan(0);
   });
 });
 
@@ -141,6 +142,57 @@ test('http(s) 주소만 링크(새 창 · noopener) — javascript: · data: 와
   expect(screen.getByText('<script>alert(1)</script>')).toBeVisible();
   expect(container.querySelector('script')).toBeNull();
   expect(container.innerHTML).not.toContain('javascript:');
+});
+
+// 서버 safe_href 시험의 12가지 + 서버(Python strip)와 JS trim 이 달랐던 넷(BOM · \x1f · \x85 앞, \x1f 뒤)
+test.each([
+  ['http://example.com/x', 'http://example.com/x'],
+  ['https://example.com/x?a=1&b=2', 'https://example.com/x?a=1&b=2'],
+  ['HTTPS://example.com/X', 'HTTPS://example.com/X'],
+  ['  https://example.com/  ', 'https://example.com/'],
+  ['javascript:alert(1)', null],
+  [' JavaScript:alert(1)', null],
+  ['data:text/html,x', null],
+  ['vbscript:x', null],
+  ['//example.com/x', null],
+  ['ftp://example.com/x', null],
+  ['example.com', null],
+  ['', null],
+  ['\ufeffhttps://example.com/b', null],
+  ['\x1fhttps://example.com/c', 'https://example.com/c'],
+  ['\x85https://example.com/d', 'https://example.com/d'],
+  ['https://example.com/e\x1f', 'https://example.com/e'],
+])('safeHref(%j) 는 서버와 같게 %j', (url, out) => {
+  expect(safeHref(url)).toBe(out);
+});
+
+test('글이 아닌 묶음 이름 · 칸 · lead · note · 제목 · 열도 화면을 멈추지 않고 글로 보인다', () => {
+  const odd = (v: unknown) => v as string;
+  const blk = served({
+    id: 'n', heading: '이상한 값', block_kind: 'table', data_binding: 'manual_input', lead: odd(42),
+    tables: [
+      { caption: odd(7), columns: [odd(3), '나'], groups: [{ label: odd({ a: 1 }), span: 1 }, { label: odd(5), span: 1 }], rows: [[odd({ b: 2 }), odd(9)]], more: 0, note: odd({ c: 3 }), row_links: [] },
+      { caption: '빈 표', columns: [], groups: [], rows: [], more: 0, note: odd(8), row_links: [] },
+    ],
+  });
+  render(<BlockBody blk={blk} />);
+  expect(screen.getByText('42')).toBeVisible();
+  expect(screen.getByText('7')).toBeVisible();
+  expect(screen.getByRole('columnheader', { name: '5' })).toBeVisible();
+  expect(screen.getByRole('columnheader', { name: '3' })).toBeVisible();
+  expect(screen.getByRole('cell', { name: '9' })).toBeVisible();
+  expect(screen.getByText('8')).toBeVisible();
+  expect(screen.getAllByText('[object Object]')).toHaveLength(3); // 묶음 이름 · 칸 · note
+});
+
+test('빈 줄 [] 은 인쇄처럼 빈 칸 하나', () => {
+  const blk = served({
+    id: 'r', heading: '빈 줄', block_kind: 'table', data_binding: 'manual_input',
+    tables: [{ caption: '표', columns: ['가', '나'], groups: [], rows: [['하나', '둘'], []], more: 0, note: '', row_links: [] }],
+  });
+  render(<BlockBody blk={blk} />);
+  const rows = within(screen.getByRole('table', { name: '표' })).getAllByRole('row');
+  expect(rows.map((r) => within(r).queryAllByRole('cell').length)).toEqual([0, 2, 1]);
 });
 
 test('외 n개 옆 [창에서 보기]는 여는 창이 있을 때만', async () => {
@@ -242,25 +294,85 @@ test('등록부를 못 받으면 옛 열 가지가 보인다', async () => {
   expect(within(select).getByRole('option', { name: '마일스톤 달성·예측 표' })).toBeInTheDocument();
 });
 
-test('모르는 연결 자료는 「알 수 없는 연결 자료」 · 직접 입력으로 다룸을 글로 알리고, 저장해도 값을 바꾸지 않는다', async () => {
+test('등록부를 한 번 못 받아도 다음에 열 때 다시 묻는다(500 → 200)', async () => {
+  let calls = 0;
+  const fetchMock = stubServer(() => (++calls === 1 ? json(500, { code: 'boom', message: '서버 오류', detail: null }) : json(200, REGISTRY)), SECTIONS.slice(0, 1), smallReport([]));
+  const first = render(<Reports windowId="w1" params={{ id: '1' }} />);
+  expect(within(await screen.findByRole('combobox', { name: '1. 요약 연결 자료' })).getAllByRole('option')).toHaveLength(10);
+  first.unmount();
+
+  render(<Reports windowId="w1" params={{ id: '1' }} />);
+  await waitFor(() => {
+    const select = screen.getByRole('combobox', { name: '1. 요약 연결 자료' });
+    expect(Array.from(select.querySelectorAll('optgroup')).map((g) => g.label)).toEqual(['요약·지표', '실적·변경', '그 밖']);
+  });
+  expect(fetchMock.mock.calls.filter(([u]) => String(u) === '/api/reports/bindings')).toHaveLength(2);
+});
+
+const UNKNOWN_TPL_NOTE = '? 이 화면이 모르는 연결 자료(condition_check) — 연결 자료 목록을 읽지 못했거나 목록에 없습니다. 저장하면 그대로 남습니다';
+const UNKNOWN_BLOCK_NOTE = '? 이 화면이 모르는 연결 자료(condition_check) — 저장된 모양대로 보입니다';
+const patchBodies = (fetchMock: ReturnType<typeof stubServer>) =>
+  fetchMock.mock.calls.filter(([u, i]) => String(u) === '/api/reports/templates/11' && i?.method === 'PATCH').map(([, i]) => JSON.parse(String(i?.body)));
+
+test('모르는 연결 자료는 사실대로 알리고(뱃지 「알 수 없음」), 그대로 저장한다', async () => {
   const blk = served({ id: 's2', heading: '2. 조건 점검', block_kind: 'table', data_binding: 'condition_check', text: '조건이 없습니다.' });
   const fetchMock = stubServer(() => json(200, REGISTRY), SECTIONS, smallReport([blk]));
   render(<Reports windowId="w1" params={{ id: '1' }} />);
 
   const select = (await screen.findByRole('combobox', { name: '2. 조건 점검 연결 자료' })) as HTMLSelectElement;
   expect(select.value).toBe('condition_check');
-  expect(within(select).getByRole('option', { name: '? 알 수 없는 연결 자료' })).toBeInTheDocument();
+  expect(within(select).getByRole('option', { name: '? 알 수 없는 연결 자료(condition_check)' })).toBeInTheDocument();
   const inspector = screen.getByRole('complementary', { name: '양식 연결 및 말투 기억' });
-  expect(within(inspector).getByText('? 알 수 없는 연결 자료(condition_check) — 직접 입력으로 다룹니다')).toBeVisible();
+  const card = select.closest('.rp-sec-card') as HTMLElement;
+  expect(within(card).getByText('? 알 수 없음')).toBeVisible();
+  expect(within(card).queryByText('직접 입력', { ignore: 'option, script, style' })).toBeNull(); // 뱃지(고르개의 옵션 「직접 입력」은 뺀다)
+  expect(within(inspector).getByText(UNKNOWN_TPL_NOTE)).toBeVisible();
+  expect(within(inspector).queryByText(/직접 입력으로 다룹니다/)).toBeNull();
 
   const sheet = screen.getByRole('article', { name: '보고서 본문' });
-  expect(within(sheet).getByText('? 알 수 없는 연결 자료(condition_check) — 직접 입력으로 다룹니다')).toBeVisible();
+  expect(within(sheet).getByText(UNKNOWN_BLOCK_NOTE)).toBeVisible();
   expect(within(sheet).getByText('조건이 없습니다.')).toBeVisible();
 
   await userEvent.click(screen.getByRole('button', { name: '양식 변경 저장' }));
-  await waitFor(() => expect(fetchMock.mock.calls.some(([u, i]) => String(u) === '/api/reports/templates/11' && i?.method === 'PATCH')).toBe(true));
-  const call = fetchMock.mock.calls.find(([u, i]) => String(u) === '/api/reports/templates/11' && i?.method === 'PATCH');
-  expect(JSON.parse(String(call?.[1]?.body)).sections[1]).toMatchObject({ data_binding: 'condition_check', block_kind: 'table' });
+  await waitFor(() => expect(patchBodies(fetchMock)).toHaveLength(1));
+  expect(patchBodies(fetchMock)[0].sections[1]).toMatchObject({ data_binding: 'condition_check', block_kind: 'table' });
+});
+
+test('모르는 값에서 다른 값으로 바꿀 때는 확인 한 줄 — [그대로 두기]면 그대로', async () => {
+  stubServer(() => json(200, REGISTRY), SECTIONS, smallReport([]));
+  render(<Reports windowId="w1" params={{ id: '1' }} />);
+  const select = (await screen.findByRole('combobox', { name: '2. 조건 점검 연결 자료' })) as HTMLSelectElement;
+  await userEvent.selectOptions(select, 'wbs_table');
+  const confirm = screen.getByRole('group', { name: '연결 자료 바꾸기 확인' });
+  expect(confirm).toHaveTextContent('「WBS 표」(으)로 바꿉니다 — 저장하면 원래 연결 자료(condition_check)는 이 양식에서 빠집니다');
+  expect(select.value).toBe('condition_check');
+  await userEvent.click(within(confirm).getByRole('button', { name: '그대로 두기' }));
+  expect(screen.queryByRole('group', { name: '연결 자료 바꾸기 확인' })).toBeNull();
+  expect(select.value).toBe('condition_check');
+});
+
+test('바꾼 뒤에도 원래 값을 고를 수 있고, 저장 본문은 마지막 고른 값', async () => {
+  const fetchMock = stubServer(() => json(200, REGISTRY), SECTIONS, smallReport([]));
+  render(<Reports windowId="w1" params={{ id: '1' }} />);
+  const select = (await screen.findByRole('combobox', { name: '2. 조건 점검 연결 자료' })) as HTMLSelectElement;
+  await userEvent.selectOptions(select, 'wbs_table');
+  await userEvent.click(within(screen.getByRole('group', { name: '연결 자료 바꾸기 확인' })).getByRole('button', { name: '바꾸기' }));
+  expect(select.value).toBe('wbs_table');
+  expect(screen.queryByText(UNKNOWN_TPL_NOTE)).toBeNull();
+  const back = within(select).getByRole('option', { name: '? 알 수 없는 연결 자료(condition_check)' });
+
+  await userEvent.click(screen.getByRole('button', { name: '양식 변경 저장' }));
+  await waitFor(() => expect(patchBodies(fetchMock)).toHaveLength(1));
+  expect(patchBodies(fetchMock)[0].sections[1]).toMatchObject({ data_binding: 'wbs_table', block_kind: 'table' });
+
+  const select2 = screen.getByRole('combobox', { name: '2. 조건 점검 연결 자료' }) as HTMLSelectElement;
+  expect(within(select2).getByRole('option', { name: back.textContent ?? '' })).toBeInTheDocument();
+  await userEvent.selectOptions(select2, 'condition_check');
+  expect(screen.queryByRole('group', { name: '연결 자료 바꾸기 확인' })).toBeNull(); // 원래 값으로 돌아갈 때는 묻지 않는다
+  expect(select2.value).toBe('condition_check');
+  await userEvent.click(screen.getByRole('button', { name: '양식 변경 저장' }));
+  await waitFor(() => expect(patchBodies(fetchMock)).toHaveLength(2));
+  expect(patchBodies(fetchMock)[1].sections[1]).toMatchObject({ data_binding: 'condition_check', block_kind: 'table' });
 });
 
 test('보고서의 「외 n개」 옆 [창에서 보기]는 등록부의 창을 같은 일정으로 연다', async () => {
@@ -271,6 +383,20 @@ test('보고서의 「외 n개」 옆 [창에서 보기]는 등록부의 창을 
   render(<Reports windowId="w1" params={{ id: '1' }} />);
   await userEvent.click(await screen.findByRole('button', { name: '첫 표 창에서 보기' }));
   expect(open).toHaveBeenCalledExactlyOnceWith('progress', { id: '1' });
+});
+
+test('글 블록에 칠 때 다른 블록의 표는 다시 그리지 않는다(memo · [창에서 보기] 함수 고정)', async () => {
+  const prose = served({ id: 's1', heading: '1. 요약', block_kind: 'prose', data_binding: 'summary_prose', text: '요약' });
+  const table = served({ ...FRAME, id: 's2', heading: '2. WBS', data_binding: 'wbs_table' }); // wbs_table 은 등록부에서 창이 있다
+  stubServer(() => json(200, REGISTRY), SECTIONS.slice(0, 1), smallReport([prose, table]));
+  render(<Reports windowId="w1" params={{ id: '1' }} />);
+  await screen.findByRole('table', { name: '첫 표' });
+  const cells = new Set(FRAME.tables?.flatMap((t) => t.rows.flat()));
+  const split = vi.spyOn(String.prototype, 'split');
+  await userEvent.type(screen.getByRole('textbox', { name: '1. 요약 본문' }), '가');
+  const cellSplits = split.mock.contexts.filter((ctx) => cells.has(String(ctx))).length; // 칸을 그릴 때마다 칸 글을 「\n」 로 나눈다
+  split.mockRestore();
+  expect(cellSplits).toBe(0);
 });
 
 // ── 옛 보고서(Task 1 의 old_report.json · 블록 17개)는 화면에서도 그대로 보인다 ──
@@ -285,9 +411,37 @@ test('옛 보고서 17블록이 이 작업 전과 같게 보인다', async () =>
 
   const heads = within(sheet).getAllByRole('heading', { level: 2 });
   expect(heads.map((h) => h.textContent)).toEqual(blocks.map((b) => b.heading));
-  expect(within(sheet).queryByText(/알 수 없는 연결 자료/)).toBeNull();
+  expect(within(sheet).queryByText(/모르는 연결 자료|알 수 없/)).toBeNull();
   blocks.forEach((blk, i) => expectOldBlock(blk, heads[i].closest('section') as HTMLElement));
+
+  // 더해진 글도 잡는다: 블록마다 보이는 글 전체(textContent, 공백은 하나로)를 고정 파일과 견준다.
+  const seen = Object.fromEntries(blocks.map((b, i) => [b.id, flat((heads[i].closest('section') as HTMLElement).textContent)]));
+  expect(seen).toEqual(await screenGolden(seen));
 });
+
+const flat = (s: string | null) => (s ?? '').replace(/\s+/g, ' ').trim();
+
+// 옛 보고서 화면 글의 고정 파일. 다시 쓰기(의도한 화면 변경일 때만):
+//   cd frontend && CHRONOS_WRITE_GOLDEN=1 npx vitest run src/programs/reports/ReportBlocks.test.tsx -t '옛 보고서'
+// 스위치를 켜면 파일을 쓰고 시험은 일부러 실패한다(켠 채로 통과할 수 없다). 이 프로젝트에는 node 형 정의가 없어 꼴을 적어 둔다.
+const fsModule = 'node:fs';
+const GOLDEN = '../../shared/reports/__fixtures__/old_report.screen.json';
+async function screenGolden(seen: Record<string, string>): Promise<Record<string, string>> {
+  const fs = (await import(/* @vite-ignore */ fsModule)) as {
+    readFileSync(p: URL, e: 'utf8'): string;
+    writeFileSync(p: URL, d: string, e: 'utf8'): void;
+    existsSync(p: URL): boolean;
+  };
+  const here = import.meta.url;
+  const file = new URL(GOLDEN, here);
+  const env = (globalThis as unknown as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
+  if (env.CHRONOS_WRITE_GOLDEN === '1') {
+    fs.writeFileSync(file, `${JSON.stringify(seen, null, 1)}\n`, 'utf8');
+    throw new Error(`${GOLDEN} 를 다시 썼습니다 — 스위치를 끄고 다시 돌리세요`);
+  }
+  if (!fs.existsSync(file)) throw new Error(`${GOLDEN} 가 없습니다 — CHRONOS_WRITE_GOLDEN=1 로 한 번 만드세요`);
+  return JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, string>;
+}
 
 function expectOldBlock(blk: ReportBlock, sec: HTMLElement) {
   const box = within(sec);

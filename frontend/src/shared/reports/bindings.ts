@@ -36,17 +36,18 @@ let items: readonly BindingOption[] = FALLBACK;
 let groups: readonly string[] = FALLBACK_GROUPS;
 let pending: Promise<void> | null = null;
 
-/** GET /api/reports/bindings 한 번(모듈 안에 기억 — 동시에 불러도 같은 요청). 실패하거나 모양이 다르면 FALLBACK 을 둔다. 던지지 않는다. */
+/** GET /api/reports/bindings — 받은 것은 모듈 안에 기억하고, 동시에 불러도 요청은 하나. 실패하거나 모양이 다르면 그동안
+ *  FALLBACK 을 두고 기억을 지워 다음에 부르는 곳(다음 불러오기 · 다시 로그인한 뒤 창 열기)이 다시 묻는다. 던지지 않는다. */
 export function loadBindings(): Promise<void> {
-  pending ??= api<{ groups: string[]; items: BindingOption[] }>('/api/reports/bindings').then(
-    (res) => {
-      if (Array.isArray(res?.groups) && Array.isArray(res?.items) && res.items.length > 0) {
-        items = res.items;
-        groups = res.groups;
-      }
-    },
-    () => undefined,
-  );
+  pending ??= api<{ groups: string[]; items: BindingOption[] }>('/api/reports/bindings')
+    .then((res) => {
+      if (!Array.isArray(res?.groups) || !Array.isArray(res?.items) || res.items.length === 0) throw new Error('bad registry');
+      items = res.items;
+      groups = res.groups;
+    })
+    .catch(() => {
+      pending = null;
+    });
   return pending;
 }
 

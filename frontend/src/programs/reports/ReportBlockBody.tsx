@@ -4,28 +4,43 @@
 // 줄 없는 표는 제목 → note(없으면 빈 글) → 외 n개(묶음 · 열 머리 없음).
 // 글은 모두 자료에서 오므로 글로만 그린다(HTML 로 넣지 않는다). 주소는 http(s) 만 링크.
 // 차트 · 글 블록(prose · manual)의 본문은 ReportsMain 이 그린다 — 여기서는 lead 만.
-import { UNKNOWN_LABEL } from '../../shared/reports/bindings';
+import { memo } from 'react';
 import type { ReportBlock, ReportTable } from '../../shared/reports/reportsApi';
 
 const EMPTY = '해당 자료가 없습니다.';
 
-/** http:// · https:// 로 시작하는 주소만(대소문자 무관, 앞뒤 공백은 뗀다). 나머지(javascript: · data: · 상대 주소)는 null. */
-export function safeHref(url: string | undefined): string | null {
-  const u = (url ?? '').trim();
+/** 저장된 값을 글로 — 글이 아닌 값(수 · 객체)이 와도 화면이 멈추지 않게(서버는 str()). */
+const txt = (v: unknown): string => (v === null || v === undefined ? '' : String(v));
+
+// 파이썬 str.strip() 이 떼는 공백(서버 safe_href 와 같게) — JS trim() 과 달리 \x1c-\x1f · \x85 를 떼고 BOM 은 두지 않는다.
+const PY_SPACE = new Set([9, 10, 11, 12, 13, 28, 29, 30, 31, 32, 0x85, 0xa0, 0x1680, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000]);
+for (let c = 0x2000; c <= 0x200a; c++) PY_SPACE.add(c);
+function pyStrip(s: string): string {
+  let a = 0;
+  let b = s.length;
+  while (a < b && PY_SPACE.has(s.charCodeAt(a))) a++;
+  while (b > a && PY_SPACE.has(s.charCodeAt(b - 1))) b--;
+  return s.slice(a, b);
+}
+
+/** http:// · https:// 로 시작하는 주소만(대소문자 무관, 서버와 같은 공백을 앞뒤에서 뗀다). 나머지(javascript: · data: · 상대 주소)는 null. */
+export function safeHref(url: unknown): string | null {
+  const u = pyStrip(txt(url));
   return /^https?:\/\//i.test(u) ? u : null;
 }
 
-/** 등록부가 모르는 연결 자료 — 모양 글자 + 글(색만으로 말하지 않는다). 양식 항목 카드와 보고서 블록이 함께 쓴다. */
-export function UnknownBinding({ id }: { id: string }) {
+/** 이 화면(불러온 등록부)이 모르는 연결 자료 — 모양 글자 + 글(색만으로 말하지 않는다). 서버는 그 값을 알 수 있으므로
+ *  「직접 입력」이라 말하지 않는다. tail 은 그 자리에서 참인 한마디(양식: 저장하면 그대로 / 보고서: 저장된 모양대로). */
+export function UnknownBinding({ id, tail }: { id: string; tail: string }) {
   return (
     <p className="rp-unknown" role="note">
-      {`? ${UNKNOWN_LABEL}(${id}) — 직접 입력으로 다룹니다`}
+      {`? 이 화면이 모르는 연결 자료(${id}) — ${tail}`}
     </p>
   );
 }
 
 export function Lead({ blk }: { blk: ReportBlock }) {
-  return blk.lead ? <p className="rp-lead">{blk.lead}</p> : null;
+  return blk.lead ? <p className="rp-lead">{txt(blk.lead)}</p> : null;
 }
 
 /** 묶음 머리 [(이름, 칸 수)] — 칸 수의 합을 열 수에 맞춘다(넘치면 자르고 모자라면 빈 칸을 더한다). 서버 `_groups` 와 같다. */
@@ -36,15 +51,15 @@ function fitGroups(t: ReportTable): [string, number][] {
   for (const g of t.groups) {
     if (left <= 0) break;
     const span = Number.isInteger(g.span) && g.span >= 1 ? g.span : 1;
-    out.push([g.label ?? '', Math.min(span, left)]);
+    out.push([txt(g.label), Math.min(span, left)]);
     left -= out[out.length - 1][1];
   }
   if (out.length && left > 0) out.push(['', left]);
   return out;
 }
 
-function Cell({ cell, href }: { cell: string; href: string | null }) {
-  const [main, ...subs] = String(cell ?? '').split('\n');
+function Cell({ cell, href }: { cell: unknown; href: string | null }) {
+  const [main, ...subs] = txt(cell).split('\n');
   return (
     <td>
       {href ? (
@@ -80,7 +95,7 @@ function OneTable({ t, name }: { t: ReportTable; name: string }) {
             <tr>
               {t.columns.map((col, i) => (
                 <th key={i} scope="col">
-                  {col}
+                  {txt(col)}
                 </th>
               ))}
             </tr>
@@ -89,7 +104,7 @@ function OneTable({ t, name }: { t: ReportTable; name: string }) {
         <tbody>
           {t.rows.map((row, ri) => (
             <tr key={ri}>
-              {(row ?? ['']).map((cell, ci) => (
+              {(row?.length ? row : ['']).map((cell, ci) => ( // 빈 줄도 인쇄처럼 빈 칸 하나
                 <Cell key={ci} cell={cell} href={ci === 0 ? safeHref(t.row_links[ri]) : null} />
               ))}
             </tr>
@@ -108,11 +123,11 @@ export function Tables({ blk, onOpen }: { blk: ReportBlock; onOpen?: () => void 
   return (
     <div className="rp-tables">
       {(blk.tables ?? []).map((t, i) => {
-        const name = t.caption || blk.heading;
+        const name = txt(t.caption) || blk.heading;
         return (
           <div key={i} className="rp-tbl">
-            {t.caption && <p className="rp-tcap">{t.caption}</p>}
-            {t.rows.length > 0 ? <OneTable t={t} name={name} /> : <p className="rp-muted">{t.note || EMPTY}</p>}
+            {t.caption && <p className="rp-tcap">{txt(t.caption)}</p>}
+            {t.rows.length > 0 ? <OneTable t={t} name={name} /> : <p className="rp-muted">{txt(t.note) || EMPTY}</p>}
             {moreOf(t) > 0 && (
               <p className="rp-more">
                 {`외 ${moreOf(t)}개 `}
@@ -123,7 +138,7 @@ export function Tables({ blk, onOpen }: { blk: ReportBlock; onOpen?: () => void 
                 )}
               </p>
             )}
-            {t.rows.length > 0 && t.note && <p className="rp-tnote">{t.note}</p>}
+            {t.rows.length > 0 && t.note && <p className="rp-tnote">{txt(t.note)}</p>}
           </div>
         );
       })}
@@ -174,8 +189,9 @@ function OldTable({ blk }: { blk: ReportBlock }) {
   return <p className="rp-muted">{blk.text || EMPTY}</p>;
 }
 
-/** 블록 하나의 본문: lead → (kpi) 카드 또는 ⓓ 글 → tables / 옛 표 / 글. */
-export function BlockBody({ blk, onOpen }: { blk: ReportBlock; onOpen?: () => void }) {
+/** 블록 하나의 본문: lead → (kpi) 카드 또는 ⓓ 글 → tables / 옛 표 / 글. memo — 다른 블록의 글 상자에 칠 때 이 블록(표)은
+ *  다시 그리지 않는다(blk 는 고친 블록만 새 객체, onOpen 은 ReportsMain 이 고정). */
+export const BlockBody = memo(function BlockBody({ blk, onOpen }: { blk: ReportBlock; onOpen?: () => void }) {
   const kpi = blk.block_kind === 'kpi';
   const hasTables = (blk.tables?.length ?? 0) > 0;
   const textOnly = kpi && blk.metrics.length === 0 && blk.text.trim() !== ''; // ⓓ
@@ -188,4 +204,4 @@ export function BlockBody({ blk, onOpen }: { blk: ReportBlock; onOpen?: () => vo
       {blk.block_kind === 'table' && !hasTables && <OldTable blk={blk} />}
     </>
   );
-}
+});

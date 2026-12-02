@@ -1,9 +1,9 @@
 // 「보고서」 오른쪽 양식 패널: 양식 항목(자료 연결) · 말투·표기(기억된 작성 규칙).
 import Badge from '../../shared/ui/Badge';
 import Button from '../../shared/ui/Button';
-import { UNKNOWN_LABEL, bindingGroups, bindingKindOf, isKnownBinding } from '../../shared/reports/bindings';
+import { isKnownBinding } from '../../shared/reports/bindings';
 import type { TemplateSection } from '../../shared/reports/reportsApi';
-import { UnknownBinding } from './ReportBlockBody';
+import BindingPicker from './BindingPicker';
 import { CADENCE_TEXT, type DraftTemplateState, type ReportsCtl } from './reportsController';
 import LearnReport from './LearnReportPanel';
 
@@ -75,7 +75,7 @@ function Banners({ c, inspected }: PaneProps) {
 function SectionCard({ c, inspected, sec, idx }: PaneProps & { sec: TemplateSection; idx: number }) {
   const readOnlyTpl = c.readOnlyTpl;
   const known = isKnownBinding(sec.data_binding);
-  const isManual = sec.data_binding === 'manual_input' || !known; // 모르는 연결 자료는 직접 입력으로 다룬다
+  const isManual = sec.data_binding === 'manual_input';
   return (
     <div className="rp-sec-card">
       <div className="rp-sec-top">
@@ -86,28 +86,10 @@ function SectionCard({ c, inspected, sec, idx }: PaneProps & { sec: TemplateSect
           value={sec.heading}
           onChange={(e) => c.updateSection(idx, { heading: e.target.value })}
         />
-        <Badge tone={isManual ? 'neutral' : 'success'}>{isManual ? '직접 입력' : '연결됨'}</Badge>
+        {/* 이 화면이 모르는 값은 「직접 입력」이 아니다(서버가 아는 연결 자료일 수 있다) — 중립 「? 알 수 없음」 */}
+        <Badge tone={known && !isManual ? 'success' : 'neutral'}>{!known ? '? 알 수 없음' : isManual ? '직접 입력' : '연결됨'}</Badge>
       </div>
-      <select
-        className="rp-sec-select"
-        aria-label={`${sec.heading} 연결 자료`}
-        disabled={readOnlyTpl}
-        value={sec.data_binding}
-        onChange={(e) => c.updateSection(idx, { data_binding: e.target.value, block_kind: bindingKindOf(e.target.value) })}
-      >
-        {/* 모르는 값은 그대로 남겨 둔다 — 저장해도 말없이 다른 값으로 바뀌지 않게 */}
-        {!known && <option value={sec.data_binding}>{`? ${UNKNOWN_LABEL}`}</option>}
-        {bindingGroups().map((g) => (
-          <optgroup key={g.group} label={g.group}>
-            {g.items.map((opt) => (
-              <option key={opt.id} value={opt.id}>
-                {opt.label}
-              </option>
-            ))}
-          </optgroup>
-        ))}
-      </select>
-      {!known && <UnknownBinding id={sec.data_binding} />}
+      <BindingPicker sec={sec} disabled={readOnlyTpl} onPick={(patch) => c.updateSection(idx, patch)} />
       {!readOnlyTpl && (
         <div className="rp-sec-ctrls">
           <Button onClick={() => c.moveSection(idx, -1)} disabled={idx === 0}>
@@ -160,7 +142,7 @@ function SectionsPane({ c, inspected }: PaneProps) {
 
       <div className="rp-sec-list">
         {inspected.sections.map((sec, idx) => (
-          <SectionCard key={sec.id} c={c} inspected={inspected} sec={sec} idx={idx} />
+          <SectionCard key={`${inspected.templateId ?? inspected.mode}:${sec.id}`} c={c} inspected={inspected} sec={sec} idx={idx} />
         ))}
       </div>
 

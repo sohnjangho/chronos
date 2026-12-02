@@ -1,4 +1,5 @@
 // 「보고서」 가운데 칸: 도구 줄 · 알림 · 보고서 본문(항목별 블록) 또는 빈 화면.
+import { useMemo } from 'react';
 import { useWindows } from '../../os/windowStore';
 import { openExport } from '../../shared/export/open';
 import { isKnownBinding, windowOf } from '../../shared/reports/bindings';
@@ -70,10 +71,19 @@ function Toolbar({ c }: { c: ReportsCtl }) {
   );
 }
 
-/** 「외 n개」 옆 [창에서 보기] — 등록부가 그 연결 자료의 창을 줄 때만, 같은 일정으로 연다. */
-function openerOf(blk: ReportBlock, scheduleId: number): (() => void) | undefined {
-  const win = windowOf(blk.data_binding);
-  return win ? () => void useWindows.getState().open(win, { id: String(scheduleId) }) : undefined;
+/** 「외 n개」 옆 [창에서 보기] — 등록부가 그 연결 자료의 창을 줄 때만, 같은 일정으로 연다. 연결 자료마다 같은 함수를
+ *  돌려준다(BlockBody 의 memo 가 글 상자에 칠 때 표를 다시 그리지 않게). */
+function useOpeners(scheduleId: number): (binding: string) => (() => void) | undefined {
+  return useMemo(() => {
+    const made = new Map<string, (() => void) | undefined>();
+    return (binding: string) => {
+      if (!made.has(binding)) {
+        const win = windowOf(binding);
+        made.set(binding, win ? () => void useWindows.getState().open(win, { id: String(scheduleId) }) : undefined);
+      }
+      return made.get(binding);
+    };
+  }, [scheduleId]);
 }
 
 function ProseBlock({ c, blk, idx }: { c: ReportsCtl; blk: ReportBlock; idx: number }) {
@@ -126,6 +136,7 @@ function ProseBlock({ c, blk, idx }: { c: ReportsCtl; blk: ReportBlock; idx: num
 
 function Sheet({ c, report }: { c: ReportsCtl; report: ReportDetail }) {
   const { projectName, scheduleId, dataDate } = c;
+  const openerOf = useOpeners(scheduleId);
   return (
     <article className="rp-sheet" aria-label="보고서 본문">
       <header className="rp-sheet-head">
@@ -140,9 +151,9 @@ function Sheet({ c, report }: { c: ReportsCtl; report: ReportDetail }) {
       {c.draftBlocks.map((blk, idx) => (
         <section key={blk.id} className="rp-block">
           <h2>{blk.heading}</h2>
-          {!isKnownBinding(blk.data_binding) && <UnknownBinding id={blk.data_binding} />}
+          {!isKnownBinding(blk.data_binding) && <UnknownBinding id={blk.data_binding} tail="저장된 모양대로 보입니다" />}
 
-          <BlockBody blk={blk} onOpen={openerOf(blk, scheduleId)} />
+          <BlockBody blk={blk} onOpen={openerOf(blk.data_binding)} />
 
           {blk.block_kind === 'chart' && (
             <div className="rp-chart-wrap">
