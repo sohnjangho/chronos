@@ -381,7 +381,8 @@ async def regenerate_report(
         _iso_date(row.period_start), _iso_date(row.period_end), _old_range(row, cadence),
     )
     _, data_date, version, blocks = await generator.generate_report_blocks(
-        session, schedule_id, cadence, row.period_label, sections, style, body.extra_note, user=user, period=span
+        session, schedule_id, cadence, row.period_label, sections, style, body.extra_note, user=user, period=span,
+        report_id=row.id,
     )
     row.period_start = span.start.isoformat()
     row.period_end = span.end.isoformat()

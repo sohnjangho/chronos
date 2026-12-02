@@ -254,9 +254,11 @@ async def generate_report_blocks(
     *,
     user: User | None = None,
     period: Period | None = None,
+    report_id: int | None = None,
 ) -> tuple[str, date, int, list[ReportBlock]]:
-    """코드 엔진으로 수치·표·차트를 채우고 서술 항목을 작성한다. period = 보고 기간(맥락에 실어 만들개에 준다)."""
-    ctx = Ctx(session, schedule_id, cadence, style, user, period)  # 옛 갈래와 새 만들개가 같은 한 번 읽기를 나눠 쓴다
+    """코드 엔진으로 수치·표·차트를 채우고 서술 항목을 작성한다. period = 보고 기간(맥락에 실어 만들개에 준다),
+    report_id = 다시 만드는 보고서(지난 보고서를 고를 때 자기와 나중 것을 뺀다)."""
+    ctx = Ctx(session, schedule_id, cadence, style, user, period, report_id)  # 옛 갈래와 새 만들개가 같은 한 번 읽기를 나눠 쓴다
     rec = get_record(session, schedule_id)
     prog = ctx.progress()
 

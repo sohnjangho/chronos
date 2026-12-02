@@ -60,6 +60,9 @@ _SPECS: tuple[BindingSpec, ...] = (
     BindingSpec("points_table", "관리 포인트", "위험·조건", "table", False,
                 words=("관리포인트", "중점관리", "집중관리", "관심공정"), window="points",
                 hint="앞으로 n주 안의 주공정·주공정 직전 작업"),
+    BindingSpec("changes_since", "지난 보고 이후 달라진 것", "실적·변경", "table", False,
+                words=("전월대비", "전회대비", "지난보고", "변경사항", "변동사항", "변경내역", "달라진"), window="compare",
+                hint="지난 보고서 때의 버전과 지금 일정의 작업별 차이(첫 보고는 Plan 과)"),
     BindingSpec("manual_input", "직접 입력", "그 밖", "manual", True,
                 hint="위 ChronOS 공정 데이터와 무관한 순수 자유 기입란(예: 현장 안전 특기사항, 발주처 일반 전달메모)에만 사용"),
 )

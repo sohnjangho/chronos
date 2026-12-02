@@ -1,6 +1,7 @@
 """보고 기간(설계 3.2) — 시작 · 끝 · 기준일. 기본값은 기준일이 든 달력 달 · 분기(이름표 default_period_label 과 같은 규칙).
 
 실적은 기준일까지만 있으므로 자료를 거를 때의 끝은 `cut` = min(끝, 기준일)이다. 날짜는 모두 코드가 정한다.
+⑪ 은 기간이 아니라 지난 보고서(previous_report)를 쓴다.
 """
 
 import calendar
@@ -8,9 +9,13 @@ import re
 from dataclasses import dataclass
 from datetime import date
 
+from sqlalchemy import and_, or_, select
+from sqlalchemy.orm import Session, aliased
+
 from app.errors import ApiError
 from app.programs.reports.fmt import format_date
 from app.programs.reports.schemas import Cadence
+from app.store.tables import ReportRow
 
 BACKWARD = "보고 기간의 끝이 시작보다 앞입니다."
 # 기본 이름표(generator.default_period_label)의 꼴 그대로만 — 앞자리 0 · 앞뒤 공백 · 덧붙인 글은 맞지 않는다
@@ -72,6 +77,17 @@ def resolve(
     if p.end < p.start:
         raise ApiError(422, "invalid_period", BACKWARD)
     return p
+
+
+def previous_report(session: Session, schedule_id: int, cadence: Cadence, *, report_id: int | None = None) -> ReportRow | None:
+    """지난 보고서(설계 3.2) — 같은 일정 · 같은 주기에서 가장 나중에 만든((created_at, id) 차례) 것. 양식 · 상태 · 기간 ·
+    만든 사람은 보지 않는다. report_id 를 주면([다시 만들기]) 그 보고서와 그보다 나중에 만든 것을 빼고 고른다."""
+    stmt = select(ReportRow).where(ReportRow.schedule_id == schedule_id, ReportRow.cadence == cadence)
+    if report_id is not None:
+        me = aliased(ReportRow)
+        at = select(me.created_at).where(me.id == report_id).scalar_subquery()
+        stmt = stmt.where(or_(ReportRow.created_at < at, and_(ReportRow.created_at == at, ReportRow.id < report_id)))
+    return session.scalars(stmt.order_by(ReportRow.created_at.desc(), ReportRow.id.desc()).limit(1)).first()
 
 
 def text(p: Period, fmt: str) -> str:

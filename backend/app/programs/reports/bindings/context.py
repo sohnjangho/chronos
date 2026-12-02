@@ -20,11 +20,12 @@ from app.programs.milestones import service as milestones_service
 from app.programs.milestones.schemas import MilestonesOut
 from app.programs.progress import service as progress_service
 from app.programs.progress.schemas import ProgressOut
+from app.programs.reports import period as periods
 from app.programs.reports.fmt import format_date
 from app.programs.reports.period import Period
 from app.programs.reports.schemas import Cadence, StyleMemory
 from app.store import delays as delays_store
-from app.store.tables import User
+from app.store.tables import ReportRow, User
 
 NO_USER = "보고서를 만든 사람을 알 수 없어 조건을 읽지 못했습니다"
 
@@ -37,6 +38,7 @@ class Ctx:
     style: StyleMemory
     user: User | None = None
     period: Period | None = None  # 보고 기간(생성 · 다시 만들기가 넘긴다). 생성기를 직접 부르는 길은 None
+    report_id: int | None = None  # [다시 만들기]의 보고서 — 지난 보고서를 고를 때 자기와 나중 것을 뺀다. 새로 만들 때는 None
     _read: dict[str, tuple[bool, Any]] = field(default_factory=dict, init=False, repr=False)
 
     def _once(self, key: str, read: Callable[[], Any]) -> Any:
@@ -73,6 +75,11 @@ class Ctx:
                 raise ApiError(422, "no_user", NO_USER)
             return conditions_service.get_conditions(self.session, self.schedule_id, self.user)
         return self._once("conditions", read)
+
+    def previous(self) -> ReportRow | None:
+        """지난 보고서(period.previous_report — 같은 일정 · 같은 주기, 누가 만들었는지는 보지 않는다)."""
+        return self._once("previous", lambda: periods.previous_report(
+            self.session, self.schedule_id, self.cadence, report_id=self.report_id))
 
     def delays(self) -> dict:
         return self._once("delays", lambda: delays_store.report(self.session, self.schedule_id))

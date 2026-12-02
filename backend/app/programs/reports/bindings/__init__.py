@@ -12,6 +12,7 @@ from pydantic import ValidationError
 from app.core.cpm import ScheduleError
 from app.errors import ApiError
 from app.programs.reports.bindings import (
+    changes_since,
     condition_check,
     plan_variance,
     points_table,
@@ -87,3 +88,4 @@ BUILDERS["plan_variance"] = plan_variance.build
 BUILDERS["risk_level"] = risk_level.build
 BUILDERS["condition_check"] = condition_check.build
 BUILDERS["points_table"] = points_table.build
+BUILDERS["changes_since"] = changes_since.build
