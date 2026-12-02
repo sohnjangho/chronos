@@ -155,7 +155,10 @@ export function resolveToolTarget(
     if (args.params && typeof args.params === 'object') {
       for (const [k, v] of Object.entries(args.params as Record<string, unknown>)) params[k] = String(v);
     }
-    return { programId: resolved.id, params: Object.keys(params).length ? { ...resolved.params, ...params } : resolved.params };
+    // 「열어 줘」(show)는 cue 에 싣지 않는다 — 요청은 open_window 사건 하나가 싣는다(chatStore · 모드와 상관없이 온다). cue 까지
+    // 실으면 한 요청이 두 번 들어와, 줄 서 있다 늦게 온 cue 가 사용자가 그 사이 숨긴 위젯을 다시 켠다(전체 검토 I-2).
+    delete params.show;
+    return { programId: resolved.id, params: Object.keys(params).length ? params : undefined };
   }
 
   if (NEW_PROJECT_GENERATION_TOOLS.has(tool) && !args?.schedule_id) {

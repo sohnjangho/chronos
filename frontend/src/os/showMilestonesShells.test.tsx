@@ -9,7 +9,7 @@ import { DEFAULT_WIDGET_LAYOUT } from '../programs/progress/widgetLayout';
 import { mockProgress, P, stubProgressApi } from '../shared/progress/testKit';
 import { forgetSchedules } from '../shared/schedule/scheduleStore';
 import { setup } from '../shared/schedule/testKit';
-import { setAgentWindowSync, useAgentView } from './agentView';
+import { setAgentViewPacing, setAgentWindowSync, useAgentView } from './agentView';
 import { useApprovals } from './approvals';
 import { useCurrentSchedule } from './currentSchedule';
 import MobileShell from './MobileShell';
@@ -393,5 +393,110 @@ test('desktop: a new 「열어 줘」 on a window showing the field view returns
   expect(document.querySelector('.pg-tab.is-field-view')).toBeNull();
   expect(saves).toHaveLength(1);
   churn();
+  expect(saves).toHaveLength(1);
+});
+
+// 전체 검토 I-2: 기본 모드(stage)에서 ui.open_window(milestones) 하나는 tool_start cue 와 open_window 사건 둘로 온다. show 는 사건만
+// 싣는다 — cue 까지 실으면 한 요청이 두 번 들어와, 앞선 도구 cue 가 줄 서 있을 때 늦게 온 cue 가 사용자가 그 사이 숨긴 위젯을 다시 켠다.
+const OPEN_CUE = { run_id: 1, call_id: 'c9', tool: 'ui.open_window', program: null, arguments: JSON.stringify({ program: 'milestones' }) };
+const openEvent = () => act(() => void useWindows.getState().open('milestones', {})); // chatStore 의 open_window 사건
+/** 늦게 온 cue: 진짜 cue 길(onToolStart → resolveToolTarget → stageLayout)로 넣는다. */
+function lateOpenCue() {
+  setAgentWindowSync(true);
+  try {
+    act(() => useAgentView.getState().onToolStart({ ...OPEN_CUE, n: 2 }));
+  } finally {
+    setAgentWindowSync(false);
+  }
+}
+
+async function lateCueKeepsItHidden() {
+  openEvent();
+  await waitFor(() => expect(widget()).not.toBeNull(), { timeout: 3000 });
+  expect(saves).toHaveLength(1);
+  await hideByHand();
+  lateOpenCue();
+  churn();
+  await new Promise((r) => setTimeout(r, 200));
+  expect(widget()).toBeNull(); // 사용자가 숨긴 위젯은 늦은 cue 가 와도 꺼진 채
+  expect(visibleSaved()).toBe(false);
+  expect(saves).toHaveLength(2); // 켬 1 · 숨김 1
+}
+
+test('tablet: the delayed cue of the same 「열어 줘」 does not turn a widget the user has hidden back on', async () => {
+  vi.stubGlobal('innerWidth', 1024);
+  vi.stubGlobal('innerHeight', 1366);
+  useCurrentSchedule.setState({ current: { id: 1, name: '일정' } });
+  render(<TabletShell />);
+  await lateCueKeepsItHidden();
+});
+
+test('phone: the delayed cue of the same 「열어 줘」 does not turn a widget the user has hidden back on', async () => {
+  vi.stubGlobal('innerWidth', 390);
+  vi.stubGlobal('innerHeight', 844);
+  useCurrentSchedule.setState({ current: { id: 1, name: '일정' } });
+  render(<MobileShell />);
+  await goToProgress();
+  await lateCueKeepsItHidden();
+});
+
+// 바탕화면은 진짜 줄 서기로: 앞선 도구 cue 둘(하나당 1.2초) 뒤에 선 ui.open_window 의 cue 가, 사건이 켠 위젯을 사용자가 숨긴 뒤에 온다.
+test('desktop: a 「열어 줘」 cue queued behind earlier tool cues arrives after the user hid the widget — it stays hidden', async () => {
+  useCurrentSchedule.setState({ current: { id: 1, name: '일정' } });
+  render(<DesktopProgress />);
+  setAgentWindowSync(true);
+  setAgentViewPacing(true);
+  try {
+    act(() => {
+      const av = useAgentView.getState();
+      av.onToolStart({ run_id: 1, n: 1, call_id: 'c1', tool: 'milestones.read', program: 'progress', arguments: '{}' });
+      av.onToolStart({ run_id: 1, n: 2, call_id: 'c2', tool: 'progress.read', program: 'progress', arguments: '{}' });
+      av.onToolStart({ ...OPEN_CUE, n: 3 }); // 2.4초 뒤에 온다
+    });
+    openEvent(); // 사건은 바로 온다
+    await waitFor(() => expect(widget()).not.toBeNull(), { timeout: 3000 });
+    expect(saves).toHaveLength(1);
+    await hideByHand();
+    expect(useAgentView.getState().focus.stepN).toBeLessThan(3); // 아직 늦은 cue 가 오기 전이다
+    await waitFor(() => expect(useAgentView.getState().focus.stepN).toBe(3), { timeout: 5000 });
+    await new Promise((r) => setTimeout(r, 200));
+    expect(widget()).toBeNull();
+    expect(visibleSaved()).toBe(false);
+    expect(saves).toHaveLength(2);
+  } finally {
+    setAgentViewPacing(false);
+    setAgentWindowSync(false);
+  }
+}, 15000);
+
+// 공정률을 읽은 화면에 cue 와 사건이 차례로 와도 강조는 한 번 붙고, 떼였다 다시 붙지 않는다.
+test('desktop: the cue and the event of one 「열어 줘」 on a loaded progress window set the highlight exactly once', async () => {
+  useCurrentSchedule.setState({ current: { id: 1, name: '일정' } });
+  act(() => void useWindows.getState().open('progress', { id: '1' }));
+  render(<DesktopProgress />);
+  await screen.findByRole('button', { name: '배치 편집 (숨김 1)' }, { timeout: 3000 });
+  const set = Element.prototype.setAttribute;
+  const remove = Element.prototype.removeAttribute;
+  let flashes = 0;
+  let removals = 0;
+  vi.spyOn(Element.prototype, 'setAttribute').mockImplementation(function (this: Element, k: string, v: string) {
+    if (k === 'data-flash') flashes += 1;
+    return set.call(this, k, v);
+  });
+  vi.spyOn(Element.prototype, 'removeAttribute').mockImplementation(function (this: Element, k: string) {
+    if (k === 'data-flash' && this.hasAttribute(k)) removals += 1;
+    return remove.call(this, k);
+  });
+  setAgentWindowSync(true);
+  try {
+    act(() => useAgentView.getState().onToolStart({ ...OPEN_CUE, n: 1 })); // cue 가 먼저(줄이 비어 있을 때)
+  } finally {
+    setAgentWindowSync(false);
+  }
+  await new Promise((r) => setTimeout(r, 100));
+  openEvent();
+  await waitFor(() => expect(widget()?.hasAttribute('data-flash')).toBe(true), { timeout: 3000 });
+  await new Promise((r) => setTimeout(r, 200));
+  expect([flashes, removals]).toEqual([1, 0]);
   expect(saves).toHaveLength(1);
 });

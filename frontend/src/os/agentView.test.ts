@@ -140,7 +140,11 @@ describe('gate refusals', () => {
 // 앞으로 가져올 뿐 꺼진 위젯을 켜지 않는다(옛 기록의 도구 사건이 program 'milestones' 를 들고 와도).
 describe('마일스톤 추적은 공정률 창의 위젯', () => {
   it('ui.open_window(milestones) targets progress with show; milestones.read targets progress without it', () => {
-    expect(resolveToolTarget('ui.open_window', null, '{"program":"milestones","params":{"id":"3"}}')).toEqual({ programId: 'progress', params: { show: 'milestones', id: '3' } });
+    // 전체 검토 I-2: cue 는 show 를 싣지 않는다 — 요청은 open_window 사건 하나가 싣는다(cue 까지 실으면 한 요청이 두 번 들어온다).
+    expect(resolveToolTarget('ui.open_window', null, '{"program":"milestones","params":{"id":"3"}}')).toEqual({ programId: 'progress', params: { id: '3' } });
+    expect(resolveToolTarget('ui.open_window', null, '{"program":"milestones"}')).toEqual({ programId: 'progress', params: undefined });
+    expect(resolveToolTarget('ui.open_window', null, '{"program":"progress","params":{"id":"3","show":"milestones"}}')).toEqual({ programId: 'progress', params: { id: '3' } });
+    expect(resolveToolTarget('ui.open_window', null, '{"program":"gantt","params":{"id":"3","activity":"A1"}}')).toEqual({ programId: 'gantt', params: { id: '3', activity: 'A1' } });
     expect(resolveToolTarget('milestones.read', 'milestones').programId).toBe('progress');
     expect(resolveToolTarget('milestones.read', 'milestones').params?.show).toBeUndefined(); // 옛 기록의 도구 사건
     expect(resolveToolTarget('milestones.read', 'progress').params?.show).toBeUndefined();
