@@ -158,6 +158,13 @@ def test_a_generation_request_with_a_deadline_still_gets_the_generation_guides()
     assert context.select_guides(q, context.UiContext(), has_files=False) == ["evidence", "rules", "files"]  # a4b6b22^ 와 같다
 
 
-@pytest.mark.parametrize("q", ["기한 대비 얼마나 늦어?", "마일스톤 기한 괜찮아?", "기한 내로 끝나?", "지연 전망인 거 있어?", "Plan 대비 어때?"])
+# 사진 r2(R-39): 「준공 기한 내로」도 생성 요청이다 — 이 계획 전(a4b6b22^)과 같은 생성 안내 셋을 받는다(milestones 만 받지 않는다).
+def test_a_generation_request_within_the_completion_deadline_gets_the_generation_guides():
+    q = "준공 기한 내로 끝나게 일정 짜 줘"
+    assert context.select_guides(q, context.UiContext(), has_files=False) == ["evidence", "rules", "files"]  # a4b6b22^ 와 같다
+
+
+# 사진 r2(R-39): 맨 「기한 내」도 「준공 기한 내로 …」 생성 요청을 잡는다 — 「마일스톤 기한 내」로 좁혔다(물음 「기한 내로 끝나?」 → 「마일스톤 기한 내로 끝나?」)
+@pytest.mark.parametrize("q", ["기한 대비 얼마나 늦어?", "마일스톤 기한 괜찮아?", "마일스톤 기한 내로 끝나?", "지연 전망인 거 있어?", "Plan 대비 어때?"])
 def test_milestone_phrases_pick_the_milestones_guide(q):
     assert "milestones" in context.select_guides(q, context.UiContext(), has_files=False)

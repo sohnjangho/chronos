@@ -115,6 +115,7 @@ def test_the_only_old_words_left_are_search_keywords():
 
     rule = next(r for r in _GUIDE_RULES if r[0] == "milestones")
     # 판정 R-29: 맨 「기한」을 빼고 마일스톤 말(마일스톤 기한 · 기한 대비 · 기한 내 · 지연 전망 · Plan 대비)로 좁혔다(물음은 소문자로 본다).
-    assert rule == ("milestones", ("마일스톤", "마일스톤 기한", "마일스톤 추적", "기한 대비", "기한 내", "지연 전망", "plan 대비",
+    # 판정 R-39: 맨 「기한 내」도 「준공 기한 내로」를 잡아 「마일스톤 기한 내」로 좁혔다.
+    assert rule == ("milestones", ("마일스톤", "마일스톤 기한", "마일스톤 추적", "기한 대비", "마일스톤 기한 내", "지연 전망", "plan 대비",
                                    "약속한 날", "약속", "지키고"), ("progress",))
-    assert "기한" not in rule[1]
+    assert "기한" not in rule[1] and "기한 내" not in rule[1]
