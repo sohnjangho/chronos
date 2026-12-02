@@ -820,7 +820,6 @@ async def test_old_builders_write_negatives_with_the_report_minus(session, monke
     from app.programs.progress import service as progress_service
     from app.programs.reports import generator
     from app.programs.reports.schemas import StyleMemory, TemplateSection
-
     from app.store.schedules import load
 
     sid = milestone_kit.late(session)  # 마일스톤이 있는 일정
