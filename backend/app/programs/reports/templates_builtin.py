@@ -26,8 +26,8 @@ def _new(binding: str) -> tuple[str, str, str, dict]:
 
 
 _WBS_COLS = ["WBS", "가중치", "계획(%)", "실적(%)", "차이(%p)"]
-_DELAY_COLS = ["사건", "책임", "준공 영향", "상태·대책"]
 
+# 묶음 B: 월간의 delay_table 자리는 ⑥ delay_analysis 가 대신한다(delay_table 은 등록부에 남는다).
 # ① 자리(월간 5 · 분기 6): ① promise_table(설계 3.5 — 옛 milestone_table 자리를 대신한다, rulings R-6). 옛 것은 고르개에 남는다.
 BUILTIN_MONTHLY = TemplateOut(
     id=None,
@@ -46,8 +46,10 @@ BUILTIN_MONTHLY = TemplateOut(
         _new("risk_level"),
         _new("promise_table"),
         ("wbs_table", "table", "WBS 공종별 공정률 현황", {"table_columns": _WBS_COLS}),
+        _new("period_actuals"),
         ("s_curve_month", "chart", "월간 공정률 S-커브", {}),
-        ("delay_table", "table", "지연 현황 및 만회 대책", {"table_columns": _DELAY_COLS}),
+        _new("changes_since"),
+        _new("delay_analysis"),
         _new("condition_check"),
         _new("points_table"),
         ("lookahead_3w", "table", "익월 중점 추진 일정", {"table_columns": ["일자", "구분", "작업명", "선행·유의사항"]}),
@@ -74,7 +76,8 @@ BUILTIN_QUARTERLY = TemplateOut(
         ("spi_trend", "chart", "분기 SPI 추이 및 공정 흐름", {}),
         _new("promise_table"),
         ("wbs_table", "table", "WBS 공종별 누적 진도", {"table_columns": _WBS_COLS}),
-        ("delay_table", "table", "분기 주요 지연 요인 및 책임 분석", {"table_columns": _DELAY_COLS}),
+        _new("changes_since"),
+        _new("delay_analysis"),
         ("scenario_compare", "table", "만회 시나리오 비교 및 차분기 전략",
          {"table_columns": ["시나리오", "예상 준공", "준공 차이", "크리티컬 수", "상태"]}),
         _new("condition_check"),

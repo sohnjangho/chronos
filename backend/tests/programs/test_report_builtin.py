@@ -12,10 +12,11 @@ from app.programs.reports.templates_builtin import BUILTIN_MONTHLY, builtin_temp
 from app.store.tables import ReportRow
 from tests import milestone_kit
 
-MONTHLY = ["summary_prose", "kpi_summary", "plan_variance", "risk_level", "promise_table", "wbs_table", "s_curve_month",
-           "delay_table", "condition_check", "points_table", "lookahead_3w"]
+# 묶음 B(Task 21): 기간 안의 실적 · 지난 보고 이후 달라진 것 · 지연 분석과 만회안 효과를 더하고, 월간의 delay_table 자리는 ⑥ 이 대신한다
+MONTHLY = ["summary_prose", "kpi_summary", "plan_variance", "risk_level", "promise_table", "wbs_table", "period_actuals",
+           "s_curve_month", "changes_since", "delay_analysis", "condition_check", "points_table", "lookahead_3w"]
 QUARTERLY = ["summary_prose", "kpi_summary", "plan_variance", "risk_level", "spi_trend", "promise_table", "wbs_table",
-             "delay_table", "scenario_compare", "condition_check"]
+             "changes_since", "delay_analysis", "scenario_compare", "condition_check"]
 FAILED = "자료를 읽지 못했습니다"
 
 
@@ -31,13 +32,17 @@ def test_builtin_orders():
     # R-6: ① 이 등록되어(Task 7) 그 자리를 promise_table 로 바꿨다 — 옛 milestone_table 은 기본에서 빠지고 등록부에는 남는다
     assert "promise_table" in registry.ids() and "milestone_table" in registry.ids()
     assert all("milestone_table" not in [s.data_binding for s in secs] for secs in (m, q))
+    # 묶음 B: 월간의 delay_table 은 ⑥ 이 대신하고, delay_table 은 사용자 양식 · 저장된 보고서를 위해 등록부에 남는다
+    assert "delay_table" in registry.ids() and "delay_table" not in [s.data_binding for s in m]
+    assert "delay_table" not in [s.data_binding for s in q]
 
 
 def test_new_sections_are_titled_by_the_registry_and_old_ones_keep_their_text():
     m = {s.data_binding: s for s in builtin_template("monthly").sections}
     q = {s.data_binding: s for s in builtin_template("quarterly").sections}
     for secs in (m, q):
-        for b in ("plan_variance", "risk_level", "promise_table", "condition_check", "points_table"):
+        for b in ("plan_variance", "risk_level", "promise_table", "period_actuals", "changes_since", "delay_analysis",
+                  "condition_check", "points_table"):
             if b in secs:
                 assert secs[b].heading.split(". ", 1)[1] == registry.spec_of(b).label
                 assert (secs[b].table_columns, secs[b].section_prompt) == ([], "")
@@ -47,8 +52,7 @@ def test_new_sections_are_titled_by_the_registry_and_old_ones_keep_their_text():
     # ① 은 새 절(등록부 이름표 「마일스톤 추적」 — 위 고리가 본다). 옛 「5. 주요 마일스톤 추적」(milestone_table)은 Task 7 이 바꿨다
     assert m["promise_table"].heading == "5. 마일스톤 추적"
     assert m["wbs_table"].heading == "6. WBS 공종별 공정률 현황"
-    assert m["delay_table"].table_columns == ["사건", "책임", "준공 영향", "상태·대책"]
-    assert m["lookahead_3w"].heading == "11. 익월 중점 추진 일정"
+    assert m["lookahead_3w"].heading == "13. 익월 중점 추진 일정"  # 묶음 B 가 앞에 세 절을 끼워 번호가 11 → 13
     assert q["spi_trend"].heading == "5. 분기 SPI 추이 및 공정 흐름"
     assert q["promise_table"].heading == "6. 마일스톤 추적"
     assert q["scenario_compare"].table_columns == ["시나리오", "예상 준공", "준공 차이", "크리티컬 수", "상태"]
@@ -70,6 +74,10 @@ def test_builtin_report_generates_every_block(client, session, admin, monkeypatc
         assert by["plan_variance"]["metrics"] and by["risk_level"]["metrics"]  # 카드가 실제 값으로
         assert by["condition_check"]["lead"] and by["condition_check"]["tables"][0]["rows"]  # M2 기한 조건 어김
         assert by["promise_table"]["lead"] and len(by["promise_table"]["tables"][0]["rows"]) == 3  # ① 마일스톤 셋
+        # 묶음 B: 자료가 있는 절은 실제 값, 없는 절은 블록 자신의 빈 상태 글(보고서에 「자료를 읽지 못했습니다」가 아니다)
+        for b in ("period_actuals", "changes_since", "delay_analysis"):
+            if b in by:
+                assert by[b]["lead"] or by[b]["tables"] or by[b]["text"], b
         if cadence == "monthly":  # 고침 1(Minor 4): 「자료 없음」 한 줄로는 통과하지 못한다 — 시험 일정에는 포인트 줄이 있다
             assert by["points_table"]["lead"] and by["points_table"]["tables"][0]["rows"]
 
@@ -85,7 +93,7 @@ def test_builtin_report_generates_every_block(client, session, admin, monkeypatc
 
 
 def test_old_builtin_report_regenerates_into_the_new_order(client, session, admin, monkeypatch):
-    """옛 기본 양식(7절)으로 만든 보고서(template_id 없음)는 저장된 그대로 열리고, [다시 만들기] 하면 지금 기본 양식(11절)이 된다.
+    """옛 기본 양식(7절)으로 만든 보고서(template_id 없음)는 저장된 그대로 열리고, [다시 만들기] 하면 지금 기본 양식(13절)이 된다.
     제목 · 기간은 그대로(설계 3.4 · 확인 글)."""
     monkeypatch.setenv("CHRONOS_FAKE_LLM", "1")
     sid = milestone_kit.late(session)
