@@ -167,7 +167,8 @@ def test_coverage_counts():
     # 계획의 (15, 15, 7, 8, 5) 를 정답 파일(R-A1)의 수로 고침
     o = _docx_outline("monthly")
     c = coverage_of(o, o.sections, "docx", "skipped")
-    assert (c.headings_total, c.captured, c.bound, c.manual, c.dropped, c.order_kept) == (16, 16, 7, 9, 14, True)
+    # 낱말 「계약조건」(Task 10)이 견본의 「10. 계약 조건 준수」를 condition_check 로 이어 bound 7 → 8 · manual 9 → 8(R-11)
+    assert (c.headings_total, c.captured, c.bound, c.manual, c.dropped, c.order_kept) == (16, 16, 8, 8, 14, True)
     assert report_samples.summary({"coverage": c.model_dump()}) == report_samples.expected("monthly")["summary"]
     assert (c.source, c.llm) == ("docx", "skipped")
     c = coverage_of(o, list(reversed(o.sections)), "docx", "used")

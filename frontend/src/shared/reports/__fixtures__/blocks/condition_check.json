@@ -1,0 +1,34 @@
+{
+ "id": "s1",
+ "heading": "시험 항목",
+ "block_kind": "table",
+ "data_binding": "condition_check",
+ "text": "",
+ "auto_text": false,
+ "metrics": [],
+ "table": null,
+ "chart": null,
+ "width": "full",
+ "lead": "조건 6개 — 지킴 5 · 어김 1 · 점검하지 않음 0",
+ "tables": [
+  {
+   "caption": "",
+   "columns": [
+    "구분",
+    "조건",
+    "내용"
+   ],
+   "groups": [],
+   "rows": [
+    [
+     "어김",
+     "기한 조건",
+     "M2 종료가 기한보다 2일 늦습니다."
+    ]
+   ],
+   "more": 0,
+   "note": "",
+   "row_links": []
+  }
+ ]
+}

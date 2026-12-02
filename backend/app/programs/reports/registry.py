@@ -54,6 +54,9 @@ _SPECS: tuple[BindingSpec, ...] = (
     BindingSpec("risk_level", "위험 등급", "위험·조건", "kpi", True,
                 words=("위험등급", "종합판정", "종합평가", "신호등"),
                 hint="주의할 일정 위젯의 등급(위험·주의·양호)과 그 수 다섯"),
+    BindingSpec("condition_check", "조건 점검", "위험·조건", "table", True,
+                words=("계약조건", "조건점검", "제약조건", "준수여부"), window="conditions",
+                hint="조건 지킴·어김·점검하지 않음 수와 어긴 조건 목록"),
     BindingSpec("manual_input", "직접 입력", "그 밖", "manual", True,
                 hint="위 ChronOS 공정 데이터와 무관한 순수 자유 기입란(예: 현장 안전 특기사항, 발주처 일반 전달메모)에만 사용"),
 )

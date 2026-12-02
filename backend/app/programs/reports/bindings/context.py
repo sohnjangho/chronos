@@ -13,6 +13,9 @@ from sqlalchemy.orm import Session
 
 from app.core.calendar import WorkCalendar
 from app.core.model import Schedule
+from app.errors import ApiError
+from app.programs.conditions import service as conditions_service
+from app.programs.conditions.schemas import ConditionsOut
 from app.programs.milestones import service as milestones_service
 from app.programs.milestones.schemas import MilestonesOut
 from app.programs.progress import service as progress_service
@@ -21,6 +24,8 @@ from app.programs.reports.fmt import format_date
 from app.programs.reports.schemas import Cadence, StyleMemory
 from app.store import delays as delays_store
 from app.store.tables import User
+
+NO_USER = "보고서를 만든 사람을 알 수 없어 조건을 읽지 못했습니다"
 
 
 @dataclass
@@ -58,6 +63,14 @@ class Ctx:
 
     def milestones(self) -> MilestonesOut:
         return self._once("milestones", lambda: milestones_service.read(self.session, self.schedule_id))
+
+    def conditions(self) -> ConditionsOut:
+        """조건 창과 같은 읽기. 사용자가 없으면 그 블록만 실패한다(생성 · 다시 만들기 · 도구 길은 늘 사용자를 넘긴다)."""
+        def read() -> ConditionsOut:
+            if self.user is None:
+                raise ApiError(422, "no_user", NO_USER)
+            return conditions_service.get_conditions(self.session, self.schedule_id, self.user)
+        return self._once("conditions", read)
 
     def delays(self) -> dict:
         return self._once("delays", lambda: delays_store.report(self.session, self.schedule_id))

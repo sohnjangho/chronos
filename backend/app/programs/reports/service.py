@@ -309,7 +309,7 @@ async def generate_report(session: Session, user: User, schedule_id: int, body: 
     prog_date = progress_service.progress(session, schedule_id, "month").data_date
     period_label = (body.period_label or "").strip() or generator.default_period_label(prog_date, body.cadence)
     project_name, data_date, version, blocks = await generator.generate_report_blocks(
-        session, schedule_id, body.cadence, period_label, sections, style, body.extra_note
+        session, schedule_id, body.cadence, period_label, sections, style, body.extra_note, user=user
     )
     title = (body.title or "").strip() or generator.default_title(project_name, body.cadence, period_label)
     row = ReportRow(
@@ -347,14 +347,18 @@ def update_report(session: Session, schedule_id: int, report_id: int, body: Repo
     return _report_out(row)
 
 
-async def regenerate_report(session: Session, schedule_id: int, report_id: int, body: ReportRegenerateIn) -> ReportOut:
+async def regenerate_report(
+    session: Session, schedule_id: int, report_id: int, body: ReportRegenerateIn, user: User | None = None
+) -> ReportOut:
+    """같은 보고서를 지금 자료로 다시 만든다. user = 다시 만드는 사람(조건 읽기 등) — 보고서의 주인(created_by) · 제목 ·
+    기간 · 상태는 바꾸지 않는다."""
     row = _get_report(session, schedule_id, report_id)
     cadence: Cadence = row.cadence  # type: ignore[assignment]
     tpl_id, tpl_name, sections, style = _resolve_template(
         session, schedule_id, cadence, body.template_id if body.template_id is not None else row.template_id, body.use_builtin
     )
     _, data_date, version, blocks = await generator.generate_report_blocks(
-        session, schedule_id, cadence, row.period_label, sections, style, body.extra_note
+        session, schedule_id, cadence, row.period_label, sections, style, body.extra_note, user=user
     )
     row.template_id = tpl_id
     row.template_name = tpl_name

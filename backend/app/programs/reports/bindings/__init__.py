@@ -11,7 +11,7 @@ from pydantic import ValidationError
 
 from app.core.cpm import ScheduleError
 from app.errors import ApiError
-from app.programs.reports.bindings import plan_variance, risk_level
+from app.programs.reports.bindings import condition_check, plan_variance, risk_level
 from app.programs.reports.bindings.context import Ctx
 from app.programs.reports.schemas import ReportBlock, ReportTable, TemplateSection
 from app.store.messages import SCHEDULE_ERROR_MESSAGES, schedule_error_message
@@ -80,3 +80,4 @@ def build_all(sections: list[TemplateSection], ctx: Ctx) -> dict[int, ReportBloc
 
 BUILDERS["plan_variance"] = plan_variance.build
 BUILDERS["risk_level"] = risk_level.build
+BUILDERS["condition_check"] = condition_check.build

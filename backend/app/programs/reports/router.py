@@ -97,8 +97,10 @@ def update_report(schedule_id: int, report_id: int, body: ReportUpdateIn, sessio
 
 
 @router.post("/{schedule_id}/reports/{report_id}/regenerate")
-async def regenerate_report(schedule_id: int, report_id: int, body: ReportRegenerateIn, session: SessionDep) -> ReportOut:
-    return await service.regenerate_report(session, schedule_id, report_id, body)
+async def regenerate_report(
+    schedule_id: int, report_id: int, body: ReportRegenerateIn, session: SessionDep, user: UserDep
+) -> ReportOut:
+    return await service.regenerate_report(session, schedule_id, report_id, body, user)
 
 
 @router.post("/{schedule_id}/reports/{report_id}/revise")
