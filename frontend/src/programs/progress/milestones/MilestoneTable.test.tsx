@@ -10,7 +10,7 @@ import { M, MANY } from '../../../shared/milestones/testKit';
 import css from './milestone-widget.css?raw';
 import MilestoneTable from './MilestoneTable';
 import { SHAPE_COLS, type ColKey, type Shape } from './shape';
-import { initialTable } from './tableState';
+import { initialTable, type TableState } from './tableState';
 
 const original = Element.prototype.scrollIntoView;
 afterEach(() => {
@@ -281,7 +281,7 @@ test('the panel layout rules keep the sizes of the design', () => {
 // 사진 r2: 「모두 접기」 뒤 고르개는 「▲ 지연 전망 5」(지금 거르기)인데 표에 줄이 없었다. 동작 항목은 고른 값이 되지 않는다 — 보이는 값은
 // 지금 거르기 그대로. 줄이 있던 자리에는 묶음 머리(수)가 남고, 모두 접혔다는 것을 글로 한 줄 보인다.
 function Stateful({ shape }: { shape: Shape }) {
-  const [state, setState] = useState({ ...initialTable(MANY), filter: 'late' as const });
+  const [state, setState] = useState<TableState>({ ...initialTable(MANY), filter: 'late' });
   return <MilestoneTable data={MANY} state={state} onState={setState} selected={null} onPick={() => {}} shape={shape} />;
 }
 test('after 모두 접기 the select still shows the filter, the group heads stay and the fold is said in words', async () => {
