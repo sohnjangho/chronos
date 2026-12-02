@@ -7,7 +7,7 @@ import { asList, asObj, asText } from './cards/Card';
 import { CardView, type CardCtx } from './cards';
 import { useChat } from './chatStore';
 import { seconds, STEP_STATUS, toolLabel } from './labels';
-import { Markdown } from './markdown';
+import { Markdown } from '../../shared/markdown/Markdown';
 import type { Item, Json, Part, Retry, Step } from './thread';
 import './thread.css';
 

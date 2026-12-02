@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import { expect, test } from 'vitest';
-import { Markdown } from './markdown';
+import { Markdown } from './Markdown';
 
 test('R9 · paragraphs, lists, bold and inline code', () => {
   const { container } = render(

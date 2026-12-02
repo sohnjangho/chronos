@@ -534,3 +534,26 @@
 .lib-top-error {
   padding: 6px 14px;
 }
+
+/* 쪽 글: Markdown 으로 그린다 — 상자 안에서만 스크롤(넓은 표는 가로로) */
+.lib-preview-md {
+  max-height: 280px;
+  overflow: auto;
+  font-size: var(--fs-13);
+  line-height: 1.5;
+}
+
+.lib-preview-md .ch-md-h { font-size: var(--fs-14); }
+
+.lib-preview-md .ch-md table {
+  width: max-content;
+  min-width: 100%;
+  table-layout: auto;
+  font-size: var(--fs-12);
+}
+
+.lib-preview-md .ch-md pre,
+.lib-preview-md .ch-md pre code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: var(--fs-12);
+}

@@ -1,5 +1,6 @@
 // 자료 미리 보기: 그림(/raw blob), 쪽 글·표 앞 20행(/preview?page=N).
 import { useEffect, useState } from 'react';
+import { Markdown } from '../../shared/markdown/Markdown';
 import Button from '../../shared/ui/Button';
 import { libraryApi, type FileItem, type PreviewData } from './libraryApi';
 
@@ -116,7 +117,7 @@ export default function Preview({ file }: Props) {
         </div>
       ) : (
         <>
-          <pre className="lib-preview-text">{text}</pre>
+          <div className="lib-preview-md"><Markdown text={text} /></div>
           {data?.truncated && <p className="lib-muted">일부만 미리 보입니다.</p>}
         </>
       )}

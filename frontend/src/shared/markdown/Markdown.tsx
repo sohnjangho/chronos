@@ -1,6 +1,7 @@
 // 에이전트 답의 기본 Markdown(문단·목록·굵게·코드·표). 글을 React 요소로만 만든다 — HTML 을 넣지 않으므로
 // 답 속의 <img>·<script> 같은 글은 글자 그대로 보인다.
 import type { ReactNode } from 'react';
+import './markdown.css';
 
 interface ListItem {
   /** 표시 줄과 바로 이어지는 줄(한 문단). */
