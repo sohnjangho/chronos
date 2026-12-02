@@ -15,7 +15,7 @@ export interface WidgetItem {
 export const WIDGET_META: Record<WidgetId, { label: string; shortLabel: string; editHint?: string }> = {
   kpi: { label: '공정률 요약 (KPI)', shortLabel: '요약 KPI' },
   scurve: { label: '공정률 S-커브', shortLabel: 'S-커브' },
-  milestone: { label: '마일스톤 추적', shortLabel: '마일스톤', editHint: '차트: 좁으면 모양만 · 넓으면 이름표' },
+  milestone: { label: '마일스톤 추적', shortLabel: '마일스톤', editHint: '차트: 「전체」면 이름표 · 넓으면 띠 · 좁으면 없음' },
   wbs: { label: 'WBS 묶음별 공정률', shortLabel: 'WBS' },
   spi: { label: '일정 수행 지수(SPI) 추이', shortLabel: 'SPI 추이' },
   delay: { label: '지연 상위 액티비티', shortLabel: '지연 상위' },

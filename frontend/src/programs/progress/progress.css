@@ -18,9 +18,9 @@
 .pg-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* scrollbar-gutter: 세로 막대 자리를 늘 비워 둔다 — 보드 내용 높이에 따라 막대가 서고 사라져도 위젯 폭(마일스톤 추적이 재어
-   꼴을 고르는 폭)이 바뀌지 않게(마일스톤 위젯 R-22). */
+   꼴을 고르는 폭)이 바뀌지 않게(마일스톤 위젯 R-22). both-edges: 왼쪽에도 같은 자리를 두어 좌우 여백을 맞춘다(R-37). */
 .pg-scroll {
-  flex: 1; min-height: 0; overflow-x: auto; overflow-y: auto; scrollbar-gutter: stable; box-sizing: border-box;
+  flex: 1; min-height: 0; overflow-x: auto; overflow-y: auto; scrollbar-gutter: stable both-edges; box-sizing: border-box;
   padding: 12px; display: flex; flex-direction: column; gap: 12px; container-type: inline-size;
 }
 .pg-empty { margin: 0; padding: 16px; color: var(--fg-muted); }
@@ -102,8 +102,8 @@
 .pg-widget-grid.is-editing .pg-widget-content > .pg-card { border-top-left-radius: 0; border-top-right-radius: 0; }
 .pg-widget-grip { color: var(--fg-muted); font-size: var(--fs-12); letter-spacing: -1px; padding-right: 2px; }
 .pg-widget-name { font-size: var(--fs-12); font-weight: 600; color: var(--fg); margin-right: auto; white-space: nowrap; }
-/* 위젯 한 곳만의 안내 한 줄(WIDGET_META.editHint) — 막대 끝 줄에 자리를 다 쓴다. */
-.pg-widget-hint { order: 1; flex: 1 0 100%; min-width: 0; font-size: var(--fs-11); color: var(--fg-muted); overflow-wrap: anywhere; }
+/* 위젯 한 곳만의 안내(WIDGET_META.editHint) — 이름 옆 남는 자리에 한 줄(말줄임). 줄을 더하지 않아 막대 높이가 다른 위젯과 같다(R-37). */
+.pg-widget-hint { flex: 1 1 0; min-width: 0; font-size: var(--fs-11); color: var(--fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pg-wbtn {
   font: inherit; font-size: var(--fs-11); min-width: 22px; height: 22px; padding: 0 5px;
   border-radius: var(--radius-2); border: 1px solid var(--border-strong); background: var(--bg-panel); color: var(--fg);

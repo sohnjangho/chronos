@@ -438,7 +438,8 @@ test('the default layout puts the S-curve and 마일스톤 추적 side by side a
     ['delay', 3, true],
     ['lookahead', 3, true],
   ]);
-  expect(WIDGET_META.milestone).toEqual({ label: '마일스톤 추적', shortLabel: '마일스톤', editHint: '차트: 좁으면 모양만 · 넓으면 이름표' });
+  // Task 7 fix round 3(R-37): 편집 막대 안내를 실제 동작(「전체」 이름표 · 440 카드의 넓은 꼴 띠 · 좁으면 없음)에 맞췄다.
+  expect(WIDGET_META.milestone).toEqual({ label: '마일스톤 추적', shortLabel: '마일스톤', editHint: '차트: 「전체」면 이름표 · 넓으면 띠 · 좁으면 없음' });
 });
 
 // ── 마일스톤 위젯 Task 8: 「열어 줘」(공정률 창의 show=milestones — 옛 마일스톤 창 이름 · 에이전트 ui.open_window(milestones)) ──

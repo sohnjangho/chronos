@@ -266,8 +266,34 @@ test('error_stays_inside_the_card', async () => {
   expect(screen.getAllByRole('alert')).toEqual([alert]);
   expect(screen.getByRole('region', { name: '공정률 요약' })).toBeVisible();
   expect(screen.getByRole('img', { name: /Data Date 2027\.03\.03, 계획 20\.0%, 실적 10\.0%/ })).toBeInTheDocument();
-  expect(widget().style.height).toBe('440px');
+  // Task 7 fix round 3(R-36): 오류 · 읽는 중 · 없음은 낮은 카드(높이를 주지 않는다) — 440 에 글 한 줄은 빈 카드였다(실측).
+  expect([widget().style.height, widget().style.minHeight]).toEqual(['', '']);
+  expect(widget()).toHaveClass('is-low');
   expect(within(widget()).queryByRole('button', { name: '내보내기…' })).toBeNull();
+  expect(within(widget()).getByRole('button', { name: '다시 시도' })).toBeEnabled();
+});
+
+// Task 7 fix round 3(R-36): 오류에는 까닭 한 줄(전체 글은 title)과 [다시 시도] — 누르면 다시 읽고, 되면 표가 나온다.
+test('an error offers 다시 시도, which reads again', async () => {
+  saveLayout(HALF);
+  let fail = true;
+  stubBoard(M, () => Promise.resolve(fail ? json(500, { code: 'internal', message: '마일스톤 서버 오류(시험)', detail: null }) : json(200, M)));
+  const asked: string[] = [];
+  const inner = globalThis.fetch;
+  vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).includes('/milestones')) asked.push(String(input));
+    return inner(input, init);
+  }));
+  show();
+  const alert = await within(await screen.findByRole('region', { name: '마일스톤 추적' })).findByRole('alert');
+  expect(alert).toHaveTextContent(/^마일스톤 서버 오류\(시험\)$/);
+  expect(alert).toHaveAttribute('title', '마일스톤 서버 오류(시험)');
+  expect(asked).toHaveLength(1);
+  fail = false;
+  await userEvent.click(within(widget()).getByRole('button', { name: '다시 시도' }));
+  await screen.findByRole('table', { name: '마일스톤 표' });
+  expect(asked).toHaveLength(2);
+  expect(widget().style.height).toBe('440px');
 });
 
 // Task 7 fix round 1(R-26): 읽는 중에는 [내보내기…] 가 없다 — 읽은 뒤에 나타난다.
@@ -279,7 +305,8 @@ test('reading shows a quiet line first', async () => {
   expect(await screen.findByText('마일스톤을 읽는 중…')).toBeVisible();
   expect(screen.getByRole('group', { name: '마일스톤 도구' })).toHaveTextContent('마일스톤 추적');
   expect(within(widget()).queryByRole('button', { name: '내보내기…' })).toBeNull();
-  expect(widget().style.height).toBe('440px'); // 읽는 중에도 높이 그대로 — 읽은 뒤 보드가 움직이지 않는다
+  // Task 7 fix round 3(R-36): 읽는 중은 낮은 카드 — 「높이 그대로」(설계 5-6)는 실측 뒤 판정으로 바뀌었다.
+  expect([widget().style.height, widget().className]).toEqual(['', 'pg-card msw-card is-low']);
   act(() => answer(json(200, M)));
   await screen.findByRole('table', { name: '마일스톤 표' });
   expect(screen.queryByText('마일스톤을 읽는 중…')).toBeNull();
@@ -613,6 +640,7 @@ test('Escape closes the panel and gives focus back to the row', async () => {
   }
 });
 
+// Task 7 fix round 3(R-34): 라 · 마 꼴은 칩 대신 「거르기」 고르개 — 300(마)에서는 고르개의 지금 값으로 본다.
 test('the chip, the scope and the search text survive a shape change', async () => {
   const width = fakeWidth(1568);
   show();
@@ -623,8 +651,14 @@ test('the chip, the scope and the search text survive a shape change', async () 
   expect(names()).toEqual(['골조 완료']);
   for (const w of [700, 300, 1000]) {
     width.resize(w);
-    expect(screen.getByRole('button', { name: '▲ 지연 전망 1' })).toHaveAttribute('aria-pressed', 'true');
-    expect(within(screen.getByRole('group', { name: '기한 종류로 거르기' })).getAllByRole('button')[0]).toHaveAttribute('aria-pressed', 'true');
+    if (w === 300) {
+      const pick = screen.getByRole('combobox', { name: '거르기' });
+      expect(pick).toHaveValue('f:late');
+      expect(within(pick).getByRole('option', { selected: true })).toHaveTextContent('▲ 지연 전망 1 · 기한만');
+    } else {
+      expect(screen.getByRole('button', { name: '▲ 지연 전망 1' })).toHaveAttribute('aria-pressed', 'true');
+      expect(within(screen.getByRole('group', { name: '기한 종류로 거르기' })).getAllByRole('button')[0]).toHaveAttribute('aria-pressed', 'true');
+    }
     expect(screen.getByRole('searchbox', { name: '마일스톤 찾기' })).toHaveValue('골조');
     expect(dataRows()).toHaveLength(1);
     expect(dataRows()[0]).toHaveTextContent('골조 완료');
@@ -801,9 +835,9 @@ test('the edit bar shows the chart hint for this widget only', async () => {
   await screen.findByRole('table', { name: '마일스톤 표' });
   await userEvent.click(screen.getByRole('button', { name: '배치 편집' }));
   const bar = (id: string) => container.querySelector<HTMLElement>(`[data-widget-id="${id}"] .pg-widget-bar`)!;
-  expect(bar('milestone')).toHaveTextContent('차트: 좁으면 모양만 · 넓으면 이름표');
+  expect(bar('milestone')).toHaveTextContent('차트: 「전체」면 이름표 · 넓으면 띠 · 좁으면 없음');
   for (const id of ['kpi', 'scurve', 'wbs', 'spi', 'delay', 'lookahead']) expect(bar(id)).not.toHaveTextContent('차트:');
-  expect(screen.getAllByText('차트: 좁으면 모양만 · 넓으면 이름표')).toHaveLength(1);
+  expect(screen.getAllByText('차트: 「전체」면 이름표 · 넓으면 띠 · 좁으면 없음')).toHaveLength(1);
   expect(screen.getByRole('table', { name: '마일스톤 표' })).toBeVisible();
   expect(within(widget()).queryByText(/새|위젯이 바뀌었습니다/)).toBeNull();
 });
@@ -818,7 +852,7 @@ test('no scrolling ancestor of the measured box can change its width with conten
   expect(split.parentElement).toHaveClass('ms-cards');
   expect(split.closest('.pg-scroll')).not.toBeNull();
   expect(tabCss).toMatch(/\.ms-cards\s*\{[^}]*scrollbar-gutter:\s*stable/);
-  expect(boardCss).toMatch(/\.pg-scroll\s*\{[^}]*scrollbar-gutter:\s*stable/);
+  expect(boardCss).toMatch(/\.pg-scroll\s*\{[^}]*scrollbar-gutter:\s*stable both-edges/); // R-37: 좌우 여백이 같게
 });
 
 // Task 7(R-22): 가장 좁은 자리 — 1/4 너비가 1/4 로 남는 가장 좁은 보드(1,181)에서 표 자리는 약 241px(카드 테두리 2 · 몸통 여백 28 ·
@@ -848,10 +882,13 @@ test('at half width a wide shape draws the band and the table sits in the card',
   expect(widget()).not.toHaveClass('is-full');
   expect(colNames()).toEqual(['상태', '마일스톤', '기한 종류', '실적·예측', '기한', '차이', 'Plan', '차이', '크리티컬']); // 나 꼴 칸
   expect(document.querySelector('svg.ms-svg')).toHaveAttribute('height', '54');
-  expect(screen.getByRole('heading', { name: '마일스톤 차트' })).toBeVisible();
-  expect(screen.getByText('◆를 누르면 지연 분석')).toBeVisible();
+  // Task 7 fix round 3(R-33): 440 카드의 띠는 제목 줄이 없다(이름은 접근 이름으로만) · 범례는 띠와 같은 줄 오른쪽(한 문장 줄에서 뺀다).
+  expect(screen.queryByRole('heading', { name: /마일스톤 차트/ })).toBeNull();
+  const band = screen.getByRole('region', { name: '마일스톤 차트' });
+  expect(band).toHaveAttribute('title', '◆를 누르면 지연 분석');
+  expect(within(band).getByText('◇ 기한 ◆ 예측 ━ 기한 초과 ┅ 여유')).toBeVisible(); // 짧은 범례
+  expect(sentence().querySelector('.ms-legend')).toBeNull();
   expect(screen.queryByRole('group', { name: '차트 기간' })).toBeNull();
-  expect(screen.getByText('◇ 기한 ◆ 예측 ━ 기한 초과 ┅ 여유')).toBeVisible(); // 짧은 범례
   expect(within(widget()).getByRole('table', { name: '마일스톤 표' })).toBeVisible();
   expect(tabCss).toMatch(/\.msw-card:not\(\.is-full\) \.ms-cards\s*\{[^}]*overflow-y:\s*hidden/);
   expect(tabCss).toMatch(/\n\.ms-table-card\s*\{[^}]*flex:\s*1 1 0;[^}]*min-height:\s*0/);
@@ -1014,4 +1051,63 @@ test('no progress board rule reaches the milestone table, and no fixed table lay
   // 다른 위젯의 표는 공정률 카드 규칙을 그대로 받는다
   const wbs = within(container.querySelector<HTMLElement>('[data-widget-id="wbs"]')!).getByRole('table');
   expect(rules(boardCss).some((r) => /table-layout:\s*fixed/.test(r.body) && r.sels.some((sel) => wbs.matches(sel)))).toBe(true);
+});
+
+// Task 7 fix round 3(R-35): 440 카드에서 판이 표 자리를 대신하면(replace) 한 문장 줄과 도구 줄을 감춰 판이 몸통을 다 쓴다 —
+// 닫으면 돌아온다. 「전체」 너비의 replace 는 그대로 둘 다 보인다.
+test('in a 440 card the replacing panel hides the sentence and the toolbar while it is open', async () => {
+  for (const [layout, hides] of [[HALF, true], [[{ id: 'milestone', span: 12, visible: true }], false]] as const) {
+    saveLayout([...layout]);
+    fakeWidth(640);
+    const { unmount } = show();
+    await screen.findByRole('table', { name: '마일스톤 표' });
+    expect(sentence()).toBeVisible();
+    await userEvent.click(within(table()).getByRole('row', { name: /골조 완료/ }));
+    const panel = screen.getByRole('complementary', { name: '지연 분석' });
+    expect([hides, within(widget()).queryByRole('status') === null]).toEqual([hides, hides]);
+    expect(screen.queryByRole('searchbox', { name: '마일스톤 찾기' }) === null).toBe(hides);
+    expect(panel).toHaveFocus();
+    await userEvent.click(within(panel).getByRole('button', { name: '표로 돌아가기' }));
+    expect(sentence()).toBeVisible();
+    expect(screen.getByRole('searchbox', { name: '마일스톤 찾기' })).toBeVisible();
+    unmount();
+  }
+  // 판 제목은 두 줄까지(말줄임 + title) · 다섯 값 줄은 값 사이에서 줄을 바꾼다
+  expect(tabCss).toMatch(/\.ms-why-title\s*\{[^}]*-webkit-line-clamp:\s*2/);
+  expect(tabCss).toMatch(/\.ms-why-facts\s*\{[^}]*flex-wrap:\s*wrap/);
+});
+
+// Task 7 fix round 3(R-34): 라 · 마 꼴의 도구 줄은 한 줄 — 상태 칩 · 기한 종류 · 모두 펼치기/접기를 「거르기」 고르개 하나로 접고 찾기 칸과
+// 나란히. 찾기 칸은 어느 꼴에서도 줄어들 수 있다(min-width 0 — 카드 밖으로 잘리지 않게).
+test('at 라 and 마 the filters fold into one 거르기 select beside the search box', async () => {
+  saveLayout(HALF);
+  stubBoard(MANY);
+  const width = fakeWidth(1000);
+  show();
+  await screen.findByRole('table', { name: '마일스톤 표' });
+  expect(screen.queryByRole('combobox', { name: '거르기' })).toBeNull(); // 나 꼴은 칩
+  for (const w of [400, 300]) {
+    width.resize(w);
+    expect(screen.queryByRole('group', { name: '상태로 거르기' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '모두 펼치기' })).toBeNull();
+    const pick = screen.getByRole('combobox', { name: '거르기' });
+    expect(pick.closest('.ms-tools')!.querySelector('.ms-search')).not.toBeNull();
+  }
+  const pick = screen.getByRole('combobox', { name: '거르기' });
+  expect([...pick.querySelectorAll('optgroup')].map((g) => g.getAttribute('label'))).toEqual(['상태', '기한 종류로 거르기', '묶음']);
+  expect([...pick.querySelectorAll('option')].map((o) => o.textContent)).toEqual([
+    '모두 19', '▲ 지연 전망 5', '◐ 여유 부족 1', '● 기한·계획 내 13', '✓ 기한 있는 것만', '모두', '모두 펼치기', '모두 접기',
+  ].map((t) => (t === '✓ 기한 있는 것만' ? '기한 있는 것만' : t === '모두' ? '✓ 모두' : t)));
+  await userEvent.selectOptions(pick, 'f:late');
+  expect(pick).toHaveValue('f:late');
+  await userEvent.selectOptions(pick, 's:only');
+  expect(pick).toHaveValue('f:late');
+  expect(within(pick).getByRole('option', { selected: true })).toHaveTextContent('▲ 지연 전망 2 · 기한만');
+  await userEvent.selectOptions(pick, 'a:open');
+  expect(pick).toHaveValue('f:late');
+  expect(within(table()).getAllByRole('button').filter((b) => b.getAttribute('aria-expanded') === 'false')).toEqual([]);
+  width.resize(1000); // 칩으로 돌아가도 같은 거르기
+  expect(screen.getByRole('button', { name: '▲ 지연 전망 2' })).toHaveAttribute('aria-pressed', 'true');
+  expect(within(screen.getByRole('group', { name: '기한 종류로 거르기' })).getAllByRole('button')[0]).toHaveAttribute('aria-pressed', 'true');
+  expect(tabCss).toMatch(/\.ms-search\s*\{[^}]*min-width:\s*0/);
 });

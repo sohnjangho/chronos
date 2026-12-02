@@ -154,19 +154,27 @@ test('MANY at 라 keeps grouping, search and risky groups open', () => {
   expect(table().querySelectorAll('tr[data-row]')).toHaveLength(7);
   expect(within(table()).getByText('4개 · 지연 전망 3 · 여유 부족 1').closest('th')).toHaveAttribute('colspan', '4');
   expect(screen.getByRole('searchbox', { name: '마일스톤 찾기' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: '모두 펼치기' })).toBeInTheDocument();
+  // Task 7 fix round 3(R-34): 라 꼴에서 모두 펼치기/접기는 「거르기」 고르개의 「묶음」 항목이다.
+  expect(screen.getByRole('option', { name: '모두 펼치기' })).toBeInTheDocument();
 });
 
 // Fix round 1(R-20): 고정 칸 폭의 합 시험을 바꿨다 — 수가 든 칸은 고정 폭 대신 내용 폭(줄바꿈 없음)이고, 줄어드는 것은
 // 이름 칸(남는 폭 100% · 안쪽 상자가 폭 셈에 끼지 않아 말줄임)이다. 폭을 가진 칸은 이름(100%)과 사유(260)뿐. 표의 최소 폭은 없다.
-test('only the name and reason columns carry widths; the others size to their content', () => {
+// Task 7 fix round 3(R-32): 사유 칸이 있는 꼴(가)에서는 사유 칸이 남는 폭(100% · .ms-fill)을 갖고 이름 칸은 내용 폭(상한 320 ·
+// .ms-capped 말줄임 + title) — 이름 칸이 100% 를 가져 사유가 36px 로 눌렸다(실측). 사유 칸이 없는 꼴은 이름 칸이 남는 폭.
+test('only the column that fills carries a width; the others size to their content', () => {
   for (const shape of ['a', 'b', 'c', 'd', 'e'] as const) {
     const { unmount } = show(shape);
+    const fill: ColKey = SHAPE_COLS[shape].includes('reason') ? 'reason' : 'name';
     const widths = Object.fromEntries([...table().querySelectorAll('col')].map((c, i) => [SHAPE_COLS[shape][i], (c as HTMLElement).style.width]));
-    for (const [k, w] of Object.entries(widths)) expect([k, w]).toEqual([k, k === 'name' ? '100%' : k === 'reason' ? '260px' : '']);
-    expect(within(rowOf(/골조 완료/)).getAllByRole('cell')[1].firstElementChild).toHaveClass('ms-fill');
+    for (const [k, w] of Object.entries(widths)) expect([shape, k, w]).toEqual([shape, k, k === fill ? '100%' : '']);
+    const cells = within(rowOf(/골조 완료/)).getAllByRole('cell');
+    const at = (k: ColKey) => cells[SHAPE_COLS[shape].indexOf(k)].firstElementChild;
+    expect(at(fill)).toHaveClass('ms-fill');
+    if (fill === 'reason') expect(at('name')).toHaveClass('ms-capped');
     unmount();
   }
+  expect(css).toMatch(/\.ms-capped\s*\{[^}]*max-width:\s*320px[^}]*text-overflow:\s*ellipsis/);
   expect(css).not.toMatch(/\.ms-table\s*\{[^}]*min-width:\s*\d/);
   expect(css).not.toMatch(/\.ms-table\s*\{[^}]*table-layout:\s*fixed/);
   expect(css).toMatch(/\.ms-fill\s*\{[^}]*width:\s*0[^}]*min-width:\s*100%/);

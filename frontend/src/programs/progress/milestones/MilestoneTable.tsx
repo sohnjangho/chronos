@@ -5,21 +5,27 @@
 // 칸 폭(R-20): 수가 든 칸은 내용 폭(자르지 않는다), 줄어드는 것은 이름 칸(남는 폭 · 말줄임 + title). 사유만 260px.
 // 고른 줄은 표 몸통 상자 안에서만 보이게 옮긴다(tableScroll.ts — 보드를 움직이지 않는다). 판이 표 자리를 대신하면 도구 줄 아래에 그 판.
 import { useEffect, useRef, type KeyboardEvent, type ReactNode, type Ref } from 'react';
-import { chipShort, COL, CRITICAL_TIP, GROUP_HEAD, PLAN_TIP, rowSub, SCOPE, TONE } from '../../../shared/milestones/format';
+import { chipShort, COL, CRITICAL_TIP, FILTER, GROUP_HEAD, PLAN_TIP, rowSub, SCOPE, TONE } from '../../../shared/milestones/format';
 import type { MilestoneRow, MilestonesData } from '../../../shared/milestones/milestonesApi';
 import Button from '../../../shared/ui/Button';
 import { hiddenText, LABEL, textOf } from './rowText';
 import { GROUPS, SHAPE_COLS, type ColKey, type Shape } from './shape';
 import { scrollRowIntoBox } from './tableScroll';
-import { chips, sections, type TableState } from './tableState';
+import { FilterSelect, shownChips } from './FilterSelect';
+import { sections, type TableState } from './tableState';
 
-/** 칸 폭: 이름은 남는 폭 전부, 사유는 260px, 나머지는 내용 폭(줄바꿈 없음 — milestones-tab.css). */
-const COL_WIDTH: Partial<Record<ColKey, string>> = { name: '100%', reason: '260px' };
+/**
+ * 남는 폭을 갖는 칸(R-32): 사유 칸이 있으면 사유, 없으면 이름(col 폭 100% · 안쪽 .ms-fill). 사유가 남는 폭을 가질 때 이름 칸은 내용 폭
+ * (.ms-capped — 상한 320px, 넘으면 말줄임 + title). 나머지 칸은 내용 폭(줄바꿈 없음 — milestone-widget.css).
+ */
+const fillOf = (cols: readonly ColKey[]): ColKey => (cols.includes('reason') ? 'reason' : 'name');
 const RIGHT: readonly ColKey[] = ['deadlineDelta', 'planDelta', 'left'];
 /** 수가 든 칸: 전체 글을 그 칸의 title 에도(표가 넘쳐 잘리는 경우에도 읽게). */
 const NUMBERED: readonly ColKey[] = ['status', 'deadlineDelta', 'planDelta', 'left'];
 /** 다~마: 칩은 모양과 수만 · 거르기는 「기한만」 · 도구 줄이 줄을 바꾼다. */
 const COMPACT: readonly Shape[] = ['c', 'd', 'e'];
+/** 라 · 마: 칩 · 기한 종류 · 모두 펼치기/접기를 「거르기」 고르개 하나로 — 도구 줄이 찾기 칸과 한 줄(R-34). */
+const SELECT: readonly Shape[] = ['d', 'e'];
 
 const groupOf = (k: ColKey) => GROUPS.find((g) => g.cols.includes(k))?.key ?? null;
 
@@ -52,6 +58,8 @@ interface Props {
   cols?: readonly ColKey[];
   /** 지연 분석 판이 표 자리를 대신할 때(700 미만) 그 판 — 도구 줄 아래, 표 대신. */
   panel?: ReactNode;
+  /** false 면 도구 줄을 그리지 않는다(440 카드에서 판이 표 자리를 대신하는 동안 — R-35). */
+  tools?: boolean;
 }
 
 /** 차이 칸의 색: 수(deadline_delta)의 부호로 고른다 — 글은 서버 글. Plan 쪽은 회색 기준이라 색이 없다. */
@@ -61,8 +69,8 @@ const CELL_CLASS: Partial<Record<ColKey, (r: MilestoneRow) => string>> = {
   deadlineDelta: (r) => `ms-num is-right ${deltaClass(r.deadline_delta)}`, planDelta: () => 'ms-num is-right is-plan',
 };
 
-/** 칸 하나. 이름 · 사유는 안쪽 상자(.ms-fill — 폭 셈에 끼지 않아 칸 폭에 맞춰 말줄임). nameTitle = 이름 + 숨은 칸 풀이. */
-function cellOf(k: ColKey, r: MilestoneRow, sub: string, nameTitle: string): ReactNode {
+/** 칸 하나. 남는 폭을 갖는 칸은 안쪽 상자 .ms-fill(폭 셈에 끼지 않아 칸 폭에 맞춰 말줄임), 이름 칸은 그 밖이면 .ms-capped. nameTitle = 이름 + 숨은 칸 풀이. */
+function cellOf(k: ColKey, r: MilestoneRow, sub: string, nameTitle: string, fill: ColKey): ReactNode {
   const title = NUMBERED.includes(k) ? textOf(k, r) : undefined;
   switch (k) {
     case 'status':
@@ -70,7 +78,7 @@ function cellOf(k: ColKey, r: MilestoneRow, sub: string, nameTitle: string): Rea
     case 'name':
       return (
         <td key={k} className={`ms-name${sub ? ' has-sub' : ''}`} title={nameTitle}>
-          <div className="ms-fill">
+          <div className={fill === 'name' ? 'ms-fill' : 'ms-capped'}>
             {sub ? (
               <>
                 <span className="ms-name-main">{r.name}</span>
@@ -113,7 +121,7 @@ function Row({ r, selected, onPick, cols, shape }: { r: MilestoneRow; selected: 
       onClick={() => onPick(r.id)}
       onKeyDown={key}
     >
-      {cols.map((k) => cellOf(k, r, k === 'name' ? sub : '', hidden ? `${r.name}\n${hidden}` : r.name))}
+      {cols.map((k) => cellOf(k, r, k === 'name' ? sub : '', hidden ? `${r.name}\n${hidden}` : r.name, fillOf(cols)))}
     </tr>
   );
 }
@@ -128,7 +136,7 @@ function Head({ cols, shape, headRef }: { cols: readonly ColKey[]; shape: Shape;
       {segs.map((s) => (
         <colgroup key={s.cols[0]}>
           {s.cols.map((k) => (
-            <col key={k} style={COL_WIDTH[k] ? { width: COL_WIDTH[k] } : undefined} />
+            <col key={k} style={k === fillOf(cols) ? { width: '100%' } : undefined} />
           ))}
         </colgroup>
       ))}
@@ -163,15 +171,32 @@ function Head({ cols, shape, headRef }: { cols: readonly ColKey[]; shape: Shape;
   );
 }
 
-/** 위 줄: 상태 칩(0 개인 칩은 고른 때만 보인다) · 기한 종류 거르기 · 많을 때 모두 펼치기/접기 · 찾기(어느 꼴에서도 남는다). */
-function Tools({ data, state, onState, compact }: Pick<Props, 'data' | 'state' | 'onState'> & { compact: boolean }) {
+/** 위 줄: 상태 칩(0 개인 칩은 고른 때만 보인다) · 기한 종류 거르기 · 많을 때 모두 펼치기/접기 · 찾기(어느 꼴에서도 남는다). 라 · 마는 고르개 + 찾기. */
+function Tools({ data, state, onState, shape }: Pick<Props, 'data' | 'state' | 'onState' | 'shape'>) {
   const set = (over: Partial<TableState>) => onState({ ...state, ...over });
+  const compact = COMPACT.includes(shape);
+  const search = (
+    <input
+      type="search"
+      className="ms-search"
+      aria-label="마일스톤 찾기"
+      placeholder="이름·묶음으로 찾기"
+      value={state.query}
+      onChange={(e) => set({ query: e.target.value })}
+    />
+  );
+  if (SELECT.includes(shape)) {
+    return (
+      <div className="ms-tools is-select">
+        <FilterSelect data={data} state={state} set={set} />
+        {search}
+      </div>
+    );
+  }
   return (
     <div className="ms-tools">
       <div role="group" aria-label="상태로 거르기" className="ms-chips">
-        {chips(data, state)
-          .filter((c) => c.key === 'all' || c.n > 0 || c.key === state.filter)
-          .map((c) => {
+        {shownChips(data, state).map((c) => {
             const full = `${c.label} ${c.n}`;
             return (
               <button
@@ -199,18 +224,11 @@ function Tools({ data, state, onState, compact }: Pick<Props, 'data' | 'state' |
       <span className="ms-gap" />
       {data.many && (
         <>
-          <Button onClick={() => set({ open: data.groups.map((g) => g.code) })}>모두 펼치기</Button>
-          <Button onClick={() => set({ open: [] })}>모두 접기</Button>
+          <Button onClick={() => set({ open: data.groups.map((g) => g.code) })}>{FILTER.open}</Button>
+          <Button onClick={() => set({ open: [] })}>{FILTER.close}</Button>
         </>
       )}
-      <input
-        type="search"
-        className="ms-search"
-        aria-label="마일스톤 찾기"
-        placeholder="이름·묶음으로 찾기"
-        value={state.query}
-        onChange={(e) => set({ query: e.target.value })}
-      />
+      {search}
     </div>
   );
 }
@@ -231,7 +249,7 @@ function useKeepPickedInView(selected: string | null, shape: Shape, cols: readon
   return { box, head };
 }
 
-export default function MilestoneTable({ data, state, onState, selected, onPick, shape, cols: given, panel }: Props) {
+export default function MilestoneTable({ data, state, onState, selected, onPick, shape, cols: given, panel, tools = true }: Props) {
   const cols = given ?? SHAPE_COLS[shape];
   const { box, head } = useKeepPickedInView(selected, shape, cols, panel !== undefined);
   const compact = COMPACT.includes(shape);
@@ -242,7 +260,7 @@ export default function MilestoneTable({ data, state, onState, selected, onPick,
   const grouped = shape !== 'e' && cols.some(groupOf);
   return (
     <section className={`ms-card ms-table-card${compact ? ' is-compact' : ''}`}>
-      <Tools data={data} state={state} onState={onState} compact={compact} />
+      {tools && <Tools data={data} state={state} onState={onState} shape={shape} />}
       {panel ?? (
         <div ref={box} className="ms-table-box">
           <table className={`ui-table ms-table is-${shape}${data.many ? ' is-many' : ''}${grouped ? ' has-groups' : ''}`} aria-label="마일스톤 표">
