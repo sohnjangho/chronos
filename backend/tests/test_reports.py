@@ -844,3 +844,22 @@ async def test_old_builders_write_negatives_with_the_report_minus(session, monke
     assert all(r[-1] == "−11.2" for r in wbs.table["rows"])
     assert all(r[3] == "−3" for r in ms.table["rows"]) and ms.table["rows"]
     assert scen.table["rows"][0][2] == "−19일"
+
+
+async def test_learned_lookahead_start_and_finish_columns_take_the_date_of_their_own_rows(session):
+    """재검토 I-B · R-43 ②: 배운 익월 표(실행 확인 run3 의 열 「작업 · 착수 예정 · 완료 예정 · 선행 조건」)의 「착수 예정」 칸은 착수 줄의
+    일자, 「완료 예정」 칸은 완료 줄의 일자(그 밖은 「—」). 기본 열 넷 · 절반 기준 · 기본 열 되돌림은 그대로."""
+    from app.programs.reports import generator
+    from app.programs.reports.schemas import StyleMemory, TemplateSection
+
+    sid = milestone_kit.late(session)
+    plain = TemplateSection(id="p", heading="익월", block_kind="table", data_binding="lookahead_3w")
+    learned = plain.model_copy(update={"id": "l", "table_columns": ["작업", "착수 예정", "완료 예정", "선행 조건"]})
+    odd = plain.model_copy(update={"id": "o", "table_columns": ["가", "착수 예정", "완료 예정"]})  # 절반도 못 맞춤 → 기본 열
+    _, _, _, (p, la, o) = await generator.generate_report_blocks(session, sid, "monthly", "2027년 3월", [plain, learned, odd], StyleMemory())
+    kinds = {r[1] for r in p.table["rows"]}
+    assert kinds == {"착수 예정", "완료 예정"}, kinds  # 두 종류의 줄이 다 있는 일정
+    assert la.table["columns"] == ["작업", "착수 예정", "완료 예정", "선행 조건"]
+    assert la.table["rows"] == [[name, day if kind == "착수 예정" else "—", day if kind == "완료 예정" else "—", note]
+                                for day, kind, name, note in p.table["rows"]]
+    assert o.table == p.table

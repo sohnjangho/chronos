@@ -62,6 +62,21 @@ def _fmt_pct(val: float, precision: int) -> str:
     return f"{val:.{precision}f}%"
 
 
+def _event_day_picks(cols: list[str], picks: list[int | None]) -> list[int | None]:
+    """익월 표(lookahead_3w)의 배운 열 가운데 뜻이 맞는 기본 열이 없는 것(None)만 — 이름(공백 뺀 것)에 「착수」가 있으면 숨은 값 4
+    (착수 줄의 일자), 「완료」 · 「종료」가 있으면 5(완료 줄의 일자). 둘 다 있으면 두지 않는다. 한 번씩만. 기본 열 넷 · 절반 기준은
+    그대로다(COL_WORDS 에 넣지 않는다 — 재검토 I-B · R-43 ②: 「착수 예정」 칸에 완료일이 들어가지도, 모든 줄이 「—」이지도 않게)."""
+    out, used = list(picks), set()
+    for i, (name, pick) in enumerate(zip(cols, picks, strict=False)):
+        low = "".join(str(name).split())
+        start, finish = "착수" in low, "완료" in low or "종료" in low
+        hidden = 4 if start and not finish else 5 if finish and not start else None
+        if pick is None and hidden is not None and hidden not in used:
+            out[i] = hidden
+            used.add(hidden)
+    return out
+
+
 def _fmt_signed(val: float, precision: int) -> str:
     """「+1.5」 · 「−6.9」 — 빼기는 보고서의 U+2212(R-33, 실행 확인 6)."""
     sign = "+" if val > 0 else ""
@@ -432,12 +447,15 @@ async def generate_report_blocks(
         elif binding == "lookahead_3w":
             std_cols = ["일자", "구분", "작업명", "선행·유의사항"]
             cols, picks = _fit_columns(binding, sec.table_columns, std_cols)
+            picks = _event_day_picks(cols, picks)  # 숨은 값 [4] 착수 줄의 일자 · [5] 완료 줄의 일자(R-43 ②)
             blocked_map = {b.id: b.reason for b in prog.lookahead.blocked}
             events_la: list[tuple[date, list[object]]] = []
             for s in prog.lookahead.starts:
-                events_la.append((s.date, [format_date(s.date, dfmt), "착수 예정", f"{s.id} {s.name}", blocked_map.get(s.id, "착수 가능")]))
+                day = format_date(s.date, dfmt)
+                events_la.append((s.date, [day, "착수 예정", f"{s.id} {s.name}", blocked_map.get(s.id, "착수 가능"), day, "—"]))
             for f in prog.lookahead.finishes:
-                events_la.append((f.date, [format_date(f.date, dfmt), "완료 예정", f"{f.id} {f.name}", "마감 점검"]))
+                day = format_date(f.date, dfmt)
+                events_la.append((f.date, [day, "완료 예정", f"{f.id} {f.name}", "마감 점검", "—", day]))
             events_la.sort(key=lambda x: x[0])
             rows = [_pick(r, picks) for _, r in events_la[:20]]
             blocks.append(
