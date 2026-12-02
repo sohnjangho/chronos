@@ -209,3 +209,24 @@ test('tablet: a request carried over by the next tool cue turns the widget on on
   expect(visibleSaved()).toBe(false);
   expect(saves).toHaveLength(2);
 });
+
+// R-49 · task-11 고침 검토 m-1: 남겨 둔 요청은 공정률 대시보드에서만 쓴다 — 「현장 점검」에서는 보기를 몰래 바꾸지 않고 남겨 두었다가,
+// 사용자가 「공정률」로 가면 한 번 쓴다.
+test('phone: a kept 「열어 줘」 waits on the 현장 점검 view and is honoured on the dashboard', async () => {
+  vi.stubGlobal('innerWidth', 390);
+  vi.stubGlobal('innerHeight', 844);
+  useCurrentSchedule.setState({ current: { id: 1, name: '일정' } });
+  render(<MobileShell />);
+  openWhileAgentRuns();
+  await userEvent.click(screen.getByRole('button', { name: '일정·현장' }));
+  await userEvent.click(screen.getByRole('tab', { name: '현장 점검' }));
+  await waitFor(() => expect(document.querySelector('.pg-tab.is-field-view')).not.toBeNull(), { timeout: 3000 });
+  await new Promise((r) => setTimeout(r, 300)); // 공정률을 읽을 틈
+  expect(document.querySelector('.pg-tab.is-field-view')).not.toBeNull(); // 보기를 바꾸지 않았다
+  expect(saves).toHaveLength(0);
+  expect(useWindows.getState().wins.some((w) => w.params?.show === 'milestones')).toBe(true); // 남아 있다
+  await userEvent.click(screen.getByRole('tab', { name: '공정률' }));
+  await waitFor(() => expect(widget()).not.toBeNull(), { timeout: 3000 });
+  expect(saves).toHaveLength(1);
+  expect(useWindows.getState().wins.some((w) => w.params?.show !== undefined)).toBe(false);
+});
