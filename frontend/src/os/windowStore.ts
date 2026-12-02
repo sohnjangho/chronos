@@ -249,6 +249,8 @@ function stripScheduleParams(params?: Params): Params | undefined {
   delete next.tab;
   delete next.compose;
   delete next.call;
+  // 공정률: 「열어 줘」(show=milestones)는 받은 params 마다 한 번 — 새 params 객체에 남으면 위젯을 다시 켠다.
+  delete next.show;
   return Object.keys(next).length ? next : undefined;
 }
 

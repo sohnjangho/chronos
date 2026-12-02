@@ -28,6 +28,8 @@ LINES: dict[str, str] = {  # 그 파일에서 needle 이 든 줄만 본다(다�
     "backend/app/harness/checks.py": "시작이",  # Task 4: start_on 위반 글(용어 표 80)
     "frontend/src/shared/schedule/format.ts": "early",  # Task 4: 스케줄표 상태 「앞섬」(용어 표 81 · 부록 3)
     "backend/app/programs/export/book_gantt.py": "early",  # Task 4: 엑셀 상태(용어 표 82)
+    "backend/app/tools/ui/open_window.py": "milestones(",  # Task 8: open_window 설명의 milestones(용어 표 74)
+    "backend/app/agent/prompts/system.md": "milestones",  # Task 8: 프로그램 목록(용어 표 75)
 }
 EXTRA: dict[str, str] = {  # 파일마다 OLD 에 더해 볼 옛 말(판정 R-15) — 뒤 Task 가 더한다
     "frontend/src/programs/export/StepOptions.tsx": "계획 마일스톤|끝난 것|왜 상자",  # Task 3: 용어 표 66 · 67
@@ -105,3 +107,11 @@ def test_old_words_reads_markdown_headings_and_skips_only_source_comments(tmp_pa
     py = tmp_path / "y.py"
     py.write_text('A = 1\n# 약속\nB = "// 까닭"\n', encoding="utf-8")
     assert old_words(py) == [(3, 'B = "// 까닭"')]
+
+
+def test_the_only_old_words_left_are_search_keywords():
+    """옛말(「약속한 날」 · 「약속」)이 코드에 남는 곳은 안내를 고르는 찾는 말뿐이다(사용자가 「약속」이라고 쳐도 찾게 — 용어 표 76)."""
+    from app.agent.context import _GUIDE_RULES
+
+    rule = next(r for r in _GUIDE_RULES if r[0] == "milestones")
+    assert rule == ("milestones", ("마일스톤", "기한", "마일스톤 추적", "약속한 날", "약속", "지키고"), ("progress",))

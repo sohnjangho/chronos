@@ -158,7 +158,7 @@ _GUIDE_RULES: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = (
     ("import", ("가져오", "엑셀", "xlsx", "csv", "초안", "공정표"), ("library",)),
     ("visual", ("그림", "차트", "보고서", "시각화", "그래프"), ("progress", "compare", "delays")),
     ("notify", ("문자", "카카오", "알림톡", "전화", "통화", "연락", "담당자에게"), ("contacts",)),
-    ("milestones", ("마일스톤", "약속한 날", "약속", "지키고"), ("milestones",)),
+    ("milestones", ("마일스톤", "기한", "마일스톤 추적", "약속한 날", "약속", "지키고"), ("progress",)),
     ("export", ("내보내", "엑셀로", "pdf", "인쇄", "출력", "원본 양식", "양식으로", "다운로드", "내려받", "뽑아", "파일로"),
      ("export",)),
 )

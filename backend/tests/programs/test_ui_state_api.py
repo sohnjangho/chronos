@@ -103,6 +103,22 @@ def test_bad_shapes_are_422(client, user):
     assert client.get("/api/me/ui-state", headers=user).json() == {}
 
 
+# 마일스톤 위젯 Task 8: 옛 마일스톤 창(milestones)이 든 배치는 계속 받는다(화면이 공정률 창으로 푼다). 위젯을 켜는 show 는
+# 그 자리에서 한 번 하는 동작이라 창 배치 기억에 들지 않는다 — 화면은 보내지 않고(keptParams), 서버도 받지 않는다(ParamKey).
+def test_a_saved_layout_naming_the_old_window_is_still_accepted(client, user):
+    old = {**DESKTOP, "wins": [{**DESKTOP["wins"][0], "program": "milestones", "params": {"id": "3"}}]}
+    assert client.put("/api/me/ui-state/desktop", json=old, headers=user).status_code == 200
+    assert client.put("/api/me/ui-state/tablet", json={"v": 1, "active": "milestones"}, headers=user).status_code == 200
+    assert client.get("/api/me/ui-state", headers=user).json()["desktop"]["state"] == old
+
+
+def test_show_is_not_a_storable_param(client, user):
+    win = {**DESKTOP["wins"][0], "program": "progress", "params": {"show": "milestones"}}
+    r = client.put("/api/me/ui-state/desktop", json={**DESKTOP, "wins": [win]}, headers=user)
+    assert r.status_code == 422
+    assert client.get("/api/me/ui-state", headers=user).json() == {}
+
+
 def test_not_json_is_422(client, user):
     r = client.put("/api/me/ui-state/desktop", content=b"{not json", headers={**user, "Content-Type": "application/json"})
     assert r.status_code == 422

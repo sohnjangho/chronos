@@ -5,6 +5,10 @@
    (flex: none) — 마일스톤이 없는 낮은 카드(is-low)만 보드의 기본대로 늘어난다. 상태 색은 늘 모양(▲◐●✓○)·글과 함께 간다. */
 .pg-widget-content > .pg-card.msw-card { flex: none; padding: 0; gap: 0; overflow: hidden; }
 .pg-widget-content > .pg-card.msw-card.is-low { flex: 1; }
+/* 「열어 줘」(show=milestones)로 보일 때 1.6초 강조(useShowWidget 의 data-flash): 테두리를 굵게(카드 안쪽에 그려 보드 끝에서도
+   잘리지 않는다) + 머리 배경 — 색만으로 말하지 않는다. */
+.pg-widget[data-flash] > .pg-widget-content > .msw-card { outline: 3px solid var(--accent); outline-offset: -3px; }
+.pg-widget[data-flash] .ms-head { background: var(--tone-info-bg); }
 .ms-gap { flex: 1; }
 .ms-empty { margin: 0; padding: 16px; color: var(--fg-muted); }
 

@@ -131,3 +131,8 @@ export function toggleWidgetVisible(items: WidgetItem[], id: WidgetId): WidgetIt
   });
   return changed ? next : items;
 }
+
+/** 숨긴 위젯을 켠 새 목록. 이미 보이면 받은 목록 그대로(같은 참조 — 저장할 것이 없다). 「열어 줘」(show=milestones)가 쓴다. */
+export function showWidget(items: WidgetItem[], id: WidgetId): WidgetItem[] {
+  return items.some((item) => item.id === id && !item.visible) ? toggleWidgetVisible(items, id) : items;
+}

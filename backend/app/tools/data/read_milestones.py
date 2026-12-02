@@ -88,7 +88,7 @@ def _fit(out: MilestonesReadOut, why: list[dict], rows: list[str], budget: int) 
 @tool(
     "milestones.read",
     "지금 일정의 마일스톤 추적 — 기한 마일스톤 가운데 몇 개가 기한 내 전망인지, 지연 전망·여유 부족인 것과 그 사유(반영된 지연 사건·Plan 대비)를 읽는다.",
-    program="milestones",
+    program="progress",
 )
 def read_milestones(args: MilestonesIn, ctx: ToolContext) -> MilestonesReadOut:
     sid = args.schedule_id if args.schedule_id is not None else ctx.require_schedule_id()

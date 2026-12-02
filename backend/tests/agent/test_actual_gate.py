@@ -84,5 +84,6 @@ async def test_a_schedule_without_a_data_date_takes_the_first_one_as_before(turn
 
 @pytest.mark.parametrize("text", ["터파기가 3월 29일에 시작했어", "기초가 어제 끝났어"])
 def test_actuals_guide_is_picked_for_started_and_finished(text):
-    """다른 안내가 걸리는 때(마일스톤 창이 열림)에도 실적 안내가 붙는다 — 아무것도 안 걸리면 전부 붙으므로 그때는 보지 않는다."""
-    assert "actuals" in context.select_guides(text, UiContext("milestones", 1, None), has_files=False)
+    """다른 안내가 걸리는 때(지연 기록 창이 열림)에도 실적 안내가 붙는다 — 아무것도 안 걸리면 전부 붙으므로 그때는 보지 않는다."""
+    # 마일스톤 위젯 Task 8(preflight 20): 마일스톤 창이 없어져 그 id 는 안내를 고르지 않는다 — 창 하나로 다른 안내가 걸리는 지연 기록 창으로.
+    assert "actuals" in context.select_guides(text, UiContext("delays", 1, None), has_files=False)

@@ -18,6 +18,7 @@ import KpiRow from './KpiRow';
 import Lookahead from './Lookahead';
 import MilestoneWidget from './milestones/MilestoneWidget';
 import { useBoardHeight } from './milestones/useBoardHeight';
+import { useRevealWidget, useShowWidget } from './milestones/useShowWidget';
 import { getProgress, type ProgressData, type Unit } from '../../shared/progress/progressApi';
 import SCurve from './SCurveCard';
 import SpiTrend from './SpiTrend';
@@ -31,6 +32,7 @@ import {
   resetWidgetLayout,
   saveWidgetLayout,
   setWidgetSpan,
+  showWidget,
   toggleWidgetVisible,
   type WidgetId,
   type WidgetItem,
@@ -383,7 +385,8 @@ function Body({
 export default function ProgressTab({
   initialView = 'dashboard',
   humanRead = false,
-}: { initialView?: 'dashboard' | 'field'; /** 현장 허브를 사진 탭의 사람 판독 목록으로 연다(「주의할 일정」의 「사람 판독 n」). */ humanRead?: boolean } = {}) {
+  showMilestones,
+}: { initialView?: 'dashboard' | 'field'; /** 현장 허브를 사진 탭의 사람 판독 목록으로 연다(「주의할 일정」의 「사람 판독 n」). */ humanRead?: boolean; /** 「열어 줘」(show=milestones 인 창 params 객체): 받을 때마다 마일스톤 추적을 켜고 보인다. */ showMilestones?: unknown } = {}) {
   const scheduleId = useScheduleStore().getState().scheduleId;
   const version = useSchedule((s) => s.view?.version);
   const weightMode = useSchedule((s) => s.view?.weight_mode);
@@ -410,7 +413,7 @@ export default function ProgressTab({
   const updateLayout = (fn: (prev: WidgetItem[]) => WidgetItem[]) => {
     setLayout((prev) => {
       const next = fn(prev);
-      saveWidgetLayout(userId, next);
+      if (next !== prev) saveWidgetLayout(userId, next); // 바뀐 것이 없으면(이미 보이는 위젯 보이기 등) 저장하지 않는다
       return next;
     });
   };
@@ -418,6 +421,12 @@ export default function ProgressTab({
   const hiddenCount = layout.filter((w) => !w.visible).length;
   const { data, error } = useProgress(scheduleId, unit, version, weightMode);
   const onImage = () => data && void exportImage(data, name, `${name} v${data.version} 공정률`);
+  const reveal = useRevealWidget(board.ref, 'milestone');
+  useShowWidget(showMilestones, data !== null, () => {
+    setView('dashboard');
+    updateLayout((prev) => showWidget(prev, 'milestone')); // 꺼져 있으면 켜서 저장(사용자 편집 밖에서 배치를 바꾸는 유일한 길)
+    reveal();
+  });
 
   return (
     <div className={view === 'field' ? 'pg-tab is-field-view' : 'pg-tab'}>

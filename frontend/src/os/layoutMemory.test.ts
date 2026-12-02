@@ -107,3 +107,34 @@ test('desktop: a window with a broken (NaN / infinite) place is left out instead
   const l = desktopLayout({ wins: [w('gantt', Number.NaN), w('cpm', 10), w('delays', Number.POSITIVE_INFINITY)], deactivated: false });
   expect(l.wins.map((x) => x.program)).toEqual(['cpm']);
 });
+
+// ── 마일스톤 위젯 Task 8: 옛 마일스톤 창(milestones)은 공정률 창의 위젯이 됐다 ──
+
+test('show is never remembered', () => expect(keptParams('progress', { view: 'dashboard', show: 'milestones' })).toEqual({ view: 'dashboard' }));
+
+test('an old milestones window loses to a saved progress window, whichever is behind', () => {
+  const old = win('milestones', { x: 10, params: { id: '3' } });
+  const real = win('progress', { x: 500, params: { view: 'dashboard' } });
+  for (const order of [[old, real], [real, old]]) {
+    const wins = readDesktop(desktop(order), 'user')!.wins;
+    expect(wins).toEqual([expect.objectContaining({ programId: 'progress', x: 500, params: { view: 'dashboard' } })]);
+  }
+});
+
+test('an old milestones window alone becomes a progress window in its place, without show', () => {
+  const wins = readDesktop(desktop([win('gantt'), win('milestones', { x: 30, y: 90, w: 1200, h: 800, params: { id: '3' } })]), 'user')!.wins;
+  expect(wins.map((w) => w.programId)).toEqual(['gantt', 'progress']);
+  expect(wins[1]).toEqual({ programId: 'progress', x: 30, y: 90, w: 1200, h: 800, minimized: false, maximized: false });
+  expect(focusOf('desktop', desktop([win('milestones')]), 'user')).toEqual({ program: 'progress' });
+});
+
+test('a progress window that carries show saves without it', () => {
+  const l = desktopLayout({ wins: [{ id: 'w1', programId: 'progress', title: '공정률', x: 0, y: 60, w: 900, h: 700, z: 1, minimized: false, maximized: false, params: { id: '3', show: 'milestones' } }], deactivated: false });
+  expect(l.wins[0]).not.toHaveProperty('params');
+  expect(JSON.stringify(l)).not.toContain('show');
+});
+
+test('tablet and phone layouts naming milestones fall back to the first screen', () => {
+  expect(readTablet({ v: 1, active: 'milestones' }, 'user')).toBeNull();
+  expect(readPhone({ v: 1, tab: 'more', sub: 'gantt', more: 'milestones' }, 'user')).toBeNull();
+});

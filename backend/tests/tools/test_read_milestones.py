@@ -57,8 +57,9 @@ async def test_no_schedule_is_a_tool_error(ctx):
     assert not r.ok
 
 
+# 마일스톤 위젯 Task 8: 마일스톤 추적은 공정률 창의 위젯 — 도구가 읽는 동안 공정률 창이 앞으로 온다(꺼진 위젯은 켜지 않는다: 화면 agentView).
 def test_tool_is_read_only():
-    assert spec("milestones.read").mutates is False and spec("milestones.read").program == "milestones"
+    assert spec("milestones.read").mutates is False and spec("milestones.read").program == "progress"
 
 
 async def test_many_fits_the_result_limit_and_keeps_why_and_note(ctx, session):

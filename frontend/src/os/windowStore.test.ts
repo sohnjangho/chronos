@@ -508,6 +508,21 @@ describe('프로젝트 격리 · 일정 동기화 · 2단 스테이지 배치', 
     expect(win(id).params?.id).toBe('5');
   });
 
+  // 마일스톤 위젯 Task 8: 지난 대화 기록 · 카드의 open('milestones') 는 공정률 창을 show 와 함께 연다(위젯을 켜고 보이는 것은 공정률 창).
+  test('an old chat record opening milestones opens progress with show', () => {
+    const id = s().open('milestones', { id: '1' });
+    expect(win(id)).toMatchObject({ programId: 'progress', params: { id: '1', show: 'milestones' } });
+    expect(s().open('schedule', { tab: 'milestones', id: '1' })).toBe(id); // 옛 일정판의 마일스톤 탭도 같은 창
+    expect(win(id).params).toEqual({ id: '1', show: 'milestones' });
+  });
+
+  // 마일스톤 위젯 Task 8(preflight 17): 일정을 풀 때(syncSchedule(null)) 새 params 객체가 show 를 들고 가면 위젯이 다시 켜진다 — show 도 뗀다.
+  test('releasing the schedule drops show with the other schedule params', () => {
+    const id = s().open('milestones', { id: '1' });
+    s().syncSchedule(null);
+    expect(win(id).params).toBeUndefined();
+  });
+
   test('a contacts window opened with params.id follows the project and drops what pointed into the old one', () => {
     useCurrentSchedule.setState({ userId: 1, current: { id: 1, name: '5층 사무동' } });
     const full = { id: '1', contact: '4', tab: 'calls', compose: '내일 7시 타설', activity: 'A2020', call: '12' };

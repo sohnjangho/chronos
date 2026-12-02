@@ -440,3 +440,81 @@ test('the default layout puts the S-curve and 마일스톤 추적 side by side a
   ]);
   expect(WIDGET_META.milestone).toEqual({ label: '마일스톤 추적', shortLabel: '마일스톤', editHint: '차트: 좁으면 모양만 · 넓으면 이름표' });
 });
+
+// ── 마일스톤 위젯 Task 8: 「열어 줘」(공정률 창의 show=milestones — 옛 마일스톤 창 이름 · 에이전트 ui.open_window(milestones)) ──
+
+const HIDDEN = DEFAULT_WIDGET_LAYOUT.map((w) => (w.id === 'milestone' ? { ...w, visible: false } : { ...w }));
+const savedMilestone = () =>
+  (JSON.parse(localStorage.getItem('chronos.progress.widgets') ?? '[]') as { id: string; visible: boolean }[]).find((w) => w.id === 'milestone');
+const milestoneCalls = () => vi.mocked(fetch).mock.calls.filter(([u]) => String(u).includes('/milestones')).length;
+const showWith = (params: Record<string, string>) => <Progress windowId="w1" params={{ id: '1', ...params }} />;
+const slot = (container: HTMLElement) => container.querySelector<HTMLElement>('[data-widget-id="milestone"]');
+
+test("open('milestones') shows the widget: turns a hidden one on and saves it", async () => {
+  localStorage.setItem('chronos.progress.widgets', JSON.stringify(HIDDEN));
+  const { container } = render(showWith({ show: 'milestones' }));
+  await screen.findByText('20.0%');
+  await waitFor(() => expect(slot(container)).not.toBeNull());
+  expect(within(slot(container)!).getByRole('region', { name: '마일스톤 추적' })).toBeVisible();
+  expect(savedMilestone()?.visible).toBe(true); // 사용자의 배치에 저장된다
+  expect(slot(container)).toHaveAttribute('data-flash');
+  expect(screen.getByRole('button', { name: '배치 편집' })).toBeVisible(); // 숨김 0
+});
+
+test('from the field view it returns to the dashboard', async () => {
+  const { container } = render(showWith({ view: 'field', show: 'milestones' }));
+  await screen.findByText('20.0%');
+  expect(screen.getByRole('button', { name: '현장 모바일 점검' })).toHaveAttribute('aria-pressed', 'false');
+  expect(screen.queryByRole('region', { name: '현장 모바일 협업 허브' })).toBeNull();
+  expect(slot(container)).not.toBeNull();
+});
+
+test('a second request shows it again after the user hid it', async () => {
+  const { container, rerender } = render(showWith({ show: 'milestones' }));
+  await screen.findByText('20.0%');
+  await userEvent.click(screen.getByRole('button', { name: '배치 편집' }));
+  await userEvent.click(screen.getByRole('button', { name: '마일스톤 숨기기' }));
+  await userEvent.click(screen.getByRole('button', { name: '편집 완료' }));
+  expect(slot(container)).toBeNull();
+  expect(savedMilestone()?.visible).toBe(false);
+  rerender(showWith({ show: 'milestones' })); // 같은 값의 새 params = 새 요청(「열어 줘」를 다시)
+  await waitFor(() => expect(slot(container)).not.toBeNull());
+  expect(savedMilestone()?.visible).toBe(true);
+});
+
+test('a plain progress window does not touch a hidden widget', async () => {
+  localStorage.setItem('chronos.progress.widgets', JSON.stringify(HIDDEN));
+  const { container } = show();
+  await screen.findByText('20.0%');
+  expect(slot(container)).toBeNull();
+  expect(savedMilestone()?.visible).toBe(false);
+  expect(screen.getByRole('button', { name: '배치 편집 (숨김 1)' })).toBeVisible();
+  expect(milestoneCalls()).toBe(0);
+});
+
+test('the same request object drawn again (window refocused, schedule re-read) does not show it again', async () => {
+  const params = { id: '1', show: 'milestones' };
+  const { container, rerender } = render(<Progress windowId="w1" params={params} />);
+  await screen.findByText('20.0%');
+  await waitFor(() => expect(slot(container)).not.toBeNull());
+  await userEvent.click(screen.getByRole('button', { name: '배치 편집' }));
+  await userEvent.click(screen.getByRole('button', { name: '마일스톤 숨기기' }));
+  rerender(<Progress windowId="w1" params={params} />);
+  expect(slot(container)).toBeNull();
+  expect(savedMilestone()?.visible).toBe(false);
+});
+
+test('the board scrolls the widget into view', async () => {
+  const original = HTMLElement.prototype.getBoundingClientRect;
+  const box = (top: number, bottom: number) => ({ top, bottom, left: 0, right: 900, width: 900, height: bottom - top, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+  const spy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    if (this.dataset.widgetId === 'milestone') return box(1200, 1640);
+    if (this.classList.contains('pg-scroll')) return box(100, 800);
+    return original.call(this);
+  });
+  const { container } = render(showWith({ show: 'milestones' }));
+  await screen.findByText('20.0%');
+  await waitFor(() => expect(slot(container)).toHaveAttribute('data-flash'));
+  expect(container.querySelector<HTMLElement>('.pg-scroll')!.scrollTop).toBe(1200 - 100 - 8);
+  spy.mockRestore();
+});
