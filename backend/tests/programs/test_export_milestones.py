@@ -4,8 +4,10 @@
 자료는 tests/milestone_kit.py(주 5일, 2027-03-01 시작, 일정 이름 「시험 일정」).
 """
 
+import re
 from dataclasses import replace
 from datetime import date
+from pathlib import Path
 from urllib.parse import unquote
 
 from app.programs.export.book_milestones import MILESTONE_HEAD
@@ -82,9 +84,11 @@ def test_book_cells_are_the_api_values(client, session, admin):
     # preflight 표 2 T5: M2 는 후행 M3 까지 여유 5일 — 크리티컬 아님(조건식 대신 값으로 못 박는다)
     assert api_row(api, "M2")["critical"] is False
     # 마일스톤 위젯 Task 2: 상태·종류 글을 새 말로, 「기한」 · 「기한 대비」 칸은 deadline · deadline_delta(기한 줄은 같은 값)
-    assert [c["v"] for c in row] == ["▲ 지연 전망 · 2일", "골조 완료", "마일스톤 기한", "2027-03-22", "2027-03-24", 2, 19,
-                                     "2027-03-19", "", api_row(api, "M2")["reason_full"]]
-    assert [c["k"] for c in row[3:8]] == ["date", "date", "number", "number", "date"]
+    # Task 10(R-30): 11칸 차례 = 화면 가 꼴 · PDF — 실적·예측 · 기한 · 기한 대비 · Plan · Plan 대비 · 잔여일
+    assert [c["v"] for c in row] == ["▲ 지연 전망 · 2일", "골조 완료", "마일스톤 기한", "2027-03-24", "2027-03-22", 2,
+                                     "2027-03-19", 3, 19, "", api_row(api, "M2")["reason_full"]]
+    assert [c["k"] for c in row[3:9]] == ["date", "date", "number", "date", "number", "number"]
+    assert row[7]["v"] == api_row(api, "M2")["plan_delta"]
     assert cell(p, "요약", "요약 문장") == api["summary"]["headline"]
     s = api["summary"]
     # 마일스톤 위젯 Task 2: 「요약」 이름표를 새 말로(용어 표 64)
@@ -95,7 +99,7 @@ def test_book_cells_are_the_api_values(client, session, admin):
     }
     assert "_chain_ids" not in str(p)
     # 최종 검토 B-Minor: 크리티컬 칸 ● 는 모든 줄에서 API 의 critical 값과 같다
-    assert [r[8]["v"] for r in p["sheets"][0]["rows"][1:]] == ["●" if r["critical"] else "" for r in api["rows"]]
+    assert [r[9]["v"] for r in p["sheets"][0]["rows"][1:]] == ["●" if r["critical"] else "" for r in api["rows"]]
 
 
 # 최종 검토 B-(2): 기한이 없는 일정(basis "plan")의 「요약」 이름표는 한 문장과 같은 낱말 — Task 2 에서 「Plan 마일스톤」
@@ -115,22 +119,34 @@ def test_plan_row_and_a_quiet_summary(client, session, admin):
     p = preview(client, admin, sid, {"target": "milestones"})
     m1 = api_row(milestones(client, admin, sid), "M1")
     # Task 2: 기한 없는 줄의 「기한」 칸은 빈칸(설계 4절), 종류는 「Plan」
-    assert [c["v"] for c in p["sheets"][0]["rows"][1][:4]] == [f"{m1['glyph']} {m1['status_text']}", "기초 완료", "Plan", m1["deadline"]]
+    assert [c["v"] for c in p["sheets"][0]["rows"][1][:5]] == [f"{m1['glyph']} {m1['status_text']}", "기초 완료", "Plan", m1["forecast"], m1["deadline"]]
     q = preview(client, admin, kit.quiet(session), {"target": "milestones"})
     assert "주요 위험" not in facts(q) and facts(q)["요약 문장"] == "남은 기한 마일스톤 3개 모두 기한 내 전망"
 
 
 def test_sheet_head_and_blank_deadline_cells(client, session, admin):
-    """마일스톤 위젯 Task 2: 칸 이름은 실무 용어(10칸 그대로), 기한 없는 줄(M1)의 기한 · 기한 대비 · 잔여일 칸은 빈칸."""
+    """마일스톤 위젯 Task 10(R-30): 11칸 · 화면 가 꼴과 같은 차례, 기한 없는 줄(M1)의 기한 · 기한 대비 · 잔여일 칸은 빈칸 · Plan 대비는 수."""
     sid = kit.late(session)
     p = preview(client, admin, sid, {"target": "milestones"})
     rows = p["sheets"][0]["rows"]
     assert tuple(c["v"] for c in rows[0]) == MILESTONE_HEAD == (
-        "상태", "마일스톤", "기한 종류", "기한", "실적·예측", "기한 대비(근무일)", "잔여일(달력일)", "Plan", "크리티컬", "사유")
+        "상태", "마일스톤", "기한 종류", "실적·예측", "기한", "기한 대비(근무일)", "Plan", "Plan 대비(근무일)", "잔여일(달력일)",
+        "크리티컬", "사유")
+    assert len(rows[0]) == 11
     m1 = rows[1]
     assert m1[1]["v"] == "기초 완료"
-    assert [m1[i]["v"] for i in (3, 5, 6)] == [None, None, None]
-    assert (m1[4]["v"], m1[7]["v"]) == ("2027-03-10", "2027-03-05")
+    assert [m1[i]["v"] for i in (4, 5, 8)] == [None, None, None]
+    assert (m1[3]["v"], m1[6]["v"], m1[7]["v"]) == ("2027-03-10", "2027-03-05", 3)  # Plan 대비는 수 칸(수 서식은 시트 규칙 그대로)
+
+
+def test_head_words_match_the_screen():
+    """R-30: 칸 이름 글자는 화면(format.ts 의 COL)과 같다 — 단위 꼬리표(근무일 · 달력일)만 엑셀이 더한다."""
+    src = (Path(__file__).parents[3] / "frontend/src/shared/milestones/format.ts").read_text(encoding="utf-8")
+    col = dict(re.findall(r"(\w+): '([^']+)'", src[src.index("export const COL"):src.index("as const")]))
+    want = [col[k] for k in ("status", "name", "kind", "forecast", "deadline", "deadlineDelta", "plan", "planDelta", "left",
+                             "critical", "reason")]
+    assert [h.split("(")[0] for h in MILESTONE_HEAD] == want
+    assert len(set(MILESTONE_HEAD)) == 11
 
 
 def test_summary_labels(client, session, admin):
@@ -182,7 +198,7 @@ def test_formula_like_names_stay_text(client, session, admin):  # Review Focus 3
     row = next(r for r in wb["마일스톤"].iter_rows(min_row=2) if r[1].value == "=1+1")
     assert (row[1].data_type, row[1].value) == ("s", "=1+1")
     # 마일스톤 위젯 Task 2(용어 표 37): 사유 속 사건은 괄호 안 — 「… 3일 지연(=1+1)」
-    assert row[9].data_type == "s" and row[9].value.startswith("+82 현장") and row[9].value.endswith("(=1+1)")
+    assert row[10].data_type == "s" and row[10].value.startswith("+82 현장") and row[10].value.endswith("(=1+1)")
 
 
 def test_download_and_print_are_logged(client, session, admin):

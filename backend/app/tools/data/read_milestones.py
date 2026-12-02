@@ -55,6 +55,7 @@ def _row_line(r: dict) -> str:
         where = f"기한 없음(Plan {r['plan']})" if r["plan"] is not None else "Plan 없음"
     parts = [f"{r['id']} {r['name']}", where, f"실적·예측 {r['forecast']}"]
     parts += [f"기한 대비 {r['deadline_delta']:+d}근무일"] if r["deadline_delta"] is not None else []
+    parts += [f"Plan 대비 {r['plan_delta']:+d}근무일"] if r["plan_delta"] is not None else []
     parts += [f"잔여 {r['days_left']}일"] if r["days_left"] is not None else []
     parts += [r["status_text"], *(["조건 위반"] if r["violated"] else []), *(["크리티컬"] if r["critical"] else [])]
     return " | ".join(parts + ([f"사유: {r['reason']}"] if r["reason"] else []))

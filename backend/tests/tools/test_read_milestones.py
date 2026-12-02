@@ -33,7 +33,9 @@ async def test_tool_returns_the_same_numbers_as_the_api(ctx, session, client, ad
             assert f"| 기한 없음(Plan {x['plan']}) |" in line and "기한 대비" not in line
         else:
             assert f"기한 대비 {x['deadline_delta']:+d}근무일" in line and f"{x['kind_label']} {x['deadline']}" in line
-    assert r.output["rows"][1] == ("M2 골조 완료 | 마일스톤 기한 2027-03-22 | 실적·예측 2027-03-24 | 기한 대비 +2근무일 | 잔여 19일 | "
+        if x["plan_delta"] is not None:  # Task 10: 「Plan 대비 +n근무일」 조각
+            assert f"Plan 대비 {x['plan_delta']:+d}근무일" in line
+    assert r.output["rows"][1] == ("M2 골조 완료 | 마일스톤 기한 2027-03-22 | 실적·예측 2027-03-24 | 기한 대비 +2근무일 | Plan 대비 +3근무일 | 잔여 19일 | "
                                    "지연 전망 · 2일 | 조건 위반 | 사유: 골조 공사 종료가 Plan 보다 3일 늦음")
     # 최종 검토 B-I1: 지연 분석은 focus_id 줄(M2) 먼저, 그다음 줄 차례
     assert [w["id"] for w in r.output["why"]] == ["M2", "M1", "M3"] and r.output["note"] == NOTE
@@ -115,10 +117,11 @@ async def test_row_lines(ctx, session):
         return next(x for x in rows if x.startswith(f"{i} "))
 
     # preflight 1: kit.late 의 차례는 M1 → M2 → M3, M2 는 크리티컬이 아니다
-    assert rows[1] == ("M2 골조 완료 | 마일스톤 기한 2027-03-22 | 실적·예측 2027-03-24 | 기한 대비 +2근무일 | 잔여 19일 | "
+    assert rows[1] == ("M2 골조 완료 | 마일스톤 기한 2027-03-22 | 실적·예측 2027-03-24 | 기한 대비 +2근무일 | Plan 대비 +3근무일 | 잔여 19일 | "
                        "지연 전망 · 2일 | 조건 위반 | 사유: 기초 공사 3일 지연(비로 타설 중지)")
+    assert "기한 없음(Plan 2027-03-05) | 실적·예측 2027-03-10 | Plan 대비 +3근무일 |" in line("M1")  # Task 10
     assert "기한 없음(Plan 2027-03-05)" in line("M1") and "기한 대비" not in line("M1") and "잔여" not in line("M1")
-    assert line("M3").startswith("M3 준공 | 준공 기한 2027-04-09 | 실적·예측 2027-03-31 | 기한 대비 -7근무일 | 잔여 37일 | ")
+    assert line("M3").startswith("M3 준공 | 준공 기한 2027-04-09 | 실적·예측 2027-03-31 | 기한 대비 -7근무일 | Plan 대비 ")  # Task 10: 기한 대비 다음 조각
     assert out["summary"]["basis"] == "기한 마일스톤" and out["note"].startswith("사유는 이 결과의 사실(반영된 지연 사건 · Plan 대비 일수)만")
     plan_only = (await call("milestones.read", {}, replace(ctx, schedule_id=kit.store(session, kit.base(), [])))).output
     assert plan_only["summary"]["basis"] == "Plan(기한 없음)"
@@ -128,7 +131,7 @@ async def test_row_lines(ctx, session):
 
 def test_row_line_without_a_plan_date():
     """판정 R-10: Plan 날짜도 없는 줄의 둘째 조각은 「Plan 없음」."""
-    row = {"id": "X", "name": "새 마일스톤", "kind_label": "Plan", "deadline": None, "deadline_delta": None, "plan": None,
+    row = {"id": "X", "name": "새 마일스톤", "kind_label": "Plan", "deadline": None, "deadline_delta": None, "plan_delta": None, "plan": None,
            "forecast": "2027-03-10", "days_left": None, "status_text": "Plan 없음", "violated": False, "critical": False,
            "reason": ""}
     assert mod._row_line(row) == "X 새 마일스톤 | Plan 없음 | 실적·예측 2027-03-10 | Plan 없음"

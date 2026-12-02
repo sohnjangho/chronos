@@ -11,15 +11,17 @@ from app.programs.export.book_more import ASSUMED, HEAD, _facts, _name, _pick
 from app.programs.milestones.schemas import MilestonesOut, RowOut
 from app.programs.milestones.sentence import PLAN_WORD
 
-MILESTONE_HEAD = ("상태", "마일스톤", "기한 종류", "기한", "실적·예측", "기한 대비(근무일)", "잔여일(달력일)", "Plan", "크리티컬", "사유")
-WIDTHS = (18.0, 28.0, 11.0, 11.0, 13.0, 14.0, 8.0, 11.0, 8.0, 48.0)
+# 11칸 차례 = 화면 가 꼴 · PDF(R-30): 기한과 그 차이, Plan 과 그 차이가 붙는다. 머리는 한 줄이라 두 차이 칸은 「기한 대비」 · 「Plan 대비」.
+MILESTONE_HEAD = ("상태", "마일스톤", "기한 종류", "실적·예측", "기한", "기한 대비(근무일)", "Plan", "Plan 대비(근무일)",
+                  "잔여일(달력일)", "크리티컬", "사유")
+WIDTHS = (18.0, 28.0, 11.0, 13.0, 11.0, 14.0, 11.0, 14.0, 8.0, 8.0, 48.0)
 CRITICAL = "●"
 
 
 def _row(r: RowOut) -> tuple:
-    return (text(f"{r.glyph} {r.status_text}"), text(r.name), text(r.kind_label), day(r.deadline), day(r.forecast),
-            number(r.deadline_delta), number(r.days_left), day(r.plan), text(CRITICAL if r.critical else ""),
-            text(r.reason_full))  # 기한 없는 줄의 기한 · 기한 대비 · 잔여일은 빈칸
+    return (text(f"{r.glyph} {r.status_text}"), text(r.name), text(r.kind_label), day(r.forecast), day(r.deadline),
+            number(r.deadline_delta), day(r.plan), number(r.plan_delta), number(r.days_left),
+            text(CRITICAL if r.critical else ""), text(r.reason_full))  # 기한 없는 줄의 기한 · 기한 대비 · 잔여일은 빈칸
 
 
 def milestone_book(out: MilestonesOut, *, today: date, opt: BookOptions) -> Book:
