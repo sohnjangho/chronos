@@ -4,6 +4,8 @@
 import json
 from dataclasses import replace
 
+import pytest
+
 from app.programs.conditions import service as conditions_service
 from app.programs.conditions.schemas import (
     ConditionOut,
@@ -11,7 +13,7 @@ from app.programs.conditions.schemas import (
     ResourceOut,
     SummaryOut,
 )
-from app.programs.reports import learn_outline, schemas
+from app.programs.reports import learn_outline, registry, schemas
 from app.programs.reports import service as reports_service
 from app.programs.reports.bindings import condition_check
 from app.programs.reports.bindings.context import Ctx
@@ -21,13 +23,20 @@ from tests import milestone_kit, report_kit, report_samples
 
 SEC = {"id": "c1", "heading": "조건 점검", "block_kind": "table", "data_binding": "condition_check"}
 NO_USER = "자료를 읽지 못했습니다 — 보고서를 만든 사람을 알 수 없어 조건을 읽지 못했습니다"
+DATED = ("finish_by", "milestone_by", "start_on")  # 날짜 조건 — 「내용」은 ① 표를 가리킨다(R-7 · A4: 일수를 ① 과 다르게 세는 글을 싣지 않는다)
+
+
+def _ref() -> str:
+    return f"— ({registry.spec_of('promise_table').label} 표 참조)"
 COND_LABELS = report_kit.ROOT / "frontend/src/shared/reports/__fixtures__/cond_labels.json"  # 화면 시험(sameText.test.ts)도 읽는다
 
 
 def _expected_rows(out) -> list[list[str]]:
-    """조건 창의 겹(base → domain → mine → input)에서 위반 줄 먼저, 그다음 자동 점검 안 됨 줄 — 낱말 · 이름표 · 글은 창의 것."""
+    """조건 창의 겹(base → domain → mine → input)에서 위반 줄 먼저, 그다음 자동 점검 안 됨 줄 — 낱말 · 이름표 · 글은 창의 것
+    (날짜 조건의 글만 ① 표 참조 — Task 7, R-7)."""
     layers = [out.layers.base, out.layers.domain, out.layers.mine, out.layers.input]
-    return [[word, condition_check.cond_label(c, out.resources, out.deadline_label), c.message] for state, word in (("violated", "위반"), ("uncheckable", "자동 점검 안 됨"))
+    return [[word, condition_check.cond_label(c, out.resources, out.deadline_label), _ref() if c.kind in DATED else c.message]
+            for state, word in (("violated", "위반"), ("uncheckable", "자동 점검 안 됨"))
             for layer in layers for c in layer if c.state == state]
 
 
@@ -74,10 +83,11 @@ async def test_summary_and_rows_are_the_conditions_reading(session):
     rows = t.rows
     assert s.violated >= 1 and [r[0] for r in rows][: s.violated] == ["위반"] * s.violated
     assert rows == _expected_rows(out)                                              # 창과 같은 줄 · 같은 글
-    # M2 의 기한 조건(위반): 「조건」 칸은 창의 이름표, 내용은 ① 이 등록되기 전에는 점검 글 그대로(R-7 — 「— (… 표 참조)」는 Task 7)
+    # M2 의 기한 조건(위반): 「조건」 칸은 창의 이름표, 내용은 ① 이 등록된 뒤(Task 7) ① 표를 가리킨다(R-7 · A4)
     m2 = next(c for c in out.layers.input if c.id == "in.milestone_by.M2")
     # 위젯 병합 뒤 창의 이름표가 「M2 마일스톤 기한 …」(옛 「M2 기한 …」)
-    assert m2.state == "violated" and ["위반", "M2 마일스톤 기한 2027.03.22", m2.message] in rows
+    assert m2.state == "violated" and ["위반", "M2 마일스톤 기한 2027.03.22", "— (마일스톤 추적 표 참조)"] in rows
+    assert _ref() == "— (마일스톤 추적 표 참조)"
     report_kit.golden("condition_check", blk)
 
 
@@ -147,13 +157,16 @@ def test_cells_are_cut_at_the_cell_limit(session, monkeypatch):
 def test_broken_rows_come_first_whatever_their_layer(session, monkeypatch):
     c = report_kit.ctx(session, milestone_kit.late(session), user=report_samples.admin_of(session)); out = c.conditions()
     m2 = next(x for x in out.layers.input if x.state == "violated")
-    skipped = m2.model_copy(update={"id": "b.x", "layer": "base", "state": "uncheckable", "text": "말 조건", "message": "생성할 때 지침으로만 씁니다."})
+    # 말 조건은 종류도 text_only(M2 를 베껴 milestone_by 가 남으면 Task 7 뒤 내용이 ① 표 참조가 된다)
+    skipped = m2.model_copy(update={"id": "b.x", "layer": "base", "kind": "text_only", "state": "uncheckable", "text": "말 조건",
+                                    "message": "생성할 때 지침으로만 씁니다."})
     mixed = out.model_copy(update={"layers": LayersOut(base=[skipped], domain=[], mine=[], input=[m2]),
                                    "summary": SummaryOut(passed=0, violated=1, uncheckable=1)})
     monkeypatch.setattr(Ctx, "conditions", lambda self: mixed)
     rows = condition_check.build(report_kit.sec("condition_check"), c).tables[0].rows
     # R-21: 낱말은 창의 「위반 · 자동 점검 안 됨」, 「조건」 칸은 창의 이름표(기본 규칙은 조건 글 그대로) — 위젯 병합 뒤 「M2 마일스톤 기한 …」
-    assert rows == [["위반", "M2 마일스톤 기한 2027.03.22", m2.message], ["자동 점검 안 됨", "말 조건", "생성할 때 지침으로만 씁니다."]]
+    # Task 7(R-7): 날짜 조건(M2)의 내용은 ① 표 참조
+    assert rows == [["위반", "M2 마일스톤 기한 2027.03.22", _ref()], ["자동 점검 안 됨", "말 조건", "생성할 때 지침으로만 씁니다."]]
 
 
 async def test_without_a_user_the_block_is_one_failure_line(session):
@@ -230,3 +243,16 @@ async def test_agent_tool_passes_the_user(client, session, admin, monkeypatch):
     assert seen == ["admin", "agent"]
     blocks = [_block(reports_service.get_report(session, sid, r.output["report_id"]).model_dump()) for r in (res, res2)]
     assert all(b["text"] == "" and b["lead"].startswith("기본·분야 규칙 ") for b in blocks)   # R-25 의 lead 머리
+
+
+@pytest.mark.parametrize("kind", DATED)
+def test_dated_conditions_point_to_the_milestone_table_and_others_keep_the_message(session, monkeypatch, kind):
+    """R-7 · A4: 날짜 조건(finish_by · milestone_by · start_on)의 내용은 ① 표를 가리킨다 — 다른 종류는 창의 점검 글 그대로."""
+    c = report_kit.ctx(session, milestone_kit.late(session), user=report_samples.admin_of(session)); out = c.conditions()
+    m2 = next(x for x in out.layers.input if x.state == "violated")
+    dated = m2.model_copy(update={"id": "d", "kind": kind})
+    other = m2.model_copy(update={"id": "o", "kind": "max_duration", "params": {"days": 5}, "message": "길이가 깁니다."})
+    monkeypatch.setattr(Ctx, "conditions", lambda self: out.model_copy(update={
+        "layers": LayersOut(base=[], domain=[], mine=[], input=[dated, other]), "summary": SummaryOut(passed=0, violated=2, uncheckable=0)}))
+    rows = condition_check.build(report_kit.sec("condition_check"), c).tables[0].rows
+    assert [r[2] for r in rows] == ["— (마일스톤 추적 표 참조)", "길이가 깁니다."]

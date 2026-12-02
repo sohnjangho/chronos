@@ -4,13 +4,14 @@
 STATE_LABEL), 「조건」 칸은 창의 이름표(labels.ts condLabel 과 같은 규칙 — cond_label), 「내용」은 창의 점검 글(message) 그대로.
 lead 의 세 수는 창의 summary, 기본·분야 규칙(base + domain — 분야 묶음이 넣음) · 건 조건(mine + input)의 수는 겹으로 가른 것
 (꺼진 조건은 summary 처럼 세지 않는다, rulings R-25).
-날짜 조건 줄을 ① 표로 가리키는 글로 바꾸는 것은 ① 이 등록된 뒤(Task 7, rulings R-7) — 그 전에는 점검 글 그대로.
+날짜 조건(finish_by · milestone_by · start_on) 줄의 「내용」은 ① 마일스톤 추적 표를 가리킨다(rulings R-7 · preflight A4 — 일수를
+① 과 다르게 세는 점검 글을 싣지 않는다).
 """
 
 from collections.abc import Sequence
 
 from app.programs.conditions.schemas import ConditionOut, ResourceOut
-from app.programs.reports import bindings, schemas
+from app.programs.reports import bindings, registry, schemas
 from app.programs.reports.bindings.context import Ctx
 from app.programs.reports.schemas import ReportBlock, TemplateSection
 
@@ -19,6 +20,7 @@ EMPTY = "이 일정에는 조건이 없습니다"
 COLUMNS = ["구분", "조건", "내용"]
 STATES = (("violated", "위반"), ("uncheckable", "자동 점검 안 됨"))  # 위반 먼저
 COUNTED = ("passed", "violated", "uncheckable")  # summary 가 세는 상태(꺼짐 off 는 세지 않는다)
+DATED = ("finish_by", "milestone_by", "start_on")  # 날짜 조건 — 내용은 ① 표 참조
 
 
 def _s(v: object) -> str:
@@ -69,6 +71,13 @@ def _cell(text: str) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
+def _content(c: ConditionOut) -> str:
+    """「내용」 칸: 날짜 조건은 ① 표를 가리키는 글, 나머지는 창의 점검 글 그대로."""
+    if c.kind in DATED:
+        return f"— ({registry.spec_of('promise_table').label} 표 참조)"
+    return c.message or ""
+
+
 def build(sec: TemplateSection, ctx: Ctx) -> ReportBlock:
     out = ctx.conditions()
     s = out.summary
@@ -83,7 +92,7 @@ def build(sec: TemplateSection, ctx: Ctx) -> ReportBlock:
         lead = f"이 일정에 따로 건 조건은 없습니다 — 기본·분야 규칙 {rules}개: {counts}"
     else:
         lead = f"기본·분야 규칙 {rules}개 · 건 조건 {mine}개 — {counts}"
-    rows = [[word, _cell(cond_label(c, out.resources, out.deadline_label)), _cell(c.message or "")]
+    rows = [[word, _cell(cond_label(c, out.resources, out.deadline_label)), _cell(_content(c))]
             for state, word in STATES for layer in layers for c in layer if c.state == state]
     tables = [bindings.table(COLUMNS, rows, cap=CAP)] if rows else []
     return ReportBlock(**head, lead=lead, tables=tables)
