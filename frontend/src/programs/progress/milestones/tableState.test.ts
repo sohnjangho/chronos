@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { M, MANY } from '../../shared/milestones/testKit';
+import { M, MANY } from '../../../shared/milestones/testKit';
 import { chips, initialTable, reopenRisky, sections, visibleRows, type TableState } from './tableState';
 
 const ids = (rows: { id: string }[]) => rows.map((r) => r.id);

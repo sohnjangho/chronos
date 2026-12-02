@@ -43,7 +43,6 @@ export const SCHEDULE_BOUND_PROGRAMS = new Set([
   'schedule-table',
   'cpm',
   'progress',
-  'milestones',
   'conditions',
   'delays',
   'points',

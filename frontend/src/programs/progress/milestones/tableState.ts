@@ -1,6 +1,6 @@
 // 마일스톤 표의 거르기·찾기·묶음(순수 함수). 줄·수·묶음은 서버 값 그대로 — 고르고 나누기만 하고 다시 세지 않는다.
-import { CHIP, groupNote } from '../../shared/milestones/format';
-import type { MilestoneGroup, MilestoneRow, MilestonesData, Status } from '../../shared/milestones/milestonesApi';
+import { CHIP, groupNote } from '../../../shared/milestones/format';
+import type { MilestoneGroup, MilestoneRow, MilestonesData, Status } from '../../../shared/milestones/milestonesApi';
 
 /** 상태 칩. planned(Plan 없음)은 칩이 없다 — 「모두」에만 보인다. */
 export type Filter = 'all' | Exclude<Status, 'planned'>;

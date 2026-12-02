@@ -1,7 +1,7 @@
 // 마일스톤 표 칸의 온 이름과 글 값 — 서버 글과 format.ts 함수를 그대로 쓴다(다시 만들지 않는다). 표 칸과 숨은 칸 풀이
 // (줄 · 이름 칸의 title, R-18 ①)가 같은 글을 쓴다.
-import { COL, dash, daysLeftText, forecastText, mdDot } from '../../shared/milestones/format';
-import type { MilestoneRow } from '../../shared/milestones/milestonesApi';
+import { COL, dash, daysLeftText, forecastText, mdDot } from '../../../shared/milestones/format';
+import type { MilestoneRow } from '../../../shared/milestones/milestonesApi';
 import { SHAPE_COLS, type ColKey } from './shape';
 
 /** 칸의 온 이름(숨은 칸 풀이 · 접근 이름). 표 머리에서 묶음 안 차이 칸은 「차이」만 보인다. */

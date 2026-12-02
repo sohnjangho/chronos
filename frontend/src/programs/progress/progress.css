@@ -17,8 +17,10 @@
 .pg-seg button[aria-selected="true"] { background: var(--tone-info-bg); border-color: var(--accent); color: var(--tone-info-fg); font-weight: 500; }
 .pg-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
+/* scrollbar-gutter: 세로 막대 자리를 늘 비워 둔다 — 보드 내용 높이에 따라 막대가 서고 사라져도 위젯 폭(마일스톤 추적이 재어
+   꼴을 고르는 폭)이 바뀌지 않게(마일스톤 위젯 R-22). */
 .pg-scroll {
-  flex: 1; min-height: 0; overflow-x: auto; overflow-y: auto; box-sizing: border-box;
+  flex: 1; min-height: 0; overflow-x: auto; overflow-y: auto; scrollbar-gutter: stable; box-sizing: border-box;
   padding: 12px; display: flex; flex-direction: column; gap: 12px; container-type: inline-size;
 }
 .pg-empty { margin: 0; padding: 16px; color: var(--fg-muted); }
@@ -42,7 +44,6 @@
 .pg-card .ui-table th { padding: 0 4px; }
 .pg-card .ui-table td:first-child { white-space: normal; overflow-wrap: anywhere; }
 /* 고정 폭 칸의 합 + 이름 칸 최소 폭. 카드가 이보다 좁으면 표 칸이 가로로 밀린다(이름 칸이 0 으로 사라지지 않게). */
-.pg-ms-body .ui-table { min-width: 360px; }
 .pg-wbs-body .ui-table { min-width: 380px; }
 .pg-delay-body .ui-table { min-width: 300px; }
 
@@ -99,6 +100,8 @@
 .pg-widget-grid.is-editing .pg-widget-content > .pg-card { border-top-left-radius: 0; border-top-right-radius: 0; }
 .pg-widget-grip { color: var(--fg-muted); font-size: var(--fs-12); letter-spacing: -1px; padding-right: 2px; }
 .pg-widget-name { font-size: var(--fs-12); font-weight: 600; color: var(--fg); margin-right: auto; white-space: nowrap; }
+/* 위젯 한 곳만의 안내 한 줄(WIDGET_META.editHint) — 막대 끝 줄에 자리를 다 쓴다. */
+.pg-widget-hint { order: 1; flex: 1 0 100%; min-width: 0; font-size: var(--fs-11); color: var(--fg-muted); overflow-wrap: anywhere; }
 .pg-wbtn {
   font: inherit; font-size: var(--fs-11); min-width: 22px; height: 22px; padding: 0 5px;
   border-radius: var(--radius-2); border: 1px solid var(--border-strong); background: var(--bg-panel); color: var(--fg);
@@ -119,8 +122,7 @@
 }
 .pg-widgets-empty { align-items: center; justify-content: center; padding: 28px; }
 
-/* 가운데 줄 · 마일스톤 · S-커브 */
-.pg-ms-card { max-height: 340px; }
+/* 가운데 줄 · S-커브(마일스톤 추적 위젯은 milestones/milestone-widget.css) */
 .pg-curve-box { min-width: 0; overflow-x: auto; }
 .pg-legend { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; column-gap: 12px; row-gap: 2px; }
 .pg-legend li, .pg-legend-item { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-11); color: var(--fg-muted); white-space: nowrap; }

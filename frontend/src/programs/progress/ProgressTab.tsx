@@ -1,5 +1,5 @@
 // 「공정률」 화면(ScheduleFrame 의 children): 도구줄(단위 · 가중치 방식 · 그림 내보내기, Data Date 는 창 머리줄) · 요약 띠 ·
-// S-커브와 마일스톤 · WBS · 일정 수행 지수 추이 · 지연 상위 · 앞으로 3주. 모든 값은 진행 API(서버 계산)에서 온다.
+// S-커브와 마일스톤 추적(위젯이 마일스톤 API 를 스스로 읽는다) · WBS · 일정 수행 지수 추이 · 지연 상위 · 앞으로 3주. 나머지 값은 진행 API(서버 계산)에서 온다.
 // 같은 일정 저장소의 버전이나 가중치 방식이 바뀌면(다른 창에서 고침) 다시 불러온다.
 import { useEffect, useState, type ReactNode } from 'react';
 import { ApiError } from '../../shared/api';
@@ -16,7 +16,8 @@ import FieldHub from './FieldHub';
 import { pct, weightModeLabel } from '../../shared/progress/format';
 import KpiRow from './KpiRow';
 import Lookahead from './Lookahead';
-import MilestoneTable from './MilestoneTable';
+import MilestoneWidget from './milestones/MilestoneWidget';
+import { useBoardHeight } from './milestones/useBoardHeight';
 import { getProgress, type ProgressData, type Unit } from '../../shared/progress/progressApi';
 import SCurve from './SCurveCard';
 import SpiTrend from './SpiTrend';
@@ -175,14 +176,17 @@ function WidgetEditBar({
   );
 }
 
-function renderWidget(id: WidgetId, data: ProgressData, scheduleId: number, planStart: string | null): ReactNode {
-  switch (id) {
+/** 위젯을 그릴 때 보드가 주는 값 하나(R-8). boardHeight: 보드의 보이는 높이(마일스톤 추적이 「전체」 너비일 때 채운다). */
+interface WidgetCtx { data: ProgressData; scheduleId: number; planStart: string | null; boardHeight: number }
+
+function renderWidget(item: WidgetItem, { data, scheduleId, planStart, boardHeight }: WidgetCtx): ReactNode {
+  switch (item.id) {
     case 'kpi':
       return <KpiRow data={data} planStart={planStart} />;
     case 'scurve':
       return <SCurve data={data} />;
     case 'milestone':
-      return <MilestoneTable data={data} />;
+      return <MilestoneWidget scheduleId={scheduleId} span={item.span} boardHeight={boardHeight} />;
     case 'wbs':
       return <WbsTable data={data} />;
     case 'spi':
@@ -237,6 +241,7 @@ function WidgetBar({
         ⋮⋮
       </span>
       <span className="pg-widget-name">{shortLabel}</span>
+      {WIDGET_META[item.id].editHint && <span className="pg-widget-hint">{WIDGET_META[item.id].editHint}</span>}
       <button
         type="button"
         className="pg-wbtn"
@@ -280,9 +285,7 @@ function WidgetBar({
 }
 
 function Body({
-  data,
-  scheduleId,
-  planStart,
+  ctx,
   layout,
   editMode,
   onMove,
@@ -291,9 +294,7 @@ function Body({
   onToggleVisible,
   onReset,
 }: {
-  data: ProgressData;
-  scheduleId: number;
-  planStart: string | null;
+  ctx: WidgetCtx;
   layout: WidgetItem[];
   editMode: boolean;
   onMove: (id: WidgetId, delta: -1 | 1) => void;
@@ -304,7 +305,7 @@ function Body({
 }) {
   const [dragId, setDragId] = useState<WidgetId | null>(null);
   const [overId, setOverId] = useState<WidgetId | null>(null);
-  const added = data.added_after_plan;
+  const added = ctx.data.added_after_plan;
   const visibleItems = layout.filter((w) => w.visible);
 
   return (
@@ -369,7 +370,7 @@ function Body({
                     onToggleVisible={onToggleVisible}
                   />
                 )}
-                <div className="pg-widget-content">{renderWidget(item.id, data, scheduleId, planStart)}</div>
+                <div className="pg-widget-content">{renderWidget(item, ctx)}</div>
               </div>
             );
           })}
@@ -394,6 +395,7 @@ export default function ProgressTab({
   const [seenInitial, setSeenInitial] = useState(initialView);
   const [editMode, setEditMode] = useState(false);
   const [layout, setLayout] = useState<WidgetItem[]>(() => loadWidgetLayout(userId));
+  const board = useBoardHeight<HTMLDivElement>();
 
   useEffect(() => {
     setLayout(loadWidgetLayout(userId));
@@ -439,7 +441,7 @@ export default function ProgressTab({
         onImage={onImage}
         onOpenExport={() => openExport({ scheduleId, target: 'progress', format: 'pdf', unit, from: '공정률' })}
       />
-      <div className="pg-scroll">
+      <div ref={board.ref} className="pg-scroll">
         {view === 'dashboard' && editMode && (
           <WidgetEditBar
             layout={layout}
@@ -456,9 +458,7 @@ export default function ProgressTab({
           </p>
         ) : data ? (
           <Body
-            data={data}
-            scheduleId={scheduleId}
-            planStart={planStart}
+            ctx={{ data, scheduleId, planStart, boardHeight: board.height }}
             layout={layout}
             editMode={editMode}
             onMove={(id, delta) => updateLayout((prev) => moveWidget(prev, id, delta))}

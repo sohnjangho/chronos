@@ -5,9 +5,9 @@
 // 칸 폭(R-20): 수가 든 칸은 내용 폭(자르지 않는다), 줄어드는 것은 이름 칸(남는 폭 · 말줄임 + title). 사유만 260px.
 // 고른 줄은 표 몸통 상자 안에서만 보이게 옮긴다(tableScroll.ts — 보드를 움직이지 않는다). 판이 표 자리를 대신하면 도구 줄 아래에 그 판.
 import { useEffect, useRef, type KeyboardEvent, type ReactNode, type Ref } from 'react';
-import { chipShort, COL, CRITICAL_TIP, GROUP_HEAD, PLAN_TIP, rowSub, SCOPE, TONE } from '../../shared/milestones/format';
-import type { MilestoneRow, MilestonesData } from '../../shared/milestones/milestonesApi';
-import Button from '../../shared/ui/Button';
+import { chipShort, COL, CRITICAL_TIP, GROUP_HEAD, PLAN_TIP, rowSub, SCOPE, TONE } from '../../../shared/milestones/format';
+import type { MilestoneRow, MilestonesData } from '../../../shared/milestones/milestonesApi';
+import Button from '../../../shared/ui/Button';
 import { hiddenText, LABEL, textOf } from './rowText';
 import { GROUPS, SHAPE_COLS, type ColKey, type Shape } from './shape';
 import { scrollRowIntoBox } from './tableScroll';

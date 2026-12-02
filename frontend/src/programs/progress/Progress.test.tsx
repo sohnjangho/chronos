@@ -10,6 +10,7 @@ import Progress from './Progress';
 import { json } from '../../test-helpers';
 import { lastUrl, mockProgress, P, progressUrls, stubProgressApi } from '../../shared/progress/testKit';
 import { exportParams } from '../../shared/export/open';
+import { DEFAULT_WIDGET_LAYOUT, WIDGET_META, loadWidgetLayout } from './widgetLayout';
 
 const downloadSvgImage = vi.hoisted(() => vi.fn(async () => 'png' as const));
 vi.mock('../../shared/gantt/exportImage', () => ({ downloadSvgImage }));
@@ -131,12 +132,23 @@ test('a new schedule version or weight mode refetches', async () => {
   await waitFor(() => expect(progressUrls().length).toBe(before + 2));
 });
 
-test('milestone and wbs tables', async () => {
+// 마일스톤 위젯 Task 7(R-23): 옛 Plan 기준 마일스톤 표(「지연 +1일」)는 「마일스톤 추적」 위젯으로 바뀌어 사라졌다 —
+// 그 자리 시험은 아래 「the old Plan table is gone…」. WBS 표 단언은 그대로.
+test('wbs table', async () => {
   show();
-  expect(await screen.findByText('지연 +1일')).toBeVisible();
+  await screen.findByText('20.0%');
   expect(within(wbsTable()).getByText('−20.0')).toBeVisible();
   expect(within(wbsTable()).getByText('1 기초')).toBeVisible();
-  expect(within(screen.getByRole('table', { name: '마일스톤 추적' })).getByText('03.12')).toBeVisible();
+});
+
+test('the old Plan table is gone and the widget takes its place', async () => {
+  const { container } = show();
+  await screen.findByText('20.0%');
+  expect(screen.queryByText('Plan 대비 실적 · 아직 안 온 것은 예측(승인·반영된 지연만)')).toBeNull();
+  expect(screen.queryByText('지연 +1일')).toBeNull();
+  expect(container.querySelector('.pg-ms-card')).toBeNull();
+  const slot = container.querySelector<HTMLElement>('[data-widget-id="milestone"]')!;
+  expect(within(slot).getByRole('region', { name: '마일스톤 추적' })).toBeVisible();
 });
 
 test('lookahead marks blocked starts', async () => {
@@ -255,13 +267,14 @@ const widgetLayout = (container: HTMLElement) =>
     el.dataset.span,
   ]);
 
+// 마일스톤 위젯 Task 7: 기본 배치는 S-커브 1/2 + 마일스톤 추적 1/2(설계 5-1 — 8 · 4 에서 6 · 6).
 test('default widget order and spans match the dashboard layout', async () => {
   const { container } = show();
   await screen.findByText('20.0%');
   expect(widgetLayout(container)).toEqual([
     ['kpi', '12'],
-    ['scurve', '8'],
-    ['milestone', '4'],
+    ['scurve', '6'],
+    ['milestone', '6'],
     ['wbs', '3'],
     ['spi', '3'],
     ['delay', '3'],
@@ -276,12 +289,12 @@ test('edit mode reorders widgets by buttons and drag-and-drop', async () => {
   await userEvent.click(screen.getByRole('button', { name: '배치 편집' }));
   expect(screen.getByRole('region', { name: '위젯 배치 도구' })).toBeVisible();
 
-  // S-커브를 한 칸 앞으로 이동 (kpi 와 자리 바꿈)
+  // S-커브를 한 칸 앞으로 이동 (kpi 와 자리 바꿈). 마일스톤 위젯 Task 7: 기본 너비 S-커브 6 · 마일스톤 6.
   await userEvent.click(screen.getByRole('button', { name: 'S-커브 앞으로 이동' }));
   expect(widgetLayout(container).slice(0, 3)).toEqual([
-    ['scurve', '8'],
+    ['scurve', '6'],
     ['kpi', '12'],
-    ['milestone', '4'],
+    ['milestone', '6'],
   ]);
 
   // WBS 카드를 S-커브 위치로 드래그해 맨 앞으로 이동
@@ -297,9 +310,10 @@ test('widget width, visibility toggle and order persist across remount', async (
   const first = show();
   await screen.findByText('20.0%');
 
+  // 마일스톤 위젯 Task 7: 기본 너비가 1/2 라 바뀌는 것이 보이게 1/3 으로 고른다(S-커브 기본도 6).
   await userEvent.click(screen.getByRole('button', { name: '배치 편집' }));
-  await userEvent.click(within(screen.getByRole('group', { name: '마일스톤 너비' })).getByRole('button', { name: '1/2' }));
-  expect(first.container.querySelector('[data-widget-id="milestone"]')).toHaveAttribute('data-span', '6');
+  await userEvent.click(within(screen.getByRole('group', { name: '마일스톤 너비' })).getByRole('button', { name: '1/3' }));
+  expect(first.container.querySelector('[data-widget-id="milestone"]')).toHaveAttribute('data-span', '4');
 
   await userEvent.click(screen.getByRole('button', { name: '마일스톤 숨기기' }));
   expect(first.container.querySelector('[data-widget-id="milestone"]')).toBeNull();
@@ -314,14 +328,15 @@ test('widget width, visibility toggle and order persist across remount', async (
   await screen.findByText('20.0%');
   expect(second.container.querySelector('[data-widget-id="milestone"]')).toBeNull();
   expect(screen.getByRole('button', { name: '배치 편집 (숨김 1)' })).toBeVisible();
-  expect(widgetLayout(second.container)[0]).toEqual(['scurve', '8']);
+  expect(widgetLayout(second.container)[0]).toEqual(['scurve', '6']);
 
-  // 숨긴 위젯을 배치 도구에서 다시 켠다(바뀐 너비 1/2=6 유지).
+  // 숨긴 위젯을 배치 도구에서 다시 켠다(바뀐 너비 1/3=4 유지).
   await userEvent.click(screen.getByRole('button', { name: '배치 편집 (숨김 1)' }));
   await userEvent.click(screen.getByRole('button', { name: /\+ 마일스톤/ }));
-  expect(second.container.querySelector('[data-widget-id="milestone"]')).toHaveAttribute('data-span', '6');
+  expect(second.container.querySelector('[data-widget-id="milestone"]')).toHaveAttribute('data-span', '4');
 });
 
+// 마일스톤 위젯 Task 7: 기본 배치 값이 S-커브 6 · 마일스톤 6 으로 바뀌었다.
 test('reset restores default order, spans and visibility even when all widgets were hidden', async () => {
   const { container } = show();
   await screen.findByText('20.0%');
@@ -335,8 +350,8 @@ test('reset restores default order, spans and visibility even when all widgets w
   await userEvent.click(screen.getAllByRole('button', { name: '기본 배치 복원' })[0]);
   expect(widgetLayout(container)).toEqual([
     ['kpi', '12'],
-    ['scurve', '8'],
-    ['milestone', '4'],
+    ['scurve', '6'],
+    ['milestone', '6'],
     ['wbs', '3'],
     ['spi', '3'],
     ['delay', '3'],
@@ -355,7 +370,7 @@ test('open delays show as a band, and the dotted line says it holds only approve
   show();
   expect(await screen.findByRole('note', { name: '기록된 지연' })).toHaveTextContent('기록된 지연 1건 · 지연 일수 합 3일 · 승인 전');
   expect(screen.getByText('예측(승인·반영된 지연만)')).toBeVisible();
-  expect(screen.getByText('Plan 대비 실적 · 아직 안 온 것은 예측(승인·반영된 지연만)')).toBeVisible();
+  // 마일스톤 위젯 Task 7: 옛 Plan 기준 마일스톤 표의 밑글(「…예측(승인·반영된 지연만)」)은 표와 함께 사라졌다.
   expect(screen.queryByText(/지연 영향 반영/)).toBeNull();
 });
 
@@ -372,10 +387,12 @@ test('[내보내기…] opens the export window with the unit being viewed, next
   show();
   await screen.findByText('20.0%');
   expect(screen.getByRole('button', { name: '그림 내보내기' })).toBeEnabled();
-  await userEvent.click(screen.getByRole('button', { name: '내보내기…' }));
+  // 마일스톤 위젯 Task 7: 「마일스톤 추적」 위젯 머리에도 [내보내기…](대상 마일스톤)가 있어 도구줄의 것을 집는다.
+  const toolbar = screen.getByRole('group', { name: '공정률 도구' });
+  await userEvent.click(within(toolbar).getByRole('button', { name: '내보내기…' }));
   expect(openSpy).toHaveBeenLastCalledWith('export', exportParams({ scheduleId: 1, target: 'progress', format: 'pdf', unit: 'week', from: '공정률' }));
   await userEvent.click(screen.getByRole('button', { name: '월' }));
-  await userEvent.click(screen.getByRole('button', { name: '내보내기…' }));
+  await userEvent.click(within(toolbar).getByRole('button', { name: '내보내기…' }));
   expect(openSpy).toHaveBeenLastCalledWith('export', exportParams({ scheduleId: 1, target: 'progress', format: 'pdf', unit: 'month', from: '공정률' }));
 });
 
@@ -385,4 +402,41 @@ test('[내보내기…] is off when there is no progress data', async () => {
   show();
   expect(await screen.findByRole('button', { name: '내보내기…' })).toBeDisabled();
   expect(screen.getByRole('button', { name: '그림 내보내기' })).toBeDisabled();
+});
+
+// 마일스톤 위젯 Task 7(Review Focus 1): 위젯 id 는 milestone 그대로라 저장된 배치(차례 · 너비 · 숨김)가 옮김 없이 그대로 읽힌다.
+test('saved_layout_survives', async () => {
+  const saved = [
+    { id: 'kpi', span: 12, visible: true },
+    { id: 'milestone', span: 4, visible: false },
+    { id: 'scurve', span: 8, visible: true },
+    { id: 'wbs', span: 3, visible: true },
+    { id: 'spi', span: 3, visible: true },
+    { id: 'delay', span: 3, visible: true },
+    { id: 'lookahead', span: 3, visible: true },
+  ];
+  localStorage.setItem('chronos.progress.widgets', JSON.stringify(saved));
+  expect(loadWidgetLayout(null)).toEqual(saved);
+  const { container } = show();
+  await screen.findByText('20.0%');
+  expect(container.querySelector('[data-widget-id="milestone"]')).toBeNull();
+  expect(widgetLayout(container).slice(0, 2)).toEqual([['kpi', '12'], ['scurve', '8']]);
+  await userEvent.click(screen.getByRole('button', { name: '배치 편집 (숨김 1)' }));
+  await userEvent.click(screen.getByRole('button', { name: /\+ 마일스톤/ }));
+  expect(container.querySelector('[data-widget-id="milestone"]')).toHaveAttribute('data-span', '4');
+  expect(widgetLayout(container).map(([id]) => id).slice(0, 3)).toEqual(['kpi', 'milestone', 'scurve']);
+});
+
+// 마일스톤 위젯 Task 7(설계 5-1): 기본 배치는 KPI 전체 / S-커브 1/2 + 마일스톤 추적 1/2 / 나머지 넷 1/4 — 그 밖은 그대로.
+test('the default layout puts the S-curve and 마일스톤 추적 side by side at half width', () => {
+  expect(DEFAULT_WIDGET_LAYOUT.map((w) => [w.id, w.span, w.visible])).toEqual([
+    ['kpi', 12, true],
+    ['scurve', 6, true],
+    ['milestone', 6, true],
+    ['wbs', 3, true],
+    ['spi', 3, true],
+    ['delay', 3, true],
+    ['lookahead', 3, true],
+  ]);
+  expect(WIDGET_META.milestone).toEqual({ label: '마일스톤 추적', shortLabel: '마일스톤', editHint: '차트: 좁으면 모양만 · 넓으면 이름표' });
 });

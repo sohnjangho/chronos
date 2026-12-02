@@ -1,19 +1,20 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { useCurrentSchedule } from '../../os/currentSchedule';
-import { useSchedulePreview } from '../../os/schedulePreview';
-import { useWindows } from '../../os/windowStore';
-import { QUIET, milestoneUrls, stubMilestonesApi } from '../../shared/milestones/testKit';
-import { forgetSchedules } from '../../shared/schedule/scheduleStore';
-import { setup } from '../../shared/schedule/testKit';
+import { useCurrentSchedule } from '../../../os/currentSchedule';
+import { useSchedulePreview } from '../../../os/schedulePreview';
+import { useWindows } from '../../../os/windowStore';
+import { QUIET, milestoneUrls } from '../../../shared/milestones/testKit';
+import { forgetSchedules } from '../../../shared/schedule/scheduleStore';
+import { setup } from '../../../shared/schedule/testKit';
+import Progress from '../Progress';
+import { stubBoard } from './boardKit';
 import { fakeWidth } from './fakeWidth';
-import Milestones from './Milestones';
 
 beforeEach(() => {
   localStorage.clear();
   setup();
-  stubMilestonesApi();
+  stubBoard();
 });
 afterEach(() => {
   forgetSchedules();
@@ -24,8 +25,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const show = () => render(<Milestones windowId="w1" params={{ id: '1' }} />);
+// Task 7: 판은 공정률 창의 「마일스톤 추적」 위젯 안에서 열린다(옛 마일스톤 창 대신 공정률 창을 그린다).
+const show = () => render(<Progress windowId="w1" params={{ id: '1' }} />);
 const grid = () => screen.getByRole('table', { name: '마일스톤 표' });
+/** 마일스톤 표의 줄(Task 7: 보드의 다른 표 — 지연 상위의 「준공 영향」 머리 등 — 와 섞이지 않게 표 안에서 찾는다). */
+const milestoneRow = async (name: RegExp) => within(await screen.findByRole('table', { name: '마일스톤 표' })).getByRole('row', { name });
 // Task 3: 판 이름 「왜」 → 「지연 분석」(용어 표 41).
 const panel = () => screen.getByRole('complementary', { name: '지연 분석' });
 
@@ -40,12 +44,12 @@ test('picking a risky row opens the panel with facts', async () => {
 
 test('a tight row opens with its own title', async () => {
   show();
-  await userEvent.click(await screen.findByRole('row', { name: /준공/ }));
+  await userEvent.click(await milestoneRow(/준공/));
   expect(panel()).toHaveTextContent('여유 부족 분석 — 준공');
 });
 
 test('a row with no delay record shows only its name and what exists', async () => {
-  stubMilestonesApi(QUIET);
+  stubBoard(QUIET);
   show();
   await userEvent.click(await screen.findByRole('row', { name: /골조 완료/ }));
   const title = within(panel()).getByRole('heading', { level: 3 });
@@ -56,7 +60,7 @@ test('a row with no delay record shows only its name and what exists', async () 
 
 test('a critical row carries the 크리티컬 badge in the panel title', async () => {
   show();
-  await userEvent.click(await screen.findByRole('row', { name: /준공/ }));
+  await userEvent.click(await milestoneRow(/준공/));
   expect(within(panel()).getByText('크리티컬')).toBeVisible();
   expect(within(panel()).getByText('크리티컬')).toHaveAttribute('title', '크리티컬 패스 위의 마일스톤 — 늦으면 전체 완료도 늦어집니다');
 });
@@ -83,7 +87,7 @@ test('closing returns the full table', async () => {
 
 test('a filter that hides the picked row takes the panel away', async () => {
   show();
-  await userEvent.click(await screen.findByRole('row', { name: /준공/ }));
+  await userEvent.click(await milestoneRow(/준공/));
   await userEvent.click(screen.getByRole('button', { name: '▲ 지연 전망 2' }));
   expect(screen.queryByRole('complementary', { name: '지연 분석' })).toBeNull();
 });

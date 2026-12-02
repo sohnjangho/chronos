@@ -2,11 +2,11 @@
 // 머리 아래 한 줄(R-18 ②)에 그 줄의 기한 종류 · 기한 · 잔여일 · 기한 대비 · Plan 대비 — 표가 2칸으로 줄거나 판이 표를 대신해도 보이게(서버 글, 없으면 「—」).
 // 판이 표 자리를 대신할 때(back)는 × 의 이름이 「표로 돌아가기」. Escape 로 닫는다.
 import { useId, type KeyboardEvent, type ReactNode, type Ref } from 'react';
-import { useWindows } from '../../os/windowStore';
-import { COL, CRITICAL_TIP, WHY, whyTitle } from '../../shared/milestones/format';
-import { WhyBody } from '../../shared/milestones/WhyBody';
-import type { MilestoneRow } from '../../shared/milestones/milestonesApi';
-import Button from '../../shared/ui/Button';
+import { useWindows } from '../../../os/windowStore';
+import { COL, CRITICAL_TIP, WHY, whyTitle } from '../../../shared/milestones/format';
+import { WhyBody } from '../../../shared/milestones/WhyBody';
+import type { MilestoneRow } from '../../../shared/milestones/milestonesApi';
+import Button from '../../../shared/ui/Button';
 import { LABEL, textOf } from './rowText';
 import type { ColKey } from './shape';
 

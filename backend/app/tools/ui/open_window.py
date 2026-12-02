@@ -15,6 +15,9 @@ Program = Literal[
     "schedule-table", "gantt", "cpm", "progress", "milestones", "compare", "conditions", "delays", "reports", "contacts", "library",
     "projects", "points", "draft-review", "export",
 ]
+# 화면에 창이 없는 이름 — 받은 그대로 화면에 보내고 화면의 resolveProgram 이 푼다(Program 목록에는 남는다).
+# milestones: 마일스톤 추적은 공정률 창의 위젯이다(공정률 창을 연다).
+ALIASES = {"milestones": "progress"}
 
 # 관리자만 여는 프로그램(화면 매니페스트의 adminOnly 와 같게 — 맞춤 시험이 있다).
 ADMIN_ONLY = {"devconsole": "개발 콘솔"}

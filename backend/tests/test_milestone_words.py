@@ -21,7 +21,7 @@ SCOPE = [  # 파일 통째(폴더는 그 아래 *.py·*.ts·*.tsx·*.css·*.md, 
     "backend/app/programs/conditions/words.py",  # Task 4: 조건 종류 이름(용어 표 77~79)
     "frontend/src/shared/milestones", "frontend/src/programs/export/pdf/MilestonePages.tsx",
     "frontend/src/programs/conditions/labels.ts", "frontend/src/programs/progress/KpiRow.tsx",  # Task 4: 조건 종류 이름 · KPI 줄
-    "frontend/src/programs/milestones",  # Task 3(Task 7 에서 frontend/src/programs/progress/milestones 로 옮긴다)
+    "frontend/src/programs/progress/milestones",  # Task 3 · Task 7(창의 본문이 공정률 창의 위젯으로 옮겨 왔다)
 ]
 LINES: dict[str, str] = {  # 그 파일에서 needle 이 든 줄만 본다(다른 기능의 말이 같은 파일에 있다) — 뒤 Task 가 더한다
     "frontend/src/programs/export/StepOptions.tsx": "ms",  # Task 3: msPlan · msDone · msWhy 줄

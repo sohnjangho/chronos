@@ -493,14 +493,19 @@ describe('프로젝트 격리 · 일정 동기화 · 2단 스테이지 배치', 
     expect(win(chatId).params).toEqual({ session: '9' });
   });
 
-  test('a milestones window follows the current schedule like the other schedule windows', () => {
+  // 마일스톤 위젯 Task 7: 마일스톤 창은 공정률 창의 위젯이 됐다 — 옛 이름 milestones 는 공정률 창 하나를 연다(오류 창 없음).
+  // 공정률 창이 이미 있으면 그 창을 앞으로. 공정률 창은 다른 일정 창처럼 지금 일정을 따른다.
+  test('the old milestones window opens the progress window, or brings the open one forward', () => {
     useCurrentSchedule.setState({ userId: 1, current: { id: 1, name: '5층 사무동' } });
     const id = s().open('milestones', { id: '1' });
+    expect(s().wins.map((w) => w.programId)).toEqual(['progress']);
+    expect(win(id).params).toEqual({ id: '1', show: 'milestones' });
+    s().open('chat');
+    expect(s().open('milestones', { id: '1' })).toBe(id);
+    expect(top().id).toBe(id);
+    expect(s().wins.filter((w) => w.programId === 'progress')).toHaveLength(1);
     useCurrentSchedule.getState().setCurrent({ id: 5, name: '전해질 R&D' });
-    expect(win(id).params).toEqual({ id: '5' });
-    useCurrentSchedule.getState().enterNewProjectMode();
-    expect(win(id).params).toBeUndefined();
-    expect(win(id).minimized).toBe(true);
+    expect(win(id).params?.id).toBe('5');
   });
 
   test('a contacts window opened with params.id follows the project and drops what pointed into the old one', () => {

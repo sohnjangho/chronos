@@ -2,10 +2,10 @@
 // Task 5: 너비별 꼴 다섯(shape) — 칸 꾸러미 · 묶음 머리 「◇ 기한 대비」「─ Plan 대비」 · 좁은 꼴의 둘째 줄 · 칩.
 import { render, screen, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
-import { PLAN_TIP } from '../../shared/milestones/format';
-import type { MilestonesData } from '../../shared/milestones/milestonesApi';
-import { M, MANY } from '../../shared/milestones/testKit';
-import css from './milestones-tab.css?raw';
+import { PLAN_TIP } from '../../../shared/milestones/format';
+import type { MilestonesData } from '../../../shared/milestones/milestonesApi';
+import { M, MANY } from '../../../shared/milestones/testKit';
+import css from './milestone-widget.css?raw';
 import MilestoneTable from './MilestoneTable';
 import { SHAPE_COLS, type ColKey, type Shape } from './shape';
 import { initialTable } from './tableState';

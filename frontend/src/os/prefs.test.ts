@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { useDock } from './dockStore';
+import { dockEntries, useDock } from './dockStore';
+import { programs } from './registry';
+import { registerPrograms } from '../programs';
 import { useTheme } from './theme';
 import { useZoom } from './zoom';
 
@@ -40,11 +42,11 @@ test('theme, Dock and zoom work in memory when storage throws', () => {
 });
 
 // 일정판(schedule)은 스케줄·간트차트·CPM·공정률로 나뉘었다. 저장된 Dock 차례의 그 자리에 넷이 들어간다(이미 있는 것은 그대로).
-// 마일스톤 창이 일정 도구(SCHEDULE_TABS)에 더해져 그 자리에 마일스톤도 들어간다.
+// 마일스톤 위젯 Task 7: 마일스톤 창이 공정률 창의 위젯이 되어 일정 도구는 다시 넷이다 — 그 자리에 넷만 들어간다.
 test('a stored Dock order with the old schedule board gets its four tool programs in that place, once', () => {
   localStorage.setItem('chronos.dock.1', JSON.stringify(['chat', 'schedule', 'conditions', 'gantt']));
   useDock.getState().load(1);
-  const migrated = ['chat', 'schedule-table', 'cpm', 'progress', 'milestones', 'conditions', 'gantt'];
+  const migrated = ['chat', 'schedule-table', 'cpm', 'progress', 'conditions', 'gantt'];
   expect(useDock.getState().pinned).toEqual(migrated);
   expect(JSON.parse(localStorage.getItem('chronos.dock.1')!)).toEqual(migrated);
   useDock.getState().load(1);
@@ -52,4 +54,13 @@ test('a stored Dock order with the old schedule board gets its four tool program
   localStorage.setItem('chronos.dock.2', JSON.stringify(['chat', 'conditions']));
   useDock.getState().load(2);
   expect(useDock.getState().pinned).toEqual(['chat', 'conditions']);
+});
+
+// 마일스톤 위젯 Task 7: 저장된 Dock 차례에 옛 마일스톤 창(milestones)이 남아 있어도 그릴 때 빠진다(등록된 프로그램이 아니다).
+test('a stored Dock order that still has the old milestones window draws without it', () => {
+  registerPrograms();
+  localStorage.setItem('chronos.dock.1', JSON.stringify(['chat', 'progress', 'milestones', 'gantt']));
+  useDock.getState().load(1);
+  const drawn = dockEntries(programs('user'), useDock.getState().pinned, new Set()).flatMap((e) => (e.kind === 'program' ? [e.program.id] : []));
+  expect(drawn).toEqual(['chat', 'progress', 'gantt']);
 });

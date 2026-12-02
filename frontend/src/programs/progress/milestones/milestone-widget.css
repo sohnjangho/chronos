@@ -1,24 +1,27 @@
-/* 「마일스톤」 창(시안 2): 머리 → 한 문장 띠 → 차트 카드 → 표 카드. 색·글꼴은 tokens.css 변수만(두 테마).
-   창·카드는 가로로 밀리지 않는다 — 표 몸통 상자만 세로로 스크롤한다(표는 폭의 꼴마다 칸을 줄여 가로로도 밀리지 않는다).
-   상태 색은 늘 모양(▲◐●✓○)·글과 함께 간다. */
-.ms-tab { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; background: var(--bg-app); }
+/* 공정률 보드의 「마일스톤 추적」 위젯(시안 B): 카드 머리 → 한 문장 띠 → 차트 카드 → 표 카드. 색·글꼴은 tokens.css 변수만(두 테마).
+   카드 틀만 msw- 접두어, 안쪽은 옛 창의 ms- 그대로(shared/milestones/milestones.css 와 함께 쓴다).
+   카드는 가로로 밀리지 않는다 — 표 몸통 상자만 세로로 스크롤한다(표는 폭의 꼴마다 칸을 줄여 가로로도 밀리지 않는다).
+   높이는 부품이 style 로 준다(「전체」가 아니면 440 · 「전체」면 바닥값). 높이를 받은 카드는 같은 줄 다른 위젯 높이를 따라 늘지 않는다
+   (flex: none) — 마일스톤이 없는 낮은 카드(is-low)만 보드의 기본대로 늘어난다. 상태 색은 늘 모양(▲◐●✓○)·글과 함께 간다. */
+.pg-widget-content > .pg-card.msw-card { flex: none; padding: 0; gap: 0; overflow: hidden; }
+.pg-widget-content > .pg-card.msw-card.is-low { flex: 1; }
 .ms-gap { flex: 1; }
 .ms-empty { margin: 0; padding: 16px; color: var(--fg-muted); }
 
-/* 창 머리 */
+/* 카드 머리: 좁으면(마 꼴 · 1/4 너비) 줄을 바꾼다 — [내보내기…] 가 늘 남는다(설계 5-6). 조각마다는 한 줄. */
 .ms-head {
-  flex: none; display: flex; align-items: center; gap: 12px; min-width: 0; padding: 8px 16px;
-  background: var(--bg-panel); border-bottom: 1px solid var(--border); white-space: nowrap; overflow: hidden;
+  flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; padding: 10px 14px 8px;
+  background: var(--bg-panel); border-bottom: 1px solid var(--border);
 }
-.ms-head-title { font-size: var(--fs-15); font-weight: 700; }
-.ms-head-n, .ms-head-ver { color: var(--fg-muted); font-size: var(--fs-13); }
+.ms-head > * { white-space: nowrap; }
+.ms-head-title { font-size: var(--fs-13); font-weight: 700; }
+.ms-head-n, .ms-head-ver { color: var(--fg-muted); font-size: var(--fs-12); }
 .ms-head-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg-muted); font-size: var(--fs-12); }
-.ms-assumed { font-size: var(--fs-12); color: var(--warning-text); background: var(--tone-warning-bg); border-radius: 999px; padding: 1px 8px; }
-.ms-preview { flex: none; margin: 0; padding: 6px 16px; background: var(--tone-info-bg); color: var(--tone-info-fg); font-size: var(--fs-12); }
+.ms-preview { flex: none; margin: 0; padding: 6px 14px; background: var(--tone-info-bg); color: var(--tone-info-fg); font-size: var(--fs-12); }
 
 /* 한 문장 띠 */
 .ms-sum {
-  flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; min-width: 0; padding: 10px 18px;
+  flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; min-width: 0; padding: 10px 14px;
   background: var(--bg-panel); border-bottom: 1px solid var(--border); white-space: nowrap;
 }
 .ms-sum-head { flex: none; font-size: calc(var(--fs-16) * 1.125); font-weight: 700; }
@@ -27,20 +30,22 @@
 .ms-sum.is-tight .ms-sum-detail { color: var(--warning-text); }
 .ms-sum.is-ok .ms-sum-head, .ms-sum.is-done .ms-sum-head,
 .ms-sum.is-ok .ms-sum-detail, .ms-sum.is-done .ms-sum-detail { color: var(--success-text); }
-/* 다~마 꼴: 한 문장은 한 줄 말줄임 대신 두 줄까지 줄을 바꾼다(설계 5-2 — 넘치면 줄임, 전체 글은 title). */
+/* 다~마 꼴: 한 문장은 머리 한 줄(말줄임) + detail 두 줄까지(설계 5-2 · R-21 — 넘치면 줄임, 전체 글은 title). */
 .ms-sum.is-wrap { white-space: normal; }
-.ms-sum.is-wrap .ms-sum-head, .ms-sum.is-wrap .ms-sum-detail {
+.ms-sum.is-wrap .ms-sum-head { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ms-sum.is-wrap .ms-sum-detail {
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere;
 }
 /* 좁으면 범례가 다음 줄로 내려가고, 그래도 넓으면 범례 안에서 줄을 바꾼다(띠 밖으로 나가지 않게). */
 .ms-sum .ms-legend { flex: 0 1 auto; min-width: 0; }
 .ms-sum-head { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-.ms-none { margin: 16px; padding: 16px 18px; border: 1px solid var(--border); border-radius: var(--radius-4); background: var(--bg-panel); color: var(--fg-muted); font-size: var(--fs-15); }
+.ms-none { margin: 0; padding: 14px; background: var(--bg-panel); color: var(--fg-muted); font-size: var(--fs-14); overflow-wrap: anywhere; }
 
 /* 카드 */
-/* scrollbar-gutter: 세로 막대 자리를 늘 비워 둔다 — 안에서 재는 표 자리(.ms-split) 폭이 막대가 서고 사라지는 것과 상관없게(I-1:
-   좁은 꼴일수록 차트가 낮아 막대가 꼴을 바꾸고 꼴이 막대를 바꾸는 되먹임이 생겼다). */
-.ms-cards { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; padding: 12px 16px; display: flex; flex-direction: column; gap: 12px; }
+/* 위젯 몸통의 스크롤 상자. scrollbar-gutter: 세로 막대 자리를 늘 비워 둔다 — 안에서 재는 표 자리(.ms-split) 폭이 막대가 서고 사라지는
+   것과 상관없게(I-1 · R-21: 좁은 꼴일수록 차트가 낮아 막대가 꼴을 바꾸고 꼴이 막대를 바꾸는 되먹임이 생겼다). 바깥 보드(.pg-scroll)도
+   같은 규칙(progress.css — R-22). 440 카드에서 차트 + 표 최소(240)가 넘치면 이 상자가 스크롤한다(보드는 움직이지 않는다). */
+.ms-cards { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; padding: 10px 14px 12px; display: flex; flex-direction: column; gap: 10px; }
 .ms-card { min-width: 0; display: flex; flex-direction: column; background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--radius-4); overflow: hidden; }
 .ms-card-head { flex: none; display: flex; align-items: center; gap: 12px; min-width: 0; padding: 10px 14px 6px; white-space: nowrap; }
 .ms-card-title { margin: 0; font-size: var(--fs-13); font-weight: 700; overflow: hidden; text-overflow: ellipsis; }

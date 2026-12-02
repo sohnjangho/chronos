@@ -1,35 +1,45 @@
+// 「마일스톤 추적」 위젯(공정률 보드 안) 시험 — 옛 마일스톤 창 시험(Milestones.test.tsx)을 옮겨 왔다(마일스톤 위젯 Task 7).
+// 위젯은 공정률 창의 보드 안에서 그린다(공정률 API + 마일스톤 API). 창 시험(매니페스트 · 창 머리)은 창과 함께 지웠다.
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { useCurrentSchedule } from '../../os/currentSchedule';
-import { useSchedulePreview } from '../../os/schedulePreview';
-import { useWindows } from '../../os/windowStore';
-import { exportParams, PREVIEW_NO_EXPORT } from '../../shared/export/open';
-import { subLabel } from '../../shared/milestones/format';
-import { M, MANY, NONE, QUIET, milestoneUrls, row, stubMilestonesApi } from '../../shared/milestones/testKit';
-import type { MilestonesData } from '../../shared/milestones/milestonesApi';
-import { forgetSchedules, scheduleStore } from '../../shared/schedule/scheduleStore';
-import { fetchMock, setup } from '../../shared/schedule/testKit';
-import { json } from '../../test-helpers';
+import { useCurrentSchedule } from '../../../os/currentSchedule';
+import { useSchedulePreview } from '../../../os/schedulePreview';
+import { useWindows } from '../../../os/windowStore';
+import { exportParams, PREVIEW_NO_EXPORT } from '../../../shared/export/open';
+import { DEADLINE_NOTE, subLabel } from '../../../shared/milestones/format';
+import { M, MANY, NONE, QUIET, milestoneUrls, row } from '../../../shared/milestones/testKit';
+import type { MilestonesData } from '../../../shared/milestones/milestonesApi';
+import { lastUrl } from '../../../shared/progress/testKit';
+import { forgetSchedules, scheduleStore } from '../../../shared/schedule/scheduleStore';
+import { setup } from '../../../shared/schedule/testKit';
+import { json } from '../../../test-helpers';
+import boardCss from '../progress.css?raw';
+import Progress from '../Progress';
+import { stubBoard } from './boardKit';
 import { fakeWidth } from './fakeWidth';
-import manifest from './index';
-import tabCss from './milestones-tab.css?raw';
-import Milestones from './Milestones';
+import tabCss from './milestone-widget.css?raw';
+
+/** 저장된 위젯 배치(사용자 없음 — 브라우저 저장소). */
+const saveLayout = (items: { id: string; span: number; visible: boolean }[]) =>
+  localStorage.setItem('chronos.progress.widgets', JSON.stringify(items));
 
 beforeEach(() => {
   localStorage.clear();
   setup();
-  stubMilestonesApi();
+  stubBoard();
 });
 afterEach(() => {
   forgetSchedules();
   useCurrentSchedule.setState({ current: null, delaysToken: 0 });
   useSchedulePreview.getState().reset();
   localStorage.clear();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
-const show = () => render(<Milestones windowId="w1" params={{ id: '1' }} />);
+const show = (params: Record<string, string> = { id: '1' }) => render(<Progress windowId="w1" params={params} />);
+const widget = () => screen.getByRole('region', { name: '마일스톤 추적' });
 const table = () => screen.getByRole('table', { name: '마일스톤 표' });
 /** 마일스톤 줄(묶음 머리 줄은 뺀다). */
 const dataRows = () => [...table().querySelectorAll<HTMLElement>('tr[data-row]')];
@@ -37,6 +47,7 @@ const names = () => dataRows().map((r) => within(r).getAllByRole('cell')[1].text
 /** 칸 이름 — 머리 맨 아래 줄(Task 5: 위 줄은 묶음 머리). */
 const colNames = () => within([...table().querySelectorAll<HTMLElement>('thead tr')].at(-1)!).getAllByRole('columnheader').map((h) => h.textContent);
 const marks = () => document.querySelectorAll('svg [data-ms]');
+const sentence = () => within(widget()).getByRole('status');
 
 /** 일정 저장소의 보기 몇 칸을 바꾼다(다른 창이 고친 것처럼). */
 function setView(over: Record<string, unknown>) {
@@ -44,13 +55,11 @@ function setView(over: Record<string, unknown>) {
   store.setState({ view: { ...store.getState().view!, ...over } });
 }
 
-test('the manifest opens 마일스톤 at 1600×900 in the work group', () =>
-  expect(manifest).toMatchObject({ id: 'milestones', name: '마일스톤', kind: 'work', defaultSize: { w: 1600, h: 900 } }));
-
 // Task 3: 머리 · 한 문장 · 칸 글을 실무 용어로(용어 표 1 · 5 · 10 · 15 · 17 · 20 · 22 · 53 · 60) — 서버 글은 자료 그대로.
 test('head, sentence, flow and table come from the one response', async () => {
   show();
-  const head = await screen.findByRole('group', { name: '마일스톤 도구' });
+  await screen.findByRole('table', { name: '마일스톤 표' });
+  const head = screen.getByRole('group', { name: '마일스톤 도구' });
   expect(head).toHaveTextContent('마일스톤 추적');
   expect(head).toHaveTextContent('마일스톤 3개');
   expect(head).toHaveTextContent('일정 v2');
@@ -59,9 +68,9 @@ test('head, sentence, flow and table come from the one response', async () => {
   // fix round 1(판정): 기준일은 일정 틀 띠(Data Date)에 이미 있어 머리에서 뺐다.
   expect(head).not.toHaveTextContent('기준일');
   expect(head).not.toHaveTextContent('오늘로 가정');
-  expect(screen.getByRole('status')).toHaveTextContent('남은 기한 마일스톤 2개 중 1개 기한 내 전망');
-  expect(screen.getByRole('status')).toHaveTextContent('▲ 골조 완료: 기한(3월 22일)보다 2일 지연 전망');
-  expect(screen.getByRole('status')).toHaveClass('is-late');
+  expect(sentence()).toHaveTextContent('남은 기한 마일스톤 2개 중 1개 기한 내 전망');
+  expect(sentence()).toHaveTextContent('▲ 골조 완료: 기한(3월 22일)보다 2일 지연 전망');
+  expect(sentence()).toHaveClass('is-late');
   // Task 5: 가 꼴 11칸(묶음 머리 줄이 하나 더 — 줄은 data-row 로) · 차례 실적·예측 → [기한 · 차이] → [Plan · 차이] → 잔여일 · 크리티컬 · 사유.
   const rows = dataRows();
   expect(rows.map((r) => within(r).getAllByRole('cell')[1].textContent)).toEqual(['기초 완료', '골조 완료', '준공']);
@@ -72,14 +81,16 @@ test('head, sentence, flow and table come from the one response', async () => {
   expect(within(within(rows[2]).getAllByRole('cell')[9]).getByText('크리티컬')).toHaveAttribute('title', '크리티컬 패스 위의 마일스톤 — 늦으면 전체 완료도 늦어집니다');
   expect(screen.getByRole('heading', { name: '마일스톤 차트 — 2027년 3월 ~ 4월' })).toBeVisible();
   expect(marks()).toHaveLength(3);
-  expect(screen.queryByText(/여유\(TF\)|그림 내보내기|처음 계획/)).toBeNull(); // 설계가 뺀 것
+  // 설계가 뺀 것(Task 7: 보드의 도구줄에는 [그림 내보내기]가 있어 위젯 안만 본다)
+  expect(within(widget()).queryByText(/여유\(TF\)|그림 내보내기|처음 계획/)).toBeNull();
 });
 
-// fix round 1: 머리의 기준일 글은 뺐지만 서버가 오늘로 가정한 기준일의 알림은 남긴다.
-test('an assumed data date says so in the head', async () => {
-  stubMilestonesApi({ ...M, data_date_assumed: true });
+// Task 7(설계 5-6): 「오늘로 가정」 알림은 위젯에 두지 않는다 — 공정률 도구줄이 같은 날을 같은 글로 보인다(창 머리의 알림을 뺐다).
+test('an assumed data date is left to the progress toolbar, not the widget head', async () => {
+  stubBoard({ ...M, data_date_assumed: true });
   show();
-  expect(await screen.findByRole('group', { name: '마일스톤 도구' })).toHaveTextContent('오늘로 가정 2027.03.03');
+  await screen.findByRole('table', { name: '마일스톤 표' });
+  expect(screen.getByRole('group', { name: '마일스톤 도구' })).not.toHaveTextContent('오늘로 가정');
 });
 
 test('status chips carry counts and filter', async () => {
@@ -141,7 +152,7 @@ test('search matches name or group', async () => {
 });
 
 test('many: grouped, risky groups open, fold and unfold all', async () => {
-  stubMilestonesApi(MANY);
+  stubBoard(MANY);
   show();
   await screen.findByRole('table', { name: '마일스톤 표' });
   expect(screen.getByRole('heading', { name: '마일스톤 차트 — 묶음마다 한 줄(19개)' })).toBeVisible();
@@ -162,7 +173,7 @@ test('many: grouped, risky groups open, fold and unfold all', async () => {
 
 // 최종 검토 F-I2: 흐름에서 고른 줄이 접힌 묶음에 있으면 그 묶음을 펼친다([모두 접기] 뒤에도) — 표에서 고른 줄이 보이게.
 test('picking a mark in the flow opens its folded group in the table', async () => {
-  stubMilestonesApi(MANY);
+  stubBoard(MANY);
   show();
   await screen.findByRole('table', { name: '마일스톤 표' });
   const expanded = (name: string) => within(table()).getByRole('button', { name }).getAttribute('aria-expanded');
@@ -179,14 +190,14 @@ test('picking a mark in the flow opens its folded group in the table', async () 
 
 // fix round 1: 다시 읽은 뒤 새로 위험해진 묶음은 펼치고, 손으로 접은 묶음은 그대로 둔다.
 test('a reread opens the groups that became risky and leaves folded ones folded', async () => {
-  stubMilestonesApi(MANY);
+  stubBoard(MANY);
   show();
   await screen.findByRole('table', { name: '마일스톤 표' });
   const expanded = (name: string) => within(table()).getByRole('button', { name }).getAttribute('aria-expanded');
   await userEvent.click(within(table()).getByRole('button', { name: '골조' }));
   expect(expanded('골조')).toBe('false');
   const k01 = MANY.rows.find((r) => r.id === 'K01')!;
-  stubMilestonesApi({
+  stubBoard({
     ...MANY,
     groups: MANY.groups.map((g) => (g.code === '1' ? { ...g, late: 1 } : g)),
     rows: MANY.rows.map((r) => (r.id === 'K01' ? { ...k01, status: 'late', status_text: '지연 전망 · 1일', glyph: '▲', delta: 1 } : r)),
@@ -204,56 +215,72 @@ test('few milestones have no fold buttons', async () => {
 });
 
 test('quiet schedule is calm', async () => {
-  stubMilestonesApi(QUIET);
+  stubBoard(QUIET);
   show();
-  const status = await screen.findByRole('status');
+  await screen.findByRole('table', { name: '마일스톤 표' });
+  const status = sentence();
   expect(status).toHaveClass('is-ok');
   expect(status).toHaveTextContent('남은 기한 마일스톤 3개 모두 기한 내 전망');
-  await screen.findByRole('table', { name: '마일스톤 표' });
-  expect(screen.queryByText(/▲/)).toBeNull();
+  expect(within(widget()).queryByText(/▲/)).toBeNull();
 });
 
-test('no milestones', async () => {
-  stubMilestonesApi(NONE);
+// Task 7(설계 5-6 · R-13): 마일스톤이 없으면 머리(수 없이 「일정 v2」)와 한 문장만 — 단추 · 범례 · 차트 · 표가 없고,
+// 높이를 주지 않는 낮은 카드다(같은 줄 다른 위젯 높이에 맞춰 늘어난다 — 보드의 기본 동작).
+test('no milestones: head and the one sentence only', async () => {
+  stubBoard(NONE);
   show();
   expect(await screen.findByText('이 일정에는 마일스톤이 없습니다 — 기간이 0인 액티비티가 마일스톤입니다')).toBeVisible();
+  const head = screen.getByRole('group', { name: '마일스톤 도구' });
+  expect(head).toHaveTextContent(/^마일스톤 추적일정 v\d+$/);
+  expect(within(widget()).queryByRole('button')).toBeNull();
   expect(screen.queryByRole('table', { name: '마일스톤 표' })).toBeNull();
   expect(screen.queryByRole('heading', { name: /마일스톤 차트/ })).toBeNull();
+  expect(widget().querySelector('.ms-legend')).toBeNull();
+  expect(widget().style.height).toBe('');
+  expect(widget().style.minHeight).toBe('');
 });
 
 test('server error shows the message', async () => {
-  vi.stubGlobal(
-    'fetch',
-    vi.fn((input: RequestInfo | URL, init?: RequestInit) =>
-      String(input).startsWith('/api/schedules/1/milestones')
-        ? Promise.resolve(json(422, { code: 'unprocessable', message: '일정을 계산할 수 없습니다 — 순환 관계', detail: null }))
-        : fetchMock(input, init),
-    ),
-  );
+  stubBoard(M, () => Promise.resolve(json(422, { code: 'unprocessable', message: '일정을 계산할 수 없습니다 — 순환 관계', detail: null })));
   show();
-  expect(await screen.findByRole('alert')).toHaveTextContent('일정을 계산할 수 없습니다 — 순환 관계');
+  expect(await within(await screen.findByRole('region', { name: '마일스톤 추적' })).findByRole('alert')).toHaveTextContent(
+    '일정을 계산할 수 없습니다 — 순환 관계',
+  );
   expect(screen.queryByRole('table', { name: '마일스톤 표' })).toBeNull();
+});
+
+// Task 7(설계 5-6 · 5-7): 마일스톤 읽기가 실패해도 공정률 보드는 보인다 — 오류는 위젯 카드 안의 alert 하나(높이 그대로).
+test('error_stays_inside_the_card', async () => {
+  stubBoard(M, () => Promise.resolve(json(500, { code: 'internal', message: '마일스톤 서버 오류(시험)', detail: null })));
+  show();
+  const alert = await within(await screen.findByRole('region', { name: '마일스톤 추적' })).findByRole('alert');
+  expect(alert).toHaveTextContent('마일스톤 서버 오류(시험)');
+  expect(screen.getAllByRole('alert')).toEqual([alert]);
+  expect(screen.getByRole('region', { name: '공정률 요약' })).toBeVisible();
+  expect(screen.getByRole('img', { name: /Data Date 2027\.03\.03, 계획 20\.0%, 실적 10\.0%/ })).toBeInTheDocument();
+  expect(widget().style.height).toBe('440px');
 });
 
 test('reading shows a quiet line first', async () => {
   let answer: (r: Response) => void = () => {};
-  vi.stubGlobal(
-    'fetch',
-    vi.fn((input: RequestInfo | URL, init?: RequestInit) =>
-      String(input).startsWith('/api/schedules/1/milestones') ? new Promise<Response>((ok) => (answer = ok)) : fetchMock(input, init),
-    ),
-  );
+  stubBoard(M, () => new Promise<Response>((ok) => (answer = ok)));
   show();
   expect(await screen.findByText('마일스톤을 읽는 중…')).toBeVisible();
   expect(screen.getByRole('group', { name: '마일스톤 도구' })).toHaveTextContent('마일스톤 추적');
+  expect(widget().style.height).toBe('440px'); // 읽는 중에도 높이 그대로 — 읽은 뒤 보드가 움직이지 않는다
   act(() => answer(json(200, M)));
   await screen.findByRole('table', { name: '마일스톤 표' });
   expect(screen.queryByText('마일스톤을 읽는 중…')).toBeNull();
 });
 
-test('rereads when the version or the delay token changes', async () => {
+// Task 7(Review Focus 6 · 설계 5-7): 위젯은 스스로 읽는다 — 일정 버전 · 지연 기록이 바뀔 때만. 공정률의 단위(주/월)와 상관없다.
+test('rereads_on_version_and_delays_not_on_unit', async () => {
   show();
   await screen.findByRole('table', { name: '마일스톤 표' });
+  expect(milestoneUrls()).toHaveLength(1);
+  await userEvent.click(screen.getByRole('button', { name: '월' }));
+  await waitFor(() => expect(lastUrl()).toContain('unit=month'));
+  await screen.findByText('공정률 — 누적(선)과 월간(막대)');
   expect(milestoneUrls()).toHaveLength(1);
   act(() => setView({ version: 3 }));
   await waitFor(() => expect(milestoneUrls()).toHaveLength(2));
@@ -261,12 +288,34 @@ test('rereads when the version or the delay token changes', async () => {
   await waitFor(() => expect(milestoneUrls()).toHaveLength(3));
 });
 
-test('preview band says the window shows the saved schedule', async () => {
+// Task 7(설계 5-7): 위젯이 꺼져 있거나 현장 모바일 점검 보기이면 그려지지 않으므로 읽지 않는다. 켜는 순간 한 번 읽는다.
+test('hidden_widget_does_not_read', async () => {
+  saveLayout([{ id: 'milestone', span: 6, visible: false }]);
+  const first = show();
+  await screen.findByText('20.0%');
+  expect(screen.queryByRole('region', { name: '마일스톤 추적' })).toBeNull();
+  expect(milestoneUrls()).toEqual([]);
+  await userEvent.click(screen.getByRole('button', { name: '배치 편집 (숨김 1)' }));
+  await userEvent.click(screen.getByRole('button', { name: /\+ 마일스톤/ }));
+  await screen.findByRole('table', { name: '마일스톤 표' });
+  expect(milestoneUrls()).toHaveLength(1);
+  first.unmount();
+  localStorage.clear();
+  stubBoard();
+  show({ id: '1', view: 'field' });
+  await waitFor(() => expect(lastUrl()).toContain('/api/schedules/1/progress'));
+  await screen.findByRole('button', { name: '현장 모바일 점검', pressed: true });
+  expect(screen.queryByRole('region', { name: '마일스톤 추적' })).toBeNull();
+  expect(milestoneUrls()).toEqual([]);
+});
+
+// Task 7: 미리 보기 중에는 머리 아래 한 줄(용어 표 61) — 위젯은 저장된 일정을 보인다(다시 읽지 않는다).
+test('preview band says the widget shows the saved schedule', async () => {
   show();
   await screen.findByRole('table', { name: '마일스톤 표' });
-  expect(screen.queryByRole('note')).toBeNull();
+  expect(within(widget()).queryByRole('note')).toBeNull();
   act(() => useSchedulePreview.getState().set({ scheduleId: 1, view: {} as never, moved: [], source: 'conditions' }));
-  expect(screen.getByRole('note')).toHaveTextContent('미리 보기 중입니다 — 이 창은 저장된 일정을 보입니다');
+  expect(within(widget()).getByRole('note')).toHaveTextContent(/^미리 보기 중입니다 — 이 위젯은 저장된 일정을 보입니다$/);
   expect(milestoneUrls()).toHaveLength(1); // 미리 보기 일정으로 다시 읽지 않는다
 });
 
@@ -274,7 +323,7 @@ test('a long reason and name are ellipsised with the full text in title', async 
   const name = '가'.repeat(80);
   const full = '나'.repeat(120);
   const long: MilestonesData = { ...M, rows: M.rows.map((r) => (r.id === 'M2' ? { ...r, name, reason: `${'나'.repeat(59)}…`, reason_full: full } : r)) };
-  stubMilestonesApi(long);
+  stubBoard(long);
   show();
   await screen.findByRole('table', { name: '마일스톤 표' });
   const cells = within(dataRows()[1]).getAllByRole('cell');
@@ -311,7 +360,7 @@ test('the flow switches between the whole span and the next three months', async
 
 // Task 9 후속(Task 8 검토): 「기한 있는 것만」이면 묶음 머리의 수와 차트의 묶음 이름 칸이 지금 범위의 줄을 센다(서버 상태 그대로).
 test('in the promised-only scope the group headers and the flow group names count promised rows', async () => {
-  stubMilestonesApi(MANY);
+  stubBoard(MANY);
   show();
   await screen.findByRole('table', { name: '마일스톤 표' });
   expect(within(table()).getByText('4개 · 지연 전망 3 · 여유 부족 1')).toBeVisible();
@@ -326,15 +375,19 @@ test('in the promised-only scope the group headers and the flow group names coun
 });
 
 // Task 10: 머리 오른쪽 [내보내기…] — 대상 「마일스톤」 · 인쇄용 PDF 로(③ 미리보기에서 열림). 미리 보기 중에는 꺼짐(다른 일정 창처럼).
-test('[내보내기…] opens the export window on 마일스톤 · PDF, and is off during a preview', async () => {
+// Task 7: 위젯 머리 오른쪽 끝 — 연 곳은 「공정률」(설계 5-6). 누를 때만 연다(저장 · 내보내기는 사용자의 단추로만).
+test('[내보내기…] opens the export window on 마일스톤 · PDF from 공정률, off during a preview', async () => {
   const keep = useWindows.getState().open;
   const open = vi.fn(() => 'w9');
   useWindows.setState({ open } as never);
   try {
     show();
-    const head = await screen.findByRole('group', { name: '마일스톤 도구' });
+    await screen.findByRole('table', { name: '마일스톤 표' });
+    expect(open).not.toHaveBeenCalled();
+    const head = screen.getByRole('group', { name: '마일스톤 도구' });
+    expect(within(head).getAllByRole('button').at(-1)).toHaveTextContent('내보내기…');
     await userEvent.click(within(head).getByRole('button', { name: '내보내기…' }));
-    expect(open).toHaveBeenCalledExactlyOnceWith('export', exportParams({ scheduleId: 1, target: 'milestones', format: 'pdf', from: '마일스톤' }));
+    expect(open).toHaveBeenCalledExactlyOnceWith('export', exportParams({ scheduleId: 1, target: 'milestones', format: 'pdf', from: '공정률' }));
     act(() => useSchedulePreview.getState().set({ scheduleId: 1, view: {} as never, moved: [], source: 'conditions' }));
     expect(within(head).getByRole('button', { name: '내보내기…' })).toBeDisabled();
     expect(within(head).getByRole('button', { name: '내보내기…' })).toHaveAttribute('title', PREVIEW_NO_EXPORT);
@@ -344,7 +397,7 @@ test('[내보내기…] opens the export window on 마일스톤 · PDF, and is o
 });
 
 // Task 3(Review Focus 2 · preflight 12): 기한 없는 줄(M1)의 「기한」 칸은 Plan 날짜가 아니라 「—」. 칸은 머리(columnheader)의 순번으로,
-// 줄은 마일스톤 이름으로 집는다 — 사용자가 보는 대로.
+// 줄은 마일스톤 이름으로 집는다 — 사용자가 보는 대로. Task 7: 줄은 마일스톤 표 안에서(보드의 지연 상위 표 머리에 「준공 영향」이 있다).
 // Task 5: 칸 이름은 머리 맨 아래 줄(위 줄은 묶음 머리). 「기한 대비」 칸은 이제 「◇ 기한 대비」 묶음 안의 「차이」 —
 // 묶음이 「기한」 쪽부터라 첫 「차이」가 기한 대비다. 기한 없는 줄(M1)의 Plan 대비는 차트 끝 조각과 같은 서버 글(task-3 검토 Minor 2).
 test('a row without a deadline shows dashes, never the Plan date, under 기한', async () => {
@@ -352,7 +405,7 @@ test('a row without a deadline shows dashes, never the Plan date, under 기한',
   await screen.findByRole('table', { name: '마일스톤 표' });
   const heads = colNames();
   const cell = (rowName: RegExp, head: string, nth = 0) =>
-    within(screen.getByRole('row', { name: rowName })).getAllByRole('cell')[heads.flatMap((h, i) => (h === head ? [i] : []))[nth]];
+    within(within(table()).getByRole('row', { name: rowName })).getAllByRole('cell')[heads.flatMap((h, i) => (h === head ? [i] : []))[nth]];
   for (const head of ['기한', '차이', '잔여일']) expect(cell(/기초 완료/, head)).toHaveTextContent(/^—$/);
   expect(cell(/기초 완료/, 'Plan')).toHaveTextContent('03.05');
   expect(cell(/기초 완료/, '차이', 1)).toHaveTextContent(/^\+3일 지연$/);
@@ -365,13 +418,16 @@ test('a row without a deadline shows dashes, never the Plan date, under 기한',
 });
 
 // Task 5: 창은 표 자리의 폭을 재어(ResizeObserver) 꼴을 고른다 — FHD 기본 창 1,600 은 가 꼴. 폭이 바뀌면 다시 고른다.
-test('the window measures its width and picks one of five shapes', async () => {
+// Task 7: 위젯도 같다(고른 너비가 아니라 잰 폭). 머리의 기한 설명 한 줄은 가 꼴에만(설계 5-6).
+test('the widget measures its width and picks one of five shapes', async () => {
   const width = fakeWidth(1568);
   show();
   await screen.findByRole('table', { name: '마일스톤 표' });
   expect(colNames()).toHaveLength(11);
+  expect(screen.getByRole('group', { name: '마일스톤 도구' })).toHaveTextContent(DEADLINE_NOTE);
   width.resize(1000);
   expect(colNames()).toEqual(['상태', '마일스톤', '기한 종류', '실적·예측', '기한', '차이', 'Plan', '차이', '크리티컬']);
+  expect(screen.getByRole('group', { name: '마일스톤 도구' })).not.toHaveTextContent(DEADLINE_NOTE);
   width.resize(700);
   expect(colNames()).toEqual(['상태', '마일스톤', '실적·예측', '기한', '차이', 'Plan', '차이']);
   expect(screen.getByRole('button', { name: '▲ 지연 전망 2' })).toHaveTextContent(/^▲ 2$/);
@@ -424,7 +480,7 @@ test('pick_scrolls_only_the_table_box', async () => {
   const keep = Element.prototype.scrollIntoView;
   Element.prototype.scrollIntoView = vi.fn();
   try {
-    stubMilestonesApi(MANY);
+    stubBoard(MANY);
     show();
     await screen.findByRole('table', { name: '마일스톤 표' });
     expect(within(table()).getByRole('button', { name: '토공' })).toHaveAttribute('aria-expanded', 'false');
@@ -490,7 +546,7 @@ test('다 and 라 draw the band with its hint and the short legend', async () =>
     expect(screen.queryByRole('group', { name: '차트 기간' })).toBeNull();
     expect(document.querySelector('svg.ms-svg')).toHaveAttribute('aria-label', '마일스톤 차트');
     expect(document.querySelectorAll('svg [data-ms]')).toHaveLength(3);
-    expect(screen.getByRole('status')).toHaveClass('is-wrap');
+    expect(sentence()).toHaveClass('is-wrap');
   }
   await userEvent.click(document.querySelector('svg [data-ms="M3"]')!);
   expect(screen.getByRole('complementary', { name: '지연 분석' })).toHaveTextContent('여유 부족 분석 — 준공');
@@ -503,7 +559,7 @@ test('마 has no chart and no legend, only the sentence', async () => {
   expect(document.querySelector('svg.ms-svg')).toBeNull();
   expect(screen.queryByRole('heading', { name: /마일스톤 차트/ })).toBeNull();
   expect(document.querySelector('.ms-legend')).toBeNull();
-  expect(screen.getByRole('status')).toHaveTextContent('남은 기한 마일스톤 2개 중 1개 기한 내 전망');
+  expect(sentence()).toHaveTextContent('남은 기한 마일스톤 2개 중 1개 기한 내 전망');
 });
 
 // Task 6: 판은 Escape 로 닫히고 초점은 그 줄로 돌아간다(옆 판 · 나란히 모두). 판을 여닫아도 칩 · 찾기 글은 그대로.
@@ -541,9 +597,9 @@ test('the chip, the scope and the search text survive a shape change', async () 
   }
 });
 
-test('MANY at 라 keeps grouping, search and risky groups open in the window', async () => {
+test('MANY at 라 keeps grouping, search and risky groups open in the widget', async () => {
   fakeWidth(420);
-  stubMilestonesApi(MANY);
+  stubBoard(MANY);
   show();
   await screen.findByRole('table', { name: '마일스톤 표' });
   expect(colNames()).toHaveLength(4);
@@ -644,12 +700,103 @@ test('focus stays in the panel when it moves between beside the table and in its
 });
 
 // Task 6 fix round 1(M-6): 다~마 꼴의 한 문장은 두 줄까지(설계 5-2) — 넘치면 줄임, 전체 글은 title.
-test('the sentence wraps to two lines at most in narrow shapes, the whole text in title', async () => {
+// Task 7(R-21 · task-6 재검토 M-6): 머리는 한 줄(말줄임) + detail 두 줄까지로 조였다.
+test('the sentence keeps its head on one line and its detail to two in narrow shapes, the whole text in title', async () => {
   fakeWidth(300);
   show();
-  const status = await screen.findByRole('status');
+  await screen.findByRole('table', { name: '마일스톤 표' });
+  const status = sentence();
   expect(status).toHaveClass('is-wrap');
   expect(within(status).getByText(M.summary.headline)).toHaveAttribute('title', M.summary.headline);
   expect(within(status).getByText(M.summary.detail!)).toHaveAttribute('title', M.summary.detail);
-  expect(tabCss).toMatch(/\.ms-sum\.is-wrap \.ms-sum-head, \.ms-sum\.is-wrap \.ms-sum-detail\s*\{[^}]*-webkit-line-clamp:\s*2/);
+  expect(tabCss).toMatch(/\.ms-sum\.is-wrap \.ms-sum-head\s*\{[^}]*white-space:\s*nowrap[^}]*text-overflow:\s*ellipsis/);
+  expect(tabCss).toMatch(/\.ms-sum\.is-wrap \.ms-sum-detail\s*\{[^}]*-webkit-line-clamp:\s*2[^}]*line-clamp:\s*2/);
+  expect(tabCss).not.toMatch(/\.ms-sum-head[^{]*\{[^}]*line-clamp/);
 });
+
+// Task 7(설계 5-3): 「전체」가 아닌 너비는 440px 고정(표 몸통만 스크롤). 「전체」는 보드의 보이는 높이(위아래 여백 24 를 뺀 것)를
+// 채우되 최소 560 — 높이를 바닥값(min-height)으로 주어 차트가 높아 표 몸통이 240 아래로 줄면 카드가 그만큼 커진다(보드가 스크롤).
+test('height is 440 unless full width; full fills the board with a floor of 560', async () => {
+  const first = show();
+  await screen.findByRole('table', { name: '마일스톤 표' });
+  expect([widget().style.height, widget().style.minHeight]).toEqual(['440px', '']);
+  await userEvent.click(screen.getByRole('button', { name: '배치 편집' }));
+  await userEvent.click(within(screen.getByRole('group', { name: '마일스톤 너비' })).getByRole('button', { name: '1/4' }));
+  expect([widget().style.height, widget().style.minHeight]).toEqual(['440px', '']);
+  await userEvent.click(within(screen.getByRole('group', { name: '마일스톤 너비' })).getByRole('button', { name: '전체' }));
+  expect([widget().style.height, widget().style.minHeight]).toEqual(['', '776px']); // 시험 환경의 보드 높이 800 − 24
+  first.unmount();
+
+  const width = fakeWidth(1568);
+  let board = 0; // 0 은 숨은 보드 — 재지 않고 처음 값(800)을 둔다
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
+    return this.classList.contains('pg-scroll') ? board : 0;
+  });
+  show();
+  await screen.findByRole('table', { name: '마일스톤 표' });
+  expect(widget().style.minHeight).toBe('776px'); // 저장된 배치(위에서 「전체」로 바꿈)를 그대로 읽는다
+  board = 500;
+  width.resize(1568); // 보드를 다시 잰다
+  expect(widget().style.minHeight).toBe('560px');
+  board = 1000;
+  width.resize(1568);
+  expect(widget().style.minHeight).toBe('976px');
+});
+
+// Task 7(설계 5-3): 「지연 분석」을 열고 닫아도 위젯 높이는 그대로 — 보드가 출렁이지 않는다.
+test('opening and closing 지연 분석 does not change the card height', async () => {
+  for (const w of [1568, 900, 640]) {
+    fakeWidth(w);
+    const { unmount } = show();
+    await screen.findByRole('table', { name: '마일스톤 표' });
+    const size = () => [widget().style.height, widget().style.minHeight, widget().className];
+    const before = size();
+    await userEvent.click(screen.getByRole('row', { name: /골조 완료/ }));
+    expect(screen.getByRole('complementary', { name: '지연 분석' })).toBeVisible();
+    expect(size()).toEqual(before);
+    await userEvent.keyboard('{Escape}');
+    expect(size()).toEqual(before);
+    unmount();
+  }
+});
+
+// Task 7(설계 5-6): 편집 모드 — 다른 위젯과 같은 막대에 이 위젯만 안내 한 줄. 본문은 평소처럼 보인다(알림 띠 · 「새」 표시 없음).
+test('the edit bar shows the chart hint for this widget only', async () => {
+  const { container } = show();
+  await screen.findByRole('table', { name: '마일스톤 표' });
+  await userEvent.click(screen.getByRole('button', { name: '배치 편집' }));
+  const bar = (id: string) => container.querySelector<HTMLElement>(`[data-widget-id="${id}"] .pg-widget-bar`)!;
+  expect(bar('milestone')).toHaveTextContent('차트: 좁으면 모양만 · 넓으면 이름표');
+  for (const id of ['kpi', 'scurve', 'wbs', 'spi', 'delay', 'lookahead']) expect(bar(id)).not.toHaveTextContent('차트:');
+  expect(screen.getAllByText('차트: 좁으면 모양만 · 넓으면 이름표')).toHaveLength(1);
+  expect(screen.getByRole('table', { name: '마일스톤 표' })).toBeVisible();
+  expect(within(widget()).queryByText(/새|위젯이 바뀌었습니다/)).toBeNull();
+});
+
+// Task 7(R-22): 꼴을 정하는 폭은 .ms-split 에서 잰다. 그 바깥의 세로 스크롤 상자 둘 — 위젯 몸통(.ms-cards)과 공정률 보드(.pg-scroll) —
+// 모두 막대 자리를 늘 비워 두어, 어느 막대가 서고 사라져도(내용 높이에 따라) 잰 폭이 바뀌지 않는다. 창 몸통(.os-win-body)은 보드가
+// min-height 0 의 스크롤 상자라 위젯 내용 높이가 닿지 않는다(보고서).
+test('no scrolling ancestor of the measured box can change its width with content height', async () => {
+  show();
+  await screen.findByRole('table', { name: '마일스톤 표' });
+  const split = document.querySelector<HTMLElement>('.ms-split')!;
+  expect(split.parentElement).toHaveClass('ms-cards');
+  expect(split.closest('.pg-scroll')).not.toBeNull();
+  expect(tabCss).toMatch(/\.ms-cards\s*\{[^}]*scrollbar-gutter:\s*stable/);
+  expect(boardCss).toMatch(/\.pg-scroll\s*\{[^}]*scrollbar-gutter:\s*stable/);
+});
+
+// Task 7(R-22): 가장 좁은 자리 — 1/4 너비가 1/4 로 남는 가장 좁은 보드(1,181)에서 표 자리는 약 209px(막대 자리 15 포함). 마 꼴 2칸 ·
+// 이름 칸 둘째 줄에 두 기준 · 찾기 칸 · 머리의 [내보내기…](머리가 줄을 바꾼다)가 남는다. 잰 폭은 200 아래로 잡지 않는다.
+test('the narrowest slot draws 마 with both bases, the search box and the export button', async () => {
+  fakeWidth(209);
+  show();
+  await screen.findByRole('table', { name: '마일스톤 표' });
+  expect(colNames()).toEqual(['상태', '마일스톤']);
+  expect(within(table()).getByText('◇ +2일 초과 · ─ +3일 지연')).toBeVisible();
+  expect(screen.getByRole('searchbox', { name: '마일스톤 찾기' })).toBeVisible();
+  expect(within(screen.getByRole('group', { name: '마일스톤 도구' })).getByRole('button', { name: '내보내기…' })).toBeEnabled();
+  expect(document.querySelector('svg.ms-svg')).toBeNull();
+  expect(tabCss).toMatch(/\.ms-head\s*\{[^}]*flex-wrap:\s*wrap/);
+});
+
