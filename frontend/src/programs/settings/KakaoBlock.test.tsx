@@ -236,7 +236,8 @@ test('when the path is confirmed re-reading posts sync once and draws the result
   expect(await within(b).findByRole('table', { name: '카카오톡 문안' })).toBeVisible();
   expect(within(b).getByText(/일부만 읽었습니다/)).toBeVisible();
   expect(sent(fetchMock, `POST ${KAKAO}/sync`)).toHaveLength(1);
-  expect(within(card()).getByRole('button', { name: '연결 진단' })).toBeEnabled();
+  // 부모의 잠금(kakaoBusy)은 syncing 이 풀린 렌더 뒤의 effect 에서 풀린다 — 한 번 더 그릴 때까지 기다린다(R-38)
+  await waitFor(() => expect(within(card()).getByRole('button', { name: '연결 진단' })).toBeEnabled());
 });
 
 test('a 501 from sync shows the server reason (not a generic error) and locks re-reading', async () => {
