@@ -40,6 +40,8 @@ SHOWN_PLANS = 10  # 만회 표에 싣는 안 수
 OPEN_DELAYS = "기록된 지연 {}건 · 지연 일수 합 {}일"  # 간트 「기록된 지연」 띠와 같은 말
 OPEN_DELAYS_WAITING = "승인 전(일정에 반영되지 않음)"  # 승인함에 낸 안에 든 열린 지연
 OPEN_DELAYS_UNPLANNED = "반영 전(계획에 넣지 않음)"  # 어떤 안에도 넣지 않은 열린 지연
+NO_PLAN = "생성된 만회 시나리오(만약에 안)가 없습니다."
+NO_PLAN_NOW = "지금 버전(v{})에서 뜬 안이 없습니다 — 이전 버전의 안 {}개는 비교판에서"  # 표는 이번 차례의 안만(실행 확인 5)
 _SCEN_STATUS = {"open": "검토 중", "submitted": "승인 대기", "applied": "반영 완료", "discarded": "폐기"}
 
 
@@ -245,6 +247,7 @@ class _Read:
     extra_facts: list[str]
     schedule_texts: list[str]
     promise_line: str
+    older_open: int  # 표에서 뺀 이전 버전의 열린 안 수(scenario_compare 의 빈 글)
 
 
 def _read_all(
@@ -268,6 +271,7 @@ def _read_all(
     # 이번 차례의 안만: 지금 버전 기준 안 + 마지막으로 반영된 안과 기준 버전이 같은 안(옛 실행의 열린 안은 뺀다).
     keep = {prog.version} | {next((s.base_version for s in scen_rows if s.status == "applied"), prog.version)}
     scen_rows = [s for s in scen_rows if s.base_version in keep]
+    older_open = sum(s.status in ("open", "submitted") and s.base_version not in keep for s in all_scen)  # 비교판에만 있는 안
     # 지연 반영안은 그 사건이 모두 반영됐으면(다른 안과 함께 일정에 들어갔으면) 반영된 만회안처럼 「반영 완료」로 보인다.
     recorded = delays_store.listed(session, schedule_id)
     reflected = {e.id for e in recorded if e.status == "reflected"}
@@ -296,7 +300,7 @@ def _read_all(
     session.commit()
 
     return _Read(name, prog, delay_events, scen_rows, delay_lines, scen_status, built, extra_facts, schedule_texts,
-                 promise_line)
+                 promise_line, older_open)
 
 
 async def generate_report_blocks(
@@ -317,10 +321,10 @@ async def generate_report_blocks(
     LLM 앞의 읽기(_read_all — CPM · 자원 맞춤이 여러 번 도는 동기 계산)는 스레드 풀에서 돈다(I-5 · R-42 ⑤): 저장소의 꼴
     (contacts/router 의 run_in_threadpool(csv_import.run, session, …))대로 세션을 넘기고 이 코루틴은 끝나기를 기다린다 —
     같은 세션을 두 스레드가 동시에 쓰지 않는다. 그 안에서 읽기 → 블록마다 commit → 마지막 commit 을 마치고, LLM 은 루프에서."""
-    r = await run_in_threadpool(_read_all, session, schedule_id, cadence, sections, style, user, period, report_id)
+    got = await run_in_threadpool(_read_all, session, schedule_id, cadence, sections, style, user, period, report_id)
     prog, delay_events, scen_rows, delay_lines, scen_status, built = (
-        r.prog, r.delay_events, r.scen_rows, r.delay_lines, r.scen_status, r.built)
-    extra_facts, schedule_texts, promise_line = r.extra_facts, r.schedule_texts, r.promise_line
+        got.prog, got.delay_events, got.scen_rows, got.delay_lines, got.scen_status, got.built)
+    extra_facts, schedule_texts, promise_line = got.extra_facts, got.schedule_texts, got.promise_line
 
     p = style.number_precision
     dfmt = style.date_format
@@ -457,15 +461,17 @@ async def generate_report_blocks(
                 ]
                 rows.append(_pick(std_row, picks))
             plan_rows = len(rows)
-            for evs, status in delay_lines:  # 열린 지연은 안 줄 뒤에 한 줄씩(계산한 수치는 그대로)
+            # 열린 지연은 안 줄 뒤에 한 줄씩(계산한 수치는 그대로). 양식 열에 이름 칸이 없으면 그 줄은 「—」뿐이라 그리지 않는다(실행 확인 5)
+            for evs, status in delay_lines if 0 in picks else []:
                 rows.append(_pick([OPEN_DELAYS.format(len(evs), sum(e.days for e in evs)), "—", "—", "—", status], picks))
+            no_plan = NO_PLAN_NOW.format(prog.version, got.older_open) if got.older_open else NO_PLAN
             blocks.append(
                 ReportBlock(
                     id=sec.id,
                     heading=sec.heading,
                     block_kind="table",
                     data_binding=binding,
-                    text="생성된 만회 시나리오(만약에 안)가 없습니다." if not plan_rows else "",
+                    text=no_plan if not plan_rows else "",
                     table={"columns": cols, "rows": rows},
                 )
             )
@@ -503,9 +509,9 @@ async def generate_report_blocks(
                 )
             )
         elif binding == "summary_prose":
-            fb = _deterministic_summary(r.name, cadence, period_label, prog, delay_events, style, extra_note, promise_line)
+            fb = _deterministic_summary(got.name, cadence, period_label, prog, delay_events, style, extra_note, promise_line)
             prose, auto = await _draft_prose_with_llm(
-                session, fb, r.name, cadence, period_label, prog, delay_events, sec, style, extra_note,
+                session, fb, got.name, cadence, period_label, prog, delay_events, sec, style, extra_note,
                 extra_facts, schedule_texts,
             )
             blocks.append(
@@ -524,7 +530,7 @@ async def generate_report_blocks(
                 )
             )
 
-    return r.name, prog.data_date, prog.version, blocks
+    return got.name, prog.data_date, prog.version, blocks
 
 
 async def revise_block_text(

@@ -58,7 +58,9 @@ async def test_reading_runs_off_the_loop_on_every_path(session, monkeypatch):
         sid = milestone_kit.late(session)
         threads: dict = {}
         _watch(monkeypatch, [], threads)
-        await _run(path, session, sid)
+        done = await _run(path, session, sid)
+        title = done.output["title"] if path == "tool" else done.title
+        assert title == "월간 공정 보고서 — 시험 일정 (2027년 3월)", path   # 읽어 온 일정 이름(표의 줄 이름이 아니다)
         assert threads["build_all"] and loop_thread not in threads["build_all"], path
         assert threads["progress"] and loop_thread not in threads["progress"], path
         monkeypatch.undo()

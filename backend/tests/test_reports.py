@@ -786,3 +786,29 @@ def test_auto_summary_separates_late_tasks_from_delay_events(session):
     txt = generator._deterministic_summary("현장", "monthly", "2027년 4월", prog,
                                            [{"status": "open"}, {"status": "reflected"}], StyleMemory())
     assert "기록된 지연 사건 2건(열림 1건)" in txt
+
+
+async def test_no_plan_on_this_version_says_the_older_ones_are_on_the_board(session):
+    """실행 확인 5(abc-fix 9): 지금 버전에서 뜬 안이 없고 이전 버전의 열린 안만 있으면 「없습니다」가 아니라 사실대로 —
+    「지금 버전(v{n})에서 뜬 안이 없습니다 — 이전 버전의 안 {k}개는 비교판에서」. 양식 열에 이름 칸이 없어 「—」뿐인 지연 줄은 그리지 않는다."""
+    from datetime import date
+
+    from app.programs.reports import generator
+    from app.programs.reports.schemas import StyleMemory, TemplateSection
+    from app.store.tables import DelayEvent
+
+    sid = schedules.store(session, schedules.sample())
+    session.commit()
+    _scenario(session, sid, 1, "옛 안 A", "open", "2027-09-24", -27, 29)
+    _scenario(session, sid, 1, "옛 안 B", "submitted", "2027-09-25", -26, 29)
+    _scenario(session, sid, 1, "버린 안", "discarded", "2027-09-25", -26, 29)  # 버린 안은 세지 않는다
+    _bump_version(session, sid)  # 버전 2 — 이 버전에서 뜬 안은 없다
+    session.add(DelayEvent(schedule_id=sid, activity_id="A", start_date=date(2027, 3, 2), days=2, cause="비", created_by="김공정",
+                           status="open"))
+    session.commit()
+    plain = TemplateSection(id="s", heading="만회", block_kind="table", data_binding="scenario_compare")
+    learned = plain.model_copy(update={"table_columns": ["안", "예상 준공", "차이", "상태"]})  # 실행 확인의 배운 분기 양식
+    _, _, _, blocks = await generator.generate_report_blocks(session, sid, "quarterly", "2027년 1분기", [plain, learned], StyleMemory())
+    assert blocks[0].text == blocks[1].text == "지금 버전(v2)에서 뜬 안이 없습니다 — 이전 버전의 안 2개는 비교판에서"
+    assert blocks[0].table["rows"] == [["기록된 지연 1건 · 지연 일수 합 2일", "—", "—", "—", "반영 전(계획에 넣지 않음)"]]
+    assert blocks[1].table["rows"] == []  # 이름 칸이 없는 양식 — 「— — — 반영 전」 줄을 그리지 않는다
