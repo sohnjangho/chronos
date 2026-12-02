@@ -1,5 +1,5 @@
 // 「보고서」 가운데 칸: 도구 줄 · 알림 · 보고서 본문(항목별 블록) 또는 빈 화면.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { useWindows } from '../../os/windowStore';
 import { openExport } from '../../shared/export/open';
 import { isKnownBinding, windowOf } from '../../shared/reports/bindings';
@@ -33,7 +33,7 @@ function Toolbar({ c, onAsk }: { c: ReportsCtl; onAsk: Ask }) {
             <Button onClick={() => void c.handleSaveReportContent()} disabled={busy !== null}>
               내용 저장
             </Button>
-            <Button onClick={(e) => onAsk(e.currentTarget)} disabled={busy !== null}>
+            <Button data-regen-opener onClick={(e) => onAsk(e.currentTarget)} disabled={busy !== null}>
               다시 만들기
             </Button>
             <span className="rp-tb-group">
@@ -194,17 +194,21 @@ function EmptyCanvas({ c }: { c: ReportsCtl }) {
   );
 }
 
-/** [다시 만들기] 확인 줄의 상태: 연 단추와 그때의 보고서(다른 보고서를 열면 닫힌 것으로 본다). 취소하면 바로, 다시 만들면 작업이
- *  끝난 뒤(단추가 다시 켜지면) 연 단추로 초점을 돌린다. 다시 만드는 동안 단추가 꺼져 두 번 보내지 않는다. */
-function useRegenAsk(c: ReportsCtl) {
+/** [다시 만들기] 확인 줄의 상태: 연 단추와 그때의 보고서(다른 보고서를 열면 닫는다). 취소하면 바로, 다시 만들면 작업이
+ *  끝난 뒤(단추가 다시 켜지면) 연 단추로 초점을 돌린다 — 그 단추가 사라졌으면(자동 문안 안내) 이 창 도구 줄의 [다시 만들기]로.
+ *  다시 만드는 동안 단추가 꺼져 두 번 보내지 않는다. */
+function useRegenAsk(c: ReportsCtl, root: RefObject<HTMLElement | null>) {
   const [ask, setAsk] = useState<{ from: HTMLElement; reportId: number } | null>(null);
   const returnTo = useRef<HTMLElement | null>(null);
-  const open = ask !== null && ask.reportId === c.activeReport?.id;
+  const reportId = c.activeReport?.id;
+  const open = ask !== null && ask.reportId === reportId;
+  useEffect(() => setAsk(null), [reportId]);
   useEffect(() => {
     if (c.busy !== null || !returnTo.current) return;
-    if (returnTo.current.isConnected) returnTo.current.focus();
+    const target = returnTo.current.isConnected ? returnTo.current : root.current?.querySelector<HTMLElement>('.rp-toolbar [data-regen-opener]');
+    target?.focus();
     returnTo.current = null;
-  }, [c.busy]);
+  }, [c.busy, root]);
   return {
     open,
     onAsk: (from: HTMLElement) => c.activeReport && setAsk({ from, reportId: c.activeReport.id }),
@@ -221,12 +225,18 @@ function useRegenAsk(c: ReportsCtl) {
 }
 
 export default function ReportsMain({ c }: { c: ReportsCtl }) {
-  const regen = useRegenAsk(c);
+  const root = useRef<HTMLElement>(null);
+  const regen = useRegenAsk(c, root);
   return (
-    <section className="rp-main" aria-label="보고서 미리 보기 및 편집">
+    <section ref={root} className="rp-main" aria-label="보고서 미리 보기 및 편집">
       <Toolbar c={c} onAsk={regen.onAsk} />
       {regen.open && c.activeReport && (
-        <RegenConfirm templateName={regenTemplateName(c.activeReport, c.templates)} onConfirm={regen.confirm} onCancel={regen.cancel} />
+        <RegenConfirm
+          templateName={regenTemplateName(c.activeReport, c.templates)}
+          busy={c.busy !== null}
+          onConfirm={regen.confirm}
+          onCancel={regen.cancel}
+        />
       )}
 
       {c.notice && (

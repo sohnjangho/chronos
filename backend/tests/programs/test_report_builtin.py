@@ -8,7 +8,8 @@ import io
 import zipfile
 
 from app.programs.reports import registry
-from app.programs.reports.templates_builtin import builtin_template
+from app.programs.reports.templates_builtin import BUILTIN_MONTHLY, builtin_template
+from app.store.tables import ReportRow
 from tests import milestone_kit
 
 MONTHLY = ["summary_prose", "kpi_summary", "plan_variance", "risk_level", "milestone_table", "wbs_table", "s_curve_month",
@@ -66,8 +67,8 @@ def test_builtin_report_generates_every_block(client, session, admin, monkeypatc
         assert by["summary_prose"]["text"]
         assert by["plan_variance"]["metrics"] and by["risk_level"]["metrics"]  # 카드가 실제 값으로
         assert by["condition_check"]["lead"] and by["condition_check"]["tables"][0]["rows"]  # M2 기한 조건 어김
-        if cadence == "monthly":
-            assert by["points_table"]["lead"] or by["points_table"]["text"]
+        if cadence == "monthly":  # 고침 1(Minor 4): 「자료 없음」 한 줄로는 통과하지 못한다 — 시험 일정에는 포인트 줄이 있다
+            assert by["points_table"]["lead"] and by["points_table"]["tables"][0]["rows"]
 
         html = client.get(f"/api/schedules/{sid}/reports/{rep['id']}/export?format=html", headers=admin)
         assert html.status_code == 200
@@ -78,3 +79,31 @@ def test_builtin_report_generates_every_block(client, session, admin, monkeypatc
         xml = zipfile.ZipFile(io.BytesIO(docx.content)).read("word/document.xml").decode("utf-8")
         assert all(b["heading"] in xml for b in blocks) and FAILED not in xml
         assert by["condition_check"]["lead"] in html.text and by["condition_check"]["lead"] in xml
+
+
+def test_old_builtin_report_regenerates_into_the_new_order(client, session, admin, monkeypatch):
+    """옛 기본 양식(7절)으로 만든 보고서(template_id 없음)는 저장된 그대로 열리고, [다시 만들기] 하면 지금 기본 양식(11절)이 된다.
+    제목 · 기간은 그대로(설계 3.4 · 확인 글)."""
+    monkeypatch.setenv("CHRONOS_FAKE_LLM", "1")
+    sid = milestone_kit.late(session)
+    old = [("1. 월간 공정 요약", "prose", "summary_prose"), ("2. 핵심 공정 지표", "kpi", "kpi_summary"),
+           ("3. WBS 공종별 공정률 현황", "table", "wbs_table"), ("4. 월간 공정률 S-커브", "chart", "s_curve_month"),
+           ("5. 주요 마일스톤 추적", "table", "milestone_table"), ("6. 지연 현황 및 만회 대책", "table", "delay_table"),
+           ("7. 익월 중점 추진 일정", "table", "lookahead_3w")]
+    row = ReportRow(schedule_id=sid, template_id=None, template_name=BUILTIN_MONTHLY.name, cadence="monthly", period_label="2027년 2월",
+                    title="옛 기본 보고서", data_date="2027.02.26", schedule_version=1, created_by="가상 작성자",
+                    blocks_json=[{"id": f"s{i}", "heading": h, "block_kind": k, "data_binding": b, "text": "옛 글"}
+                                 for i, (h, k, b) in enumerate(old, 1)], style_json={})
+    session.add(row)
+    session.commit()
+    rid = row.id
+    before = client.get(f"/api/schedules/{sid}/reports/{rid}", headers=admin).json()
+    assert [b["data_binding"] for b in before["blocks"]] == [b for _, _, b in old]  # 저장된 것은 그대로 열린다
+
+    again = client.post(f"/api/schedules/{sid}/reports/{rid}/regenerate", headers=admin, json={})
+    assert again.status_code == 200, again.text
+    got = again.json()
+    assert [b["data_binding"] for b in got["blocks"]] == MONTHLY
+    assert [b["heading"] for b in got["blocks"]] == [s.heading for s in builtin_template("monthly").sections]
+    assert (got["title"], got["period_label"], got["template_name"]) == ("옛 기본 보고서", "2027년 2월", BUILTIN_MONTHLY.name)
+    assert not any(b["text"].startswith(FAILED) for b in got["blocks"])

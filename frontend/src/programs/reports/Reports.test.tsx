@@ -313,10 +313,11 @@ test('다시 만들기는 확인 글을 먼저 보인다', async () => {
   await userEvent.click(opener);
   const confirm = screen.getByRole('group', { name: '다시 만들기 확인' });
   expect(bar.contains(confirm)).toBe(false);
-  expect(confirm).toHaveTextContent('양식이 바뀌어 항목이 달라질 수 있습니다');
-  expect(confirm).toHaveTextContent('지금 일정으로 다시 만듭니다(양식 「발주처 월간 양식」)');
-  expect(confirm).toHaveTextContent('손으로 고친 글은 사라지고');
-  expect(confirm).toHaveTextContent('직접 입력 항목은 비웁니다');
+  // 고침 1(R-22): 확인 글을 짧게 · 추가 메모도 사라짐을 말한다. 읽기 프로그램은 묶음의 설명으로 그 글을 듣는다(I-3).
+  const warning =
+    '지금 일정과 양식 「발주처 월간 양식」으로 다시 만듭니다. 고친 글, 직접 입력한 글, 만들 때 적은 추가 메모는 사라집니다. 제목·기간은 그대로입니다.';
+  expect(confirm).toHaveTextContent(warning);
+  expect(confirm).toHaveAccessibleDescription(warning);
   expect(within(confirm).getByRole('button', { name: '취소' })).toHaveFocus();
   expect(regenCalls()).toBe(0);
 
@@ -356,6 +357,66 @@ test('확인 줄은 키보드로 — Esc 는 취소하고 연 단추로 돌아�
   within(screen.getByRole('group', { name: '다시 만들기 확인' })).getByRole('button', { name: '다시 만들기' }).focus();
   await userEvent.keyboard('{Enter}');
   await waitFor(() => expect(regenCalls()).toBe(1));
+  // 고침 1(I-1): 다 만들어 안내(연 단추)가 사라지면 초점은 도구 줄의 [다시 만들기]로 간다(body 로 떨어지지 않는다)
+  await waitFor(() => expect(screen.queryByRole('note', { name: '1. 요약 자동 문안 안내' })).toBeNull());
+  const bar = document.querySelector('.rp-toolbar') as HTMLElement;
+  await waitFor(() => expect(document.activeElement).toBe(within(bar).getByRole('button', { name: '다시 만들기' })));
+});
+
+// 고침 1(Minor 1): 보고서의 양식이 목록에 없으면(지워짐) 404 가 날 요청을 보내지 않는다 — 사실만 말하고 [닫기]만.
+test('양식이 지워진 보고서는 다시 만들 수 없다고 말하고 [닫기]만 보인다', async () => {
+  const orphan = { ...SAMPLE_REPORT, template_id: 999, template_name: '지워진 양식' };
+  const fetchMock = stubReportsFetch(orphan);
+  render(<Reports windowId="w1" params={{ id: '1' }} />);
+  const sidebar = await screen.findByRole('complementary', { name: '보고서와 양식 목록' });
+  await within(sidebar).findByText('기본 월간 공정 보고서');
+  const bar = document.querySelector('.rp-toolbar') as HTMLElement;
+  const opener = within(bar).getByRole('button', { name: '다시 만들기' });
+  await userEvent.click(opener);
+  const confirm = screen.getByRole('group', { name: '다시 만들기 확인' });
+  expect(confirm).toHaveTextContent('이 보고서의 양식이 지워져 다시 만들 수 없습니다.');
+  expect(confirm).toHaveAccessibleDescription('이 보고서의 양식이 지워져 다시 만들 수 없습니다.');
+  expect(within(confirm).queryByRole('button', { name: '다시 만들기' })).toBeNull();
+  expect(within(confirm).getByRole('button', { name: '닫기' })).toHaveFocus();
+  await userEvent.click(within(confirm).getByRole('button', { name: '닫기' }));
+  expect(screen.queryByRole('group', { name: '다시 만들기 확인' })).toBeNull();
+  expect(opener).toHaveFocus();
+  expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith('/regenerate'))).toBe(false);
+});
+
+// 고침 1(Minor 2): 다른 일(내용 저장)이 도는 동안에는 확인 단추도 꺼진다 — 두 번째 다시 만들기를 보낼 수 없다.
+test('창이 다른 일로 바쁜 동안에는 확인 줄의 [다시 만들기]가 꺼진다', async () => {
+  const real = stubReportsFetch();
+  vi.stubGlobal('fetch', (u: RequestInfo | URL, i?: RequestInit) =>
+    (i?.method ?? 'GET').toUpperCase() === 'PATCH' ? new Promise<Response>(() => {}) : real(u, i),
+  );
+  render(<Reports windowId="w1" params={{ id: '1' }} />);
+  await screen.findByText('실적 공정률 28.1%, SPI 0.92입니다.');
+  const bar = document.querySelector('.rp-toolbar') as HTMLElement;
+  await userEvent.click(within(bar).getByRole('button', { name: '다시 만들기' }));
+  const confirm = screen.getByRole('group', { name: '다시 만들기 확인' });
+  expect(within(confirm).getByRole('button', { name: '다시 만들기' })).toBeEnabled();
+  await userEvent.click(within(bar).getByRole('button', { name: '내용 저장' }));
+  await waitFor(() => expect(within(confirm).getByRole('button', { name: '다시 만들기' })).toBeDisabled());
+});
+
+// 고침 1(Minor 3): 다른 보고서를 열면 확인 줄은 닫힌다 — 돌아와도 다시 뜨지 않는다.
+test('다른 보고서를 열면 확인 줄이 닫히고, 돌아와도 다시 뜨지 않는다', async () => {
+  const second = { ...SAMPLE_REPORT, id: 102, title: '둘째 월간 보고서' };
+  stubReportsFetch(SAMPLE_REPORT, [second]);
+  render(<Reports windowId="w1" params={{ id: '1' }} />);
+  const sidebar = await screen.findByRole('complementary', { name: '보고서와 양식 목록' });
+  await screen.findByDisplayValue(SAMPLE_REPORT.title);
+  const bar = document.querySelector('.rp-toolbar') as HTMLElement;
+  await userEvent.click(within(bar).getByRole('button', { name: '다시 만들기' }));
+  expect(screen.getByRole('group', { name: '다시 만들기 확인' })).toBeVisible();
+  const rowOf = (title: string) => within(sidebar).getByRole('button', { name: (n) => n.startsWith(title) && !n.endsWith('삭제') });
+  await userEvent.click(rowOf('둘째 월간 보고서'));
+  expect(await screen.findByDisplayValue('둘째 월간 보고서')).toBeVisible();
+  expect(screen.queryByRole('group', { name: '다시 만들기 확인' })).toBeNull();
+  await userEvent.click(rowOf(SAMPLE_REPORT.title));
+  expect(await screen.findByDisplayValue(SAMPLE_REPORT.title)).toBeVisible();
+  expect(screen.queryByRole('group', { name: '다시 만들기 확인' })).toBeNull();
 });
 
 test('확인 글은 다시 만들 때 쓸 양식을 말한다 — 양식 없이 만든 보고서는 이 일정의 기본 양식, 없으면 기본 제공 양식', async () => {
@@ -365,7 +426,7 @@ test('확인 글은 다시 만들 때 쓸 양식을 말한다 — 양식 없이 
   await screen.findByText('실적 공정률 28.1%, SPI 0.92입니다.');
   const bar = document.querySelector('.rp-toolbar') as HTMLElement;
   await userEvent.click(within(bar).getByRole('button', { name: '다시 만들기' }));
-  expect(screen.getByRole('group', { name: '다시 만들기 확인' })).toHaveTextContent('양식 「기본 분기별 공정 보고서」');
+  expect(screen.getByRole('group', { name: '다시 만들기 확인' })).toHaveTextContent('지금 일정과 양식 「기본 분기별 공정 보고서」으로 다시 만듭니다.');
 });
 
 test('월간 보고서를 양식 없이 만들었어도 이 일정에 기본 월간 양식이 있으면 그 양식으로 다시 만든다고 말한다', async () => {
@@ -375,7 +436,7 @@ test('월간 보고서를 양식 없이 만들었어도 이 일정에 기본 월
   await screen.findByText('실적 공정률 28.1%, SPI 0.92입니다.');
   const bar = document.querySelector('.rp-toolbar') as HTMLElement;
   await userEvent.click(within(bar).getByRole('button', { name: '다시 만들기' }));
-  expect(screen.getByRole('group', { name: '다시 만들기 확인' })).toHaveTextContent('양식 「발주처 월간 양식」');
+  expect(screen.getByRole('group', { name: '다시 만들기 확인' })).toHaveTextContent('지금 일정과 양식 「발주처 월간 양식」으로 다시 만듭니다.');
 });
 
 test('다시 만드는 동안에는 두 번 보낼 수 없다 — 확인 줄은 닫히고 [다시 만들기]는 꺼진다', async () => {
