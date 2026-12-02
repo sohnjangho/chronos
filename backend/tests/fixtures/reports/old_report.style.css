@@ -1,0 +1,22 @@
+<style>
+  @page { size: A4; margin: 16mm; }
+  body { margin: 0; font-family: "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: #182132; background: #fff; font-size: 12px; line-height: 1.6; }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 20px 24px; }
+  .head { border-bottom: 2px solid #1b2845; padding-bottom: 10px; margin-bottom: 14px; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; background: #e3edfb; color: #1f4f9e; font-size: 11px; font-weight: 700; margin-right: 6px; }
+  h1 { margin: 6px 0 4px; font-size: 20px; color: #182132; }
+  .meta { font-size: 11px; color: #566175; }
+  h2 { margin: 18px 0 8px; font-size: 14px; padding-bottom: 4px; border-bottom: 1px solid #d9dfe8; page-break-after: avoid; }
+  p { margin: 4px 0; }
+  .muted { color: #566175; }
+  .caption { font-size: 11px; color: #566175; margin-top: 4px; }
+  .kpi-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 6px 0 10px; }
+  .kpi { border: 1px solid #d9dfe8; border-radius: 6px; padding: 8px 10px; background: #f7f9fc; }
+  .kpi-l { font-size: 11px; color: #566175; }
+  .kpi-v { font-size: 16px; font-weight: 700; margin: 2px 0; }
+  .kpi-s { font-size: 11px; color: #566175; }
+  table { border-collapse: collapse; width: 100%; margin: 6px 0 10px; page-break-inside: avoid; }
+  th, td { border: 1px solid #cfd6e0; padding: 5px 8px; text-align: left; font-size: 11px; }
+  th { background: #f3f5f8; font-weight: 700; }
+  @media print { .no-print { display: none; } .wrap { padding: 0; max-width: none; } }
+</style>

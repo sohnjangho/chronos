@@ -141,7 +141,8 @@
             "actual_cum": null,
             "forecast_cum": 100.0
           }
-        ]
+        ],
+        "unit": "month"
       }
     },
     {
@@ -180,6 +181,360 @@
       "auto_text": false,
       "metrics": [],
       "table": null,
+      "chart": null
+    },
+    {
+      "id": "s8",
+      "heading": "8. 주요 마일스톤 추적",
+      "block_kind": "table",
+      "data_binding": "milestone_table",
+      "text": "",
+      "auto_text": false,
+      "metrics": [],
+      "table": {
+        "columns": [
+          "마일스톤",
+          "Plan",
+          "실적·예측",
+          "차이(일)",
+          "상태"
+        ],
+        "rows": [
+          [
+            "착공",
+            "2027-03-01",
+            "2027-03-02",
+            "+1",
+            "완료"
+          ],
+          [
+            "준공",
+            "2027-04-05",
+            "2027-04-06",
+            "+1",
+            "지연 전망"
+          ]
+        ]
+      },
+      "chart": null
+    },
+    {
+      "id": "s9",
+      "heading": "9. 익월 중점 추진 일정",
+      "block_kind": "table",
+      "data_binding": "lookahead_3w",
+      "text": "",
+      "auto_text": false,
+      "metrics": [],
+      "table": {
+        "columns": [
+          "일자",
+          "구분",
+          "작업명",
+          "선행·유의사항"
+        ],
+        "rows": [
+          [
+            "2027-03-16",
+            "착수",
+            "1층 골조",
+            "선행 완료"
+          ],
+          [
+            "2027-03-30",
+            "종료",
+            "기초 철근 배근",
+            "—"
+          ]
+        ]
+      },
+      "chart": null
+    },
+    {
+      "id": "s10",
+      "heading": "10. 만회 시나리오 비교",
+      "block_kind": "table",
+      "data_binding": "scenario_compare",
+      "text": "",
+      "auto_text": false,
+      "metrics": [],
+      "table": {
+        "columns": [
+          "시나리오",
+          "예상 준공",
+          "준공 차이(만들 때 일정 대비)",
+          "크리티컬 수",
+          "상태"
+        ],
+        "rows": [
+          [
+            "현재 일정",
+            "2027-04-05",
+            "0일",
+            "2",
+            "기준"
+          ],
+          [
+            "골조 단축안",
+            "2027-04-02",
+            "-3일",
+            "2",
+            "검토 중"
+          ]
+        ]
+      },
+      "chart": null
+    },
+    {
+      "id": "s11",
+      "heading": "11. 자동 문안 요약",
+      "block_kind": "prose",
+      "data_binding": "summary_prose",
+      "text": "전체 공정률은 계획 40.0%, 실적 42.0%입니다.",
+      "auto_text": true,
+      "metrics": [],
+      "table": null,
+      "chart": null
+    },
+    {
+      "id": "s12",
+      "heading": "12. 빈 지연 표(안내 글 없음)",
+      "block_kind": "table",
+      "data_binding": "delay_table",
+      "text": "",
+      "auto_text": false,
+      "metrics": [],
+      "table": {
+        "columns": [
+          "사건",
+          "책임",
+          "준공 영향",
+          "상태·대책"
+        ],
+        "rows": []
+      },
+      "chart": null
+    },
+    {
+      "id": "s13",
+      "heading": "13. 빈 직접 입력",
+      "block_kind": "manual",
+      "data_binding": "manual_input",
+      "text": "",
+      "auto_text": false,
+      "metrics": [],
+      "table": null,
+      "chart": null
+    },
+    {
+      "id": "s14",
+      "heading": "14. 점 없는 S-커브",
+      "block_kind": "chart",
+      "data_binding": "s_curve_month",
+      "text": "표시할 시계열이 없습니다.",
+      "auto_text": false,
+      "metrics": [],
+      "table": null,
+      "chart": {
+        "kind": "s_curve",
+        "unit": "month",
+        "points": []
+      }
+    },
+    {
+      "id": "s15",
+      "heading": "15. 점 14개 S-커브",
+      "block_kind": "chart",
+      "data_binding": "s_curve_month",
+      "text": "Data Date 2027-03-14 기준 계획 50.0% · 실적 45.0%",
+      "auto_text": false,
+      "metrics": [],
+      "table": null,
+      "chart": {
+        "kind": "s_curve",
+        "unit": "month",
+        "points": [
+          {
+            "date": "2027-03-01",
+            "plan_cum": 0.0,
+            "actual_cum": 0.0,
+            "forecast_cum": null
+          },
+          {
+            "date": "2027-03-02",
+            "plan_cum": 7.0,
+            "actual_cum": 6.0,
+            "forecast_cum": null
+          },
+          {
+            "date": "2027-03-03",
+            "plan_cum": 14.0,
+            "actual_cum": 12.0,
+            "forecast_cum": null
+          },
+          {
+            "date": "2027-03-04",
+            "plan_cum": 21.0,
+            "actual_cum": 18.0,
+            "forecast_cum": null
+          },
+          {
+            "date": "2027-03-05",
+            "plan_cum": 28.0,
+            "actual_cum": 24.0,
+            "forecast_cum": null
+          },
+          {
+            "date": "2027-03-06",
+            "plan_cum": 35.0,
+            "actual_cum": 30.0,
+            "forecast_cum": null
+          },
+          {
+            "date": "2027-03-07",
+            "plan_cum": 42.0,
+            "actual_cum": 36.0,
+            "forecast_cum": null
+          },
+          {
+            "date": "2027-03-08",
+            "plan_cum": 49.0,
+            "actual_cum": 42.0,
+            "forecast_cum": null
+          },
+          {
+            "date": "2027-03-09",
+            "plan_cum": 56.0,
+            "actual_cum": null,
+            "forecast_cum": 56.0
+          },
+          {
+            "date": "2027-03-10",
+            "plan_cum": 63.0,
+            "actual_cum": null,
+            "forecast_cum": 63.0
+          },
+          {
+            "date": "2027-03-11",
+            "plan_cum": 70.0,
+            "actual_cum": null,
+            "forecast_cum": 70.0
+          },
+          {
+            "date": "2027-03-12",
+            "plan_cum": 77.0,
+            "actual_cum": null,
+            "forecast_cum": 77.0
+          },
+          {
+            "date": "2027-03-13",
+            "plan_cum": 84.0,
+            "actual_cum": null,
+            "forecast_cum": 84.0
+          },
+          {
+            "date": "2027-03-14",
+            "plan_cum": 91.0,
+            "actual_cum": null,
+            "forecast_cum": 91.0
+          }
+        ]
+      }
+    },
+    {
+      "id": "s16",
+      "heading": "16. 점 13개 SPI 추이",
+      "block_kind": "chart",
+      "data_binding": "spi_trend",
+      "text": "최근 월별 SPI 1.12",
+      "auto_text": false,
+      "metrics": [],
+      "table": null,
+      "chart": {
+        "kind": "spi_trend",
+        "points": [
+          {
+            "date": "2027-03-01",
+            "spi": 0.9
+          },
+          {
+            "date": "2027-03-02",
+            "spi": 0.92
+          },
+          {
+            "date": "2027-03-03",
+            "spi": 0.94
+          },
+          {
+            "date": "2027-03-04",
+            "spi": 0.96
+          },
+          {
+            "date": "2027-03-05",
+            "spi": 0.98
+          },
+          {
+            "date": "2027-03-06",
+            "spi": 1.0
+          },
+          {
+            "date": "2027-03-07",
+            "spi": 1.02
+          },
+          {
+            "date": "2027-03-08",
+            "spi": 1.04
+          },
+          {
+            "date": "2027-03-09",
+            "spi": 1.06
+          },
+          {
+            "date": "2027-03-10",
+            "spi": 1.08
+          },
+          {
+            "date": "2027-03-11",
+            "spi": 1.1
+          },
+          {
+            "date": "2027-03-12",
+            "spi": 1.12
+          },
+          {
+            "date": "2027-03-13",
+            "spi": 1.14
+          }
+        ]
+      }
+    },
+    {
+      "id": "s17",
+      "heading": "17. 공종별 진척(발주처 양식)",
+      "block_kind": "table",
+      "data_binding": "wbs_table",
+      "text": "",
+      "auto_text": false,
+      "metrics": [],
+      "table": {
+        "columns": [
+          "공종",
+          "계획",
+          "실적"
+        ],
+        "rows": [
+          [
+            "1.1 기초",
+            "100.0",
+            "100.0"
+          ],
+          [
+            "1.2 골조",
+            "20.0",
+            "25.5"
+          ]
+        ]
+      },
       "chart": null
     }
   ],
@@ -261,6 +616,45 @@
         "선행·유의사항"
       ],
       "section_prompt": ""
+    },
+    {
+      "id": "s8",
+      "heading": "8. 만회 시나리오 비교",
+      "block_kind": "table",
+      "data_binding": "scenario_compare",
+      "table_columns": [
+        "시나리오",
+        "예상 준공",
+        "준공 차이",
+        "크리티컬 수",
+        "상태"
+      ],
+      "section_prompt": ""
+    },
+    {
+      "id": "s9",
+      "heading": "9. 공종별 진척(발주처 양식)",
+      "block_kind": "table",
+      "data_binding": "wbs_table",
+      "table_columns": [
+        "공종",
+        "계획",
+        "실적"
+      ],
+      "section_prompt": ""
+    },
+    {
+      "id": "s10",
+      "heading": "10. 현장 특기사항(발주처 양식)",
+      "block_kind": "manual",
+      "data_binding": "manual_input",
+      "table_columns": [],
+      "section_prompt": "현장에서 직접 적는다"
     }
-  ]
+  ],
+  "style": {
+    "tone": "~습니다 (간결한 보고서 체)",
+    "date_format": "YYYY.MM.DD",
+    "number_precision": 1
+  }
 }
