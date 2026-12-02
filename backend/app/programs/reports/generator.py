@@ -135,7 +135,8 @@ def _progress_facts_text(
 
 
 # 에이전트 도구 길의 거절 글 꼬리 — 에이전트가 그 수를 지시에 넣어 다시 부르지 않게
-UNTRUSTED_HINT = " — 지시 글의 수는 근거가 되지 않습니다. 새 수는 사람이 보고서 창의 고쳐 쓰기에 직접 적어야 합니다."
+# 「에이전트에게 고쳐 달라고 하기」 = 보고서 창의 단추 이름 그대로(frontend ReportsMain.tsx — 시험이 그 파일과 견준다)
+UNTRUSTED_HINT = " — 지시 글의 수는 근거가 되지 않습니다. 본문을 직접 고치거나 「에이전트에게 고쳐 달라고 하기」 칸에 적어 주세요."
 MAX_NAMED = 10  # 다시 쓰기 지시 · 오류 글에 이름으로 적는 지어낸 수의 상한
 _NO_MARKUP = "- 제목 줄을 다시 쓰지 않는다. 마크다운 기호를 쓰지 않는다(**, # 등).\n"
 
@@ -498,11 +499,13 @@ async def revise_block_text(
     *,
     schedule_id: int | None = None,
     trust_instruction: bool = True,
+    trusted_text: str = "",
 ) -> str:
     """사용자의 지시에 따라 특정 보고서 문단 블록을 고친다. 받은 글의 수·날짜가 기존 본문 · 지시 · 공정 수치에 없으면
     고치지 않고 422(invented_numbers) — 부른 쪽은 본문을 그대로 둔다. 사람이 손으로 적은 글은 대조하지 않는다.
     trust_instruction = 지시를 사람이 보고서 창에서 직접 적었는가. 에이전트 도구 길(False)의 지시는 채팅 LLM 이 쓴 글이라
-    그 안의 수는 허락하지 않는다 — 거절 글의 수를 지시에 넣어 다시 불러도 지나가지 못한다."""
+    그 안의 수는 허락하지 않는다 — 거절 글의 수를 지시에 넣어 다시 불러도 지나가지 못한다.
+    trusted_text = 사람이 직접 적은 다른 글(도구 길: 이번 턴에 사용자가 채팅에 친 글 그대로) — 그 안의 수는 허락한다."""
     current_text = str(block.get("text") or "")
     heading = str(block.get("heading") or "")
     if fake.enabled():
@@ -549,7 +552,7 @@ async def revise_block_text(
     except (LlmFailed, ValueError) as exc:
         logger.warning("보고서 수정 LLM 실패: %s", type(exc).__name__)
         raise ApiError(502, "llm_revise_failed", "AI 문단 수정에 실패했습니다. 잠시 후 다시 시도해 주세요.") from None
-    allowed = [current_text, facts_section, *([instruction] if trust_instruction else [])]
+    allowed = [current_text, facts_section, trusted_text, *([instruction] if trust_instruction else [])]
     bad = numcheck.invented(text, "\n".join(allowed))
     if bad:
         logger.warning("보고서 수정 답에 지어낸 수 %d개 → 반영하지 않음", len(bad))

@@ -398,9 +398,11 @@ async def regenerate_report(
 
 
 async def revise_report_block(
-    session: Session, schedule_id: int, report_id: int, body: ReportReviseIn, *, trust_instruction: bool = True
+    session: Session, schedule_id: int, report_id: int, body: ReportReviseIn, *, trust_instruction: bool = True,
+    trusted_text: str = "",
 ) -> ReportOut:
-    """trust_instruction = 지시를 사람이 직접 적었는가(에이전트 도구는 False — 지시의 수를 허락하지 않는다)."""
+    """trust_instruction = 지시를 사람이 직접 적었는가(에이전트 도구는 False — 지시의 수를 허락하지 않는다).
+    trusted_text = 사람이 직접 적은 다른 글(도구 길: 이번 턴의 채팅 글) — 그 안의 수는 허락한다."""
     row = _get_report(session, schedule_id, report_id)
     blocks = list(row.blocks_json or [])
     idx = next((i for i, b in enumerate(blocks) if b.get("id") == body.block_id), -1)
@@ -408,7 +410,8 @@ async def revise_report_block(
         raise ApiError(404, "not_found", "수정할 보고서 항목을 찾을 수 없습니다.")
     style = StyleMemory.model_validate(row.style_json or {})
     new_text = await generator.revise_block_text(
-        session, blocks[idx], body.instruction, style, schedule_id=schedule_id, trust_instruction=trust_instruction
+        session, blocks[idx], body.instruction, style, schedule_id=schedule_id, trust_instruction=trust_instruction,
+        trusted_text=trusted_text,
     )
 
     updated = dict(blocks[idx])

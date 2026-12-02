@@ -21,10 +21,12 @@ from app.programs.reports.schemas import (
     StyleMemory,
     TemplateSection,
 )
+from app.store import chats
 from app.store.tables import ReportRow, ReportTemplate, User
 from app.tools import registry
 from app.tools.context import ToolContext
 from tests import milestone_kit, schedules
+from tests.report_kit import ROOT
 
 FACTS = "계획 공정률: 45.0%\n실적 공정률: 42.5%\n현재 예상 준공: 2027.03.31 (Plan 대비 3일)\n액티비티: 전체 1200"
 SUMMARY = TemplateSection(id="s1", heading="요약", block_kind="prose", data_binding="summary_prose")
@@ -66,6 +68,13 @@ def test_numbers_in_order_once_without_thousands_commas():
     ("5/20 재개", "5월 20일 재개 예정", []),
     ("13월 2/30", "13 · 2 · 30", ["13월", "2/30"]),
     ("3/100 지점", "3 · 100", []),                                         # 날짜 꼴이 아닌 것은 수 둘
+    # R-39 ④: 「N/4분기」는 분기다(1월 4일이 아니다) — 허락 글에 그 분기의 이름표가 있어야 지나간다
+    ("1/4분기 실적", "주기: 분기별 (2027년 1분기)", []),
+    ("2/4분기 실적", "주기: 분기별 (2027년 1분기) · 2건 · 4건 · 2027.02.04", ["2/4분기"]),
+    ("3/4분기 대비", "지난 보고(2027년 3/4분기 · v5)", []),
+    ("1/4분기 실적", "주기: 월간 (2027년 1월) · 2027.01.04", ["1/4분기"]),
+    ("2027년 1분기 실적", "주기: 분기별 (2027년 1분기)", []),
+    ("2/3 완료 · 11/4분기", "2 · 3 · 11 · 4", ["2/3", "11/4"]),            # 분수는 그대로 막는다
     ("준공 2027-03-31", "준공 2027.03.31", ["2027-03-31"]),
     ("계획 45%", "계획 공정률: 45.0%", ["45"]),                   # 반올림 · 자릿수 줄임도 지어낸 수
     ("v5 대비 12일, 3개", "지난 보고(v5) · 12일 · 3개", []),      # 단위 · 버전 글자는 떼고 수만
@@ -96,12 +105,17 @@ def test_list_numbering_is_not_a_number_only_when_it_counts_from_one():
     ("한 달간, 두 달째, 석 달 뒤, 넉 달, 열 달", ["한 달", "두 달", "석 달", "넉 달", "열 달"]),
     ("한 주 연장, 두 주의 여유, 세개 층, 다섯 건의 지연", ["한 주", "두 주", "세 개", "다섯 건"]),
     ("열두 건, 스무 곳, 두세 명, 마흔세 퍼센트", ["열두 건", "스무 곳", "두세 명", "마흔세 퍼센트"]),
-    ("한 번 더, 두 차례에 걸쳐", ["한 번", "두 차례"]),
+    # R-39 ③: 「한 번 더」는 관용 표현이라 뺐다(앞서는 잡았다). 횟수로 쓴 「한 번」은 그대로 잡는다
+    ("한 번 더, 두 차례에 걸쳐", ["두 차례"]),
+    ("점검을 한 번 실시, 지난 한 달간 두 번 지연", ["한 번", "한 달", "두 번"]),
     ("이틀 뒤 777건", ["이틀", "777"]),                                     # 수와 낱말은 나온 차례로
     # 수량이 아닌 것(낱말을 품었을 뿐인 글 · 차례를 세는 말)은 잡지 않는다
     ("하루하루 점검하고 하루빨리 만회합니다.", []),
     ("보름달 · 정월 대보름 · 초하루", []),
-    ("다시 한번 점검합니다.", []),
+    ("다시 한번 점검합니다. 다시 한 번 확인합니다. 한번 더 봅니다.", []),
+    # R-39 ③: 「한 … 도」 · 「하루도」는 「하나도 없다」는 관용 표현 — 수량이 아니다(사실 글의 0건을 풀어 쓴 말)
+    ("지연 사건은 한 건도 없습니다. 한 곳도, 한 명도, 한 번도, 한 차례도 없습니다.", []),
+    ("하루도 빠짐없이 점검했습니다.", []),
     ("이번 달에 한 일을 정리합니다.", []),
     ("두 번째 마일스톤 · 첫째 · 둘째", []),
     ("완료한 건은 없고 착수한 곳도 없습니다.", []),
@@ -401,7 +415,9 @@ async def test_agent_written_instruction_is_not_a_source_of_numbers(client, sess
     who = session.scalars(select(User).where(User.login_id == "admin")).one()
     registry.load_all()
     refused = await registry.call("report.revise", args, ToolContext(session=session, user=who, schedule_id=sid, emit=lambda e: None))
-    assert not refused.ok and refused.error.startswith("지어낸 수가 있어 반영하지 않았습니다: 777") and "사람이" in refused.error
+    assert refused.error == ("지어낸 수가 있어 반영하지 않았습니다: 777 — 지시 글의 수는 근거가 되지 않습니다. "
+                             "본문을 직접 고치거나 「에이전트에게 고쳐 달라고 하기」 칸에 적어 주세요.")  # R-39 ②: 실제 단추 이름
+    assert "에이전트에게 고쳐 달라고 하기\n" in (ROOT / "frontend/src/programs/reports/ReportsMain.tsx").read_text(encoding="utf-8")
     session.expire_all()
     assert reports_service.get_report(session, sid, rid).blocks[0].text == before
 
@@ -427,3 +443,37 @@ async def test_untrusted_instruction_does_not_reach_the_text_when_the_llm_is_not
         await reports_service.revise_report_block(session, sid, rid, body, trust_instruction=False)
     done = await reports_service.revise_report_block(session, sid, rid, body)
     assert done.blocks[0].text.endswith("[수정 반영: 지연 777일로]")
+
+
+async def test_what_the_user_typed_in_chat_this_turn_is_a_source_of_numbers(client, session, admin, monkeypatch):
+    """R-39 ①: 도구 길에서도 사용자가 이번 턴에 채팅에 직접 친 글의 수는 허락한다(에이전트가 풀어 쓴 지시는 여전히 아니다).
+    앞 턴의 글 · 글이 아닌 사용자 줄(질문지 답) · 대화 밖은 아무것도 더하지 않는다."""
+    sid, rid, prose = _report(client, session, admin, monkeypatch)
+    who = session.scalars(select(User).where(User.login_id == "admin")).one()
+    registry.load_all()
+
+    def said(*lines: tuple[str, dict]) -> ToolContext:
+        chat = chats.create_chat(session, user_id=who.id, schedule_id=sid)
+        for role, content in lines:
+            chats.add_message(session, chat.id, role, content)
+        session.commit()
+        return ToolContext(session=session, user=who, schedule_id=sid, emit=lambda e: None, chat_session_id=chat.id)
+
+    def text(t: str) -> dict:
+        return {"kind": "text", "text": t}
+
+    args = {"report_id": rid, "block_id": prose["id"], "instruction": "지연 일수를 반영", "remember_rule": False}
+    script(monkeypatch, "지연은 12일입니다.")
+    done = await registry.call("report.revise", args, said(("user", text("지연을 12일로 고쳐 줘"))))
+    assert done.ok and done.output["updated_text"] == "지연은 12일입니다."
+
+    script(monkeypatch, "지연은 777일입니다.")                                  # 에이전트가 지어낸 수 — 지시에 넣어도 안 된다
+    lie = {**args, "instruction": "777일을 넣어 다시 써라"}
+    assert not (await registry.call("report.revise", lie, said(("user", text("지연을 12일로 고쳐 줘"))))).ok
+    earlier = said(("user", text("지연을 777일로 고쳐 줘")), ("assistant", text("고쳤습니다.")), ("user", text("더 짧게 고쳐 줘")))
+    assert not (await registry.call("report.revise", args, earlier)).ok        # 앞 턴의 수는 이번 턴의 근거가 아니다
+    answered = said(("user", text("지연을 777일로")), ("user", {"kind": "questionnaire_submitted", "questionnaire_id": 1,
+                                                                "answers": [], "assumed": []}))
+    assert not (await registry.call("report.revise", args, answered)).ok       # 이번 턴의 사용자 줄이 글이 아니다
+    session.expire_all()
+    assert reports_service.get_report(session, sid, rid).blocks[0].text == "지연은 12일입니다."

@@ -3,6 +3,7 @@
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
 
 from app.agent.events import AgentEvent
 from app.errors import ApiError
@@ -13,7 +14,7 @@ from app.programs.reports.schemas import (
     TemplateLearnIn,
     TemplateOut,
 )
-from app.store.tables import User
+from app.store.tables import ChatMessage, User
 from app.tools.context import ToolContext, ToolError
 from app.tools.registry import tool
 
@@ -219,6 +220,20 @@ def list_templates(args: ListTemplatesArgs, ctx: ToolContext) -> ListTemplatesOu
     )
 
 
+def _typed_this_turn(ctx: ToolContext) -> str:
+    """이번 턴에 사용자가 채팅에 직접 친 글 그대로(에이전트가 풀어 쓴 글이 아니다) — 고쳐 쓰기의 수 대조가 허락하는 글.
+    대화의 마지막 사용자 줄이 글(kind text)일 때만. 앞 턴의 글 · 질문지 답 · 승인 거부 줄 · 대화 밖은 빈 글.
+    턴을 시작할 때 사용자 줄이 도구보다 먼저 저장된다(agent/loop)."""
+    if ctx.chat_session_id is None:
+        return ""
+    last = ctx.session.scalars(
+        select(ChatMessage).where(ChatMessage.session_id == ctx.chat_session_id, ChatMessage.role == "user")
+        .order_by(ChatMessage.id.desc()).limit(1)
+    ).first()
+    content = (last.content_json or {}) if last is not None else {}
+    return str(content.get("text") or "") if content.get("kind") == "text" else ""
+
+
 @tool(
     "report.revise",
     "생성된 월간·분기별 보고서의 특정 항목(block_id)을 사용자 지시대로 다듬어 수정한다.",
@@ -238,6 +253,7 @@ async def revise_report(args: ReviseReportArgs, ctx: ToolContext) -> ReviseRepor
                 remember_rule=args.remember_rule,
             ),
             trust_instruction=False,  # 지시는 채팅 LLM 이 쓴 글이다 — 그 안의 수는 허락 값이 아니다
+            trusted_text=_typed_this_turn(ctx),
         )
     except ApiError as e:
         raise ToolError(e.message) from None
