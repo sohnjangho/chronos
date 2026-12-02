@@ -81,40 +81,65 @@ def test_book_cells_are_the_api_values(client, session, admin):
     row = p["sheets"][0]["rows"][2]  # M2
     # preflight 표 2 T5: M2 는 후행 M3 까지 여유 5일 — 크리티컬 아님(조건식 대신 값으로 못 박는다)
     assert api_row(api, "M2")["critical"] is False
-    assert [c["v"] for c in row] == ["▲ 늦을 전망 · 2일", "골조 완료", "기한 조건", "2027-03-22", "2027-03-24", 2, 19,
+    # 마일스톤 위젯 Task 2: 상태·종류 글을 새 말로, 「기한」 · 「기한 대비」 칸은 deadline · deadline_delta(기한 줄은 같은 값)
+    assert [c["v"] for c in row] == ["▲ 지연 전망 · 2일", "골조 완료", "마일스톤 기한", "2027-03-22", "2027-03-24", 2, 19,
                                      "2027-03-19", "", api_row(api, "M2")["reason_full"]]
     assert [c["k"] for c in row[3:8]] == ["date", "date", "number", "number", "date"]
-    assert cell(p, "요약", "한 문장") == api["summary"]["headline"]
+    assert cell(p, "요약", "요약 문장") == api["summary"]["headline"]
     s = api["summary"]
+    # 마일스톤 위젯 Task 2: 「요약」 이름표를 새 말로(용어 표 64)
     assert facts(p) == {
-        "일정": "시험 일정", "버전": 2, "기준일": "2027-03-03", "한 문장": s["headline"], "위험": s["detail"],
-        "약속": s["total"], "남은 약속": s["remaining"], "지킬 전망": s["keeping"], "늦을 전망": s["late"],
-        "빠듯함": s["tight"], "끝남": s["done"],
+        "일정": "시험 일정", "버전": 2, "기준일": "2027-03-03", "요약 문장": s["headline"], "주요 위험": s["detail"],
+        "기한 마일스톤": s["total"], "남은 기한 마일스톤": s["remaining"], "기한 내 전망": s["keeping"], "지연 전망": s["late"],
+        "여유 부족": s["tight"], "완료": s["done"],
     }
     assert "_chain_ids" not in str(p)
     # 최종 검토 B-Minor: 크리티컬 칸 ● 는 모든 줄에서 API 의 critical 값과 같다
     assert [r[8]["v"] for r in p["sheets"][0]["rows"][1:]] == ["●" if r["critical"] else "" for r in api["rows"]]
 
 
-# 최종 검토 B-(2): 약속이 없는 일정(basis "plan")의 「요약」 이름표는 한 문장과 같은 낱말 「기준 계획」
+# 최종 검토 B-(2): 기한이 없는 일정(basis "plan")의 「요약」 이름표는 한 문장과 같은 낱말 — Task 2 에서 「Plan 마일스톤」
 def test_plan_basis_summary_says_plan_not_promise(client, session, admin):
     sid = kit.store(session, kit.base(), [])
     p = preview(client, admin, sid, {"target": "milestones"})
     s = milestones(client, admin, sid)["summary"]
     assert s["basis"] == "plan"
     f = facts(p)
-    assert (f["기준 계획"], f["남은 기준 계획"]) == (s["total"], s["remaining"]) == (3, 3)
-    assert "약속" not in f and "남은 약속" not in f
+    assert (f["Plan 마일스톤"], f["남은 Plan 마일스톤"], f["계획 내 전망"]) == (s["total"], s["remaining"], s["keeping"]) == (3, 3, 0)
+    assert "기한 마일스톤" not in f and "남은 기한 마일스톤" not in f and "기한 내 전망" not in f
 
 
 def test_plan_row_and_a_quiet_summary(client, session, admin):
-    """기준 계획 줄(M1)의 칸은 API 의 값 그대로(약속일 칸 = API 의 promise) · detail 이 없으면 「위험」 줄이 없다."""
+    """Plan 줄(M1)의 칸은 API 의 값 그대로(기한 칸 = API 의 deadline — 비어 있음) · detail 이 없으면 「주요 위험」 줄이 없다."""
     sid = kit.late(session)
     p = preview(client, admin, sid, {"target": "milestones"})
     m1 = api_row(milestones(client, admin, sid), "M1")
-    assert [c["v"] for c in p["sheets"][0]["rows"][1][:4]] == [f"{m1['glyph']} {m1['status_text']}", "기초 완료", "기준 계획", m1["promise"]]
+    # Task 2: 기한 없는 줄의 「기한」 칸은 빈칸(설계 4절), 종류는 「Plan」
+    assert [c["v"] for c in p["sheets"][0]["rows"][1][:4]] == [f"{m1['glyph']} {m1['status_text']}", "기초 완료", "Plan", m1["deadline"]]
     q = preview(client, admin, kit.quiet(session), {"target": "milestones"})
-    assert "위험" not in facts(q) and facts(q)["한 문장"] == "남은 약속 3개 모두 지킬 전망"
+    assert "주요 위험" not in facts(q) and facts(q)["요약 문장"] == "남은 기한 마일스톤 3개 모두 기한 내 전망"
+
+
+def test_sheet_head_and_blank_deadline_cells(client, session, admin):
+    """마일스톤 위젯 Task 2: 칸 이름은 실무 용어(10칸 그대로), 기한 없는 줄(M1)의 기한 · 기한 대비 · 잔여일 칸은 빈칸."""
+    sid = kit.late(session)
+    p = preview(client, admin, sid, {"target": "milestones"})
+    rows = p["sheets"][0]["rows"]
+    assert tuple(c["v"] for c in rows[0]) == MILESTONE_HEAD == (
+        "상태", "마일스톤", "기한 종류", "기한", "실적·예측", "기한 대비(근무일)", "잔여일(달력일)", "Plan", "크리티컬", "사유")
+    m1 = rows[1]
+    assert m1[1]["v"] == "기초 완료"
+    assert [m1[i]["v"] for i in (3, 5, 6)] == [None, None, None]
+    assert (m1[4]["v"], m1[7]["v"]) == ("2027-03-10", "2027-03-05")
+
+
+def test_summary_labels(client, session, admin):
+    """「요약」 이름표(용어 표 64): 기한 마일스톤이 있으면 「기한 …」, 하나도 없으면 「Plan 마일스톤 · 남은 Plan 마일스톤 · 계획 내 전망」."""
+    labels = list(facts(preview(client, admin, kit.late(session), {"target": "milestones"})))
+    assert labels == ["일정", "버전", "기준일", "요약 문장", "주요 위험", "기한 마일스톤", "남은 기한 마일스톤", "기한 내 전망",
+                      "지연 전망", "여유 부족", "완료"]
+    plan = list(facts(preview(client, admin, kit.store(session, kit.base(), []), {"target": "milestones"})))
+    assert plan[5:8] == ["Plan 마일스톤", "남은 Plan 마일스톤", "계획 내 전망"]
 
 
 def test_file_equals_the_preview_and_the_name(client, session, admin):
@@ -140,7 +165,7 @@ def test_assumed_data_date_says_so(client, session, admin):
 def test_stale_token_is_refused(client, session, admin):  # Review Focus 4
     sid = kit.late(session)
     p = preview(client, admin, sid, {"target": "milestones"})
-    kit.delay(session, sid, "A", 3, "비로 타설 중지", date(2027, 3, 3))  # 반영된 지연 한 줄 → 까닭 칸이 바뀐다
+    kit.delay(session, sid, "A", 3, "비로 타설 중지", date(2027, 3, 3))  # 반영된 지연 한 줄 → 사유 칸이 바뀐다
     assert _stale(client.post(url(sid, "file"), json={"target": "milestones", "token": p["token"]}, headers=admin))
     again = preview(client, admin, sid, {"target": "milestones"})["token"]
     assert again != p["token"]
@@ -156,7 +181,8 @@ def test_formula_like_names_stay_text(client, session, admin):  # Review Focus 3
     wb = _workbook(client.post(url(sid, "file"), json={"target": "milestones", "token": p["token"]}, headers=admin))
     row = next(r for r in wb["마일스톤"].iter_rows(min_row=2) if r[1].value == "=1+1")
     assert (row[1].data_type, row[1].value) == ("s", "=1+1")
-    assert row[9].data_type == "s" and row[9].value.startswith("+82 현장") and row[9].value.endswith("=1+1")
+    # 마일스톤 위젯 Task 2(용어 표 37): 사유 속 사건은 괄호 안 — 「… 3일 지연(=1+1)」
+    assert row[9].data_type == "s" and row[9].value.startswith("+82 현장") and row[9].value.endswith("(=1+1)")
 
 
 def test_download_and_print_are_logged(client, session, admin):
@@ -170,7 +196,7 @@ def test_schedule_without_milestones_gives_a_head_only_sheet(client, session, ad
     sid = kit.store(session, schedules.sample(), [], slip=False)
     p = preview(client, admin, sid, {"target": "milestones"})
     assert p["sheets"][0]["total_rows"] == 1
-    assert cell(p, "요약", "한 문장") == EMPTY
+    assert cell(p, "요약", "요약 문장") == EMPTY
     assert client.post(url(sid, "file"), json={"target": "milestones", "token": p["token"]}, headers=admin).status_code == 200
 
 

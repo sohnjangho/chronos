@@ -1,6 +1,6 @@
-"""마일스톤 창 읽기 한 함수: 화면·내보내기·에이전트 도구가 이 결과를 그대로 쓴다(다시 계산하지 않는다).
+"""마일스톤 추적 읽기 한 함수: 화면·내보내기·에이전트 도구가 이 결과를 그대로 쓴다(다시 계산하지 않는다).
 
-조립만 한다 — 약속·줄 셈은 promises·rows, 「왜」·까닭은 why, 요약·한 문장은 sentence.
+조립만 한다 — 기한·줄 셈은 promises·rows, 지연 분석·사유는 why, 요약·한 문장은 sentence.
 날짜는 공정률 창과 같은 일정 자료(read_schedule · bars_of), 조건 위반은 점검(harness.checks.check)에서 「위반인가」만
 가져온다(위반 글은 일수를 다르게 세므로 옮기지 않는다). 점검에 넣는 일정은 보기 자료와 같은 버전의 저장 모양이다.
 """
@@ -14,7 +14,7 @@ from app.core.calendar import WorkCalendar
 from app.harness.assemble import assemble_all
 from app.harness.checks import CheckReport, check
 from app.harness.conditions import read_conditions
-from app.programs.milestones.promises import KIND_LABEL, promises
+from app.programs.milestones.promises import DEADLINE_WORD, kind_label, promises
 from app.programs.milestones.rows import (
     GLYPH,
     Line,
@@ -32,11 +32,10 @@ from app.store import delays
 from app.store.schedules import load
 
 NO_GROUP = "묶음 없음"
-DEADLINE_WORD = "완료 기한"  # 분야의 기한 낱말이 없을 때(판정 R-7)
 
 
 def _violated(l: Line, report: CheckReport) -> bool:
-    """그 줄의 약속 조건에 위반이 있고 그 위반의 대상에 이 마일스톤이 드는가."""
+    """그 줄의 날짜 조건에 위반이 있고 그 위반의 대상에 이 마일스톤이 드는가."""
     cid = l.promise.condition_id
     return cid is not None and any(v.condition_id == cid and l.bar.id in v.activity_ids for v in report.violations)
 
@@ -59,7 +58,7 @@ def _counts(rows: list[dict]) -> dict:
 
 
 def _span(view: dict, lines: list[Line]) -> dict:
-    """모든 작업의 시작과 줄의 약속일·예상일·기준 계획 가운데 가장 이른 날 ~ 준공과 그것들 가운데 가장 늦은 날."""
+    """모든 작업의 시작과 줄의 기한·예측·Plan 가운데 가장 이른 날 ~ 준공과 그것들 가운데 가장 늦은 날."""
     days: list[date] = [a["es"] for a in view["activities"]]
     days += [d for l in lines for d in (l.promise.date, l.bar.finish, l.bar.plan_finish) if d is not None]
     return {"start": min(days, default=view["finish"]), "finish": max([view["finish"], *days])}
@@ -79,6 +78,7 @@ def read(session: Session, schedule_id: int) -> MilestonesOut:
     critical = {a["id"] for a in view["activities"] if a["critical"]}
     parents = {n["code"]: n["parent"] for n in view["wbs"]}
     facts = [DelayFact(r.activity_id, r.days, r.cause, r.start_date, r.status) for r in delays.listed(session, schedule_id)]
+    deadline_label = view["display"].get("deadline_label") or DEADLINE_WORD
     lines = ordered([line(by_id[i], p, cal, data_date) for i, p in promises(bars, view["relations"], conditions).items()])
     rows = []
     for l in lines:
@@ -88,7 +88,7 @@ def read(session: Session, schedule_id: int) -> MilestonesOut:
         full = reason(l, w, by_id, names, cal)  # why() 결과 그대로(안쪽 칸 _chain_ids 를 쓴다)
         rows.append({
             "id": b.id, "name": names[b.id], "group": root_of(b.wbs, parents) or "",
-            "kind": l.promise.kind, "kind_label": KIND_LABEL[l.promise.kind],
+            "kind": l.promise.kind, "kind_label": kind_label(l.promise.kind, deadline_label),
             "promise": l.promise.date, "forecast": b.finish, "done": l.done, "delta": l.delta,
             "days_left": l.days_left, "plan": b.plan_finish, "critical": b.id in critical,
             "status": l.status, "status_text": status_text(l), "glyph": GLYPH[l.status], "violated": violated,
@@ -111,5 +111,5 @@ def read(session: Session, schedule_id: int) -> MilestonesOut:
         "counts": _counts(rows),
         "groups": _groups(rows, view["wbs"]),
         "rows": rows,
-        "deadline_label": view["display"].get("deadline_label") or DEADLINE_WORD,
+        "deadline_label": deadline_label,
     })

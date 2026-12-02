@@ -1,4 +1,6 @@
-"""마일스톤 창 읽기 API: GET /api/schedules/{id}/milestones — 줄·요약·한 문장·묶음·「왜」를 서버 한 함수가 낸다.
+"""마일스톤 추적 읽기 API: GET /api/schedules/{id}/milestones — 줄·요약·한 문장·묶음·지연 분석을 서버 한 함수가 낸다.
+
+마일스톤 위젯 Task 2: 서버 글의 기대값을 실무 용어(계획의 용어 표)로 바꿨다 — 수·상태·차례는 그대로.
 
 자료는 tests/milestone_kit.py(주 5일, 2027-03-01 시작, 일정 이름 「시험 일정」).
 """
@@ -11,7 +13,7 @@ from app.core.model import Activity, CalendarSpec, Relation, Schedule
 from app.core.progress import Bar
 from app.programs.milestones.promises import Promise
 from app.programs.milestones.rows import line
-from app.programs.milestones.sentence import EMPTY, MANY, josa, summary
+from app.programs.milestones.sentence import EMPTY, MANY, summary
 from app.store.activity import feature_name
 from app.store.schedules import create_schedule
 from tests import milestone_kit as kit
@@ -46,18 +48,21 @@ def test_rows_match_the_progress_window(client, session, admin):  # 설계 2절 
 def test_late_schedule(client, session, admin):
     got = get(client, admin, kit.late(session))
     assert [(r["id"], r["kind"], r["status_text"], r["glyph"]) for r in got["rows"]] == [
-        ("M1", "plan", "늦을 전망 · 3일", "▲"), ("M2", "milestone_by", "늦을 전망 · 2일", "▲"),
-        ("M3", "finish_by", "빠듯함 · 여유 7일", "◐")]
+        ("M1", "plan", "지연 전망 · 3일", "▲"), ("M2", "milestone_by", "지연 전망 · 2일", "▲"),
+        ("M3", "finish_by", "여유 부족 · 7일", "◐")]
     m2, m3 = by_id(got)["M2"], by_id(got)["M3"]
     assert (m2["promise"], m2["forecast"], m2["delta"], m2["days_left"], m2["violated"], m2["kind_label"]) == (
-        "2027-03-22", "2027-03-24", 2, 19, True, "기한 조건")
+        "2027-03-22", "2027-03-24", 2, 19, True, "마일스톤 기한")
+    assert (by_id(got)["M3"]["kind_label"], by_id(got)["M1"]["kind_label"], by_id(got)["M1"]["days_left"]) == (
+        "준공 기한", "Plan", None)  # 분야의 기한 낱말 · 기한 없는 줄은 잔여일 없음(설계 4절)
     assert (m3["promise"], m3["delta"], m3["days_left"], m3["violated"]) == ("2027-04-09", -7, 37, False)
     s = got["summary"]
     assert (s["basis"], s["total"], s["remaining"], s["keeping"], s["late"], s["tight"], s["tone"]) == (
         "promise", 2, 2, 1, 1, 1, "late")
-    assert s["headline"] == "남은 약속 2개 중 1개 지킬 전망"
-    assert s["detail"] == "▲ 골조 완료가 약속(3월 22일)보다 2일 늦을 전망 — 골조 공사 종료가 기준 계획보다 3일 늦음"
-    assert s["focus_id"] == "M2"  # 한 문장이 말하는 줄(계획 줄 M1 이 더 늦어도 약속 가운데서 고른다)
+    assert s["headline"] == "남은 기한 마일스톤 2개 중 1개 기한 내 전망"
+    # preflight 2: 지연 기록이 없는 이 시험의 사유는 Plan 대비, 기한 줄 지연은 M2 하나라 「· 외 n개」가 없다
+    assert s["detail"] == "▲ 골조 완료: 기한(3월 22일)보다 2일 지연 전망 — 골조 공사 종료가 Plan 보다 3일 늦음"
+    assert s["focus_id"] == "M2"  # 한 문장이 말하는 줄(Plan 줄 M1 이 더 늦어도 기한 마일스톤 가운데서 고른다)
     assert got["counts"] == {"all": 3, "late": 2, "tight": 1, "ok": 0, "done": 0} and got["many"] is False
     assert (got["data_date"], got["version"], got["span"]) == ("2027-03-03", 2, {"start": "2027-03-01", "finish": "2027-04-09"})
     assert (got["name"], got["data_date_assumed"]) == ("시험 일정", False)
@@ -67,7 +72,7 @@ def test_late_schedule(client, session, admin):
     assert [r["group"] for r in got["rows"]] == ["1", "2", "3"]
     # M2 는 후행 M3 까지 여유 5일 — 크리티컬 아님
     assert (m2["plan"], m2["critical"], m2["reason"], m2["reason_full"]) == (
-        "2027-03-19", False, "골조 공사 종료가 기준 계획보다 3일 늦음", "골조 공사 종료가 기준 계획보다 3일 늦음")
+        "2027-03-19", False, "골조 공사 종료가 Plan 보다 3일 늦음", "골조 공사 종료가 Plan 보다 3일 늦음")
 
 
 def test_why_chains_run_through_tasks_and_hide_the_inner_chain(client, session, admin):
@@ -91,33 +96,34 @@ def test_delay_records_become_the_reason_and_open_ones_do_not(client, session, a
     kit.delay(session, sid, "B", 2, "자재", date(2027, 3, 15), "open")
     got = get(client, admin, sid)
     m2 = by_id(got)["M2"]
-    assert m2["reason"] == "기초 공사 3일 지연 — 비로 타설 중지"
+    assert m2["reason"] == "기초 공사 3일 지연(비로 타설 중지)"
     w = m2["why"]
     assert w["delays"] == [{"activity_id": "A", "name": "기초 공사", "days": 3, "cause": "비로 타설 중지", "date": "2027-03-03"}]
     assert (w["open_count"], w["open_names"]) == (1, ["골조 공사"])
     assert [c["id"] for c in w["chain"]] == ["B", "A"]
-    assert got["summary"]["detail"] == "▲ 골조 완료가 약속(3월 22일)보다 2일 늦을 전망 — 기초 공사 3일 지연 — 비로 타설 중지"
+    # preflight 2: 지연 사유는 이 시험(반영 지연 A)에서 본다 — 기한 줄 지연이 하나라 「· 외 n개」 없음
+    assert got["summary"]["detail"] == "▲ 골조 완료: 기한(3월 22일)보다 2일 지연 전망 — 기초 공사 3일 지연(비로 타설 중지)"
 
 
-# preflight 판정 P3: quiet 은 M1 에도 약속(3/22)을 두어 정말 조용하다 — 그래서 남은 약속은 2개가 아니라 3개
+# preflight 판정 P3: quiet 은 M1 에도 기한(3/22)을 두어 정말 조용하다 — 그래서 남은 기한 마일스톤은 2개가 아니라 3개
 def test_quiet_schedule(client, session, admin):
     got = get(client, admin, kit.quiet(session))
     s = got["summary"]
-    assert (s["headline"], s["detail"], s["tone"], s["focus_id"]) == ("남은 약속 3개 모두 지킬 전망", None, "ok", None)
+    assert (s["headline"], s["detail"], s["tone"], s["focus_id"]) == ("남은 기한 마일스톤 3개 모두 기한 내 전망", None, "ok", None)
     assert [r["status"] for r in got["rows"]] == ["ok", "ok", "ok"]
     assert all(r["glyph"] == "●" and not r["violated"] for r in got["rows"])
     assert (got["counts"]["late"], got["counts"]["tight"]) == (0, 0)
 
 
-# 판정 R2: 「처음 계획과」 → 「기준 계획과」
+# 판정 R2 → 마일스톤 위젯 Task 2: 「기준 계획과 견줍니다」 → 「Plan 과 비교합니다」(Review Focus 2 — 조건 없는 일정)
 def test_no_conditions_counts_against_the_plan(client, session, admin):
     got = get(client, admin, kit.store(session, kit.base(), []))
     s = got["summary"]
     assert (s["basis"], s["total"], s["late"], s["tight"], s["tone"]) == ("plan", 3, 3, 0, "late")
-    assert s["headline"] == "약속한 날(기한 조건)이 없습니다 — 마일스톤 3개를 기준 계획과 견줍니다"
-    assert s["detail"] == "▲ 기초 완료가 기준 계획(3월 5일)보다 3일 늦을 전망 — 기초 공사 종료가 기준 계획보다 3일 늦음 · 외 2개"
+    assert s["headline"] == "기한이 걸린 마일스톤이 없습니다 — 마일스톤 3개를 Plan 과 비교합니다"
+    assert s["detail"] == "▲ 기초 완료: Plan(3월 5일)보다 3일 지연 전망 — 기초 공사 종료가 Plan 보다 3일 늦음 · 외 2개"
     assert s["focus_id"] == "M1"
-    assert {r["kind_label"] for r in got["rows"]} == {"기준 계획"}
+    assert {r["kind_label"] for r in got["rows"]} == {"Plan"}
 
 
 def test_no_milestones(client, session, admin):
@@ -151,7 +157,7 @@ def test_many(client, session, admin):
 
 
 def test_weekend_actual_is_on_time_here_but_flagged(client, session, admin):
-    """Review Focus 1: 기한 3/5(금), 실적 종료 3/6(토) — 근무일로는 0(약속대로), 점검은 위반으로 본다."""
+    """Review Focus 1: 기한 3/5(금), 실적 종료 3/6(토) — 근무일로는 0(기한 당일), 점검은 위반으로 본다."""
     conditions = [kit.cond("milestone_by", "2027-03-05", "M1")]
     plan = kit.base()
     sid = kit.store(session, plan, conditions, slip=False)
@@ -162,7 +168,7 @@ def test_weekend_actual_is_on_time_here_but_flagged(client, session, admin):
     kit.save_now(session, sid, replace(plan, data_date=date(2027, 3, 8), activities=acts), conditions)
     r = client.get(f"/api/schedules/{sid}/milestones", headers=admin)
     m1 = by_id(r.json())["M1"]
-    assert (m1["status_text"], m1["delta"], m1["violated"], m1["forecast"]) == ("끝남 · 약속대로", 0, True, "2027-03-06")
+    assert (m1["status_text"], m1["delta"], m1["violated"], m1["forecast"]) == ("완료 · 기한 당일", 0, True, "2027-03-06")
     assert "늦습니다" not in r.text
 
 
@@ -180,37 +186,47 @@ def _promise(i: str, kind: str, promised: date, now: date, done: bool = False):
     return line(_ms(i, now, done), Promise(kind, promised, None if kind == "plan" else f"in.{kind}.{i}"), CAL, DD)
 
 
-# 판정 R1: 빠듯함은 약속(날짜 조건)에만 — 손으로 만든 줄은 약속 종류로 둔다
+# 판정 R1: 여유 부족은 기한(날짜 조건)에만 — 손으로 만든 줄은 기한 종류로 둔다. Task 2: 기대 글을 새 꼴로(용어 표 31~36)
 def test_summary_sentences():
     m3 = _promise("M3", "finish_by", date(2027, 4, 9), date(2027, 4, 16))  # +5
     m2 = _promise("M2", "milestone_by", date(2027, 3, 22), date(2027, 3, 24))  # +2
-    m1 = _promise("M1", "milestone_by", date(2027, 3, 22), date(2027, 3, 10))  # −8 지킬 전망
-    s = summary([m3, m2, m1], NAMES, {"M3": "마감 공사 5일 지연 — 비", "M2": "골조"})
-    assert s["detail"] == "▲ 준공이 약속(4월 9일)보다 5일 늦을 전망 — 마감 공사 5일 지연 — 비 · 외 1개"
-    assert (s["headline"], s["tone"], s["focus_id"], s["keeping"]) == ("남은 약속 3개 중 1개 지킬 전망", "late", "M3", 1)
-    assert summary([m3], NAMES, {"M3": ""})["detail"] == "▲ 준공이 약속(4월 9일)보다 5일 늦을 전망"
+    m1 = _promise("M1", "milestone_by", date(2027, 3, 22), date(2027, 3, 10))  # −8 기한 내
+    s = summary([m3, m2, m1], NAMES, {"M3": "마감 공사 5일 지연(비)", "M2": "골조"})
+    assert s["detail"] == "▲ 준공: 기한(4월 9일)보다 5일 지연 전망 — 마감 공사 5일 지연(비) · 외 1개"
+    assert (s["headline"], s["tone"], s["focus_id"], s["keeping"]) == ("남은 기한 마일스톤 3개 중 1개 기한 내 전망", "late", "M3", 1)
+    assert summary([m3], NAMES, {"M3": ""})["detail"] == "▲ 준공: 기한(4월 9일)보다 5일 지연 전망"
+    assert summary([m2, m1], NAMES, {})["headline"] == "남은 기한 마일스톤 2개 중 1개 기한 내 전망"
 
     tight = _promise("M3", "finish_by", date(2027, 4, 9), date(2027, 3, 31))  # −7
     s = summary([m1, tight, _promise("M2", "milestone_by", date(2027, 4, 30), date(2027, 3, 24))], NAMES, {})
-    assert (s["headline"], s["detail"], s["tone"], s["focus_id"]) == ("남은 약속 3개 모두 지킬 전망 · 빠듯함 1개", None, "tight", "M3")
+    assert (s["headline"], s["detail"], s["tone"], s["focus_id"]) == (
+        "남은 기한 마일스톤 3개 모두 기한 내 전망 · 여유 부족 1개", None, "tight", "M3")
+    assert summary([m1, tight], NAMES, {})["headline"] == "남은 기한 마일스톤 2개 모두 기한 내 전망 · 여유 부족 1개"
 
     done = [_promise("M1", "milestone_by", date(2027, 3, 5), date(2027, 3, 3), True),
             _promise("M2", "milestone_by", date(2027, 3, 19), date(2027, 3, 24), True),
             _promise("M3", "finish_by", date(2027, 4, 9), date(2027, 4, 9), True)]
     s = summary(done, NAMES, {})
     assert (s["headline"], s["tone"], s["remaining"], s["done"], s["done_late"], s["focus_id"]) == (
-        "약속 3개를 모두 마쳤습니다 · 1개는 늦게 끝남", "done", 0, 3, 1, None)
+        "기한 마일스톤 3개 모두 완료 · 1개는 기한 초과 완료", "done", 0, 3, 1, None)
+    s = summary(done[1:], NAMES, {})
+    assert s["headline"] == "기한 마일스톤 2개 모두 완료 · 1개는 기한 초과 완료"
 
     plan_only = [_promise("M1", "plan", date(2027, 3, 5), date(2027, 3, 5))]
     s = summary(plan_only, NAMES, {})
     assert (s["basis"], s["headline"], s["detail"], s["tone"]) == (
-        "plan", "약속한 날(기한 조건)이 없습니다 — 마일스톤 1개를 기준 계획과 견줍니다", None, "ok")
+        "plan", "기한이 걸린 마일스톤이 없습니다 — 마일스톤 1개를 Plan 과 비교합니다", None, "ok")
     s = summary([], NAMES, {})
     assert (s["basis"], s["headline"], s["tone"], s["total"]) == ("none", EMPTY, "none", 0)
+    assert EMPTY == "이 일정에는 마일스톤이 없습니다 — 기간이 0인 액티비티가 마일스톤입니다"
 
 
-def test_josa():
-    assert (josa("골조 완료"), josa("준공"), josa("Phase 2")) == ("가", "이", "가")
+# 마일스톤 위젯 Task 2: test_josa 를 뺐다 — 한 문장이 「{이름}:」 꼴이라 josa() 를 지웠다(용어 표 35)
+def test_detail_uses_a_colon_not_a_particle():
+    m3 = _promise("M3", "finish_by", date(2027, 4, 9), date(2027, 4, 16))
+    m2 = _promise("M2", "milestone_by", date(2027, 3, 22), date(2027, 3, 24))
+    assert summary([m3], NAMES, {})["detail"].startswith("▲ 준공: 기한(")
+    assert summary([m2], NAMES, {})["detail"].startswith("▲ 골조 완료: 기한(")
 
 
 def test_login_missing_and_broken(client, session, admin, sid):
@@ -242,25 +258,26 @@ def _with_groundbreaking() -> Schedule:
                    relations=(Relation("S0", "A"), *plan.relations))
 
 
-# 최종 검토 B-I2 판정: 시작 못 박기(start_on)는 SNET 이라 예상일이 약속보다 이를 수 없다 — 「빠듯함」을 쓰지 않는다
+# 최종 검토 B-I2 판정: 시작 지정일(start_on)은 SNET 이라 예측이 기한보다 이를 수 없다 — 「여유 부족」을 쓰지 않는다
 def test_start_on_alone_is_not_tight(client, session, admin):
     sid = kit.store(session, _with_groundbreaking(), [kit.cond("start_on", "2027-03-01", "S0")], slip=False)
     got = get(client, admin, sid)
     s0 = by_id(got)["S0"]
     assert (s0["kind"], s0["delta"], s0["status"], s0["status_text"], s0["violated"]) == (
-        "start_on", 0, "ok", "지킬 전망", False)
+        "start_on", 0, "ok", "기한 내", False)
     s = got["summary"]
     assert (s["basis"], s["total"], s["tight"], s["late"], s["tone"], s["focus_id"]) == ("promise", 1, 0, 0, "ok", None)
-    assert s["headline"] == "남은 약속 1개 모두 지킬 전망"
+    assert s["headline"] == "남은 기한 마일스톤 1개 모두 기한 내 전망"
+    assert by_id(got)["S0"]["kind_label"] == "시작 지정일"
 
 
-# 최종 검토 B-I2 판정: 못 박은 날이 쉬는 날이면 점검처럼 다음 근무일과 견준다 — 약속일 글은 조건의 날짜 그대로
+# 최종 검토 B-I2 판정: 시작 지정일이 쉬는 날이면 점검처럼 다음 근무일과 견준다 — 기한 글은 조건의 날짜 그대로
 def test_start_on_a_saturday_counts_from_the_next_workday(client, session, admin):
     sid = kit.store(session, _with_groundbreaking(), [kit.cond("start_on", "2027-03-06", "S0")], slip=False)
     s0 = by_id(get(client, admin, sid))["S0"]
     assert (s0["promise"], s0["forecast"], s0["delta"], s0["status"], s0["violated"]) == (
         "2027-03-06", "2027-03-08", 0, "ok", False)
-    assert s0["why"]["plan_note"] is None  # 재검토 N1: 「왜」도 표·점검과 같은 날(다음 근무일)로 견준다
+    assert s0["why"]["plan_note"] is None  # 재검토 N1: 지연 분석도 표·점검과 같은 날(다음 근무일)로 견준다
 
 
 # 최종 검토 B-Minor: 준공 기한(finish_by) 위반은 후행 없는 종료 마일스톤(M3)에만 켜진다

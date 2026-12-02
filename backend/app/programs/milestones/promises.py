@@ -1,4 +1,4 @@
-"""약속 정하기: 날짜 조건이 걸린 마일스톤만 「약속」이고, 나머지는 「기준 계획」(Plan 종료)과 견준다.
+"""기한 정하기: 날짜 조건이 걸린 마일스톤만 「기한 마일스톤」이고, 나머지는 「Plan」(Plan 종료)과 비교한다.
 
 - 세는 조건: 켜져 있고(조립에서 진 조건은 꺼져 있다) 같은 id 가 뒤에 다시 있지 않고 형식이 맞는
   finish_by · milestone_by · start_on.
@@ -15,7 +15,8 @@ from app.core.progress import Bar
 from app.harness.conditions import Condition, condition_problem, duplicated_later
 
 PromiseKind = Literal["finish_by", "milestone_by", "start_on", "plan"]
-KIND_LABEL = {"finish_by": "준공 기한", "milestone_by": "기한 조건", "start_on": "시작 못 박기", "plan": "기준 계획"}
+_KIND_LABEL = {"milestone_by": "마일스톤 기한", "start_on": "시작 지정일", "plan": "Plan"}
+DEADLINE_WORD = "완료 기한"  # 분야의 기한 낱말이 없을 때(판정 R-7)
 _TIE_ORDER = ("finish_by", "milestone_by", "start_on")
 
 
@@ -24,6 +25,11 @@ class Promise:
     kind: PromiseKind
     date: date | None  # plan 이고 Plan 이 없으면 None
     condition_id: str | None  # plan 이면 None
+
+
+def kind_label(kind: PromiseKind, deadline_label: str) -> str:
+    """기한 종류 이름: finish_by 는 분야의 낱말(일정 보기 display.deadline_label, 없으면 「완료 기한」), 나머지는 고정."""
+    return (deadline_label or DEADLINE_WORD) if kind == "finish_by" else _KIND_LABEL[kind]
 
 
 def _usable(conditions: Sequence[Condition]) -> list[Condition]:
@@ -42,7 +48,7 @@ def _targets(c: Condition, milestones: set[str], terminal: list[str]) -> list[st
 
 
 def promises(bars: list[Bar], relations: list[dict], conditions: Sequence[Condition]) -> dict[str, Promise]:
-    """마일스톤 id → 약속. bars = 일정의 모든 막대, relations = view["relations"], conditions = assemble_all 을 거친 목록."""
+    """마일스톤 id → 기한(없으면 Plan). bars = 일정의 모든 막대, relations = view["relations"], conditions = assemble_all 을 거친 목록."""
     ms = [b for b in bars if b.kind != "task"]
     ids = {b.id for b in ms}
     preds = {r["pred"] for r in relations}

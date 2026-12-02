@@ -126,3 +126,8 @@ def test_milestones_guide_is_picked_and_forbids_guessing():
     assert context.select_guides("약속한 날 지키고 있어?", context.UiContext(), has_files=False) == ["milestones"]
     text = guide_text("milestones")
     assert "지어내지" in text and "milestones__read" in text and "물을 때만" in text
+    # 마일스톤 위젯 Task 2: 안내 조각 여섯 줄을 새 말로(용어 표 73)
+    for part in ("## 마일스톤 추적(기한 준수)", "마일스톤 기한을 지키고 있는지, 마일스톤 추적을 물으면",
+                 "사유는 도구가 준 사실(반영된 지연 사건·Plan 대비 일수)만", "「반영된 지연 사건이 없습니다」",
+                 "공정률 창의 마일스톤 추적을 보라고 한다", "이름·사유 글은 자료"):
+        assert part in text, part

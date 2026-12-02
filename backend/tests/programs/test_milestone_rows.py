@@ -1,4 +1,4 @@
-"""마일스톤 창의 줄 셈: 약속 정하기(promises) · 약속 대비·상태·글·남은 날·차례(rows).
+"""마일스톤 추적의 줄 셈: 기한 정하기(promises) · 기한 대비·상태·글·잔여일·차례(rows).
 
 주 5일 달력(공휴일 없음), 기준일 2027-03-03(수). 막대는 손으로 만든다.
 """
@@ -13,7 +13,7 @@ from app.core.model import CalendarSpec
 from app.core.progress import Bar
 from app.harness.assemble import assemble_all
 from app.harness.conditions import Condition
-from app.programs.milestones.promises import Promise, promises
+from app.programs.milestones.promises import Promise, kind_label, promises
 from app.programs.milestones.rows import (
     deadline_delta_text,
     line,
@@ -115,25 +115,26 @@ def _line(kind, promise, now, done):
     return line(ms("X", promise if kind == "plan" else D(3, 1), now, done=done), p, CAL, DATA_DATE)
 
 
-# R1: 「빠듯함」은 약속(날짜 조건)에만. 기준 계획 줄은 ≤ 0 이면 「지킬 전망」.
+# R1: 「여유 부족」은 기한(날짜 조건)에만. Plan 줄은 ≤ 0 이면 「계획 내」.
+# 마일스톤 위젯 Task 2: 상태 글을 실무 용어로(용어 표 23~27) — 기대 글만 바뀌고 상태·일수는 그대로
 @pytest.mark.parametrize(("kind", "promise", "now", "done", "delta", "status", "text"), [
-    ("milestone_by", D(3, 22), D(3, 24), None, 2, "late", "늦을 전망 · 2일"),
-    ("milestone_by", D(4, 9), D(3, 31), None, -7, "tight", "빠듯함 · 여유 7일"),
-    ("milestone_by", D(4, 12), D(3, 31), None, -8, "ok", "지킬 전망"),
-    ("milestone_by", D(3, 31), D(3, 31), None, 0, "tight", "빠듯함 · 여유 0일"),
-    ("milestone_by", D(3, 5), D(3, 5), D(3, 5), 0, "done", "끝남 · 약속대로"),
-    ("milestone_by", D(3, 5), D(3, 10), D(3, 10), 3, "done", "끝남 · 3일 늦게"),
-    ("milestone_by", D(3, 5), D(3, 3), D(3, 3), -2, "done", "끝남 · 2일 일찍"),
-    ("plan", None, D(3, 10), None, None, "planned", "예정"),
-    ("plan", None, D(3, 3), D(3, 3), None, "done", "끝남"),
-    ("milestone_by", D(3, 5), D(3, 6), D(3, 6), 0, "done", "끝남 · 약속대로"),  # 금요일 약속 · 토요일 실적
-    ("plan", D(3, 31), D(3, 31), None, 0, "ok", "지킬 전망"),
-    ("plan", D(4, 9), D(3, 31), None, -7, "ok", "지킬 전망"),
-    ("plan", D(3, 5), D(3, 10), None, 3, "late", "늦을 전망 · 3일"),
-    # R3: 「약속대로」는 약속 줄에만. 끝난 기준 계획 줄은 「계획대로」(늦게·일찍 글은 같다)
-    ("plan", D(3, 5), D(3, 5), D(3, 5), 0, "done", "끝남 · 계획대로"),
-    ("plan", D(3, 5), D(3, 10), D(3, 10), 3, "done", "끝남 · 3일 늦게"),
-    ("plan", D(3, 5), D(3, 3), D(3, 3), -2, "done", "끝남 · 2일 일찍"),
+    ("milestone_by", D(3, 22), D(3, 24), None, 2, "late", "지연 전망 · 2일"),
+    ("milestone_by", D(4, 9), D(3, 31), None, -7, "tight", "여유 부족 · 7일"),
+    ("milestone_by", D(4, 12), D(3, 31), None, -8, "ok", "기한 내"),
+    ("milestone_by", D(3, 31), D(3, 31), None, 0, "tight", "여유 부족 · 0일"),
+    ("milestone_by", D(3, 5), D(3, 5), D(3, 5), 0, "done", "완료 · 기한 당일"),
+    ("milestone_by", D(3, 5), D(3, 10), D(3, 10), 3, "done", "완료 · 3일 지연"),
+    ("milestone_by", D(3, 5), D(3, 3), D(3, 3), -2, "done", "완료 · 2일 앞섬"),
+    ("plan", None, D(3, 10), None, None, "planned", "Plan 없음"),
+    ("plan", None, D(3, 3), D(3, 3), None, "done", "완료"),
+    ("milestone_by", D(3, 5), D(3, 6), D(3, 6), 0, "done", "완료 · 기한 당일"),  # 금요일 기한 · 토요일 실적
+    ("plan", D(3, 31), D(3, 31), None, 0, "ok", "계획 내"),
+    ("plan", D(4, 9), D(3, 31), None, -7, "ok", "계획 내"),
+    ("plan", D(3, 5), D(3, 10), None, 3, "late", "지연 전망 · 3일"),
+    # R3: 「기한 당일」은 기한 줄에만. 끝난 Plan 줄은 「Plan 대로」(지연·앞섬 글은 같다)
+    ("plan", D(3, 5), D(3, 5), D(3, 5), 0, "done", "완료 · Plan 대로"),
+    ("plan", D(3, 5), D(3, 10), D(3, 10), 3, "done", "완료 · 3일 지연"),
+    ("plan", D(3, 5), D(3, 3), D(3, 3), -2, "done", "완료 · 2일 앞섬"),
 ])
 def test_delta_status_and_text(kind, promise, now, done, delta, status, text):
     m = _line(kind, promise, now, done)
@@ -147,6 +148,30 @@ def test_days_left_counts_calendar_days_from_the_data_date():
     assert _line("plan", None, D(3, 10), None).days_left is None
 
 
+@pytest.mark.parametrize(("promise", "now", "done", "kind", "text"), [
+    (D(3, 22), D(3, 24), None, "milestone_by", "지연 전망 · 2일"), (D(4, 9), D(3, 31), None, "finish_by", "여유 부족 · 7일"),
+    (D(4, 12), D(3, 31), None, "finish_by", "기한 내"), (D(3, 31), D(3, 31), None, "plan", "계획 내"),
+    (D(3, 5), D(3, 5), D(3, 5), "milestone_by", "완료 · 기한 당일"), (D(3, 5), D(3, 5), D(3, 5), "plan", "완료 · Plan 대로"),
+    (D(3, 5), D(3, 10), D(3, 10), "plan", "완료 · 3일 지연"), (D(3, 10), D(3, 5), D(3, 5), "milestone_by", "완료 · 3일 앞섬"),
+    (None, D(3, 5), D(3, 5), "plan", "완료"), (None, D(3, 5), None, "plan", "Plan 없음")])
+def test_status_text(promise, now, done, kind, text):
+    assert status_text(_line(kind, promise, now, done)) == text
+
+
+def test_days_left_is_none_without_a_deadline():
+    """잔여일은 기한까지 남은 달력일 — 기한 없는 줄은 Plan 까지의 날수를 주지 않는다(설계 4절)."""
+    assert _line("plan", D(3, 31), D(3, 31), None).days_left is None
+    assert _line("plan", D(3, 5), D(3, 10), None).days_left is None
+    assert _line("finish_by", D(4, 9), D(3, 31), None).days_left == 37
+    assert _line("milestone_by", D(3, 22), D(3, 24), None).days_left == 19
+
+
+@pytest.mark.parametrize(("label", "want"), [("준공 기한", "준공 기한"), ("납기", "납기"), ("", "완료 기한")])
+def test_kind_label_follows_the_domain(label, want):  # Review Focus 3
+    assert kind_label("finish_by", label) == want
+    assert [kind_label(k, label) for k in ("milestone_by", "start_on", "plan")] == ["마일스톤 기한", "시작 지정일", "Plan"]
+
+
 def test_order_puts_the_latest_first():
     def made(i, kind, promise, now, done=None):
         p = Promise(kind, promise, None if kind == "plan" else f"c.{i}")
@@ -158,7 +183,7 @@ def test_order_puts_the_latest_first():
         made("planned", "plan", None, D(3, 15)),
         made("tight7", "milestone_by", D(4, 9), D(3, 31)),
         made("late2", "milestone_by", D(3, 22), D(3, 24)),
-        made("ok_plan0", "plan", D(3, 31), D(3, 31)),  # R1: 기준 계획 delta 0 → 지킬 전망(약속일 순)
+        made("ok_plan0", "plan", D(3, 31), D(3, 31)),  # R1: Plan delta 0 → 계획 내(기한 순)
         made("tight0", "finish_by", D(3, 31), D(3, 31)),
         made("late3", "milestone_by", D(3, 5), D(3, 10)),
     ]

@@ -1,8 +1,9 @@
-"""milestones.read — 지금 일정의 마일스톤(약속한 날) 현황. 읽기 API 와 같은 서버 한 함수의 결과를 줄여 담을 뿐 다시 셈하지 않는다.
+"""milestones.read — 지금 일정의 마일스톤 추적. 읽기 API 와 같은 서버 한 함수의 결과를 줄여 담을 뿐 다시 셈하지 않는다.
 
 결과 글(JSON)은 루프가 설정 tool_output_limit 자에서 자르므로 그 안에 들게 담는다(최종 검토 B-I1):
-요약 → 「왜」(focus_id 줄 먼저, 그다음 줄 차례 = 늦는 순으로 들어가는 만큼) → 줄(위험한 줄 먼저, 들어가는 만큼).
-뺀 것은 note 에 밝힌다. 줄은 줄마다 한 줄 글(설계 7절), 「왜」의 사슬은 작업마다 한 줄 글 — 값은 읽기 결과 그대로 옮긴다.
+요약 → 지연 분석(focus_id 줄 먼저, 그다음 줄 차례 = 늦는 순으로 들어가는 만큼) → 줄(위험한 줄 먼저, 들어가는 만큼).
+뺀 것은 note 에 밝힌다. 줄은 줄마다 한 줄 글(설계 7절), 지연 분석의 경로는 작업마다 한 줄 글 — 값은 읽기 결과 그대로 옮긴다.
+summary 의 basis 는 한글 글로 바꿔 싣는다(모델이 칸 이름 promise 를 옛 말로 옮겨 답하지 않게 — 설계 3-10).
 """
 
 import json
@@ -17,9 +18,10 @@ from app.tools.context import ToolContext, ToolError, explained_schedule_errors
 from app.tools.registry import tool
 
 ROWS_LIMIT = 40
-NOTE = "까닭은 이 결과의 사실(지연 기록 · 기준 계획 대비 일수)만 말한다. 원인을 짐작하지 않는다."
-WHY_CUT = " 「왜」 외 {}개는 창에서."
-ROWS_CUT = " 외 {}줄은 창에서."
+NOTE = "사유는 이 결과의 사실(반영된 지연 사건 · Plan 대비 일수)만 말한다. 원인을 짐작하지 않는다."
+WHY_CUT = " 지연 분석 외 {}개는 공정률 창의 마일스톤 추적에서."
+ROWS_CUT = " 외 {}줄은 공정률 창의 마일스톤 추적에서."
+BASIS_TEXT = {"promise": "기한 마일스톤", "plan": "Plan(기한 없음)", "none": "마일스톤 없음"}
 
 
 class MilestonesIn(BaseModel):
@@ -45,16 +47,21 @@ class MilestonesReadOut(BaseModel):
 
 
 def _row_line(r: dict) -> str:
-    """줄 하나 → 한 줄 글. 칸 값을 그대로 잇기만 한다(다시 세지 않는다)."""
-    parts = [f"{r['id']} {r['name']}", f"{r['kind_label']} {r['promise'] or '날짜 없음'}", f"예상·실적 {r['forecast']}"]
-    parts += [f"대비 {r['delta']:+d}근무일"] if r["delta"] is not None else []
-    parts += [f"남은 {r['days_left']}일"] if r["days_left"] is not None else []
+    """줄 하나 → 한 줄 글. 칸 값을 그대로 잇기만 한다(다시 세지 않는다).
+    기한 없는 줄의 둘째 조각은 「기한 없음(Plan …)」, Plan 도 없으면 「Plan 없음」(판정 R-10)."""
+    if r["deadline"] is not None:
+        where = f"{r['kind_label']} {r['deadline']}"
+    else:
+        where = f"기한 없음(Plan {r['plan']})" if r["plan"] is not None else "Plan 없음"
+    parts = [f"{r['id']} {r['name']}", where, f"실적·예측 {r['forecast']}"]
+    parts += [f"기한 대비 {r['deadline_delta']:+d}근무일"] if r["deadline_delta"] is not None else []
+    parts += [f"잔여 {r['days_left']}일"] if r["days_left"] is not None else []
     parts += [r["status_text"], *(["조건 위반"] if r["violated"] else []), *(["크리티컬"] if r["critical"] else [])]
-    return " | ".join(parts + ([f"까닭: {r['reason']}"] if r["reason"] else []))
+    return " | ".join(parts + ([f"사유: {r['reason']}"] if r["reason"] else []))
 
 
 def _chain_line(c: dict) -> str:
-    return f"{c['name']} {c['start']}~{c['finish']}" + (" 끝남" if c["done"] else "")
+    return f"{c['name']} {c['start']}~{c['finish']}" + (" 완료" if c["done"] else "")
 
 
 def _size(out: MilestonesReadOut) -> int:
@@ -62,7 +69,7 @@ def _size(out: MilestonesReadOut) -> int:
 
 
 def _fit(out: MilestonesReadOut, why: list[dict], rows: list[str], budget: int) -> MilestonesReadOut:
-    """「왜」를 앞에서부터 들어가는 만큼, 그다음 줄을 앞에서부터 들어가는 만큼 담는다. 뺀 수는 note 에."""
+    """지연 분석을 앞에서부터 들어가는 만큼, 그다음 줄을 앞에서부터 들어가는 만큼 담는다. 뺀 수는 note 에."""
 
     def build(n_why: int, n_rows: int) -> MilestonesReadOut:
         note = NOTE + (WHY_CUT.format(len(why) - n_why) if n_why < len(why) else "")
@@ -80,7 +87,7 @@ def _fit(out: MilestonesReadOut, why: list[dict], rows: list[str], budget: int) 
 
 @tool(
     "milestones.read",
-    "지금 일정의 마일스톤(약속한 날) 현황 — 약속 몇 개 가운데 몇 개를 지킬 전망인지, 늦을 전망·빠듯한 것과 그 까닭(지연 기록·기준 계획 대비)을 읽는다.",
+    "지금 일정의 마일스톤 추적 — 기한 마일스톤 가운데 몇 개가 기한 내 전망인지, 지연 전망·여유 부족인 것과 그 사유(반영된 지연 사건·Plan 대비)를 읽는다.",
     program="milestones",
 )
 def read_milestones(args: MilestonesIn, ctx: ToolContext) -> MilestonesReadOut:
@@ -104,6 +111,7 @@ def read_milestones(args: MilestonesIn, ctx: ToolContext) -> MilestonesReadOut:
             "delays": w["delays"], "open_count": w["open_count"], "open_names": w["open_names"],
         })
     summary = out.summary.model_dump(mode="json")
+    summary["basis"] = BASIS_TEXT[summary["basis"]]
     head = MilestonesReadOut(
         schedule_id=out.schedule_id,
         version=out.version,

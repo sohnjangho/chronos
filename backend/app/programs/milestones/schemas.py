@@ -1,4 +1,4 @@
-"""마일스톤 창 응답 칸. 화면 타입·내보내기 책·에이전트 도구가 이 이름을 쓴다."""
+"""마일스톤 추적 응답 칸. 화면 타입·내보내기 책·에이전트 도구가 이 이름을 쓴다."""
 
 from datetime import date
 from typing import Literal
@@ -40,7 +40,7 @@ class WhyOut(BaseModel):
 
 
 class RowOut(BaseModel):
-    """promise · delta = 상태를 정한 견주는 날과 그 차이(기한이 있으면 기한, 없으면 Plan) — 차트의 ◇ · 상태 · 「왜」가 쓴다.
+    """promise · delta = 상태를 정한 견주는 날과 그 차이(기한이 있으면 기한, 없으면 Plan) — 차트의 ◇ · 상태 · 지연 분석이 쓴다.
     표의 칸은 새 칸을 쓴다: deadline* = 기한(날짜 조건이 걸린 줄만, 없으면 None) · plan* = Plan 종료 대비(Plan 이 없으면 None)."""
 
     id: str
@@ -88,7 +88,7 @@ class CountsOut(BaseModel):
 
 
 class SummaryOut(BaseModel):
-    """맨 위 수와 한 문장 — basis 의 줄만 센다. focus_id = 한 문장·「왜」 상자가 말하는 줄(없으면 None)."""
+    """맨 위 수와 한 문장 — basis 의 줄만 센다. focus_id = 한 문장·지연 분석 상자가 말하는 줄(없으면 None)."""
 
     basis: Literal["promise", "plan", "none"]  # none = 마일스톤 없음
     total: int

@@ -306,9 +306,16 @@ def test_milestone_rule_counts_only_conditioned_milestones(client, admin):
     body = harness_test(client, admin, "H-MS-01")
     fb = body["model_feedback"]
     assert body["blocked"] is True and (fb["promises"], fb["plan_rows"], fb["llm_requests"]) == (1, 2, 0)
-    assert fb["headline"] == "남은 약속 1개 중 0개 지킬 전망" and fb["reason"].endswith("늦음")
+    # 마일스톤 위젯 Task 2: 한 문장 · 사유 · 제목 · 설명이 새 서버 글(용어 표 85) — 판정은 그대로
+    assert fb["headline"] == "남은 기한 마일스톤 1개 중 0개 기한 내 전망" and fb["reason"].endswith("늦음")
+    assert fb["reason"] == "골조 공사 종료가 Plan 보다 3일 늦음"
     rules = {r["id"]: r for r in client.get("/api/devconsole/catalog", headers=admin).json()["harness"]}
     assert rules["H-MS-01"]["group"] == "마일스톤" and rules["H-MS-01"]["passed_count"] == 0
+    rule = rules["H-MS-01"]
+    assert rule["title"] == "기한이 없는 날짜는 기한 마일스톤으로 세지 않고, 사유는 자료의 사실만"
+    assert rule["description"].startswith("공정률 창의 마일스톤 추적·PDF·엑셀·에이전트 도구는")
+    assert "날짜 조건(준공 기한·마일스톤 기한·시작 지정일)이 걸린 마일스톤만 기한 마일스톤으로 세고, 나머지는 「Plan」과 비교한다" in rule["description"]
+    assert "사유는 반영된 지연 사건과 Plan 대비 일수뿐" in rule["description"]
 
 
 def test_milestone_rule_fails_when_plan_dates_are_counted_as_promises(client, admin, monkeypatch):
