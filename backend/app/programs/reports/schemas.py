@@ -1,25 +1,21 @@
 """보고서 스키마(월간 · 분기별, 일간 제외)."""
 
-from typing import Literal
+import logging
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+from pydantic_core import PydanticCustomError
+
+from app.programs.reports import registry
+
+log = logging.getLogger(__name__)
 
 MAX_HEADING_LEVEL = 9  # 제목 단계의 끝 — Word 읽개 · 절 목록(`#{1,9}`) · LearnOutlineItem.level 이 같이 쓴다(최종 검토 I2)
 
 Cadence = Literal["monthly", "quarterly"]
 BlockKind = Literal["prose", "kpi", "table", "chart", "manual"]
-DataBinding = Literal[
-    "summary_prose",
-    "kpi_summary",
-    "wbs_table",
-    "milestone_table",
-    "s_curve_month",
-    "spi_trend",
-    "delay_table",
-    "lookahead_3w",
-    "scenario_compare",
-    "manual_input",
-]
+DataBinding = str  # 연결 자료 id — 등록부(registry)가 아는 값은 TemplateSection 이 쓸 때 걸러 낸다. 읽을 때는 모르는 값도 받는다
+Width = Literal["full", "half"]
 
 
 class TemplateSection(BaseModel):
@@ -29,6 +25,24 @@ class TemplateSection(BaseModel):
     data_binding: DataBinding
     table_columns: list[str] = Field(default_factory=list)
     section_prompt: str = ""
+    width: Width = "full"
+
+    @field_validator("data_binding")
+    @classmethod
+    def _known_binding(cls, v: str) -> str:
+        """쓸 때(양식 만들기 · 고치기 · 학습 결과)는 등록부에 있는 값만 — 읽기는 `read` 가 먼저 바꾼다."""
+        if v not in registry.ids():
+            raise PydanticCustomError("literal_error", "연결 자료는 등록부에 있는 값이어야 합니다")
+        return v
+
+    @classmethod
+    def read(cls, raw: dict[str, Any]) -> "TemplateSection":
+        """저장된 양식 한 줄을 읽는다 — 등록부에 없는 연결 자료는 직접 입력으로(양식 목록 전체가 오류가 되지 않게). 바꾸면 경고를 남긴다."""
+        binding = raw.get("data_binding")
+        if binding not in registry.ids():
+            log.warning("양식 항목 %r 의 연결 자료 %r 을 알 수 없어 직접 입력으로 읽습니다", raw.get("id"), binding)
+            raw = {**raw, "data_binding": "manual_input", "block_kind": "manual"}
+        return cls.model_validate(raw)
 
 
 class LearnOutlineItem(BaseModel):
@@ -137,6 +151,18 @@ class TemplateAdoptIn(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=160)
 
 
+class ReportTable(BaseModel):
+    """새 연결 자료의 표 — 한 블록에 여러 개(`ReportBlock.tables`)."""
+
+    caption: str = ""
+    columns: list[str] = Field(default_factory=list)
+    groups: list[dict] = Field(default_factory=list)  # 표 머리 묶음 [{label, span}] — 없으면 빈 목록
+    rows: list[list] = Field(default_factory=list)  # 칸은 글·수. 글 안의 「\n」 뒤는 작은 글(둘째 줄)
+    more: int = 0  # 잘린 줄 수 → 「외 n개」
+    note: str = ""  # 표 아래 한 줄. rows 가 비면 표 대신 이 글
+    row_links: list[str] = Field(default_factory=list)  # 줄마다 첫 칸의 주소("" = 없음)
+
+
 class ReportBlock(BaseModel):
     id: str
     heading: str
@@ -147,6 +173,9 @@ class ReportBlock(BaseModel):
     metrics: list[dict] = Field(default_factory=list)
     table: dict | None = None
     chart: dict | None = None
+    width: Width = "full"
+    lead: str = ""
+    tables: list[ReportTable] = Field(default_factory=list)
 
 
 class ReportGenerateIn(BaseModel):

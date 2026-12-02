@@ -17,6 +17,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.programs.reports import export
+from app.programs.reports.schemas import ReportBlock, ReportTable, TemplateSection
 from app.store.tables import ReportRow, ReportTemplate
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -102,3 +103,55 @@ def test_old_template_row_opens_and_generates(client, session, admin, sid, monke
     made = client.post(f"/api/schedules/{sid}/reports", headers=admin, json={"cadence": "monthly", "template_id": tid})
     assert made.status_code == 200, made.text
     assert [b["heading"] for b in made.json()["blocks"]] == [s["heading"] for s in OLD["sections"]]
+
+
+# ── Task 3: 새 칸(width · lead · tables)과 느슨한 읽기 ──
+
+
+def test_new_fields_default_and_old_json_reads_unchanged():
+    blk = ReportBlock.model_validate(OLD["blocks"][2])
+    assert (blk.width, blk.lead, blk.tables) == ("full", "", [])
+    assert blk.table == OLD["blocks"][2]["table"]
+    dumped = blk.model_dump()
+    assert all(dumped[k] == v for k, v in OLD["blocks"][2].items())  # 옛 칸은 값까지 그대로
+    assert TemplateSection.model_validate(OLD["sections"][0]).width == "full"
+    assert ReportTable().model_dump() == {"caption": "", "columns": [], "groups": [], "rows": [], "more": 0, "note": "", "row_links": []}
+
+
+def _gone_sections() -> list[dict]:
+    sections = [dict(s) for s in OLD["sections"]]
+    sections[1] = {"id": "sx", "heading": "되돌려진 항목", "block_kind": "table", "data_binding": "gone_binding", "table_columns": ["가", "나"], "section_prompt": ""}
+    return sections
+
+
+def test_unknown_binding_in_a_stored_template_reads_as_manual(client, session, admin, sid, caplog):
+    tpl = ReportTemplate(
+        schedule_id=sid, cadence="monthly", name="되돌린 양식", is_default=False, sections_json=_gone_sections(), style_json=OLD["style"], created_by="가상 작성자"
+    )
+    session.add(tpl)
+    session.commit()
+    with caplog.at_level("WARNING"):
+        listed = client.get(f"/api/reports/templates?schedule_id={sid}", headers=admin)
+    assert listed.status_code == 200
+    mine = next(t for t in listed.json()["current_project"] if t["id"] == tpl.id)
+    got = [(s["data_binding"], s["block_kind"]) for s in mine["sections"]]
+    assert got[1] == ("manual_input", "manual")
+    assert got[0] == (OLD["sections"][0]["data_binding"], OLD["sections"][0]["block_kind"])  # 나머지 절은 그대로
+    assert "gone_binding" in caplog.text  # 말없이 바꾸지 않는다
+
+
+def test_unknown_binding_is_still_rejected_when_saving_a_template(client, admin, sid):
+    body = {"schedule_id": sid, "cadence": "monthly", "name": "새 양식", "sections": _gone_sections()}
+    assert client.post("/api/reports/templates", headers=admin, json=body).status_code == 422
+    body["sections"] = [dict(s) for s in OLD["sections"]]
+    assert client.post("/api/reports/templates", headers=admin, json=body).status_code == 200
+
+
+def test_unknown_binding_in_a_stored_report_keeps_its_look(client, session, admin, sid):
+    blocks = [dict(b) for b in OLD["blocks"]]
+    blocks[2] = {**blocks[2], "data_binding": "gone_binding"}
+    row = ReportRow(schedule_id=sid, template_id=None, status="draft", blocks_json=blocks, style_json={}, **OLD["report"])
+    session.add(row)
+    session.commit()
+    blk = client.get(f"/api/schedules/{sid}/reports/{row.id}", headers=admin).json()["blocks"][2]
+    assert (blk["data_binding"], blk["block_kind"]) == ("gone_binding", "table") and blk["table"]["rows"]
