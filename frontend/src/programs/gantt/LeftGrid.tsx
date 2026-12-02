@@ -78,7 +78,7 @@ function GroupCells({ row, columns, wOf, onToggle }: Pick<RowProps, 'row' | 'col
   const w = idWidth(columns, wOf) + NAME_MIN;
   return (
     <div role="gridcell" className="gt-cell gt-group-cell pin" style={{ flex: `0 0 ${w}px`, left: 0, paddingLeft: 6 + row.depth * 14 }} title={row.label}>
-      <button type="button" className="gt-toggle" tabIndex={-1} aria-label={row.label} aria-expanded={row.open} onClick={() => onToggle(row.key)}>
+      <button type="button" className="gt-toggle" tabIndex={-1} aria-label={row.label} aria-expanded={row.open} onClick={() => onToggle(row.code!)}>
         <span aria-hidden="true">{row.open ? '▾' : '▸'}</span>
       </button>
       <span className="gt-group-name">{row.label}</span>

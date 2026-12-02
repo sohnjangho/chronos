@@ -82,6 +82,35 @@ export function bigView(n = 200): ScheduleView {
 }
 
 /**
+ * WBS 코드와 액티비티 ID 가 같은 글자인 가상 일정(사장님 일정 모양): 최상위 "1"~"6"(이름도 "1" 등) 아래 하위 "1.1" 등,
+ * 액티비티 ID "1"·"2"·"3"·"4"·"P1"·"5"… — 40줄이라 맨 위에서 그리는 줄(27줄)보다 많다.
+ */
+export function clashView(): ScheduleView {
+  const day = (i: number) => new Date(Date.UTC(2027, 2, 2 + i * 3)).toISOString().slice(0, 10);
+  const sizes = [5, 3, 4, 4, 6, 6];
+  const acts: Activity[] = [];
+  let n = 0;
+  sizes.forEach((size, g) => {
+    for (let k = 0; k < size; k += 1) {
+      n += 1;
+      const last = g === 0 && k === size - 1;
+      const id = last ? 'P1' : String(n < 5 ? n : n - 1);
+      acts.push(activity([id, `묶음 ${g + 1} 작업 ${k + 1}`, last ? 'finish_ms' : 'task', `${g + 1}.1`, last ? 0 : 5, null, day(n), day(last ? n : n + 4), null, null, 0, 'on_plan', 0, 0]));
+    }
+  });
+  return makeView({
+    wbs: sizes.flatMap((_, g) => [
+      { code: String(g + 1), name: String(g + 1), parent: null },
+      { code: `${g + 1}.1`, name: `${g + 1}. 하위`, parent: String(g + 1) },
+    ]),
+    activities: acts,
+    relations: acts.slice(1).map((a, i) => ({ pred: acts[i].id, succ: a.id, type: 'FS' as const, lag: 0 })),
+    finish: day(n + 6),
+    plan_finish: day(n + 6),
+  });
+}
+
+/**
  * 지연 일정(가상): A2020 진행 중·지연 — Plan 05.06~07.14, 실적 시작 05.11, 지금 계산 05.11~07.20.
  * A3010 시작 전·밀림 — Plan 07.15~09.01, 지금 계산 07.21~09.07. A3020 여유 18 — LF 09.01.
  */

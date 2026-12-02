@@ -26,8 +26,8 @@ const conditionsLoaded = () => waitFor(() => expect(fetchMock.mock.calls.some(([
 test('the 간트차트 window shows its toolbar, left grid columns and chart', async () => {
   await renderGantt();
   expect(leftHeaders()).toEqual(['WBS / ID', '이름', 'OD', 'RD', 'TF']);
-  expect(leftRow('2')).toHaveTextContent('2 골조');
-  expect(leftRow('2')).toHaveTextContent('(2개)');
+  expect(leftRow('wbs:2')).toHaveTextContent('2 골조');
+  expect(leftRow('wbs:2')).toHaveTextContent('(2개)');
   expect(leftRow('A3010')).toHaveTextContent('외장 패널');
   expect(bar('A3010')).toBeInTheDocument();
   expect(screen.getByText('2027년 3월')).toBeInTheDocument(); // 2월은 좁아 비우고 3월이 연도를 단다
@@ -243,7 +243,7 @@ test('arrow keys move the selection in the left grid', async () => {
 
 test('a wbs group folds from its toggle and keeps its summary bar', async () => {
   await renderGantt();
-  const t = within(leftRow('2')!).getByRole('button', { name: '2 골조' });
+  const t = within(leftRow('wbs:2')!).getByRole('button', { name: '2 골조' });
   expect(t).toHaveAttribute('aria-expanded', 'true');
   await userEvent.click(t);
   expect(leftRow('A2020')).toBeNull();
@@ -417,7 +417,7 @@ test('a wide left grid scrolls sideways in its own body with the header followin
   const cells = leftRow('A3010')!.querySelectorAll('[role="gridcell"]');
   expect([...cells].slice(0, 2).map((c) => c.className.includes('pin'))).toEqual([true, true]);
   expect(cells[2].className).not.toContain('pin');
-  expect(within(leftRow('2')!).getByRole('gridcell').className).toContain('pin');
+  expect(within(leftRow('wbs:2')!).getByRole('gridcell').className).toContain('pin');
 });
 
 test('CPM layer draws a float tail from EF to LF (server LS/LF); none when critical or with CPM off', async () => {
