@@ -769,7 +769,8 @@ test('focus stays in the panel when it moves between beside the table and in its
 
 // Task 6 fix round 1(M-6): 다~마 꼴의 한 문장은 두 줄까지(설계 5-2) — 넘치면 줄임, 전체 글은 title.
 // Task 7(R-21 · task-6 재검토 M-6): 머리는 한 줄(말줄임) + detail 두 줄까지로 조였다.
-test('the sentence keeps its head on one line and its detail to two in narrow shapes, the whole text in title', async () => {
+// 사진 r2(R-41): 결론(머리)이 말줄임으로 잘리면 안 된다 — 머리도 두 줄까지 띄어쓰기에서 접고(keep-all), 그 뒤에 넘치면 말줄임 + title.
+test('the sentence wraps its head and its detail to two lines each in narrow shapes, the whole text in title', async () => {
   fakeWidth(300);
   show();
   await screen.findByRole('table', { name: '마일스톤 표' });
@@ -777,9 +778,12 @@ test('the sentence keeps its head on one line and its detail to two in narrow sh
   expect(status).toHaveClass('is-wrap');
   expect(within(status).getByText(M.summary.headline)).toHaveAttribute('title', M.summary.headline);
   expect(within(status).getByText(M.summary.detail!)).toHaveAttribute('title', M.summary.detail);
-  expect(tabCss).toMatch(/\.ms-sum\.is-wrap \.ms-sum-head\s*\{[^}]*white-space:\s*nowrap[^}]*text-overflow:\s*ellipsis/);
+  const head = /\.ms-sum\.is-wrap \.ms-sum-head\s*\{([^}]*)\}/.exec(tabCss)?.[1] ?? '';
+  expect(head).toMatch(/white-space:\s*normal/);
+  expect(head).toMatch(/word-break:\s*keep-all/);
+  expect(head).toMatch(/-webkit-line-clamp:\s*2[^}]*line-clamp:\s*2/);
+  expect(head).not.toMatch(/nowrap/);
   expect(tabCss).toMatch(/\.ms-sum\.is-wrap \.ms-sum-detail\s*\{[^}]*-webkit-line-clamp:\s*2[^}]*line-clamp:\s*2/);
-  expect(tabCss).not.toMatch(/\.ms-sum-head[^{]*\{[^}]*line-clamp/);
 });
 
 // Task 7(설계 5-3): 「전체」가 아닌 너비는 440px 고정(표 몸통만 스크롤). 「전체」는 보드의 보이는 높이(위아래 여백 24 를 뺀 것)를
