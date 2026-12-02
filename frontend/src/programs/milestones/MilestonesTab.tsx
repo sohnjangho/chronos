@@ -1,27 +1,26 @@
 // 「마일스톤」 화면(ScheduleFrame 의 children): 머리 → 한 문장 띠 → 차트 카드 → 표 카드(위에서 아래로, 시안 2).
 // 모든 값은 마일스톤 읽기 API 한 응답(서버 계산)이다 — 화면은 다시 세지 않는다. 일정 버전이나 지연 기록(delaysToken)이
 // 바뀌면 다시 읽는다. 미리 보기 중에도 저장된 일정을 보인다(자료가 서버 계산이라 — 공정률 창과 같다).
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { useCurrentSchedule } from '../../os/currentSchedule';
 import { useSchedulePreview } from '../../os/schedulePreview';
 import { ApiError } from '../../shared/api';
 import { openExport, PREVIEW_NO_EXPORT } from '../../shared/export/open';
 import { flowSpan, type Span } from '../../shared/milestones/flow';
 import { FlowSvg, Legend } from '../../shared/milestones/FlowSvg';
-import { CHART, chartTitle, DEADLINE_NOTE, TITLE } from '../../shared/milestones/format';
+import { BAND_HINT, CHART, chartTitle, DEADLINE_NOTE, TITLE } from '../../shared/milestones/format';
 import { getMilestones, type MilestonesData } from '../../shared/milestones/milestonesApi';
 import { dot } from '../../shared/schedule/format';
 import { useSchedule, useScheduleStore } from '../../shared/schedule/scope';
 import Button from '../../shared/ui/Button';
 import MilestoneTable from './MilestoneTable';
-import { SHAPE_COLS, shapeOf, type ColKey, type Shape } from './shape';
+import { chartOf, PANEL_COLS, panelOf, shapeOf, type Shape } from './shape';
 import WhyPanel from './WhyPanel';
 import { initialTable, reopenRisky, scopedGroups, visibleRows, type TableState } from './tableState';
 import './milestones-tab.css';
 
-/** 지연 분석 판이 열렸을 때 표에 남기는 칸: 지금 창의 7칸 그대로, 꼴이 좁으면 그 꼴의 칸 안에서만(판의 꼴은 따로 정한다). */
-const WITH_PANEL: readonly ColKey[] = ['status', 'name', 'kind', 'forecast', 'deadline', 'deadlineDelta', 'critical'];
-const panelCols = (shape: Shape) => WITH_PANEL.filter((k) => SHAPE_COLS[shape].includes(k));
+/** 다~마 꼴: 한 문장은 말줄임 대신 줄을 바꾼다(전체 글은 title). */
+const WRAP: readonly Shape[] = ['c', 'd', 'e'];
 
 function useMilestones(id: number, version: number | undefined, delaysToken: number) {
   const [state, setState] = useState<{ data: MilestonesData | null; error: string | null }>({ data: null, error: null });
@@ -87,11 +86,15 @@ function Head({ data, scheduleId, previewing }: { data: MilestonesData | null; s
   );
 }
 
-/** 한 문장 띠: 서버 headline + detail(한 줄 말줄임, title 에 전체) + 범례. tone 이 색(late 는 detail 만 빨강). */
-function Sentence({ data }: { data: MilestonesData }) {
+/**
+ * 한 문장 띠: 서버 headline + detail(가 · 나 한 줄 말줄임, 다~마 줄바꿈 — title 에 전체) + 범례(가 · 나 넷 · 다 · 라 짧은 꼴 · 마 없음).
+ * 판이 띠를 접을 때(legend false)는 범례도 접는다. tone 이 색(late 는 detail 만 빨강).
+ */
+function Sentence({ data, shape, legend }: { data: MilestonesData; shape: Shape; legend: boolean }) {
   const { headline, detail, tone } = data.summary;
+  const chart = chartOf(shape);
   return (
-    <div role="status" className={`ms-sum is-${tone}`}>
+    <div role="status" className={`ms-sum is-${tone}${WRAP.includes(shape) ? ' is-wrap' : ''}`}>
       <span className="ms-sum-head">{headline}</span>
       {detail && (
         <span className="ms-sum-detail" title={detail}>
@@ -99,7 +102,7 @@ function Sentence({ data }: { data: MilestonesData }) {
         </span>
       )}
       <span className="ms-gap" />
-      <Legend />
+      {legend && chart !== 'none' && <Legend short={chart === 'band'} />}
     </div>
   );
 }
@@ -112,42 +115,81 @@ function periodText(span: Span): string {
 }
 
 const MODES = [['all', '전체 기간'], ['next3', '앞으로 3달']] as const;
+type Mode = (typeof MODES)[number][0];
+
+interface FlowCardProps {
+  data: MilestonesData;
+  rows: MilestonesData['rows'];
+  focus: string | null;
+  onPick: (id: string) => void;
+  /** 다 · 라 꼴의 띠: 제목 「마일스톤 차트」 + 「◆를 누르면 지연 분석」, 기간 전환 없이 전체 기간. */
+  band: boolean;
+  /** 기간(가 · 나) — 본문이 지녀 띠로 바뀌거나 판이 접었다 펴도 그대로. */
+  mode: Mode;
+  onMode: (m: Mode) => void;
+}
 
 /** 차트 카드: 제목 · 기간 전환 · FlowSvg(폭은 카드 안쪽 폭, 높이는 그림이 정한다). */
-function FlowCard({ data, rows, focus, onPick }: { data: MilestonesData; rows: MilestonesData['rows']; focus: string | null; onPick: (id: string) => void }) {
-  const [mode, setMode] = useState<'all' | 'next3'>('all');
+function FlowCard({ data, rows, focus, onPick, band, mode, onMode }: FlowCardProps) {
   const { ref, width } = useWidth(1500);
-  const title = chartTitle(data.many, data.counts.all, periodText(flowSpan(data, mode)));
+  const title = band ? CHART.name : chartTitle(data.many, data.counts.all, periodText(flowSpan(data, mode)));
   return (
-    <section className="ms-card ms-flow-card">
+    <section className={`ms-card ms-flow-card${band ? ' is-band' : ''}`}>
       <div className="ms-card-head">
         <h3 className="ms-card-title">{title}</h3>
+        {band && <span className="ms-band-hint">{BAND_HINT}</span>}
         <span className="ms-gap" />
-        <div role="group" aria-label={CHART.period} className="ms-seg">
-          {MODES.map(([m, label]) => (
-            <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)}>
-              {label}
-            </button>
-          ))}
-        </div>
+        {!band && (
+          <div role="group" aria-label={CHART.period} className="ms-seg">
+            {MODES.map(([m, label]) => (
+              <button key={m} type="button" aria-pressed={mode === m} onClick={() => onMode(m)}>
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
       <div ref={ref} className="ms-flow-box">
-        <FlowSvg data={data} rows={rows} mode={mode} width={width} focus={focus} onPick={onPick} />
+        <FlowSvg data={data} rows={rows} mode={band ? 'all' : mode} width={width} focus={focus} onPick={onPick} band={band} />
       </div>
     </section>
   );
 }
 
 /**
- * 읽은 뒤의 본문: 한 문장 띠 → 차트 → 표. 마일스톤이 없으면 그 한 문장만. 표 자리(.ms-split)의 폭으로 꼴(shape.ts)을
- * 골라 표에 넘긴다 — FHD 기본 창(1,600)은 가 꼴. 판이 열려도 그 자리의 폭은 그대로라 꼴은 바뀌지 않는다.
+ * 판의 초점: 열리면(또는 판이 표 자리와 표 옆 사이를 옮겨 다시 그려져 초점을 잃으면) 판으로. 닫기(× · Escape)로 닫으면 back 에 둔
+ * 줄로 — 그 줄이 표에 다시 그려진 뒤에. 줄을 다시 눌러 닫거나 거르기로 빠진 때는 초점을 옮기지 않는다.
+ */
+function usePanelFocus(open: boolean, replaced: boolean, splitRef: RefObject<HTMLDivElement | null>) {
+  const panelRef = useRef<HTMLElement>(null);
+  const back = useRef<string | null>(null);
+  const was = useRef(open);
+  useEffect(() => {
+    if (open && (!was.current || document.activeElement === document.body)) panelRef.current?.focus();
+    if (!open && back.current !== null) {
+      const id = back.current;
+      back.current = null;
+      [...(splitRef.current?.querySelectorAll<HTMLElement>('tr[data-row]') ?? [])].find((r) => r.dataset.row === id)?.focus();
+    }
+    was.current = open;
+  }, [open, replaced, splitRef]);
+  return { panelRef, back };
+}
+
+/**
+ * 읽은 뒤의 본문: 한 문장 띠 → 차트(가 · 나) · 띠(다 · 라) · 없음(마) → 표. 마일스톤이 없으면 그 한 문장만. 표 자리(.ms-split)의
+ * 폭으로 꼴(shape.ts)과 판의 방식을 고른다 — FHD 기본 창(1,600)은 가 꼴 · split. 판이 열려도 그 자리의 폭은 그대로라 꼴은 바뀌지 않는다.
+ * 판: split 표 7칸(R-19) · side 표 300px = 마 꼴 2칸 · replace 판이 표 자리를 대신. 다 꼴의 side 와 replace 는 띠와 범례를 접는다.
  */
 function Body({ data, scheduleId }: { data: MilestonesData; scheduleId: number }) {
   const [table, setTable] = useState<TableState>(() => initialTable(data));
   const [selected, setSelected] = useState<string | null>(null);
   const [seen, setSeen] = useState(data);
+  const [mode, setMode] = useState<Mode>('all');
   const { ref: splitRef, width } = useWidth(1500);
   const shape = shapeOf(width);
+  const place = panelOf(width);
+  const chart = chartOf(shape);
   if (seen !== data) {
     // 다시 읽음: 새로 위험해진 묶음은 펼친다(손으로 접은 것은 그대로).
     setSeen(data);
@@ -156,6 +198,8 @@ function Body({ data, scheduleId }: { data: MilestonesData; scheduleId: number }
   const rows = visibleRows(data, table);
   // 고른 줄이 거르기·찾기·범위로 빠지면 고름을 푼다(차트가 통째로 흐려지지 않게, 지연 분석 판이 표에 없는 줄을 띄우지 않게).
   if (selected !== null && !rows.some((r) => r.id === selected)) setSelected(null);
+  const picked = selected === null ? null : rows.find((r) => r.id === selected) ?? null;
+  const focus = usePanelFocus(picked !== null, place === 'replace', splitRef);
   if (data.summary.basis === 'none') {
     return (
       <p role="status" className="ms-none">
@@ -170,17 +214,35 @@ function Body({ data, scheduleId }: { data: MilestonesData; scheduleId: number }
     if (data.many && selected !== id && group !== undefined && !table.open.includes(group)) setTable({ ...table, open: [...table.open, group] });
     pick(id);
   };
-  const picked = selected === null ? null : rows.find((r) => r.id === selected) ?? null;
+  const close = () => {
+    focus.back.current = selected;
+    setSelected(null);
+  };
   // 흐름의 묶음 이름 칸도 지금 범위의 수(표 묶음 머리와 같다).
   const flowData = table.promisedOnly ? { ...data, groups: scopedGroups(data, table) } : data;
+  const folded = picked !== null && (place === 'replace' || chart !== 'full');
+  const why = picked && (
+    <WhyPanel ref={focus.panelRef} row={picked} scheduleId={scheduleId} dataDate={data.data_date} onClose={close} back={place === 'replace'} />
+  );
   return (
     <>
-      <Sentence data={data} />
+      <Sentence data={data} shape={shape} legend={!folded} />
       <div className="ms-cards">
-        <FlowCard data={flowData} rows={rows} focus={selected} onPick={pickInFlow} />
-        <div ref={splitRef} className={`ms-split${picked ? ' has-panel' : ''}`}>
-          <MilestoneTable data={data} state={table} onState={setTable} selected={selected} onPick={pick} shape={shape} cols={picked ? panelCols(shape) : undefined} />
-          {picked && <WhyPanel row={picked} scheduleId={scheduleId} dataDate={data.data_date} onClose={() => setSelected(null)} />}
+        {chart !== 'none' && !folded && (
+          <FlowCard data={flowData} rows={rows} focus={selected} onPick={pickInFlow} band={chart === 'band'} mode={mode} onMode={setMode} />
+        )}
+        <div ref={splitRef} className={`ms-split${picked ? ` has-panel is-${place}` : ''}`}>
+          <MilestoneTable
+            data={data}
+            state={table}
+            onState={setTable}
+            selected={selected}
+            onPick={pick}
+            shape={picked && place === 'side' ? 'e' : shape}
+            cols={picked && place !== 'replace' ? PANEL_COLS[place] : undefined}
+            panel={place === 'replace' && why ? why : undefined}
+          />
+          {place !== 'replace' && why}
         </div>
       </div>
     </>

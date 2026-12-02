@@ -5,6 +5,8 @@ import type { MilestoneGroup, MilestoneRow, MilestonesData } from './milestonesA
 
 export const PAD = 14, AXIS_Y = 262, TOP = 46, MAX_TIERS = 4, FLOW_H = AXIS_Y + 28; // 한 줄(시안 2 의 timeline())
 export const GROUP_ROW = 44, GROUP_NAME_W = 200; // 많을 때: 묶음 한 줄의 높이 · 왼쪽 이름 칸
+/** 좁은 꼴(다 · 라)의 한 줄 띠 높이(설계 5-2) — 이름표 단 0(layoutOne 의 maxTiers 0). */
+export const BAND_H = 54;
 /** 이름표 글 크기(px) — 한 줄 차트의 이름 · 둘째 줄 · 묶음 줄의 이름. 그리는 쪽도 이 값으로 쓴다(폭을 이 값으로 쟀다). */
 export const NAME_PX = 13, SUB_PX = 12, LANE_PX = 11;
 /**
@@ -129,14 +131,17 @@ function place(rows: MilestoneRow[], span: Span, w: number, left: number, width:
 }
 
 /**
- * 한 줄 차트: 이름표는 「그 단의 마지막 R < L − 12」인 첫 단에, MAX_TIERS 를 넘으면 tier = null —
- * 위험한 줄은 모양 글자만(glyphOnly), 나머지는 점만. tierGap 은 축 높이에 맞춘 단 간격(0 이상).
+ * 한 줄 차트: 이름표는 「그 단의 마지막 R < L − 12」인 첫 단에, maxTiers(기본 MAX_TIERS)를 넘으면 tier = null —
+ * 위험한 줄은 모양 글자만(glyphOnly), 나머지는 점만. maxTiers 0 이면 이름표 없이 모두 축 위(띠).
+ * tierGap 은 축 높이에 맞춘 단 간격(0 이상).
  */
-export function layoutOne(rows: MilestoneRow[], span: Span, w: number, axisY = AXIS_Y): { marks: Mark[]; tiers: number; tierGap: number } {
+export function layoutOne(
+  rows: MilestoneRow[], span: Span, w: number, axisY = AXIS_Y, maxTiers = MAX_TIERS,
+): { marks: Mark[]; tiers: number; tierGap: number } {
   const ends: number[] = [];
   const marks = place(rows, span, w, 0, (name, sub) => Math.max(labelW(name, NAME_PX), labelW(sub, SUB_PX))).map((mark) => {
     let k = ends.findIndex((r) => r < mark.L - 12);
-    if (k < 0 && ends.length < MAX_TIERS) k = ends.length;
+    if (k < 0 && ends.length < maxTiers) k = ends.length;
     if (k >= 0) ends[k] = mark.R;
     return { ...mark, tier: k < 0 ? null : k, glyphOnly: k < 0 && risky(mark.row) };
   });

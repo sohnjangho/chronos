@@ -99,3 +99,5 @@
 .ms-delays .num { width: 52px; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
 .ms-delays th:first-child { width: 34%; }
 .ms-delays th:last-child { width: 52px; }
+/* 짧은 범례(다 · 라 꼴): 같은 모양 글자의 한 줄 — 자리가 모자라면 줄을 바꾼다(전체 범례는 title). */
+.ms-legend.is-short { display: inline; color: var(--fg-muted); font-size: var(--fs-12); white-space: normal; }

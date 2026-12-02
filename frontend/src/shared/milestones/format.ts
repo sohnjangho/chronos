@@ -45,6 +45,13 @@ export const SCOPE = { label: '기한 종류로 거르기', only: '기한 있는
 /** 차트 범례 넷(◇ · ◆ · 빨간 실선 · 초록 점선) — FlowSvg Legend 와 PDF 범례 폭이 쓴다. */
 export const LEGEND = ['기한(없으면 Plan)', '예측(완료는 실적)', '기한 초과', '기한까지 여유'] as const;
 
+/** 좁은 꼴(다 · 라)의 범례 한 줄(용어 표 57). 마우스 풀이는 범례 넷 그대로(LEGEND_TIP). */
+export const LEGEND_SHORT = '◇ 기한 ◆ 예측 ━ 기한 초과 ┅ 여유';
+export const LEGEND_TIP = ['◇', '◆', '━', '┅'].map((g, i) => `${g} ${LEGEND[i]}`).join(' · ');
+
+/** 좁은 꼴의 띠 머리 안내(용어 표 53 — 띠 제목은 CHART.name). */
+export const BAND_HINT = '◆를 누르면 지연 분석';
+
 /** 차트 그림의 접근 이름 · 기간 전환 묶음 이름. */
 export const CHART = { name: '마일스톤 차트', lanes: '마일스톤 차트(묶음마다 한 줄)', period: '차트 기간' } as const;
 
@@ -54,9 +61,10 @@ export const STATUS_LEGEND = `▲ 지연 전망 · ◐ 여유 부족(기한까�
 /** 지연 분석에 반영된 지연 사건이 없을 때(설계 4절 — 원인을 짐작해 적지 않는다). */
 export const NO_DELAYS = '반영된 지연 사건이 없습니다';
 
-/** 지연 분석 판: 판 이름(여유 부족이면 tight) · 소제목 둘 · 지연 표 머리. */
+/** 지연 분석 판: 판 이름(여유 부족이면 tight) · 소제목 둘 · 지연 표 머리 · 닫는 단추(판이 표를 대신할 때는 back). */
 export const WHY = {
   panel: '지연 분석', tight: '여유 부족 분석', chain: '선행 작업 경로', delays: '반영된 지연 사건', head: ['대상 액티비티', '일수', '사건(원인)', '발생'],
+  close: '닫기', back: '표로 돌아가기',
 } as const;
 
 /** PDF 내보내기의 마일스톤 옵션 글(내보내기 창 「넣을 것」). */

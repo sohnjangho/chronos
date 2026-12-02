@@ -7,6 +7,7 @@ import { useWindows } from '../../os/windowStore';
 import { QUIET, milestoneUrls, stubMilestonesApi } from '../../shared/milestones/testKit';
 import { forgetSchedules } from '../../shared/schedule/scheduleStore';
 import { setup } from '../../shared/schedule/testKit';
+import { fakeWidth } from './fakeWidth';
 import Milestones from './Milestones';
 
 beforeEach(() => {
@@ -94,4 +95,17 @@ test('the panel never calls the chat or an LLM route', async () => {
   expect(milestoneUrls().every((u) => u.startsWith('/api/schedules/1/milestones'))).toBe(true);
   const called = (fetch as unknown as ReturnType<typeof vi.fn>).mock.calls.map((c) => String(c[0]));
   expect(called.filter((u) => /chat|llm|agent|message/i.test(u))).toEqual([]);
+});
+
+// Task 6(R-18 ②): 판 머리 아래 한 줄에 그 줄의 기한 종류 · 기한 · 잔여일 · 기한 대비 · Plan 대비 — 서버 글 그대로, 없으면 「—」.
+// 표가 2칸으로 줄거나 판이 표를 대신해도 볼 수 있게 세 방식 모두에서.
+test.each([1568, 900, 640])('the panel head line carries the hidden columns at %ipx', async (w) => {
+  fakeWidth(w);
+  show();
+  await userEvent.click(await screen.findByRole('row', { name: /골조 완료/ }));
+  const pairs = () => [...panel().querySelectorAll('.ms-why-facts > li')].map((li) => li.textContent);
+  expect(pairs()).toEqual(['기한 종류: 마일스톤 기한', '기한: 03.22', '잔여일: 19일', '기한 대비: +2일 초과', 'Plan 대비: +3일 지연']);
+  await userEvent.click(within(panel()).getByRole('button', { name: w < 700 ? '표로 돌아가기' : '닫기' }));
+  await userEvent.click(screen.getByRole('row', { name: /기초 완료/ }));
+  expect(pairs()).toEqual(['기한 종류: Plan', '기한: —', '잔여일: —', '기한 대비: —', 'Plan 대비: +3일 지연']);
 });

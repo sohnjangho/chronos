@@ -1,6 +1,6 @@
 // 너비별 꼴 다섯(설계 5-2 의 가 · 나 · 다 · 라 · 마)과 꼴마다의 칸 꾸러미 · 묶음 머리 둘.
 import { expect, test } from 'vitest';
-import { GROUPS, SHAPE_COLS, SHAPE_MIN, shapeOf, type ColKey } from './shape';
+import { chartOf, GROUPS, PANEL_COLS, PANEL_MIN, panelOf, SHAPE_COLS, SHAPE_MIN, shapeOf, type ColKey } from './shape';
 
 test.each([[1200, 'a'], [1199, 'b'], [860, 'b'], [859, 'c'], [580, 'c'], [579, 'd'], [360, 'd'], [359, 'e']])('shapeOf(%i) is %s', (w, s) => expect(shapeOf(w)).toBe(s));
 
@@ -42,4 +42,23 @@ test('two groups: 기한 · 차이 under the deadline, Plan · 차이 under the 
     { key: 'deadline', cols: ['deadline', 'deadlineDelta'] },
     { key: 'plan', cols: ['plan', 'planDelta'] },
   ]);
+});
+
+// Task 6: 지연 분석 판의 세 방식(설계 5-4 — 경계 1,400 · 700, 위젯 안쪽 폭)과 꼴마다의 차트(5-2).
+test.each([[1400, 'split'], [1399, 'side'], [700, 'side'], [699, 'replace']])('panelOf(%i) is %s', (w, m) => expect(panelOf(w)).toBe(m));
+
+test.each([['split', 'side'], ['side', 'replace']] as const)('around PANEL_MIN.%s: one pixel below is %s', (m, below) => {
+  const at = PANEL_MIN[m];
+  expect([panelOf(at - 1), panelOf(at), panelOf(at + 1)]).toEqual([below, m, m]);
+});
+
+test('the panel thresholds are the design values', () => expect(PANEL_MIN).toEqual({ split: 1400, side: 700 }));
+
+test('chart per shape', () => expect((['a', 'b', 'c', 'd', 'e'] as const).map(chartOf)).toEqual(['full', 'full', 'band', 'band', 'none']));
+
+// R-19: 판이 열린 때의 7칸은 「기한 종류」 대신 「Plan 대비」를 남긴다 — 두 기준이 표에서 사라지지 않는다. 옆 판의 표는 2칸(300px = 마 꼴).
+test('columns beside an open panel keep both bases', () => {
+  expect(PANEL_COLS.split).toEqual(['status', 'name', 'forecast', 'deadline', 'deadlineDelta', 'planDelta', 'critical']);
+  expect(PANEL_COLS.side).toEqual(['status', 'name']);
+  expect(PANEL_COLS.side).toEqual(SHAPE_COLS.e);
 });

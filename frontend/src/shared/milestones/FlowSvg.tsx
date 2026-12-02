@@ -3,10 +3,10 @@
 // 글 크기는 flow.ts 의 NAME_PX·SUB_PX·LANE_PX(이름표 폭을 그 크기로 쟀다) — CSS 에서 font-size 를 주지 않는다.
 import type { KeyboardEvent, ReactNode } from 'react';
 import {
-  AXIS_Y, FLOW_H, flowSpan, GROUP_NAME_W, GROUP_ROW, labelW, LANE_PX, laneLabelY, layoutGroups, layoutOne, monthTicks, NAME_PX, PAD,
+  AXIS_Y, BAND_H, FLOW_H, flowSpan, GROUP_NAME_W, GROUP_ROW, labelW, LANE_PX, laneLabelY, layoutGroups, layoutOne, monthTicks, NAME_PX, PAD,
   SUB_PX, TOP, xOf, type GroupLane, type Mark, type Span,
 } from './flow';
-import { CHART, dataDateLabel, LEGEND } from './format';
+import { CHART, dataDateLabel, LEGEND, LEGEND_SHORT, LEGEND_TIP } from './format';
 import type { MilestoneGroup, MilestoneRow, MilestonesData } from './milestonesApi';
 import './milestones.css';
 
@@ -85,10 +85,10 @@ const GlyphOnly = ({ m, y }: { m: Mark; y: number }) => (
 );
 
 /**
- * 바탕: 기준일 왼쪽 옅게 + 「지난 기간」 · 월 눈금 · 기준일 세로선 + 「Data Date m/d」(기간 밖이면 없음). base = 축(또는 묶음 줄 끝)의 y.
+ * 바탕: 기준일 왼쪽 옅게 + 「지난 기간」(띠는 글 없음) · 월 눈금 · 기준일 세로선 + 「Data Date m/d」(기간 밖이면 없음). base = 축(또는 묶음 줄 끝)의 y.
  * 기준일 글은 세로선 오른쪽에 — 들어가지 않거나 avoid(그 높이에 그린 것의 가로 범위)에 닿고 왼쪽은 비었으면 왼쪽에.
  */
-function Frame({ span, w, left, base, dataDate, lanes, avoid = [] }: { span: Span; w: number; left: number; base: number; dataDate: string; lanes: boolean; avoid?: [number, number][] }) {
+function Frame({ span, w, left, base, dataDate, lanes, avoid = [], band = false }: { span: Span; w: number; left: number; base: number; dataDate: string; lanes: boolean; avoid?: [number, number][]; band?: boolean }) {
   const x0 = left + PAD, x1 = w - PAD;
   const xt = xOf(span, w, dataDate, left);
   const past = Math.min(Math.max(xt, x0), x1) - x0;
@@ -100,7 +100,7 @@ function Frame({ span, w, left, base, dataDate, lanes, avoid = [] }: { span: Spa
   return (
     <g className="ms-frame">
       {past > 0 && <rect className="ms-past" x={x0} y={0} width={past} height={base} />}
-      {past >= labelW('지난 기간', SMALL_PX) + 12 && (right || x0 + 12 + labelW('지난 기간', SMALL_PX) <= xt - 5 - lw) && <text className="ms-past-label" x={x0 + 6} y={14} fontSize={SMALL_PX}>지난 기간</text>}
+      {!band && past >= labelW('지난 기간', SMALL_PX) + 12 && (right || x0 + 12 + labelW('지난 기간', SMALL_PX) <= xt - 5 - lw) && <text className="ms-past-label" x={x0 + 6} y={14} fontSize={SMALL_PX}>지난 기간</text>}
       {monthTicks(span).map((t) => {
         const x = xOf(span, w, t.date, left);
         return (
@@ -211,11 +211,27 @@ export interface FlowSvgProps {
   laneH?: number;
   focus?: string | null;
   onPick?(id: string): void;
+  /** 좁은 꼴의 띠: data.many 여도 한 줄 · 높이 BAND_H · 이름표 없음(위험한 줄은 모양 글자) · 「지난 기간」 글 없음. */
+  band?: boolean;
 }
 
-/** 차트 그림: data.many 면 묶음마다 한 줄(layoutGroups), 아니면 한 줄(layoutOne). */
-export function FlowSvg({ data, rows, mode, width, height, laneH = GROUP_ROW, focus = null, onPick }: FlowSvgProps): ReactNode {
+/** 띠: layoutOne 의 이름표 단 0 — 표식은 모두 축 위, 기준일 글은 모양 글자를 비켜 쓴다. 그리기는 한 줄 차트의 OneMark 그대로. */
+function Band({ data, rows, span, width, focus, onPick }: PickProps & { data: MilestonesData; rows: MilestoneRow[]; span: Span; width: number }) {
+  const axisY = BAND_H - FOOT;
+  const { marks } = layoutOne(rows, span, width, axisY, 0);
+  const glyphs = marks.filter((m) => m.glyphOnly).map((m): [number, number] => [m.xf - 8, m.xf + 8]);
+  return (
+    <svg className="ms-svg is-band" width={width} height={BAND_H} aria-label={CHART.name}>
+      <Frame span={span} w={width} left={0} base={axisY} dataDate={data.data_date} lanes={false} avoid={glyphs} band />
+      {marks.map((m) => <OneMark key={m.row.id} m={m} y={axisY} axisY={axisY} w={width} focus={focus} onPick={onPick} />)}
+    </svg>
+  );
+}
+
+/** 차트 그림: 띠(band), data.many 면 묶음마다 한 줄(layoutGroups), 아니면 한 줄(layoutOne). */
+export function FlowSvg({ data, rows, mode, width, height, laneH = GROUP_ROW, focus = null, onPick, band = false }: FlowSvgProps): ReactNode {
   const span = flowSpan(data, mode);
+  if (band) return <Band data={data} rows={rows} span={span} width={width} focus={focus} onPick={onPick} />;
   if (data.many) {
     const { lanes, height: h, dividers } = layoutGroups(data, rows, span, width, laneH);
     return (
@@ -238,8 +254,18 @@ export function FlowSvg({ data, rows, mode, width, height, laneH = GROUP_ROW, fo
   );
 }
 
-/** 범례(LEGEND): ◇ 기한(없으면 Plan — Plan 줄도 ◇ 로 그린다) · ◆ 예측(완료는 실적) · 빨간 실선 = 기한 초과 · 초록 점선 = 기한까지 여유. 모양과 글이 함께. */
-export function Legend(): ReactNode {
+/**
+ * 범례(LEGEND): ◇ 기한(없으면 Plan — Plan 줄도 ◇ 로 그린다) · ◆ 예측(완료는 실적) · 빨간 실선 = 기한 초과 · 초록 점선 = 기한까지 여유. 모양과 글이 함께.
+ * short(다 · 라 꼴): 같은 모양 글자의 한 줄 LEGEND_SHORT, 마우스 풀이는 범례 넷 그대로.
+ */
+export function Legend({ short = false }: { short?: boolean }): ReactNode {
+  if (short) {
+    return (
+      <span className="ms-legend is-short" title={LEGEND_TIP}>
+        {LEGEND_SHORT}
+      </span>
+    );
+  }
   return (
     <span className="ms-legend">
       <span className="ms-legend-item"><svg width={16} height={16} aria-hidden="true"><path className="ms-promise" d={diamond(8, 8, 7)} /></svg>{LEGEND[0]}</span>

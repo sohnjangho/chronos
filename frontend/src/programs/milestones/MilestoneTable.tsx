@@ -3,12 +3,14 @@
 // 칸은 너비별 꼴(shape.ts)의 꾸러미 — 표 머리 위 한 줄에 묶음 머리 「◇ 기한 대비」 · 「─ Plan 대비」(colgroup · scope="colgroup").
 // 지금 칸에 없는 칸은 줄 · 이름 칸의 title 에 「칸 이름: 값」으로(R-18 ①). 날짜는 라 꼴, 두 기준은 마 꼴 이름 칸 둘째 줄에도.
 // 칸 폭(R-20): 수가 든 칸은 내용 폭(자르지 않는다), 줄어드는 것은 이름 칸(남는 폭 · 말줄임 + title). 사유만 260px.
-import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
+// 고른 줄은 표 몸통 상자 안에서만 보이게 옮긴다(tableScroll.ts — 보드를 움직이지 않는다). 판이 표 자리를 대신하면 도구 줄 아래에 그 판.
+import { useEffect, useRef, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import { chipShort, COL, CRITICAL_TIP, GROUP_HEAD, PLAN_TIP, rowSub, SCOPE, TONE } from '../../shared/milestones/format';
 import type { MilestoneRow, MilestonesData } from '../../shared/milestones/milestonesApi';
 import Button from '../../shared/ui/Button';
 import { hiddenText, LABEL, textOf } from './rowText';
 import { GROUPS, SHAPE_COLS, type ColKey, type Shape } from './shape';
+import { scrollRowIntoBox } from './tableScroll';
 import { chips, sections, type TableState } from './tableState';
 
 /** 칸 폭: 이름은 남는 폭 전부, 사유는 260px, 나머지는 내용 폭(줄바꿈 없음 — milestones-tab.css). */
@@ -48,6 +50,8 @@ interface Props {
   shape: Shape;
   /** 지연 분석 판이 열렸을 때 호출자가 주는 칸 — 없으면 SHAPE_COLS[shape]. */
   cols?: readonly ColKey[];
+  /** 지연 분석 판이 표 자리를 대신할 때(700 미만) 그 판 — 도구 줄 아래, 표 대신. */
+  panel?: ReactNode;
 }
 
 /** 차이 칸의 색: 수(deadline_delta)의 부호로 고른다 — 글은 서버 글. Plan 쪽은 회색 기준이라 색이 없다. */
@@ -90,13 +94,9 @@ function cellOf(k: ColKey, r: MilestoneRow, sub: string, nameTitle: string): Rea
 }
 
 function Row({ r, selected, onPick, cols, shape }: { r: MilestoneRow; selected: boolean; onPick: (id: string) => void; cols: readonly ColKey[]; shape: Shape }) {
-  const ref = useRef<HTMLTableRowElement>(null);
-  // 고른 줄(표에서든 차트에서든)을 보이는 곳으로 — 고정 머리 밑에 가리지 않게(scroll-margin-top, milestones-tab.css)
-  useEffect(() => {
-    if (selected) ref.current?.scrollIntoView?.({ block: 'nearest' });
-  }, [selected]);
+  // Enter · Space 로 고르고 푼다. 고른 줄에서 Escape 는 푼다(지연 분석 판을 닫는다 — 초점은 이 줄에 남는다).
   const key = (e: KeyboardEvent) => {
-    if (e.key !== 'Enter' && e.key !== ' ') return;
+    if (e.key !== 'Enter' && e.key !== ' ' && !(e.key === 'Escape' && selected)) return;
     e.preventDefault();
     onPick(r.id);
   };
@@ -105,7 +105,6 @@ function Row({ r, selected, onPick, cols, shape }: { r: MilestoneRow; selected: 
   const hidden = hiddenText(r, cols);
   return (
     <tr
-      ref={ref}
       data-row={r.id}
       className={`ui-row-click${r.done ? ' is-done' : ''}`}
       title={hidden || undefined}
@@ -120,7 +119,7 @@ function Row({ r, selected, onPick, cols, shape }: { r: MilestoneRow; selected: 
 }
 
 /** 칸 폭(colgroup — 묶음마다 하나) · 묶음 머리 줄(마 꼴은 없음, 라 꼴은 짧은 글) · 칸 이름 줄(두 「차이」는 접근 이름이 묶음을 말한다). */
-function Head({ cols, shape }: { cols: readonly ColKey[]; shape: Shape }) {
+function Head({ cols, shape, headRef }: { cols: readonly ColKey[]; shape: Shape; headRef: Ref<HTMLTableSectionElement> }) {
   const segs = segments(cols);
   const grouped = shape !== 'e' && segs.some((s) => s.group);
   const groupText = (g: 'deadline' | 'plan') => (shape === 'd' ? GROUP_HEAD[`${g}Short`] : GROUP_HEAD[g]);
@@ -133,7 +132,7 @@ function Head({ cols, shape }: { cols: readonly ColKey[]; shape: Shape }) {
           ))}
         </colgroup>
       ))}
-      <thead>
+      <thead ref={headRef}>
         {grouped && (
           <tr className="ms-gh-row">
             {segs.map((s) =>
@@ -216,8 +215,25 @@ function Tools({ data, state, onState, compact }: Pick<Props, 'data' | 'state' |
   );
 }
 
-export default function MilestoneTable({ data, state, onState, selected, onPick, shape, cols: given }: Props) {
+/**
+ * 고른 줄(표에서든 차트에서든)을 표 몸통 상자 안에서 보이게 — 고정 머리(두 줄) 밑에 가리지 않게. 꼴 · 칸이 바뀌어 줄 높이가
+ * 달라져도 다시(M-4). 판이 표를 대신하는 동안은 상자가 없다.
+ */
+function useKeepPickedInView(selected: string | null, shape: Shape, cols: readonly ColKey[], replaced: boolean) {
+  const box = useRef<HTMLDivElement>(null);
+  const head = useRef<HTMLTableSectionElement>(null);
+  useEffect(() => {
+    const el = box.current;
+    if (selected === null || !el) return;
+    const tr = [...el.querySelectorAll<HTMLElement>('tr[data-row]')].find((r) => r.dataset.row === selected);
+    if (tr) scrollRowIntoBox(el, tr, head.current?.offsetHeight ?? 0);
+  }, [selected, shape, cols, replaced]);
+  return { box, head };
+}
+
+export default function MilestoneTable({ data, state, onState, selected, onPick, shape, cols: given, panel }: Props) {
   const cols = given ?? SHAPE_COLS[shape];
+  const { box, head } = useKeepPickedInView(selected, shape, cols, panel !== undefined);
   const compact = COMPACT.includes(shape);
   const secs = sections(data, state);
   const toggle = (code: string) =>
@@ -227,35 +243,37 @@ export default function MilestoneTable({ data, state, onState, selected, onPick,
   return (
     <section className={`ms-card ms-table-card${compact ? ' is-compact' : ''}`}>
       <Tools data={data} state={state} onState={onState} compact={compact} />
-      <div className="ms-table-box">
-        <table className={`ui-table ms-table is-${shape}${data.many ? ' is-many' : ''}${grouped ? ' has-groups' : ''}`} aria-label="마일스톤 표">
-          <Head cols={cols} shape={shape} />
-          <tbody>
-            {empty && (
-              <tr>
-                <td colSpan={cols.length} className="ui-table-empty">
-                  맞는 마일스톤이 없습니다
-                </td>
-              </tr>
-            )}
-            {secs.map((s) => [
-              s.group && (
-                <tr key={`g-${s.group.code}`} className="ms-group-row">
-                  <th colSpan={cols.length} scope="rowgroup">
-                    <div className="ms-fill">
-                      <button type="button" className="ms-group-btn" aria-expanded={s.shown} onClick={() => toggle(s.group!.code)}>
-                        {s.group.name}
-                      </button>
-                      <span className="ms-group-note">{s.note}</span>
-                    </div>
-                  </th>
+      {panel ?? (
+        <div ref={box} className="ms-table-box">
+          <table className={`ui-table ms-table is-${shape}${data.many ? ' is-many' : ''}${grouped ? ' has-groups' : ''}`} aria-label="마일스톤 표">
+            <Head cols={cols} shape={shape} headRef={head} />
+            <tbody>
+              {empty && (
+                <tr>
+                  <td colSpan={cols.length} className="ui-table-empty">
+                    맞는 마일스톤이 없습니다
+                  </td>
                 </tr>
-              ),
-              ...(s.shown ? s.rows.map((r) => <Row key={r.id} r={r} selected={selected === r.id} onPick={onPick} cols={cols} shape={shape} />) : []),
-            ])}
-          </tbody>
-        </table>
-      </div>
+              )}
+              {secs.map((s) => [
+                s.group && (
+                  <tr key={`g-${s.group.code}`} className="ms-group-row">
+                    <th colSpan={cols.length} scope="rowgroup">
+                      <div className="ms-fill">
+                        <button type="button" className="ms-group-btn" aria-expanded={s.shown} onClick={() => toggle(s.group!.code)}>
+                          {s.group.name}
+                        </button>
+                        <span className="ms-group-note">{s.note}</span>
+                      </div>
+                    </th>
+                  </tr>
+                ),
+                ...(s.shown ? s.rows.map((r) => <Row key={r.id} r={r} selected={selected === r.id} onPick={onPick} cols={cols} shape={shape} />) : []),
+              ])}
+            </tbody>
+          </table>
+        </div>
+      )}
     </section>
   );
 }

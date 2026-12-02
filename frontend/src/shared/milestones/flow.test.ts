@@ -297,3 +297,12 @@ test('no milestones lays out nothing', () => {
   expect(layoutOne(NONE.rows, flowSpan(NONE, 'all'), 1028).marks).toEqual([]);
   expect(layoutGroups(NONE, NONE.rows, flowSpan(NONE, 'all'), 1028)).toEqual({ lanes: [], height: 48, dividers: [] });
 });
+
+// Task 6: 띠(다 · 라 꼴)는 이름표 단 0 — 모든 표식이 축 위에, 위험한 줄은 모양 글자(설계 5-2 · Ruling I1).
+test('with no tiers every mark sits on the axis and risky ones keep their glyph', () => {
+  const { marks, tiers } = layoutOne(M.rows, flowSpan(M, 'all'), 560, 30, 0);
+  expect(tiers).toBe(0);
+  expect(marks.every((m) => m.tier === null)).toBe(true);
+  expect(marks.filter((m) => m.glyphOnly).map((m) => m.row.id).sort()).toEqual(['M1', 'M2', 'M3']);
+  expect(layoutOne(M.rows, flowSpan(M, 'all'), 560, 30).tiers).toBeGreaterThan(0); // 기본은 MAX_TIERS 까지
+});

@@ -383,21 +383,28 @@ test('the window measures its width and picks one of five shapes', async () => {
   expect(screen.getByRole('searchbox', { name: '마일스톤 찾기' })).toBeVisible();
 });
 
-// Task 5: 지연 분석 판이 열리면 표는 지금 창의 7칸 그대로(판의 꼴 · 칸은 Task 6) — 묶음 머리는 남은 칸을 따른다.
-// 좁은 꼴에서는 그 꼴의 칸 안에서만 남긴다(판이 표보다 많은 칸을 되살리지 않는다).
-test('an open analysis panel keeps the seven columns of the window, within the shape', async () => {
+// Task 5: 지연 분석 판이 열리면 표는 7칸 — 묶음 머리는 남은 칸을 따른다.
+// Task 6(R-19): 1,400 이상(split)의 7칸은 「기한 종류」 대신 「Plan 대비」를 남겨 두 기준이 다 남는다. 차트도 남는다.
+// 400 은 이제 판이 표 자리를 대신하는 폭(replace — 설계 5-4)이라 표가 없다(아래 panel_replaces… 시험).
+test('an open analysis panel keeps seven columns with both bases at 1,400 and over', async () => {
   const width = fakeWidth(1568);
   show();
   await screen.findByRole('table', { name: '마일스톤 표' });
   await userEvent.click(dataRows()[1]);
   expect(screen.getByRole('complementary', { name: '지연 분석' })).toBeVisible();
-  expect(colNames()).toEqual(['상태', '마일스톤', '기한 종류', '실적·예측', '기한', '차이', '크리티컬']);
-  expect([...table().querySelectorAll('th[scope="colgroup"]')].map((h) => h.textContent)).toEqual(['◇ 기한 대비']);
+  expect(colNames()).toEqual(['상태', '마일스톤', '실적·예측', '기한', '차이', '차이', '크리티컬']);
+  expect([...table().querySelectorAll('th[scope="colgroup"]')].map((h) => h.textContent)).toEqual(['◇ 기한 대비', '─ Plan 대비']);
+  expect(screen.getByRole('columnheader', { name: 'Plan 대비 차이' })).toBeVisible();
+  expect(document.querySelector('svg.ms-svg')).toHaveAttribute('height', '290'); // 이름표 있는 차트가 남는다
+  width.resize(1400);
+  expect(colNames()).toHaveLength(7);
   width.resize(400);
-  expect(colNames()).toEqual(['상태', '마일스톤', '차이']);
+  expect(screen.queryByRole('table', { name: '마일스톤 표' })).toBeNull();
 });
 
 // Fix round 1(M-6): 꼴이 바뀌어도 고른 줄 · 켠 칩 · 「기한만」 · 찾기 글이 그대로다(상태는 창에 있고 꼴은 칸만 바꾼다).
+// Task 6: 700 미만(400 · 300)은 판이 표 자리를 대신해 줄이 보이지 않는다 — 그 폭에서는 판 제목으로 같은 줄인지 보고,
+// 다시 넓히면 그 줄이 고른 줄 그대로인지 본다.
 test('a picked row and the open panel survive a shape change', async () => {
   const width = fakeWidth(1568);
   show();
@@ -405,8 +412,113 @@ test('a picked row and the open panel survive a shape change', async () => {
   await userEvent.click(screen.getByRole('row', { name: /골조 완료/ }));
   for (const w of [1000, 700, 400, 300, 1568]) {
     width.resize(w);
-    expect(screen.getByRole('row', { name: /골조 완료/ })).toHaveAttribute('aria-current', 'true');
-    expect(screen.getByRole('complementary', { name: '지연 분석' })).toBeVisible();
+    if (w >= 700) expect(screen.getByRole('row', { name: /골조 완료/ })).toHaveAttribute('aria-current', 'true');
+    expect(screen.getByRole('complementary', { name: '지연 분석' })).toHaveTextContent('지연 분석 — 골조 완료');
+  }
+});
+
+// Task 6(설계 5-5 · Review Focus 5): 차트에서 고르면 접힌 묶음을 펼치고 표 몸통 상자만 스크롤한다 — scrollIntoView(보드까지
+// 움직일 수 있다)는 부르지 않는다.
+test('pick_scrolls_only_the_table_box', async () => {
+  const keep = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = vi.fn();
+  try {
+    stubMilestonesApi(MANY);
+    show();
+    await screen.findByRole('table', { name: '마일스톤 표' });
+    expect(within(table()).getByRole('button', { name: '토공' })).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.click(document.querySelector('svg [data-ms="K01"]')!);
+    expect(within(table()).getByRole('button', { name: '토공' })).toHaveAttribute('aria-expanded', 'true');
+    expect(dataRows().find((r) => r.hasAttribute('aria-current'))).toHaveAttribute('data-row', 'K01');
+    expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled();
+  } finally {
+    Element.prototype.scrollIntoView = keep;
+  }
+});
+
+// Task 6(설계 5-4): 700 미만은 판이 표 자리를 대신한다(도구 줄 아래 전체) — 띠와 범례는 접는다. 판 머리의 단추
+// 「표로 돌아가기」(×)로 표가 돌아오고 초점은 그 줄로. 열면 초점은 판으로.
+test('panel_replaces_the_table_below_700', async () => {
+  fakeWidth(640);
+  show();
+  await screen.findByRole('table', { name: '마일스톤 표' });
+  expect(document.querySelector('svg.ms-svg')).toHaveAttribute('height', '54');
+  await userEvent.click(screen.getByRole('row', { name: /골조 완료/ }));
+  const panel = screen.getByRole('complementary', { name: '지연 분석' });
+  expect(screen.queryByRole('table', { name: '마일스톤 표' })).toBeNull();
+  expect(panel).toHaveFocus();
+  expect(document.querySelector('svg.ms-svg')).toBeNull();
+  expect(document.querySelector('.ms-legend')).toBeNull();
+  expect(screen.getByRole('searchbox', { name: '마일스톤 찾기' })).toBeVisible(); // 도구 줄은 남는다
+  await userEvent.click(within(panel).getByRole('button', { name: '표로 돌아가기' }));
+  expect(screen.queryByRole('complementary', { name: '지연 분석' })).toBeNull();
+  expect(screen.getByRole('table', { name: '마일스톤 표' })).toBeVisible();
+  expect(screen.getByRole('row', { name: /골조 완료/ })).toHaveFocus();
+  expect(document.querySelector('svg.ms-svg')).toHaveAttribute('height', '54');
+});
+
+// Task 6(R-14 · preflight 9): 700 ~ 1,399 는 표 옆 — 표는 2칸(상태 · 마일스톤, 이름 칸 둘째 줄에 두 기준). 다 꼴(800)은 띠와
+// 범례를 접고, 나 꼴(900)은 이름표 있는 차트가 남는다.
+test('side panel at 800 keeps a two-column table and hides the band at 다', async () => {
+  const width = fakeWidth(800);
+  show();
+  await screen.findByRole('table', { name: '마일스톤 표' });
+  expect(document.querySelector('svg.ms-svg')).toHaveAttribute('height', '54');
+  expect(screen.getByText('◇ 기한 ◆ 예측 ━ 기한 초과 ┅ 여유')).toBeVisible();
+  await userEvent.click(screen.getByRole('row', { name: /골조 완료/ }));
+  expect(screen.getByRole('complementary', { name: '지연 분석' })).toBeVisible();
+  expect(colNames()).toEqual(['상태', '마일스톤']);
+  expect(within(screen.getByRole('row', { name: /골조 완료/ })).getByText('◇ +2일 초과 · ─ +3일 지연')).toBeVisible();
+  expect(document.querySelector('svg.ms-svg')).toBeNull();
+  expect(document.querySelector('.ms-legend')).toBeNull();
+  width.resize(900);
+  expect(colNames()).toEqual(['상태', '마일스톤']);
+  expect(document.querySelector('svg.ms-svg')).toHaveAttribute('height', '290');
+  expect(document.querySelector('.ms-legend')).not.toBeNull();
+});
+
+// Task 6(설계 5-2): 다 · 라 꼴은 띠 + 「마일스톤 차트」 · 「◆를 누르면 지연 분석」, 범례는 짧은 꼴. 한 문장은 줄바꿈(말줄임 대신).
+test('다 and 라 draw the band with its hint and the short legend', async () => {
+  const width = fakeWidth(800);
+  show();
+  await screen.findByRole('table', { name: '마일스톤 표' });
+  for (const w of [800, 400]) {
+    width.resize(w);
+    expect(screen.getByRole('heading', { name: '마일스톤 차트' })).toBeVisible();
+    expect(screen.getByText('◆를 누르면 지연 분석')).toBeVisible();
+    expect(screen.queryByRole('group', { name: '차트 기간' })).toBeNull();
+    expect(document.querySelector('svg.ms-svg')).toHaveAttribute('aria-label', '마일스톤 차트');
+    expect(document.querySelectorAll('svg [data-ms]')).toHaveLength(3);
+    expect(screen.getByRole('status')).toHaveClass('is-wrap');
+  }
+  await userEvent.click(document.querySelector('svg [data-ms="M3"]')!);
+  expect(screen.getByRole('complementary', { name: '지연 분석' })).toHaveTextContent('여유 부족 분석 — 준공');
+});
+
+test('마 has no chart and no legend, only the sentence', async () => {
+  fakeWidth(300);
+  show();
+  await screen.findByRole('table', { name: '마일스톤 표' });
+  expect(document.querySelector('svg.ms-svg')).toBeNull();
+  expect(screen.queryByRole('heading', { name: /마일스톤 차트/ })).toBeNull();
+  expect(document.querySelector('.ms-legend')).toBeNull();
+  expect(screen.getByRole('status')).toHaveTextContent('남은 기한 마일스톤 2개 중 1개 기한 내 전망');
+});
+
+// Task 6: 판은 Escape 로 닫히고 초점은 그 줄로 돌아간다(옆 판 · 나란히 모두). 판을 여닫아도 칩 · 찾기 글은 그대로.
+test('Escape closes the panel and gives focus back to the row', async () => {
+  for (const w of [1568, 900]) {
+    fakeWidth(w);
+    const { unmount } = show();
+    await screen.findByRole('table', { name: '마일스톤 표' });
+    await userEvent.type(screen.getByRole('searchbox', { name: '마일스톤 찾기' }), '완료');
+    await userEvent.click(screen.getByRole('row', { name: /골조 완료/ }));
+    expect(screen.getByRole('complementary', { name: '지연 분석' })).toHaveFocus();
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('complementary', { name: '지연 분석' })).toBeNull();
+    expect(screen.getByRole('row', { name: /골조 완료/ })).toHaveFocus();
+    expect(screen.getByRole('searchbox', { name: '마일스톤 찾기' })).toHaveValue('완료');
+    unmount();
   }
 });
 

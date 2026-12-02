@@ -36,3 +36,28 @@ export const GROUPS: { key: 'deadline' | 'plan'; cols: readonly ColKey[] }[] = [
   { key: 'deadline', cols: ['deadline', 'deadlineDelta'] },
   { key: 'plan', cols: ['plan', 'planDelta'] },
 ];
+
+/** 꼴마다의 차트(설계 5-2): 가 · 나 이름표 있는 차트 · 다 · 라 모양만 있는 한 줄 띠(높이 54) · 마 없음. */
+export type ChartMode = 'full' | 'band' | 'none';
+export const chartOf = (s: Shape): ChartMode => (s === 'a' || s === 'b' ? 'full' : s === 'e' ? 'none' : 'band');
+
+/**
+ * 지연 분석 판이 열리는 방식(설계 5-4 — 표 자리의 안쪽 폭): split 1,400 이상 표 44% · 판 56% · side 700 ~ 1,399 표 300px(2칸) 옆 ·
+ * replace 700 미만 판이 표 자리를 대신한다.
+ */
+export type PanelMode = 'split' | 'side' | 'replace';
+export const PANEL_MIN = { split: 1400, side: 700 } as const;
+
+export function panelOf(innerWidth: number): PanelMode {
+  if (innerWidth >= PANEL_MIN.split) return 'split';
+  return innerWidth >= PANEL_MIN.side ? 'side' : 'replace';
+}
+
+/**
+ * 판이 열렸을 때 표에 남는 칸. split 7칸 — R-19: 설계 5-4 의 「기한 종류」 대신 「Plan 대비」(두 기준이 표에서 사라지지 않는다 ·
+ * 기한 종류는 판 머리 줄과 줄 title 에서). side 2칸 = 300px 표의 마 꼴(두 기준은 이름 칸 둘째 줄).
+ */
+export const PANEL_COLS: Record<'split' | 'side', readonly ColKey[]> = {
+  split: ['status', 'name', 'forecast', 'deadline', 'deadlineDelta', 'planDelta', 'critical'],
+  side: SHAPE_COLS.e,
+};

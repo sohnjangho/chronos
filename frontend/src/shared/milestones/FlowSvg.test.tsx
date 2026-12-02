@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
-import { flowSpan, labelW, LANE_PX, layoutGroups, layoutOne } from './flow';
+import { BAND_H, flowSpan, labelW, LANE_PX, layoutGroups, layoutOne } from './flow';
 import { FlowSvg, Legend } from './FlowSvg';
 import type { MilestoneRow } from './milestonesApi';
 import { M, MANY, row } from './testKit';
@@ -187,4 +187,35 @@ test('group lanes draw a faint divider between groups where the layout says', ()
   const ys = [...container.querySelectorAll('.ms-lane-divider')].map((l) => Number(l.getAttribute('y1')));
   expect(ys).toEqual(layoutGroups(MANY, MANY.rows, flowSpan(MANY, 'all'), 1500).dividers);
   expect(ys).toHaveLength(4);
+});
+
+// Task 6: 다 · 라 꼴의 띠 — 높이 54(BAND_H) · 이름표 없음 · 「지난 기간」 글 없음 · 많아도 묶음 줄이 아니라 한 줄.
+// 같은 ◇ · ◆ · 모양 글자로 그리고 그림 이름은 「마일스톤 차트」, ◆ 는 눌러 고를 수 있다.
+test('band: 54px, no labels, one line even for many', () => {
+  const onPick = vi.fn();
+  for (const data of [M, MANY]) {
+    const { container, unmount } = render(<FlowSvg data={data} rows={data.rows} mode="all" width={560} band onPick={onPick} />);
+    const svg = container.querySelector('svg')!;
+    expect(svg).toHaveAttribute('height', String(BAND_H));
+    expect(svg).toHaveAttribute('aria-label', '마일스톤 차트');
+    expect(container.querySelector('.ms-label, .ms-name, .ms-sub')).toBeNull();
+    expect(container.querySelector('.ms-lane')).toBeNull();
+    expect(screen.queryByText('지난 기간')).toBeNull();
+    expect(marks(container)).toHaveLength(data.rows.filter((r) => layoutOne([r], flowSpan(data, 'all'), 560).marks.length).length);
+    for (const g of marks(container)) {
+      expect(g).toHaveAttribute('role', 'button');
+      expect(g.querySelector('title')).not.toBeNull(); // 이름 · 상태 글은 표식의 title
+      expect(g.querySelector('.ms-glyph-only') !== null).toBe(risky(row(g.dataset.ms!, data)));
+    }
+    unmount();
+  }
+  const { container } = render(<FlowSvg data={M} rows={M.rows} mode="all" width={560} band onPick={onPick} />);
+  fireEvent.click(container.querySelector('[data-ms="M2"]')!);
+  expect(onPick).toHaveBeenCalledWith('M2');
+});
+
+test('the short legend keeps the glyphs and gives the whole legend as its title', () => {
+  render(<Legend short />);
+  const legend = screen.getByText('◇ 기한 ◆ 예측 ━ 기한 초과 ┅ 여유');
+  expect(legend).toHaveAttribute('title', '◇ 기한(없으면 Plan) · ◆ 예측(완료는 실적) · ━ 기한 초과 · ┅ 기한까지 여유');
 });

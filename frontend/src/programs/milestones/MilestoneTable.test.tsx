@@ -28,20 +28,32 @@ const groupHeads = () =>
 const rowOf = (name: RegExp) => screen.getByRole('row', { name });
 const cellsOf = (name: RegExp) => within(rowOf(name)).getAllByRole('cell').map((c) => c.textContent);
 
-test('picking a row brings it into view below the sticky head', () => {
-  const calls: { row: string | null; arg: unknown }[] = [];
-  Element.prototype.scrollIntoView = vi.fn(function (this: Element, arg?: unknown) {
-    calls.push({ row: this.getAttribute('data-row'), arg });
+// Task 6(설계 5-5 · M-4): scrollIntoView 는 보드까지 움직일 수 있어 표 몸통 상자의 scrollTop 만 옮긴다(tableScroll.ts) —
+// 그래서 scrollIntoView 가 불렸는지 대신 상자의 scrollTop 을 본다. 고정 머리 높이는 머리(thead)를 재어 넘기므로 CSS 의
+// scroll-margin-top 은 지웠다. 꼴이 바뀌어 줄 높이가 달라지면 고른 줄로 다시 옮긴다(M-4).
+test('picking a row scrolls the table box only, below the sticky head, and again when the shape changes', () => {
+  Element.prototype.scrollIntoView = vi.fn();
+  const rect = (top: number, height: number) => ({ top, bottom: top + height, left: 0, right: 0, width: 0, height, x: 0, y: top, toJSON: () => ({}) });
+  let m3Top = 400;
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    if (this.classList.contains('ms-table-box')) return rect(100, 200);
+    return this.dataset.row === 'M3' ? rect(m3Top, 36) : rect(0, 0);
   });
   const props = { data: M, state: initialTable(M), onState: () => {}, onPick: () => {}, shape: 'a' as const };
-  const { rerender } = render(<MilestoneTable {...props} selected={null} />);
-  expect(calls).toEqual([]);
+  const { container, rerender } = render(<MilestoneTable {...props} selected={null} />);
+  const box = container.querySelector<HTMLElement>('.ms-table-box')!;
+  Object.defineProperty(box, 'clientHeight', { value: 200 });
+  expect(box.scrollTop).toBe(0);
   rerender(<MilestoneTable {...props} selected="M3" />);
-  expect(calls).toEqual([{ row: 'M3', arg: { block: 'nearest' } }]);
-  // Task 5: `narrow` prop 을 지우고 판이 열렸을 때의 칸은 호출자가 `cols` 로 준다.
-  rerender(<MilestoneTable {...props} selected="M3" cols={SHAPE_COLS.c} />); // 같은 줄이면 다시 옮기지 않는다
-  expect(calls).toHaveLength(1);
-  expect(css).toMatch(/\.ms-table tbody tr\s*\{[^}]*scroll-margin-top:/);
+  expect(box.scrollTop).toBe(436 - 300);
+  rerender(<MilestoneTable {...props} selected="M3" />); // 같은 줄 · 같은 꼴이면 다시 옮기지 않는다
+  expect(box.scrollTop).toBe(136);
+  m3Top = 500; // 라 꼴: 두 줄 행이 되어 고른 줄이 밀려 내려간다
+  rerender(<MilestoneTable {...props} shape="d" selected="M3" />);
+  expect(box.scrollTop).toBe(136 + 236);
+  expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled();
+  expect(css).not.toMatch(/scroll-margin-top/);
+  vi.restoreAllMocks();
 });
 
 test('가: eleven columns under two group heads', () => {
@@ -217,4 +229,26 @@ test('the two 차이 heads are named after their group', () => {
   show('a');
   expect(screen.getByRole('columnheader', { name: '기한 대비 차이' })).toHaveTextContent(/^차이$/);
   expect(screen.getByRole('columnheader', { name: 'Plan 대비 차이' })).toHaveTextContent(/^차이$/);
+});
+
+// Task 6: 지연 분석 판이 표 자리를 대신하는 꼴(700 미만) — 도구 줄(칩 · 거르기 · 찾기)은 남고 표 대신 호출자가 준 판.
+test('a given panel takes the place of the table below the tools', () => {
+  render(
+    <MilestoneTable data={M} state={initialTable(M)} onState={() => {}} selected="M2" onPick={() => {}} shape="c" panel={<aside aria-label="지연 분석" />} />,
+  );
+  expect(screen.queryByRole('table', { name: '마일스톤 표' })).toBeNull();
+  expect(screen.getByRole('complementary', { name: '지연 분석' })).toBeInTheDocument();
+  expect(screen.getByRole('searchbox', { name: '마일스톤 찾기' })).toBeInTheDocument();
+  expect(screen.getByRole('group', { name: '상태로 거르기' })).toBeInTheDocument();
+});
+
+// Task 6(설계 5-3 · 5-4): 배치는 jsdom 이 하지 않아 규칙을 본다 — 판 옆 표 300px · 판 390px 이상(700 = 300 + 10 + 390) ·
+// 표 자리의 높이 바탕은 판이 열려도 닫혀도 240px(표 카드 최소와 같다 — 여닫아도 출렁이지 않는다) · 판 안쪽만 세로 스크롤.
+test('the panel layout rules keep the sizes of the design', () => {
+  expect(css).toMatch(/\.ms-table-card\s*\{[^}]*flex:\s*1 0 240px;[^}]*min-height:\s*240px/);
+  expect(css).toMatch(/\.ms-split\.is-split, \.ms-split\.is-side\s*\{[^}]*flex:\s*1 0 240px/);
+  expect(css).toMatch(/\.ms-split\.is-side\s*\{\s*gap:\s*10px/);
+  expect(css).toMatch(/\.ms-split\.is-side \.ms-table-card\s*\{[^}]*flex:\s*0 0 300px/);
+  expect(css).toMatch(/\.ms-split\.is-side \.ms-why-panel\s*\{[^}]*min-width:\s*390px/);
+  expect(css).toMatch(/\.ms-why-scroll\s*\{[^}]*overflow-y:\s*auto/);
 });

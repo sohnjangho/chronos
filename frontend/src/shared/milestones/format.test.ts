@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import {
   CHIP, chartTitle, chipShort, COL, CRITICAL_TIP, dash, daysLeftText, DEADLINE_NOTE, EXPORT_OPTIONS, forecastText, forecastWord, GROUP_HEAD,
-  groupNote, LEGEND, md, mdDot, openDelays, PLAN_TIP, promiseWord, rowSub, SCOPE, STATUS_LEGEND, subLabel, TONE, WHY, whyBoxTitle, whyTitle,
+  BAND_HINT, groupNote, LEGEND, LEGEND_SHORT, md, mdDot, openDelays, PLAN_TIP, promiseWord, rowSub, SCOPE, STATUS_LEGEND, subLabel, TONE, WHY, whyBoxTitle, whyTitle,
 } from './format';
 import type { MilestoneRow } from './milestonesApi';
 import { M, row } from './testKit';
@@ -119,4 +119,11 @@ test('date words, analysis titles and the PDF option labels live here', () => {
 test('every status has a tone class', () => {
   expect(TONE).toEqual({ late: 'is-late', tight: 'is-tight', ok: 'is-ok', done: 'is-done', planned: 'is-planned' });
   expect(M.rows.map((r) => TONE[r.status])).toEqual(['is-late', 'is-late', 'is-tight']);
+});
+
+// Task 6: 좁은 꼴의 범례(용어 표 57) · 띠 안내(용어 표 53) · 판을 닫는 단추 이름(표를 대신할 때는 표로 돌아간다는 말).
+test('band words: the short legend, the hint and the way back to the table', () => {
+  expect(LEGEND_SHORT).toBe('◇ 기한 ◆ 예측 ━ 기한 초과 ┅ 여유');
+  expect(BAND_HINT).toBe('◆를 누르면 지연 분석');
+  expect([WHY.close, WHY.back]).toEqual(['닫기', '표로 돌아가기']);
 });
