@@ -102,11 +102,12 @@ def test_a_date_that_does_not_parse_is_the_usual_request_error(client, session, 
     assert client.get(f"/api/schedules/{sid}/reports", headers=admin).json()["items"] == []
 
 
-def _old_row(session, sid: int) -> int:
-    row = ReportRow(schedule_id=sid, template_id=None, template_name="기본", cadence="monthly", period_label="2027년 3월",
-                    title="옛 보고서", data_date="2027.03.03", schedule_version=1, created_by="가상 작성자",
-                    blocks_json=[{"id": "s1", "heading": "1. 글", "block_kind": "manual", "data_binding": "manual_input",
-                                  "text": "옛 글"}], style_json={})
+def _old_row(session, sid: int, **over) -> int:
+    row = ReportRow(**{"schedule_id": sid, "template_id": None, "template_name": "기본", "cadence": "monthly",
+                       "period_label": "2027년 3월", "title": "옛 보고서", "data_date": "2027.03.03", "schedule_version": 1,
+                       "created_by": "가상 작성자", "style_json": {},
+                       "blocks_json": [{"id": "s1", "heading": "1. 글", "block_kind": "manual",
+                                        "data_binding": "manual_input", "text": "옛 글"}], **over})
     session.add(row)
     session.commit()
     return row.id
@@ -120,7 +121,7 @@ def test_old_report_has_no_period_until_regenerated(client, session, admin, monk
     assert [b["text"] for b in got["blocks"]] == ["옛 글"]  # 옛 보고서는 전처럼 열린다
     seen = _spy_ctx(monkeypatch)
     again = client.post(f"/api/schedules/{sid}/reports/{rid}/regenerate", headers=admin, json={}).json()
-    assert (again["period_start"], again["period_end"]) == ("2027-03-01", "2027-03-31")  # 지금 기준일로 기본값을 채운다
+    assert (again["period_start"], again["period_end"]) == ("2027-03-01", "2027-03-31")  # 이름표 「2027년 3월」의 범위로 채운다(R-27 ①)
     assert seen == [Period(date(2027, 3, 1), date(2027, 3, 31), milestone_kit.DATA_DATE)]
     session.expire_all()
     assert (session.get(ReportRow, rid).period_start, session.get(ReportRow, rid).period_end) == ("2027-03-01", "2027-03-31")
@@ -139,6 +140,81 @@ def test_regenerate_keeps_the_stored_period(client, session, admin, monkeypatch)
     assert {k: again.json()[k] for k in keep} == {k: made[k] for k in keep}
     assert (made["period_start"], made["period_end"]) == ("2027-02-04", "2027-03-03")
     assert seen == [Period(date(2027, 2, 4), date(2027, 3, 3), milestone_kit.DATA_DATE)]
+
+
+@pytest.mark.parametrize("over, want", [
+    # ① 이름표가 기본 꼴 → 그 달 · 분기(지금 기준일 03-03 의 달이 아니다)
+    ({"period_label": "2027년 2월", "data_date": "2027.02.26"}, ("2027-02-01", "2027-02-28")),
+    ({"period_label": "2027년 2월", "data_date": "02.26", "style_json": {"date_format": "MM.DD"}}, ("2027-02-01", "2027-02-28")),
+    ({"period_label": "2026년 4분기", "data_date": "2027.03.03"}, ("2026-10-01", "2026-12-31")),
+    # ② 이름표를 고친 글 → 덮어쓰기 전의 기준일 글을 그 줄의 날짜 꼴로 되읽은 날의 기본 범위
+    ({"period_label": "2월 공정 보고", "data_date": "2027.02.26"}, ("2027-02-01", "2027-02-28")),
+    ({"period_label": "연말 점검", "cadence": "quarterly", "data_date": "2026-11-20",
+      "style_json": {"date_format": "YYYY-MM-DD"}}, ("2026-10-01", "2026-12-31")),
+    # ③ 둘 다 안 되면(해 없는 MM.DD · 깨진 글) 지금 기준일
+    ({"period_label": "2월 공정 보고", "data_date": "02.26", "style_json": {"date_format": "MM.DD"}}, ("2027-03-01", "2027-03-31")),
+    ({"period_label": "2월 공정 보고", "data_date": "2027.02.30"}, ("2027-03-01", "2027-03-31")),
+])
+def test_old_report_period_follows_its_own_label_or_data_date(client, session, admin, over, want):
+    """R-27: 기간이 빈 옛 보고서는 이름표와 맞는 기간을 얻는다 — 이름표 · 제목은 그대로, 기준일만 지금 것."""
+    sid = milestone_kit.late(session)
+    rid = _old_row(session, sid, **over)
+    again = client.post(f"/api/schedules/{sid}/reports/{rid}/regenerate", headers=admin, json={})
+    assert again.status_code == 200, again.text
+    got = again.json()
+    assert (got["period_start"], got["period_end"]) == want
+    assert (got["period_label"], got["title"]) == (over["period_label"], "옛 보고서")
+
+
+@pytest.mark.parametrize("body, want", [
+    ({"period_label": "2027년 2월"}, ("2027-02-01", "2027-02-28", "2027년 2월")),            # 이름표만 → 그 달(M-1)
+    ({"period_label": "2027년 1분기"}, ("2027-01-01", "2027-03-31", "2027년 1분기")),
+    ({"period_label": "2월 보고"}, ("2027-03-01", "2027-03-31", "2월 보고")),                # 기본 꼴이 아니면 지금 기준일
+    ({"period_label": "2027년 2월", "period_start": "2027-02-10"}, ("2027-02-10", "2027-02-28", "2027년 2월")),  # 빈 쪽만 이름표에서
+    ({"period_label": "2027년 2월", "period_start": "2027-03-05", "period_end": "2027-03-20"},
+     ("2027-03-05", "2027-03-20", "2027년 2월")),                                              # 준 날짜가 늘 이긴다
+])
+def test_generate_with_a_label_takes_the_label_range(client, session, admin, body, want):
+    sid = milestone_kit.late(session)
+    r = client.post(f"/api/schedules/{sid}/reports", headers=admin, json={"cadence": "monthly", **body})
+    assert r.status_code == 200, r.text
+    assert (r.json()["period_start"], r.json()["period_end"], r.json()["period_label"]) == want
+
+
+@pytest.mark.parametrize("label, want", [
+    ("2027년 2월", (date(2027, 2, 1), date(2027, 2, 28))),
+    ("2028년 2월", (date(2028, 2, 1), date(2028, 2, 29))),
+    ("2027년 12월", (date(2027, 12, 1), date(2027, 12, 31))),
+    ("2027년 1분기", (date(2027, 1, 1), date(2027, 3, 31))),
+    ("2027년 4분기", (date(2027, 10, 1), date(2027, 12, 31))),
+    *[(bad, None) for bad in ("2027년 13월", "2027년 0월", "2027년 02월", "2027년 5분기", "2027년 0분기", "2027년 2월 보고",
+                              " 2027년 2월", "27년 2월", "2027년2월", "2027년 2 월", "0000년 2월", "２０２７년 2월", "")],
+])
+def test_label_range(label, want):
+    assert period.label_range(label) == want
+
+
+@pytest.mark.parametrize("text, fmt, want", [
+    ("2027.02.26", "YYYY.MM.DD", date(2027, 2, 26)),
+    ("2027-02-26", "YYYY-MM-DD", date(2027, 2, 26)),
+    ("02.26", "MM.DD", None),
+    ("2027.02.30", "YYYY.MM.DD", None),
+    ("2027-02-26", "YYYY.MM.DD", None),
+    ("2027.02.26", "YYYY-MM-DD", None),
+    ("—", "YYYY.MM.DD", None),
+])
+def test_read_day(text, fmt, want):
+    assert period.read_day(text, fmt) == want
+
+
+def test_patch_leaves_the_period(client, session, admin):   # M-4
+    sid = milestone_kit.late(session)
+    made = client.post(f"/api/schedules/{sid}/reports", headers=admin,
+                       json={"cadence": "monthly", "period_start": "2027-02-04", "period_end": "2027-03-03"}).json()
+    r = client.patch(f"/api/schedules/{sid}/reports/{made['id']}", headers=admin,
+                     json={"title": "새 제목", "period_label": "새 이름표", "status": "final"})
+    assert r.status_code == 200, r.text
+    assert (r.json()["title"], r.json()["period_start"], r.json()["period_end"]) == ("새 제목", "2027-02-04", "2027-03-03")
 
 
 async def test_generator_takes_the_period_into_ctx_and_none_stays_none(session, monkeypatch):

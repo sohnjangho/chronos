@@ -46,6 +46,13 @@ def _iso_date(value: str | None) -> date | None:
     return date.fromisoformat(value) if value else None
 
 
+def _old_range(row: ReportRow, cadence: Cadence) -> tuple[date, date] | None:
+    """날짜가 빈 옛 보고서의 기간 — 이름표가 기본 꼴이면 그 범위, 아니면 (덮어쓰기 전의) 기준일 글을 그 줄의 날짜 꼴로
+    되읽은 날의 범위. 둘 다 안 되면 None(지금 기준일, R-27)."""
+    day = period.read_day(row.data_date, StyleMemory.model_validate(row.style_json or {}).date_format)
+    return period.label_range(row.period_label) or (period.default_range(day, cadence) if day else None)
+
+
 def _template_out(row: ReportTemplate, project_names: dict[int, str]) -> TemplateOut:
     return TemplateOut(
         id=row.id,
@@ -313,8 +320,9 @@ async def generate_report(session: Session, user: User, schedule_id: int, body: 
     )
 
     prog_date = progress_service.progress(session, schedule_id, "month").data_date
-    span = period.resolve(prog_date, body.cadence, body.period_start, body.period_end)  # 끝 < 시작이면 여기서 멈춘다(만들지 않음)
     period_label = (body.period_label or "").strip() or generator.default_period_label(prog_date, body.cadence)
+    # 빈 날짜는 이름표가 기본 꼴이면 그 달 · 분기, 아니면 기준일의 것(R-27). 끝 < 시작이면 여기서 멈춘다(만들지 않음)
+    span = period.resolve(prog_date, body.cadence, body.period_start, body.period_end, period.label_range(period_label))
     project_name, data_date, version, blocks = await generator.generate_report_blocks(
         session, schedule_id, body.cadence, period_label, sections, style, body.extra_note, user=user, period=span
     )
@@ -370,7 +378,7 @@ async def regenerate_report(
 
     span = period.resolve(
         progress_service.progress(session, schedule_id, "month").data_date, cadence,
-        _iso_date(row.period_start), _iso_date(row.period_end),
+        _iso_date(row.period_start), _iso_date(row.period_end), _old_range(row, cadence),
     )
     _, data_date, version, blocks = await generator.generate_report_blocks(
         session, schedule_id, cadence, row.period_label, sections, style, body.extra_note, user=user, period=span

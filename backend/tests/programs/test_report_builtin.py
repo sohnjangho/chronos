@@ -106,4 +106,5 @@ def test_old_builtin_report_regenerates_into_the_new_order(client, session, admi
     assert [b["data_binding"] for b in got["blocks"]] == MONTHLY
     assert [b["heading"] for b in got["blocks"]] == [s.heading for s in builtin_template("monthly").sections]
     assert (got["title"], got["period_label"], got["template_name"]) == ("옛 기본 보고서", "2027년 2월", BUILTIN_MONTHLY.name)
+    assert (got["period_start"], got["period_end"]) == ("2027-02-01", "2027-02-28")  # 기간은 이름표와 같은 달(R-27 — 지금 기준일 03-03 의 달이 아니다)
     assert not any(b["text"].startswith(FAILED) for b in got["blocks"])
