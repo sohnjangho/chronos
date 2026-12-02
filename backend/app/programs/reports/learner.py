@@ -13,6 +13,7 @@ from app.errors import ApiError
 from app.files import chunk, kinds
 from app.llm import fake
 from app.llm.client import LlmClient, LlmFailed, LlmNotReady
+from app.programs.reports import registry
 from app.programs.reports.docx_reader import (
     COVER_MARK,
     LIST_MARK,
@@ -106,16 +107,7 @@ SYSTEM_PROMPT = (
     "목차(sections), 각 항목의 형태(block_kind)와 ChronOS 자료 슬롯(data_binding), 표 열 이름(table_columns), "
     "문체(tone), 날짜 표기(date_format), 작성 규칙(learned_rules)을 정확히 추출해 JSON으로 답한다.\n\n"
     "[data_binding 슬롯 매핑 기준 — 해당하는 슬롯이 있으면 반드시 연결하고 manual_input을 남발하지 마라]\n"
-    "- summary_prose (block_kind='prose'): 핵심 요약·경영 요약·총평·개요·금월 추진 요약 서술 문단\n"
-    "- kpi_summary (block_kind='kpi'): 계획/실적 공정률, SPI, 예상 준공일, 잔여일 등 핵심 KPI 지표 카드\n"
-    "- s_curve_month (block_kind='chart'): 월별/누적 공정률 S-커브 추이 그래프\n"
-    "- spi_trend (block_kind='chart'): SPI·공정 효율 추이 그래프\n"
-    "- milestone_table (block_kind='table'): 주요 마일스톤·이정표·준공 전망 표\n"
-    "- wbs_table (block_kind='table'): WBS·공종별 진도/공정률/실적 현황 표\n"
-    "- delay_table (block_kind='table'): 지연 작업·지연 원인 분석·만회 대책·리스크/이슈 표\n"
-    "- lookahead_3w (block_kind='table'): 3주 룩어헤드·차기/익월/향후 착수 예정 작업 표\n"
-    "- scenario_compare (block_kind='table'): 만회안·단축안·시나리오 비교 표\n"
-    "- manual_input (block_kind='manual'): 위 ChronOS 공정 데이터와 무관한 순수 자유 기입란(예: 현장 안전 특기사항, 발주처 일반 전달메모)에만 사용\n\n"
+    + registry.prompt_lines() + "\n\n"  # 슬롯 줄은 연결 자료 등록부에서(manual_input 줄은 맨 끝 「그 밖」 묶음)
     f"[절 목록] sections 는 원본 차례대로, 많아야 {MAX_SECTIONS}개. "
     "본문의 제목 후보 줄 앞에는 후보 번호 `[c번호]` 가 붙어 있다 — 그 줄을 절로 삼으면 candidate 에 번호(예: `c7`)만 적고 "
     "heading 은 빈 글로 둔다(제목은 프로그램이 원본에서 가져온다). 번호가 없는 줄을 절로 삼을 때만 candidate 를 빈 글로, "

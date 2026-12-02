@@ -6,8 +6,10 @@ from fastapi import APIRouter, Depends, Response
 from sqlalchemy.orm import Session
 
 from app.db import get_session
-from app.programs.reports import service
+from app.programs.reports import registry, service
 from app.programs.reports.schemas import (
+    BindingOut,
+    BindingsOut,
     Cadence,
     ReportGenerateIn,
     ReportListOut,
@@ -28,9 +30,19 @@ from app.store.tables import User
 
 templates_router = APIRouter(prefix="/api/reports/templates", tags=["reports"], dependencies=[Depends(current_user)])
 router = APIRouter(prefix="/api/schedules", tags=["reports"], dependencies=[Depends(current_user)])
+bindings_router = APIRouter(prefix="/api/reports", tags=["reports"], dependencies=[Depends(current_user)])
 
 SessionDep = Annotated[Session, Depends(get_session)]
 UserDep = Annotated[User, Depends(current_user)]
+
+
+@bindings_router.get("/bindings")
+def list_bindings() -> BindingsOut:
+    """연결 자료 등록부 — 화면 고르개의 묶음과 이름표."""
+    return BindingsOut(groups=list(registry.GROUPS), items=[
+        BindingOut(id=s.id, label=s.label, group=s.group, kind=s.kind, half=s.half, window=s.window)
+        for s in registry.specs()
+    ])
 
 
 @templates_router.get("")

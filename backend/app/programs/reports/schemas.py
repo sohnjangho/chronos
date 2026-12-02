@@ -199,3 +199,19 @@ class ReportOut(ReportSummaryOut):
 
 class ReportListOut(BaseModel):
     items: list[ReportSummaryOut]
+
+
+class BindingOut(BaseModel):
+    """연결 자료 등록부의 한 줄(화면 고르개)."""
+
+    id: str
+    label: str
+    group: str
+    kind: str
+    half: bool
+    window: str | None = None
+
+
+class BindingsOut(BaseModel):
+    groups: list[str]  # 묶음 차례
+    items: list[BindingOut]  # 묶음 차례, 묶음 안은 등록부에 적힌 차례

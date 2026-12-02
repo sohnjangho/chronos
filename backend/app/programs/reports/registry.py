@@ -1,0 +1,89 @@
+"""연결 자료 등록부 — 연결 자료 하나의 이름표(id · 화면 이름 · 묶음 · 블록 종류 · 절반 허락 · 학습 낱말과 한 줄 설명 · 여는 창).
+
+학습기의 규칙표(learn_outline.RULES) · 값 목록(VALID_BINDINGS · 응답 스키마의 enum) · 프롬프트의 슬롯 줄과 화면 고르개
+(GET /api/reports/bindings)가 모두 여기서 나온다. 스키마를 import 하지 않는 순수 자료다(스키마가 이 모듈을 쓴다).
+연결 자료 id 는 더하기만 하고 지우거나 이름을 바꾸지 않는다(옛 양식 · 보고서가 그 id 를 저장하고 있다).
+"""
+
+from dataclasses import dataclass
+
+GROUPS = ("요약·지표", "기한·마일스톤", "실적·변경", "지연·만회", "위험·조건", "그 밖")
+
+
+@dataclass(frozen=True)
+class BindingSpec:
+    id: str
+    label: str  # 화면 고르개의 이름
+    group: str  # GROUPS 가운데 하나
+    kind: str  # 블록 종류(prose · kpi · table · chart · manual)
+    half: bool  # 절반 너비를 허락하는가(설계 5.5)
+    words: tuple[str, ...] = ()  # 학습 규칙의 낱말(새 13가지만 — 옛 10가지의 규칙은 learn_outline 의 표 그대로)
+    hint: str = ""  # 학습 프롬프트의 한 줄 설명
+    window: str | None = None  # 「외 n개」 옆 단추가 여는 프로그램 id — frontend/src/programs/*/index.ts 의 id
+
+
+# 설계 4.2 표의 차례 — 학습 규칙표에서 새 연결 자료의 줄이 이 차례로 옛 규칙 앞에 선다
+LEARN_ORDER: tuple[str, ...] = ("changes_since", "period_actuals", "plan_variance", "critical_path", "points_table",
+                                "condition_check", "delay_analysis", "risk_level", "resource_load", "visual_tables",
+                                "weather_notes", "evidence_list", "promise_table")
+
+_SPECS: tuple[BindingSpec, ...] = (
+    BindingSpec("summary_prose", "에이전트 공정 요약 (문장 작성)", "요약·지표", "prose", True,
+                hint="핵심 요약·경영 요약·총평·개요·금월 추진 요약 서술 문단"),
+    BindingSpec("kpi_summary", "핵심 공정 지표 (KPI)", "요약·지표", "kpi", True,
+                hint="계획/실적 공정률, SPI, 예상 준공일, 잔여일 등 핵심 KPI 지표 카드"),
+    BindingSpec("s_curve_month", "월간 공정률 S-커브 차트", "요약·지표", "chart", True,
+                hint="월별/누적 공정률 S-커브 추이 그래프"),
+    BindingSpec("spi_trend", "일정 수행 지수(SPI) 추이 차트", "요약·지표", "chart", True,
+                hint="SPI·공정 효율 추이 그래프"),
+    BindingSpec("milestone_table", "마일스톤 달성·예측 표", "기한·마일스톤", "table", False,
+                hint="주요 마일스톤·이정표·준공 전망 표"),
+    BindingSpec("wbs_table", "WBS 공종별 공정률 표", "실적·변경", "table", False,
+                hint="WBS·공종별 진도/공정률/실적 현황 표"),
+    BindingSpec("lookahead_3w", "예정 일정 (Lookahead) 표", "실적·변경", "table", False,
+                hint="3주 룩어헤드·차기/익월/향후 착수 예정 작업 표"),
+    BindingSpec("delay_table", "지연 현황 및 만회 대책 표", "지연·만회", "table", False,
+                hint="지연 작업·지연 원인 분석·만회 대책·리스크/이슈 표"),
+    BindingSpec("scenario_compare", "만약에 시나리오 비교 표", "지연·만회", "table", False,
+                hint="만회안·단축안·시나리오 비교 표"),
+    BindingSpec("manual_input", "직접 입력", "그 밖", "manual", True,
+                hint="위 ChronOS 공정 데이터와 무관한 순수 자유 기입란(예: 현장 안전 특기사항, 발주처 일반 전달메모)에만 사용"),
+)
+
+_ORDERED: tuple[BindingSpec, ...] = tuple(sorted(_SPECS, key=lambda s: GROUPS.index(s.group)))  # 안정 정렬 — 묶음 안은 적힌 차례
+_BY_ID: dict[str, BindingSpec] = {s.id: s for s in _ORDERED}
+
+
+def specs() -> tuple[BindingSpec, ...]:
+    """묶음 차례(GROUPS), 묶음 안은 적힌 차례."""
+    return _ORDERED
+
+
+def ids() -> frozenset[str]:
+    return frozenset(_BY_ID)
+
+
+def spec_of(binding: str) -> BindingSpec | None:
+    return _BY_ID.get(binding)
+
+
+def kind_of(binding: str) -> str:
+    """연결 자료의 블록 종류. 모르면 "manual"."""
+    spec = _BY_ID.get(binding)
+    return spec.kind if spec else "manual"
+
+
+def allows_half(binding: str) -> bool:
+    """절반 너비를 허락하는가. 모르면 False."""
+    spec = _BY_ID.get(binding)
+    return spec.half if spec else False
+
+
+def learn_rules() -> tuple[tuple[tuple[str, ...], str, str], ...]:
+    """학습 규칙표의 새 줄 (낱말, 종류, id) — LEARN_ORDER 차례, 등록되고 낱말이 있는 것만."""
+    return tuple((s.words, s.kind, s.id) for b in LEARN_ORDER if (s := _BY_ID.get(b)) is not None and s.words)
+
+
+def prompt_lines() -> str:
+    """학습 프롬프트의 슬롯 줄들 — specs() 차례로 「- {id} (block_kind='{kind}'): {hint}」."""
+    return "\n".join(f"- {s.id} (block_kind='{s.kind}'): {s.hint}" for s in _ORDERED)

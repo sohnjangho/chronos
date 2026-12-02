@@ -15,6 +15,7 @@
 import re
 from dataclasses import dataclass
 
+from app.programs.reports import registry
 from app.programs.reports.docx_reader import COVER_MARK, LIST_MARK, TOC_MARK
 from app.programs.reports.schemas import (
     MAX_HEADING_LEVEL,
@@ -43,7 +44,8 @@ _MARK_REASONS = {"list": LIST_REASON, "toc": TOC_REASON, "cover": COVER_REASON}
 _MARKS = ((LIST_MARK, "list"), (TOC_MARK, "toc"), (COVER_MARK, "cover"))
 
 # 제목 → 연결 자료. 위에서부터 먼저 맞는 것(제목은 공백을 빼고 소문자로 본다).
-RULES: tuple[tuple[tuple[str, ...], BlockKind, DataBinding], ...] = (
+# 등록부(registry)의 새 연결 자료 줄이 앞에 서고, 옛 10가지의 규칙은 아래 표 그대로 뒤에 선다.
+_OLD_RULES: tuple[tuple[tuple[str, ...], BlockKind, DataBinding], ...] = (
     (("s-커브", "s커브", "scurve", "누적곡선", "누적그래프"), "chart", "s_curve_month"),
     (("spi", "수행지수", "효율추이"), "chart", "spi_trend"),
     (("요약", "총평", "개요", "경영요약", "종합의견", "summary", "executive"), "prose", "summary_prose"),
@@ -54,6 +56,10 @@ RULES: tuple[tuple[tuple[str, ...], BlockKind, DataBinding], ...] = (
     (("익월", "차월", "차분기", "다음", "추진계획", "주요예정", "예정작업", "lookahead", "룩어헤드", "3주", "향후", "착수예정"),
      "table", "lookahead_3w"),
     (("wbs", "공종", "공정률", "진도", "진척", "실적현황", "세부일정"), "table", "wbs_table"),
+)
+RULES: tuple[tuple[tuple[str, ...], BlockKind, DataBinding], ...] = (
+    *registry.learn_rules(),  # type: ignore[list-item]  # 등록부의 종류 · id 는 등록부가 지키는 값
+    *_OLD_RULES,
 )
 
 _HEADING_RE = re.compile(
@@ -345,30 +351,8 @@ class Agreed:
 
 # LLM 답의 값 목록(등록부) — 응답 스키마(learner.LEARN_SCHEMA)와 검증이 함께 쓴다
 VALID_BLOCK_KINDS: set[str] = {"prose", "kpi", "table", "chart", "manual"}
-VALID_BINDINGS: set[str] = {
-    "summary_prose",
-    "kpi_summary",
-    "wbs_table",
-    "milestone_table",
-    "s_curve_month",
-    "spi_trend",
-    "delay_table",
-    "lookahead_3w",
-    "scenario_compare",
-    "manual_input",
-}
-_BINDING_KIND_MAP: dict[str, BlockKind] = {
-    "summary_prose": "prose",
-    "kpi_summary": "kpi",
-    "s_curve_month": "chart",
-    "spi_trend": "chart",
-    "milestone_table": "table",
-    "wbs_table": "table",
-    "delay_table": "table",
-    "lookahead_3w": "table",
-    "scenario_compare": "table",
-    "manual_input": "manual",
-}
+VALID_BINDINGS: set[str] = set(registry.ids())
+_BINDING_KIND_MAP: dict[str, BlockKind] = {s.id: s.kind for s in registry.specs()}  # type: ignore[misc]
 
 
 def _match_fallback_cols(heading: str, fallback_sections: list[TemplateSection]) -> list[str]:
