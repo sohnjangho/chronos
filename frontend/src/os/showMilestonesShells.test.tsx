@@ -230,3 +230,22 @@ test('phone: a kept 「열어 줘」 waits on the 현장 점검 view and is hono
   expect(saves).toHaveLength(1);
   expect(useWindows.getState().wins.some((w) => w.params?.show !== undefined)).toBe(false);
 });
+
+// 사진 r3: 태블릿에서 강조(data-flash) 기록이 요청 하나에 2~3번이었다 — 강조를 붙이는 일은 요청마다 한 번이다(확인 스크립트의 기록은
+// 강조가 붙은 동안 같은 요소의 다른 속성 바뀜까지 센다).
+test('tablet: one request sets the highlight exactly once', async () => {
+  vi.stubGlobal('innerWidth', 1024);
+  vi.stubGlobal('innerHeight', 1366);
+  const set = Element.prototype.setAttribute;
+  let flashes = 0;
+  vi.spyOn(Element.prototype, 'setAttribute').mockImplementation(function (this: Element, k: string, v: string) {
+    if (k === 'data-flash') flashes += 1;
+    return set.call(this, k, v);
+  });
+  render(<TabletShell />);
+  openMilestones();
+  await waitFor(() => expect(widget()?.hasAttribute('data-flash')).toBe(true), { timeout: 3000 });
+  churn();
+  await new Promise((r) => setTimeout(r, 200));
+  expect(flashes).toBe(1);
+});
