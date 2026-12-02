@@ -168,6 +168,22 @@
   border-radius: var(--radius-2);
   padding: 5px 8px;
 }
+.rp-period {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rp-field-note,
+.rp-field-err {
+  margin: 0;
+  font-size: var(--fs-11);
+}
+.rp-field-note {
+  color: var(--fg-muted);
+}
+.rp-field-err {
+  color: var(--danger-text);
+}
 .rp-form-btns {
   display: flex;
   gap: 6px;

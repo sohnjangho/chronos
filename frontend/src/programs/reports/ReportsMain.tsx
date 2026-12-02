@@ -146,7 +146,9 @@ function Sheet({ c, report, onAsk }: { c: ReportsCtl; report: ReportDetail; onAs
       <header className="rp-sheet-head">
         <input className="rp-title-input" aria-label="보고서 제목" value={c.draftTitle} onChange={(e) => c.setDraftTitle(e.target.value)} />
         <div className="rp-meta-line">
-          {`${projectName || `일정 #${scheduleId}`} · ${report.period_label} · 기준일 ${
+          {`${projectName || `일정 #${scheduleId}`} · ${report.period_label}${
+            report.period_start && report.period_end ? `(${report.period_start}~${report.period_end})` : ''
+          } · 기준일 ${
             dataDate ? dot(dataDate) : report.data_date
           } · v${report.schedule_version} · 작성 ${report.created_by}`}
         </div>

@@ -26,6 +26,7 @@ import {
   type TemplateSection,
 } from '../../shared/reports/reportsApi';
 import { learnInfoOf, type LearnInfo } from './learnReport';
+import { usePeriodDraft } from './periodDraft';
 
 export interface DraftTemplateState {
   mode: 'new' | 'edit' | 'readonly';
@@ -43,7 +44,7 @@ export interface DraftTemplateState {
   learn?: LearnInfo | null;
 }
 
-function defaultPeriod(dataDate: string | null, cadence: Cadence): string {
+export function defaultPeriod(dataDate: string | null, cadence: Cadence): string {
   const iso = dataDate ?? new Date().toISOString().slice(0, 10);
   const [yStr, mStr] = iso.split('-');
   const year = Number(yStr) || new Date().getFullYear();
@@ -97,6 +98,8 @@ function useReportsState() {
   const [createPeriod, setCreatePeriod] = useState('');
   const [createTplChoice, setCreateTplChoice] = useState('');
   const [createExtra, setCreateExtra] = useState('');
+  const period = usePeriodDraft(dataDate, createCadence);
+  const [periodError, setPeriodError] = useState<string | null>(null);
 
   const [learnOpen, setLearnOpen] = useState(false);
   const [learnFile, setLearnFile] = useState<File | null>(null);
@@ -126,7 +129,7 @@ function useReportsState() {
     activeReport, draftTitle, setDraftTitle, draftBlocks, setDraftBlocks,
     inspectorOpen, setInspectorOpen, inspectorTab, setInspectorTab, inspected, setInspected,
     createOpen, setCreateOpen, createCadence, setCreateCadence, createPeriod, setCreatePeriod,
-    createTplChoice, setCreateTplChoice, createExtra, setCreateExtra,
+    createTplChoice, setCreateTplChoice, createExtra, setCreateExtra, period, periodError, setPeriodError,
     learnOpen, setLearnOpen, learnFile, setLearnFile, learnCadence, setLearnCadence, learnName, setLearnName,
     reviseTarget, setReviseTarget, reviseInstruction, setReviseInstruction, reviseRemember, setReviseRemember,
     newRuleText, setNewRuleText,
@@ -199,6 +202,7 @@ function reportActions(st: ReportsState, refresh: Refresh) {
     const cad = cadenceOverride ?? st.createCadence;
     setBusy('generate');
     setError(null);
+    st.setPeriodError(null);
     setNotice(null);
     try {
       let tplId: number | null = null;
@@ -213,13 +217,19 @@ function reportActions(st: ReportsState, refresh: Refresh) {
         use_builtin: useBuiltin,
         period_label: cadenceOverride ? defaultPeriod(dataDate, cad) : st.createPeriod.trim() || undefined,
         extra_note: cadenceOverride ? '' : st.createExtra.trim(),
+        // 비워 둔 칸은 본문에 싣지 않는다 — 서버 기본값.
+        ...(!cadenceOverride && st.period.start ? { period_start: st.period.start } : {}),
+        ...(!cadenceOverride && st.period.end ? { period_end: st.period.end } : {}),
       });
       st.setCreateOpen(false);
       st.setCreateExtra('');
+      st.period.reset();
       setNotice(`「${created.title}」 보고서를 작성했습니다.`);
       await refresh(created.id);
     } catch (e: unknown) {
-      setError(e instanceof ApiError ? e.message : '보고서 생성에 실패했습니다.');
+      // 기간이 거절되면 칸 옆에서 말한다(위 띠가 아니라).
+      if (e instanceof ApiError && e.code === 'invalid_period') st.setPeriodError(e.message);
+      else setError(e instanceof ApiError ? e.message : '보고서 생성에 실패했습니다.');
     } finally {
       setBusy(null);
     }

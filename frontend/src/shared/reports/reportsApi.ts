@@ -134,6 +134,9 @@ export interface ReportSummary {
   template_name: string;
   cadence: Cadence;
   period_label: string;
+  /** 보고 기간(ISO) — 옛 보고서 · 옛 서버 응답에는 없다. */
+  period_start?: string | null;
+  period_end?: string | null;
   title: string;
   data_date: string;
   schedule_version: number;
@@ -197,7 +200,7 @@ export const getReport = (scheduleId: number, reportId: number) =>
 
 export const generateReport = (
   scheduleId: number,
-  body: { cadence: Cadence; template_id?: number | null; use_builtin?: boolean; period_label?: string; title?: string; extra_note?: string },
+  body: { cadence: Cadence; template_id?: number | null; use_builtin?: boolean; period_label?: string; title?: string; extra_note?: string; period_start?: string; period_end?: string },
 ) => api<ReportDetail>(`/api/schedules/${scheduleId}/reports`, { method: 'POST', body: JSON.stringify(body) });
 
 export const updateReport = (

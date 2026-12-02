@@ -571,3 +571,99 @@ test('deleting the last report under a cadence filter shows the empty state, not
   expect(await screen.findByText('아직 선택된 보고서가 없습니다')).toBeVisible();
   expect(screen.queryByDisplayValue(SAMPLE_REPORT.title)).toBeNull();
 });
+
+// Task 15: 새 보고서 설정의 기간 칸 둘 — 비워 두면 아무것도 보내지 않는다(서버 기본값).
+const generatePosts = (fetchMock: ReturnType<typeof stubReportsFetch>) =>
+  fetchMock.mock.calls.filter(([u, init]) => String(u) === '/api/schedules/1/reports' && init?.method === 'POST');
+
+async function openCreator() {
+  render(<Reports windowId="w1" params={{ id: '1' }} />);
+  const sidebar = await screen.findByRole('complementary', { name: '보고서와 양식 목록' });
+  await within(sidebar).findByText('발주처 월간 양식');
+  await userEvent.click(screen.getByRole('button', { name: '+ 보고서 만들기' }));
+  return screen.getByRole('region', { name: '새 보고서 설정' });
+}
+
+test('period fields: labelled, empty by default, and an untouched form sends the same body as before', async () => {
+  const fetchMock = stubReportsFetch();
+  const creator = await openCreator();
+  expect(within(creator).getByLabelText('기간 시작')).toHaveValue('');
+  expect(within(creator).getByLabelText('기간 끝')).toHaveValue('');
+  await userEvent.click(within(creator).getByRole('button', { name: '작성 시작' }));
+  await waitFor(() => expect(generatePosts(fetchMock)).toHaveLength(1));
+  expect(generatePosts(fetchMock)[0]![1]!.body).toBe(
+    JSON.stringify({ cadence: 'monthly', template_id: null, use_builtin: false, period_label: '2027년 6월', extra_note: '' }),
+  );
+});
+
+test('period fields: typed dates go to the request as period_start and period_end', async () => {
+  const fetchMock = stubReportsFetch();
+  const creator = await openCreator();
+  await userEvent.type(within(creator).getByLabelText('기간 시작'), '2027-06-03');
+  await userEvent.type(within(creator).getByLabelText('기간 끝'), '2027-06-20');
+  await userEvent.click(within(creator).getByRole('button', { name: '작성 시작' }));
+  await waitFor(() => expect(generatePosts(fetchMock)).toHaveLength(1));
+  expect(JSON.parse(String(generatePosts(fetchMock)[0]![1]!.body))).toMatchObject({ period_start: '2027-06-03', period_end: '2027-06-20' });
+});
+
+test('period fields: an end before the start is said in words, and [작성 시작] is off', async () => {
+  const fetchMock = stubReportsFetch();
+  const creator = await openCreator();
+  await userEvent.type(within(creator).getByLabelText('기간 시작'), '2027-06-20');
+  await userEvent.type(within(creator).getByLabelText('기간 끝'), '2027-06-10');
+  expect(within(creator).getByText('끝이 시작보다 앞입니다')).toBeVisible();
+  expect(within(creator).getByLabelText('기간 끝')).toHaveAccessibleDescription(/끝이 시작보다 앞입니다/);
+  expect(within(creator).getByRole('button', { name: '작성 시작' })).toBeDisabled();
+  expect(generatePosts(fetchMock)).toHaveLength(0);
+});
+
+test('period fields: the server 422 message shows next to the fields', async () => {
+  const real = stubReportsFetch();
+  vi.stubGlobal('fetch', (u: RequestInfo | URL, i?: RequestInit) =>
+    String(u) === '/api/schedules/1/reports' && i?.method === 'POST'
+      ? Promise.resolve(json(422, { code: 'invalid_period', message: '보고 기간의 끝이 시작보다 앞입니다.', detail: null }))
+      : real(u, i),
+  );
+  const creator = await openCreator();
+  await userEvent.type(within(creator).getByLabelText('기간 시작'), '2027-06-20');
+  await userEvent.click(within(creator).getByRole('button', { name: '작성 시작' }));
+  expect(await within(creator).findByText('보고 기간의 끝이 시작보다 앞입니다.')).toBeVisible();
+  expect(within(creator).getByLabelText('기간 끝')).toHaveAccessibleDescription(/보고 기간의 끝이 시작보다 앞입니다/);
+});
+
+test('period fields: typed dates survive a cadence change; the hint follows the data date only while the label is the default', async () => {
+  const creator = await (async () => {
+    stubReportsFetch();
+    return openCreator();
+  })();
+  await userEvent.type(within(creator).getByLabelText('기간 시작'), '2027-06-03');
+  expect(within(creator).getByText('비워 두면 2027-06-01~2027-06-30')).toBeVisible();
+  await userEvent.click(within(creator).getByRole('button', { name: '분기별 보고서' }));
+  expect(within(creator).getByLabelText('기간 시작')).toHaveValue('2027-06-03');
+  expect(within(creator).getByText('비워 두면 2027-04-01~2027-06-30')).toBeVisible();
+  await userEvent.clear(within(creator).getByLabelText('보고 기간'));
+  await userEvent.type(within(creator).getByLabelText('보고 기간'), '2027년 2월');
+  expect(within(creator).getByText('비워 두면 보고 기간 이름에 맞춰 서버가 정합니다')).toBeVisible();
+  expect(within(creator).getByLabelText('기간 시작')).toHaveValue('2027-06-03');
+});
+
+test('[월간 보고서 바로 만들기] sends no dates', async () => {
+  const fetchMock = stubReportsFetch();
+  render(<Reports windowId="w1" params={{ id: '1' }} />);
+  await screen.findByText('실적 공정률 28.1%, SPI 0.92입니다.');
+  await userEvent.click(screen.getByRole('button', { name: '+ 보고서 만들기' }));
+  await userEvent.type(screen.getByLabelText('기간 시작'), '2027-06-03');
+  await userEvent.click(screen.getByRole('button', { name: '+ 보고서 만들기' }));
+  await userEvent.click(screen.getByRole('button', { name: '월간 공정 보고서 — 5층 사무동 신축 (2027년 6월) 삭제' }));
+  await userEvent.click(await screen.findByRole('button', { name: '월간 보고서 바로 만들기' }));
+  await waitFor(() => expect(generatePosts(fetchMock)).toHaveLength(1));
+  expect(generatePosts(fetchMock)[0]![1]!.body).toBe(
+    JSON.stringify({ cadence: 'monthly', template_id: null, use_builtin: false, period_label: '2027년 6월', extra_note: '' }),
+  );
+});
+
+test('the report head shows the stored period after the label', async () => {
+  stubReportsFetch({ ...SAMPLE_REPORT, period_start: '2027-06-01', period_end: '2027-06-30' } as typeof SAMPLE_REPORT);
+  render(<Reports windowId="w1" params={{ id: '1' }} />);
+  expect(await screen.findByText(/2027년 6월\(2027-06-01~2027-06-30\)/)).toBeVisible();
+});

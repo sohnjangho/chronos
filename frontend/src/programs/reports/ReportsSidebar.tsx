@@ -1,7 +1,46 @@
 // 「보고서」 왼쪽 칸: 보고서 만들기 · 보고서 이력 · 양식 목록 · 양식 파일 학습.
+import { useId, type ChangeEvent } from 'react';
 import Button from '../../shared/ui/Button';
 import { deleteReport, type Cadence, type ReportTemplateItem } from '../../shared/reports/reportsApi';
-import { CADENCE_TEXT, toDraft, type ReportsCtl } from './reportsController';
+import { CADENCE_TEXT, defaultPeriod, toDraft, type ReportsCtl } from './reportsController';
+
+/** 기간 시작·끝 — 비워 두면 서버 기본값. 거절은 글로, 칸 옆에서 말한다. */
+function PeriodFields({ c }: { c: ReportsCtl }) {
+  const { period } = c;
+  const ids = useId();
+  const noteId = `${ids}-note`;
+  const errId = `${ids}-err`;
+  // 이름표가 기본 꼴일 때만 서버 기본값이 기준일의 달·분기와 같다 — 그때만 범위를 적는다.
+  const labelIsDefault = c.createPeriod === defaultPeriod(c.dataDate, c.createCadence);
+  const message = period.isBackward ? '끝이 시작보다 앞입니다' : c.periodError;
+  const describedBy = message ? `${noteId} ${errId}` : noteId;
+  const change = (set: (v: string) => void) => (e: ChangeEvent<HTMLInputElement>) => {
+    set(e.target.value);
+    c.setPeriodError(null);
+  };
+  return (
+    <div className="rp-period" role="group" aria-label="보고 기간 날짜">
+      <label className="rp-field">
+        <span>기간 시작</span>
+        <input type="date" value={period.start} onChange={change(period.setStart)} aria-describedby={noteId} />
+      </label>
+      <label className="rp-field">
+        <span>기간 끝</span>
+        <input type="date" value={period.end} onChange={change(period.setEnd)} aria-invalid={message ? true : undefined} aria-describedby={describedBy} />
+      </label>
+      <p id={noteId} className="rp-field-note">
+        {labelIsDefault && period.hint.start
+          ? `비워 두면 ${period.hint.start}~${period.hint.end}`
+          : '비워 두면 보고 기간 이름에 맞춰 서버가 정합니다'}
+      </p>
+      {message && (
+        <p id={errId} className="rp-field-err">
+          {message}
+        </p>
+      )}
+    </div>
+  );
+}
 
 function CreateForm({ c }: { c: ReportsCtl }) {
   const { templates } = c;
@@ -25,6 +64,7 @@ function CreateForm({ c }: { c: ReportsCtl }) {
         <span>보고 기간</span>
         <input value={c.createPeriod} onChange={(e) => c.setCreatePeriod(e.target.value)} placeholder="예: 2027년 6월" />
       </label>
+      <PeriodFields c={c} />
       <label className="rp-field">
         <span>적용할 양식</span>
         <select aria-label="적용할 양식" value={c.createTplChoice} onChange={(e) => c.setCreateTplChoice(e.target.value)}>
@@ -57,7 +97,7 @@ function CreateForm({ c }: { c: ReportsCtl }) {
         <input value={c.createExtra} onChange={(e) => c.setCreateExtra(e.target.value)} placeholder="예: 골조 3층 타설 완료 강조" />
       </label>
       <div className="rp-form-btns">
-        <Button variant="primary" onClick={() => void c.handleGenerate()} disabled={c.busy !== null}>
+        <Button variant="primary" onClick={() => void c.handleGenerate()} disabled={c.busy !== null || c.period.isBackward}>
           작성 시작
         </Button>
         <Button onClick={() => c.setCreateOpen(false)}>취소</Button>
