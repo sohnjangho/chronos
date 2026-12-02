@@ -176,6 +176,9 @@
 /* 사유 칸이 남는 폭을 가질 때(가 꼴 — R-32)의 이름 칸: 내용 폭, 상한 320 넘으면 말줄임(전체는 칸의 title). */
 .ms-capped { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ms-table td { height: 36px; font-variant-numeric: tabular-nums; }
+/* 마지막 줄은 아래 선을 그리지 않는다: border-collapse 의 바깥 선은 반이 표 밖으로 삐져, 줄이 다 드는 표에도 표 상자에 1px 세로 넘침
+   (세로 막대 15px · 칸이 좁아짐)을 만들었다(사진 r4 — 마 250 · 3줄 표 193.5 대 상자 193). */
+.ms-table tbody tr:last-child > * { border-bottom: 0; }
 .ms-table.is-many td { height: 30px; }
 .ms-table .is-right { text-align: right; }
 .ms-table td.ms-name { font-weight: 700; }

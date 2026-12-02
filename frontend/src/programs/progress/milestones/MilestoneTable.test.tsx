@@ -349,3 +349,15 @@ test('in every shape the note cell keeps 8px above and below — no shorthand pa
     unmount();
   }
 });
+
+// 사진 r4(W_late_vp1270_1-4): 마 250 의 3줄 표(머리 30.5 + 줄 43 · 60 · 60 = 193.5)가 표 상자 193 에서 1px 넘쳐 세로 막대 15px 가 서고
+// 칸이 127 → 112 로 좁아졌다. 넘친 1px 은 마지막 줄의 아래 선이다 — border-collapse 에서 바깥 선은 반은 표 안, 반은 표 밖으로 삐진다.
+// 마지막 줄(데이터 줄 · 묶음 머리 줄 · 안내 줄 모두)의 칸은 아래 선을 그리지 않는다.
+test('the last row of the table draws no bottom rule, so a table that fits makes no scroll bar', () => {
+  for (const shape of ['e', 'a'] as const) {
+    const { unmount } = show(shape);
+    const last = [...table().querySelectorAll('tbody tr')].at(-1)!;
+    for (const cell of last.children) expect([shape, bodiesFor(cell).some((b) => /border-bottom:\s*0/.test(b))]).toEqual([shape, true]);
+    unmount();
+  }
+});
