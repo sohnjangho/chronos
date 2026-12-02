@@ -4,7 +4,7 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
@@ -37,6 +37,7 @@ logger = logging.getLogger(__name__)
 _RESP_LABEL = {"owner": "발주처", "ours": "시공사/우리", "force": "불가항력", "undecided": "미정"}
 _STATUS_LABEL = {"open": "열림(검토 중)", "reflected": "반영됨"}
 SHOWN_PLANS = 10  # 만회 표에 싣는 안 수
+Reads = Literal["pool", "inline"]  # LLM 앞 읽기를 스레드 풀에서(HTTP 라우트) / 그 자리에서(에이전트 도구 길, R-43 ①)
 OPEN_DELAYS = "기록된 지연 {}건 · 지연 일수 합 {}일"  # 간트 「기록된 지연」 띠와 같은 말
 OPEN_DELAYS_WAITING = "승인 전(일정에 반영되지 않음)"  # 승인함에 낸 안에 든 열린 지연
 OPEN_DELAYS_UNPLANNED = "반영 전(계획에 넣지 않음)"  # 어떤 안에도 넣지 않은 열린 지연
@@ -317,13 +318,18 @@ async def generate_report_blocks(
     user: User | None = None,
     period: Period | None = None,
     report_id: int | None = None,
+    reads: Reads = "pool",
 ) -> tuple[str, date, int, list[ReportBlock]]:
     """코드 엔진으로 수치·표·차트를 채우고 서술 항목을 작성한다. period = 보고 기간(맥락에 실어 만들개에 준다),
     report_id = 다시 만드는 보고서(지난 보고서를 고를 때 자기와 나중 것을 뺀다).
     LLM 앞의 읽기(_read_all — CPM · 자원 맞춤이 여러 번 도는 동기 계산)는 스레드 풀에서 돈다(I-5 · R-42 ⑤): 저장소의 꼴
     (contacts/router 의 run_in_threadpool(csv_import.run, session, …))대로 세션을 넘기고 이 코루틴은 끝나기를 기다린다 —
-    같은 세션을 두 스레드가 동시에 쓰지 않는다. 그 안에서 읽기 → 블록마다 commit → 마지막 commit 을 마치고, LLM 은 루프에서."""
-    got = await run_in_threadpool(_read_all, session, schedule_id, cadence, sections, style, user, period, report_id)
+    같은 세션을 두 스레드가 동시에 쓰지 않는다. 그 안에서 읽기 → 블록마다 commit → 마지막 commit 을 마치고, LLM 은 루프에서.
+    reads = "pool"(HTTP 라우트 — 요청이 끊겨도 Starlette 가 스레드가 끝날 때까지 기다린 뒤 세션을 닫는다) 또는 "inline"
+    (에이전트 도구 길 — 그 자리에서, 이 묶음 전과 같다). 도구 길에서 풀을 쓰지 않는 까닭(R-43 ①): 연결이 끊기면 에이전트 루프의
+    abort 가 도구 task 를 기다리지 않고 같은 세션을 rollback · commit · close 한다 — 풀 스레드가 아직 그 세션을 쓰고 있을 수 있다."""
+    args = (session, schedule_id, cadence, sections, style, user, period, report_id)
+    got = _read_all(*args) if reads == "inline" else await run_in_threadpool(_read_all, *args)
     prog, delay_events, scen_rows, delay_lines, scen_status, built = (
         got.prog, got.delay_events, got.scen_rows, got.delay_lines, got.scen_status, got.built)
     extra_facts, schedule_texts, promise_line = got.extra_facts, got.schedule_texts, got.promise_line

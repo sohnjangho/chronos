@@ -177,6 +177,7 @@ async def generate_report(args: GenerateReportArgs, ctx: ToolContext) -> Generat
                 title=args.title,
                 extra_note=args.extra_note,
             ),
+            reads="inline",  # 에이전트 길은 스레드 풀을 쓰지 않는다(R-43 ① — 끊길 때 루프의 abort 와 세션을 나눠 쓰지 않게)
         )
     except ApiError as e:
         raise ToolError(e.message) from None

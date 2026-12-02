@@ -304,7 +304,10 @@ def get_report(session: Session, schedule_id: int, report_id: int) -> ReportOut:
     return _report_out(_get_report(session, schedule_id, report_id))
 
 
-async def generate_report(session: Session, user: User, schedule_id: int, body: ReportGenerateIn) -> ReportOut:
+async def generate_report(
+    session: Session, user: User, schedule_id: int, body: ReportGenerateIn, *, reads: generator.Reads = "pool"
+) -> ReportOut:
+    """reads = 생성기의 LLM 앞 읽기를 스레드 풀에서(라우트, 기본) / 그 자리에서(에이전트 도구 — R-43 ①, generator 머리 글)."""
     _require_schedule(session, schedule_id)
     tpl_id, tpl_name, sections, style = _resolve_template(
         session, schedule_id, body.cadence, body.template_id, body.use_builtin
@@ -313,13 +316,17 @@ async def generate_report(session: Session, user: User, schedule_id: int, body: 
         service as progress_service,  # circular avoidance check: clean
     )
 
-    # 공정률 읽기(CPM)도 루프 밖에서 — 생성기의 읽기와 같은 꼴(contacts/router 의 run_in_threadpool, I-5)
-    prog_date = (await run_in_threadpool(progress_service.progress, session, schedule_id, "month")).data_date
+    # 공정률 읽기(CPM)도 생성기의 읽기와 같은 곳에서(라우트는 루프 밖 — contacts/router 의 run_in_threadpool, I-5)
+    if reads == "inline":
+        prog_date = progress_service.progress(session, schedule_id, "month").data_date
+    else:
+        prog_date = (await run_in_threadpool(progress_service.progress, session, schedule_id, "month")).data_date
     period_label = (body.period_label or "").strip() or generator.default_period_label(prog_date, body.cadence)
     # 빈 날짜는 이름표가 기본 꼴이면 그 달 · 분기, 아니면 기준일의 것(R-27). 끝 < 시작이면 여기서 멈춘다(만들지 않음)
     span = period.resolve(prog_date, body.cadence, body.period_start, body.period_end, period.label_range(period_label))
     project_name, data_date, version, blocks = await generator.generate_report_blocks(
-        session, schedule_id, body.cadence, period_label, sections, style, body.extra_note, user=user, period=span
+        session, schedule_id, body.cadence, period_label, sections, style, body.extra_note, user=user, period=span,
+        reads=reads,
     )
     title = (body.title or "").strip() or generator.default_title(project_name, body.cadence, period_label)
     row = ReportRow(

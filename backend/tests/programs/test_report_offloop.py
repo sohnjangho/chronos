@@ -1,4 +1,5 @@
-"""생성의 LLM 앞 읽기는 이벤트 루프 밖(스레드 풀)에서 돈다(전체 검토 I-5 · R-42 ⑤) — 그동안 같은 프로세스의 다른 요청
+"""HTTP 라우트(만들기 · 다시 만들기)에서 생성의 LLM 앞 읽기는 이벤트 루프 밖(스레드 풀)에서 돈다(전체 검토 I-5 · R-42 ⑤,
+에이전트 도구 길은 R-43 ① 로 그 자리에서) — 그동안 같은 프로세스의 다른 요청
 (채팅 SSE · 핑)이 선다. 세션은 저장소의 꼴(contacts/router 의 run_in_threadpool(csv_import.run, session, …))대로 넘긴다:
 요청은 스레드가 끝나기를 기다리므로 같은 세션을 두 스레드가 동시에 쓰지 않는다. 차례 「읽기 → commit → LLM」은 그대로.
 시간은 재지 않는다 — 차례만 본다(다른 코루틴이 읽기 도중에 돌았는가 · 어느 스레드에서 읽었는가 · LLM 앞에 commit 했는가)."""
@@ -50,19 +51,36 @@ async def _run(path: str, session, sid: int):
     return done
 
 
-async def test_reading_runs_off_the_loop_on_every_path(session, monkeypatch):
-    """만들기 · 다시 만들기 · 도구 길 모두 — 만들개 묶음(build_all)과 공정률 읽기(progress)가 루프 스레드가 아닌 곳에서 돈다."""
+async def test_reading_runs_off_the_loop_on_the_http_paths_and_inline_on_the_tool_path(session, monkeypatch):
+    """HTTP 라우트(만들기 · 다시 만들기)는 만들개 묶음(build_all)과 공정률 읽기(progress)를 루프 밖 스레드에서 돌린다.
+    R-43 ①(재검토 I-A): 에이전트 도구 길은 전처럼 그 자리에서(루프 스레드) — 연결이 끊기면 에이전트 루프의 abort 가 같은 세션을
+    기다리지 않고 쓰므로, 스레드 풀에 넘기면 두 스레드가 한 세션을 쓴다. 도구 길은 run_in_threadpool 을 한 번도 부르지 않는다."""
+    from app.programs.reports import generator
+    from app.programs.reports import service as reports_service_mod
+
     monkeypatch.setattr(llm_fake, "enabled", lambda: True)
     loop_thread = threading.get_ident()
     for path in ("generate", "regenerate", "tool"):
         sid = milestone_kit.late(session)
         threads: dict = {}
+        pooled: list = []
         _watch(monkeypatch, [], threads)
+        for mod in (generator, reports_service_mod):
+            real_pool = mod.run_in_threadpool
+
+            async def counted(fn, *a, _real=real_pool, _seen=pooled, **k):
+                _seen.append(getattr(fn, "__name__", "?"))
+                return await _real(fn, *a, **k)
+            monkeypatch.setattr(mod, "run_in_threadpool", counted)
         done = await _run(path, session, sid)
         title = done.output["title"] if path == "tool" else done.title
         assert title == "월간 공정 보고서 — 시험 일정 (2027년 3월)", path   # 읽어 온 일정 이름(표의 줄 이름이 아니다)
-        assert threads["build_all"] and loop_thread not in threads["build_all"], path
-        assert threads["progress"] and loop_thread not in threads["progress"], path
+        if path == "tool":
+            assert pooled == [] and threads["build_all"] == threads["progress"] == {loop_thread}, path
+        else:
+            assert "_read_all" in pooled and "progress" in pooled, path
+            assert threads["build_all"] and loop_thread not in threads["build_all"], path
+            assert threads["progress"] and loop_thread not in threads["progress"], path
         monkeypatch.undo()
         monkeypatch.setattr(llm_fake, "enabled", lambda: True)
 
