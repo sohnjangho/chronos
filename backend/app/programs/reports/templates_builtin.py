@@ -26,10 +26,9 @@ def _new(binding: str) -> tuple[str, str, str, dict]:
 
 
 _WBS_COLS = ["WBS", "가중치", "계획(%)", "실적(%)", "차이(%p)"]
-_MILESTONE_COLS = ["마일스톤", "Plan", "실적·예측", "차이(일)", "상태"]
 _DELAY_COLS = ["사건", "책임", "준공 영향", "상태·대책"]
 
-# ① 자리(월간 5 · 분기 6): ① promise_table 이 등록되기 전(Task 7 전)에는 옛 milestone_table 을 옛 제목으로 둔다(rulings R-6).
+# ① 자리(월간 5 · 분기 6): ① promise_table(설계 3.5 — 옛 milestone_table 자리를 대신한다, rulings R-6). 옛 것은 고르개에 남는다.
 BUILTIN_MONTHLY = TemplateOut(
     id=None,
     builtin_key="monthly",
@@ -45,7 +44,7 @@ BUILTIN_MONTHLY = TemplateOut(
         ("kpi_summary", "kpi", "핵심 공정 지표", {}),
         _new("plan_variance"),
         _new("risk_level"),
-        ("milestone_table", "table", "주요 마일스톤 추적", {"table_columns": _MILESTONE_COLS}),
+        _new("promise_table"),
         ("wbs_table", "table", "WBS 공종별 공정률 현황", {"table_columns": _WBS_COLS}),
         ("s_curve_month", "chart", "월간 공정률 S-커브", {}),
         ("delay_table", "table", "지연 현황 및 만회 대책", {"table_columns": _DELAY_COLS}),
@@ -73,7 +72,7 @@ BUILTIN_QUARTERLY = TemplateOut(
         _new("plan_variance"),
         _new("risk_level"),
         ("spi_trend", "chart", "분기 SPI 추이 및 공정 흐름", {}),
-        ("milestone_table", "table", "핵심 마일스톤 달성 및 준공 전망", {"table_columns": _MILESTONE_COLS}),
+        _new("promise_table"),
         ("wbs_table", "table", "WBS 공종별 누적 진도", {"table_columns": _WBS_COLS}),
         ("delay_table", "table", "분기 주요 지연 요인 및 책임 분석", {"table_columns": _DELAY_COLS}),
         ("scenario_compare", "table", "만회 시나리오 비교 및 차분기 전략",

@@ -8,6 +8,8 @@
 from dataclasses import dataclass
 from typing import Literal
 
+from app.programs.milestones.sentence import TITLE as MILESTONES_TITLE
+
 Kind = Literal["prose", "kpi", "table", "chart", "manual"]  # 블록 종류 — schemas.BlockKind 와 같은 값(시험이 견준다)
 GROUPS = ("요약·지표", "기한·마일스톤", "실적·변경", "지연·만회", "위험·조건", "그 밖")
 
@@ -80,6 +82,9 @@ _SPECS: tuple[BindingSpec, ...] = (
                 words=("날씨", "기상", "강우", "우천", "작업불능일"), hint="이 일정에 붙은 날씨(평년 통계) 근거의 글"),
     BindingSpec("evidence_list", "근거 자료", "그 밖", "table", False,
                 words=("근거", "참고자료", "출처", "참고문헌"), hint="이 일정의 조건·가정에 붙은 근거(제목·출처·날짜·쓰인 곳)"),
+    BindingSpec("promise_table", MILESTONES_TITLE, "기한·마일스톤", "table", False,
+                words=("약속", "계약마일스톤", "기한준수"), window="progress",  # 위젯 계획 뒤 마일스톤 추적은 공정률 창 안에 있다
+                hint="마일스톤마다 기한 대비·Plan 대비를 한 표에(마일스톤 추적)"),
     BindingSpec("manual_input", "직접 입력", "그 밖", "manual", True,
                 hint="위 ChronOS 공정 데이터와 무관한 순수 자유 기입란(예: 현장 안전 특기사항, 발주처 일반 전달메모)에만 사용"),
 )

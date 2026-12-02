@@ -10,6 +10,7 @@ from datetime import date
 
 from app.programs.milestones.rows import Line
 
+TITLE = "마일스톤 추적"  # 공정률 창 위젯 이름(frontend progress/widgetLayout.ts)과 같은 글 — 서버가 갖는 한 곳(보고서 ① 의 이름표)
 MANY = 11
 EMPTY = "이 일정에는 마일스톤이 없습니다 — 기간이 0인 액티비티가 마일스톤입니다"
 PLAN_WORD = "Plan"  # 기한이 없을 때(basis "plan") 「기한」 대신 쓰는 낱말 — 엑셀 「요약」 이름표도 쓴다

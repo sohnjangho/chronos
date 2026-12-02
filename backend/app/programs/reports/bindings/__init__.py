@@ -20,6 +20,7 @@ from app.programs.reports.bindings import (
     period_actuals,
     plan_variance,
     points_table,
+    promise_table,
     resource_load,
     risk_level,
     visual_tables,
@@ -103,3 +104,4 @@ BUILDERS["resource_load"] = resource_load.build
 BUILDERS["visual_tables"] = visual_tables.build
 BUILDERS["evidence_list"] = evidence_list.build
 BUILDERS["weather_notes"] = weather_notes.build
+BUILDERS["promise_table"] = promise_table.build
