@@ -10,7 +10,7 @@ compare.summary 를 한 번(ctx.once — 같은 양식에 ⑥ 절이 여럿이�
 """
 
 from app.errors import ApiError
-from app.programs.reports import bindings, schemas
+from app.programs.reports import bindings, columns, schemas
 from app.programs.reports.bindings.context import Ctx
 from app.programs.reports.fmt import signed_number
 from app.programs.reports.schemas import ReportBlock, TemplateSection
@@ -124,6 +124,8 @@ def build(sec: TemplateSection, ctx: Ctx) -> ReportBlock:
     rep = ctx.delays()
     if not rep["events"]:
         return ReportBlock(**head, text=EMPTY)
-    delays = bindings.table(DELAY_COLUMNS, _delay_rows(rep["events"]), cap=CAP_DELAYS, caption="지연별 영향",
-                            note=_basis(rep))
+    # 표 1 만 양식의 열 이름을 따라 한다(설계 4.2) — 뜻이 맞는 열만 값을 받고, 절반도 못 맞추면 기본 열 그대로
+    cols, picks = columns.fit_columns("delay_analysis", sec.table_columns, DELAY_COLUMNS)
+    rows = [columns.pick(r, picks) for r in _delay_rows(rep["events"])]
+    delays = bindings.table(cols, rows, cap=CAP_DELAYS, caption="지연별 영향", note=_basis(rep))
     return ReportBlock(**head, lead=_lead(rep, ctx), tables=[delays, _plans(ctx)])

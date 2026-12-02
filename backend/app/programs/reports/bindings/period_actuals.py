@@ -5,7 +5,7 @@
 """
 
 from app.programs.progress import service as progress_service
-from app.programs.reports import bindings
+from app.programs.reports import bindings, columns
 from app.programs.reports import period as periods
 from app.programs.reports.bindings.context import Ctx
 from app.programs.reports.fmt import signed_number
@@ -76,4 +76,5 @@ def build(sec: TemplateSection, ctx: Ctx) -> ReportBlock:
     started = sum(r[0] in ("착수·완료", "착수") for r in rows)
     finished = sum(r[0] in ("완료", "착수·완료") for r in rows)
     lead = f"{periods.text(p, ctx.style.date_format)} 착수 {started}개 · 완료 {finished}개 · 진도 변화 {len(moved)}개{basis}"
-    return ReportBlock(**head, lead=lead, tables=[bindings.table(list(COLUMNS), rows, cap=CAP)])
+    cols, picks = columns.fit_columns("period_actuals", sec.table_columns, COLUMNS)  # 양식의 열 이름을 따라 한다(설계 4.2)
+    return ReportBlock(**head, lead=lead, tables=[bindings.table(cols, [columns.pick(r, picks) for r in rows], cap=CAP)])
