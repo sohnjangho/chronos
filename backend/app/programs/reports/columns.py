@@ -22,11 +22,12 @@ COL_WORDS: dict[str, list[tuple[str, ...]]] = {
 
 
 def _candidates(binding: str, name: str, std: list[str]) -> set[int]:
-    """양식 열 이름이 뜻할 수 있는 기본 열 번호들. 기본 열 이름과 똑같으면 그 열 하나."""
+    """양식 열 이름이 뜻할 수 있는 기본 열 번호들. 기본 열 이름과 똑같으면 그 열 하나. 낱말은 안쪽 공백을 빼고 맞춘다
+    (「지연 기간」 = 「지연기간」)."""
     if name in std:
         return {std.index(name)}
-    low = name.lower()
-    return {i for i, ws in enumerate(COL_WORDS[binding]) if any(w in low for w in ws)}
+    low = "".join(name.lower().split())
+    return {i for i, ws in enumerate(COL_WORDS[binding]) if any("".join(w.split()) in low for w in ws)}
 
 
 def fit_columns(binding: str, custom: list[str], std: list[str]) -> tuple[list[str], list[int | None]]:
@@ -54,3 +55,12 @@ def fit_columns(binding: str, custom: list[str], std: list[str]) -> tuple[list[s
 
 def pick(row: list[object], picks: list[int | None]) -> list[object]:
     return ["—" if i is None else row[i] for i in picks]
+
+
+def follows(binding: str, custom: list[str], std: list[str] | None = None) -> bool:
+    """그 연결 자료의 표가 양식 열(custom)을 따라 만들어지는가 — 낱말표가 없는 자료(열 고정)와 절반도 못 맞추는 열은 False.
+    std = 그 자료의 기본 열(주지 않으면 낱말로만 맞춘다 — 학습 때 알림을 고르는 데 쓴다)."""
+    if binding not in COL_WORDS or not custom:
+        return False
+    names = std if std is not None else [f"\0{i}" for i in range(len(COL_WORDS[binding]))]
+    return fit_columns(binding, custom, names)[0] == list(custom)  # 못 맞추면 기본 열(names)이 돌아온다

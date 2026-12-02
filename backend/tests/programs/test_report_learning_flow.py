@@ -11,11 +11,13 @@ import zipfile
 from datetime import date
 from pathlib import Path
 from xml.etree import ElementTree
+from xml.sax.saxutils import escape
 
 import pytest
 from sqlalchemy import select
 
 from app.llm import fake as llm_fake
+from app.programs.reports import bindings
 from app.programs.reports.bindings import period_actuals
 from app.store.tables import ReportTemplate
 from tests import milestone_kit, report_samples, schedules
@@ -75,6 +77,7 @@ def _exports(client, admin, sid, rep) -> tuple[str, bytes]:
 
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+FAILED = "자료를 읽지 못했습니다"
 
 
 def _paragraphs(docx: bytes) -> list[str]:
@@ -136,6 +139,14 @@ def test_sample_learns_saves_generates_and_exports(client, session, admin, name)
             assert b["text"] == "" and b["table"] is None  # 못 맞춘 절은 빈 칸 — 틀린 자료가 들어가지 않는다
     html, docx = _exports(client, admin, sid, rep)
     _check_exports(html, docx, heads)
+    # 고침 1(M1): 내보낸 HTML · Word 어디에도 실패 줄이 없다 — 이은 절은 그 블록의 lead 또는 그 블록 자신의 빈 글이 실린다
+    doc_xml = zipfile.ZipFile(io.BytesIO(docx)).read("word/document.xml").decode()
+    assert FAILED not in html and FAILED not in doc_xml
+    for b in rep["blocks"]:
+        if b["data_binding"] in bindings.BUILDERS:
+            shown = b["lead"] or b["text"]
+            assert shown and not shown.startswith(FAILED), b["heading"]
+            assert escape(shown) in html and escape(shown) in doc_xml, b["heading"]
     if outdir := os.environ.get("REPORT_FLOW_OUT"):
         (Path(outdir) / f"{name}.docx").write_bytes(docx)  # Task 9 가 열어 본다
     print(report_samples.summary(learned))
@@ -143,8 +154,9 @@ def test_sample_learns_saves_generates_and_exports(client, session, admin, name)
 
 def test_table_columns_survive_into_the_generated_report(client, session, admin):
     e = report_samples.expected("monthly")
-    sid = _schedule(session)
-    milestone_kit.delay(session, sid, "B", 2, "자재 반입 지연", date(2027, 3, 4), status="open")  # ⑥ 의 표 1 이 있게(Task 28)
+    sid = milestone_kit.late(session)  # 고침 1(M6): A 가 3/1 에 실제로 착수한 일정 — ⑭ 의 표가 반드시 있다(없으면 아래 단언이 실패)
+    session.commit()
+    milestone_kit.delay(session, sid, "B", 2, "자재 반입 지연", date(2027, 3, 11), status="open")  # ⑥ 의 표 1 이 있게(Task 28)
     fid = _upload(client, admin, "monthly")
     learned = _learn(client, admin, sid, fid)
     _, rep = _save_and_generate(client, admin, sid, fid, learned)
@@ -160,7 +172,12 @@ def test_table_columns_survive_into_the_generated_report(client, session, admin)
     assert want, "정답에 표 열이 있는 이은 절이 있어야 한다"
     actuals = next(b for b in rep["blocks"] if b["heading"] == "4. 금월 추진 실적")
     assert actuals["data_binding"] == "period_actuals" and not actuals["text"].startswith("자료를 읽지 못했습니다")
-    assert not actuals["tables"] or actuals["tables"][0]["columns"] == period_actuals.COLUMNS
+    assert actuals["tables"] and actuals["tables"][0]["rows"] and actuals["tables"][0]["columns"] == period_actuals.COLUMNS
+    # 고침 1(M3): 열을 따르지 못한 절은 학습 결과의 알림에 글로 남는다(⑭ 는 뜻이 안 맞아서, ⑨ 는 열을 따르지 않는 자료라서)
+    assert ("「4. 금월 추진 실적」의 원본 표 열(구분 · 작업 · 착수일 · 완료일 · 비고)은 따르지 못해 「기간 안의 실적」의 기본 열로 만듭니다"
+            in learned["notes"])
+    assert any(n.startswith("「11. 자원 투입 현황」의 원본 표 열(") and "「자원 부하」의 기본 열" in n for n in learned["notes"])
+    assert not [n for n in learned["notes"] if "9. 지연 분석 및 만회 대책" in n or "3. 공종별 진도 현황" in n]  # 따른 절은 알리지 않는다
     delays = next(b for b in rep["blocks"] if b["heading"] == "9. 지연 분석 및 만회 대책")
     assert delays["data_binding"] == "delay_analysis" and not delays["text"].startswith("자료를 읽지 못했습니다")
     assert "9. 지연 분석 및 만회 대책" in want

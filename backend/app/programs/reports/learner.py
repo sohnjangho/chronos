@@ -13,7 +13,8 @@ from app.errors import ApiError
 from app.files import chunk, kinds
 from app.llm import fake
 from app.llm.client import LlmClient, LlmFailed, LlmNotReady
-from app.programs.reports import registry
+from app.programs.reports import columns, registry
+from app.programs.reports.bindings import delay_analysis, period_actuals
 from app.programs.reports.docx_reader import (
     COVER_MARK,
     LIST_MARK,
@@ -155,6 +156,7 @@ BAD_BINDING_NOTE = "에이전트가 고른 연결 자료가 등록부에 없어 
 NO_MATCH_NOTE = "에이전트가 고른 후보가 하나도 맞지 않아 초안을 그대로 썼습니다"
 CAP_NOTE = f"항목 수 상한 {MAX_SECTIONS}개를 넘어 {{n}}개를 싣지 않았습니다"
 RULES_NOTE = "에이전트가 낸 작성 규칙(learned_rules)이 목록이 아니어서 쓰지 않았습니다"
+COLUMNS_NOTE = "「{heading}」의 원본 표 열({cols})은 따르지 못해 「{label}」의 기본 열로 만듭니다"  # 뜻이 안 맞거나 열 고정인 자료
 READER_NOTE = "원본 읽기: {note}"  # 에이전트가 절을 정한 뒤의 읽개 판단 수 알림(최종 검토 m4 — 읽개가 본 사실임을 밝힌다)
 _TEXT_ONLY_EXTS = ("hwpx", "pptx", "pdf")
 
@@ -404,6 +406,21 @@ async def _agent_learn(session: Session, row: FileRow, src: _Source, draft: Outl
     return got or _Agent(rule, draft, "failed", [FAILED_NOTE]), cut_notes
 
 
+_STD_COLUMNS = {"delay_analysis": delay_analysis.DELAY_COLUMNS, "period_actuals": period_actuals.COLUMNS}
+
+
+def _column_notes(sections: list[TemplateSection]) -> list[str]:
+    """학습한 표 열을 따르지 못하는 절마다 한 줄 — 소리 없이 그 자료의 기본 열이 되지 않게(직접 입력 · 열 없는 절 · 따르는 절은 없다)."""
+    notes = []
+    for s in sections:
+        if s.table_columns and s.data_binding != "manual_input" and not columns.follows(
+                s.data_binding, s.table_columns, _STD_COLUMNS.get(s.data_binding)):
+            spec = registry.spec_of(s.data_binding)
+            notes.append(COLUMNS_NOTE.format(heading=s.heading, cols=" · ".join(s.table_columns),
+                                             label=spec.label if spec else s.data_binding))
+    return notes
+
+
 async def learn_from_file(
     session: Session,
     file_id: int,
@@ -431,6 +448,6 @@ async def learn_from_file(
         source = "builtin"
         label = "분기" if cadence == "quarterly" else "월간"
         notes.insert(1 if src.word_failed else 0, BUILTIN_NOTE.format(cadence=label))
-    notes += cut_notes + got.notes
+    notes += _column_notes(sections) + cut_notes + got.notes
     coverage = coverage_of(got.outline, sections, source, got.llm)
     return Learned(row.name, name, cadence, sections, style, summary, notes, got.outline.items, coverage)

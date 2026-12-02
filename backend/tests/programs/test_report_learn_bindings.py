@@ -98,14 +98,42 @@ async def test_period_actuals_follows_learned_columns_and_keeps_its_own_when_the
     assert odd.tables == plain.tables
 
 
+def test_column_names_match_ignoring_inner_spaces():
+    """고침 1(M3): 열 이름은 안쪽 공백을 빼고 맞춘다 — 「지연 기간」 = 「지연기간」, 「실적 일」 = 「실적일」."""
+    std = delay_analysis.DELAY_COLUMNS
+    cols, picks = columns.fit_columns("delay_analysis", ["공 종", "지연 기간", "여유 흡수", "귀 책"], std)
+    assert cols == ["공 종", "지연 기간", "여유 흡수", "귀 책"] and picks == [0, 2, 3, 5]
+    assert columns.fit_columns("delay_analysis", ["공종", "지연 일수", "흡수", "귀책"], std)[1] == [0, 2, 3, 5]
+    assert columns.fit_columns("scenario_compare", ["시나리오", "크리티컬수", "상태"], ["가", "나", "다", "라", "마"])[1] == [0, 3, 4]
+
+
+def test_follows_says_whether_the_learned_columns_will_be_used():
+    assert columns.follows("delay_analysis", ["작업", "귀책", "준공 영향", "조치"], delay_analysis.DELAY_COLUMNS)
+    assert not columns.follows("period_actuals", ["구분", "작업", "착수일", "완료일", "비고"], period_actuals.COLUMNS)
+    assert columns.follows("period_actuals", list(period_actuals.COLUMNS), period_actuals.COLUMNS)  # 기본 열 그대로
+    assert columns.follows("wbs_table", ["공종", "비중", "계획(%) · 금월", "실적(%) · 누계", "편차"])  # 기본 열을 주지 않으면 낱말로만
+    assert not columns.follows("resource_load", ["자원", "계획"]) and not columns.follows("promise_table", ["마일스톤", "기한"])
+
+
+async def test_learning_notes_the_sections_whose_columns_cannot_be_followed(session):
+    """고침 1(M3): 학습한 표 열을 따르지 못해 그 자료의 기본 열로 만들 절은 알림에 글로 남는다(따른 절 · 열 없는 절 · 직접 입력은 없다)."""
+    row = report_samples.upload(session, _admin(session), "monthly")
+    got = await learner.learn_from_file(session, row.id, "monthly")
+    column_notes = [n for n in got.notes if "원본 표 열(" in n]
+    assert column_notes == [
+        "「4. 금월 추진 실적」의 원본 표 열(구분 · 작업 · 착수일 · 완료일 · 비고)은 따르지 못해 「기간 안의 실적」의 기본 열로 만듭니다",
+        "「11. 자원 투입 현황」의 원본 표 열(자원 · 계획 · 투입 · 과부족)은 따르지 못해 「자원 부하」의 기본 열로 만듭니다"]
+    assert got.notes[-1] == "AI 분석을 쓰지 못해 규칙으로만 분석했습니다" or got.coverage.llm == "skipped"
+
+
 @pytest.mark.parametrize("binding", NEW)
 async def test_columns_that_fit_nothing_never_change_a_new_block(session, binding):
     """뜻을 알 수 없는 양식 열은 열세 가지 어느 것도 바꾸지 않는다 — 따르는 둘(⑥ · ⑭)은 기본 열로 돌아가고 나머지는 열을 보지 않는다."""
     sid = _late_with_a_delay(session)
     kind = "kpi" if binding in ("plan_variance", "risk_level") else "table"
     plain = bindings.build(report_kit.sec(binding, kind), report_kit.ctx(session, sid, user=_admin(session)))
-    odd = bindings.build(report_kit.sec(binding, kind, table_columns=["가", "나"] if kind == "table" else []),
-                         report_kit.ctx(session, sid, user=_admin(session)))
+    # 고침 1(M3): 카드 둘(② · ⑧)에도 열을 준다 — 전에는 빈 열을 줘서 그 둘은 아무것도 보지 않았다
+    odd = bindings.build(report_kit.sec(binding, kind, table_columns=["가", "나"]), report_kit.ctx(session, sid, user=_admin(session)))
     assert odd == plain and not plain.text.startswith(FAILED)
 
 

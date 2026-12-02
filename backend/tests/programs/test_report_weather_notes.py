@@ -107,6 +107,22 @@ async def test_point_forecast_evidence_is_not_shown_as_climate(session):
     assert [r[0] for r in blk.tables[0].rows] == [_listed(session, sid)[kept].title]
 
 
+async def test_retired_weather_evidence_is_not_in_the_report(session):
+    """고침 1(M5): 「다시 쓰지 않기」 한 날씨 근거는 ⑦ 처럼 싣지 않는다(R-35 ③ — 한 보고서 안에서 기준이 같다)."""
+    from app.store import evidence_reuse
+
+    sid = _sid(session)
+    old = _weather(session, sid, "가상시 2월 날씨(지난 10년)", "2월 기후")
+    _weather(session, sid, HISTORY_QUERY, "3월 기후")
+    assert evidence_reuse.set_retired(session, old, True)
+    session.commit()
+    blk = await report_kit.one(session, sid, "weather_notes", user=_admin(session))
+    assert [r[0] for r in blk.tables[0].rows] == ["3월 기후"] and blk.lead.startswith("이 일정의 가정에 쓰인 날씨 근거 1건")
+    secs = [report_kit.sec("evidence_list", id="e"), report_kit.sec("weather_notes", id="w")]
+    built = bindings.build_all(secs, report_kit.ctx(session, sid, user=_admin(session)))  # 두 절이 함께 있어도 한 번 읽은 것을 나눠 쓴다
+    assert [r[0] for r in built[1].tables[0].rows] == ["3월 기후"]
+
+
 def test_weather_is_only_in_the_weather_section_and_the_rest_only_in_the_evidence_section(session):
     """한 양식에 ⑦ 과 ⑯ 이 함께 있을 때: 날씨 평년 통계는 ⑯ 에만, 그 밖의 근거는 ⑦ 에만, 예보는 어디에도 없다."""
     sid, _ = _with_history_and_forecast(session)
