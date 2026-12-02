@@ -106,7 +106,7 @@ def test_condition_and_evidence_sections_write_the_same_label(session):
     built = bindings.build_all(secs, report_kit.ctx(session, sid, user=_admin(session)))
     cc, ev = built[0].tables[0].rows, built[1].tables[0].rows
     assert cc[0][1] == ev[0][3] == "준공 기한 2027.03.02"
-    assert condition_check.cond_label is evidence_list.cond_label
+    assert condition_check.report_label is evidence_list.report_label  # R-42 ⑦: ⑤ 와 같은 함수(작업 이름 덧붙임 포함)
 
 
 async def test_condition_names_are_not_read_without_condition_links(session, monkeypatch):
@@ -294,3 +294,15 @@ def test_learning_words(heading):
 @pytest.mark.parametrize("heading", ["공정률 산정 근거", "지연 사유 및 근거", "근거리 자재 조달", "참고문헌"])
 def test_bare_evidence_word_does_not_take_other_sections(heading):
     assert learn_outline.infer_binding(heading)[1] != "evidence_list"
+
+
+async def test_used_where_names_the_activity_of_a_dated_condition(session):
+    """R-42 ⑦: 「쓰인 곳」도 ⑤ 와 같은 함수 — 작업을 가리키는 조건은 id 뒤에 작업 이름을 덧붙인다."""
+    on = Condition("in.start_on.B", "input", "start_on", {"activity_id": "B", "date": "2027-03-05"}, "B 3/5 시작", "프롬프트")
+    sid = _sid(session, conditions=[FINISH_BY.to_dict(), on.to_dict()])
+    store.link(session, evidence_ids=_search(session, [_hit("착수 기준", "https://example.com/s")]), schedule_id=sid,
+               condition_id="in.start_on.B")
+    session.commit()
+    blk = await report_kit.one(session, sid, "evidence_list", user=_admin(session))
+    name = next(a.name for a in schedules.sample().activities if a.id == "B")
+    assert blk.tables[0].rows[0][3] == f"B {name} · 시작 지정일 2027.03.05"

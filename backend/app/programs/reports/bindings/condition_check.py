@@ -1,7 +1,8 @@
 """⑤ 조건 점검 — 조건 창과 같은 읽기(ctx.conditions() = conditions.service.get_conditions)의 수와 줄. 새 계산 없음.
 
 줄은 겹(base → domain → mine → input) 차례로 위반 줄 먼저, 그다음 자동 점검 안 됨 줄. 낱말은 창의 상태 글(labels.ts
-STATE_LABEL), 「조건」 칸은 창의 이름표(labels.ts condLabel 과 같은 규칙 — cond_label, 분야의 기한 낱말을 넘긴다).
+STATE_LABEL), 「조건」 칸은 창의 이름표(labels.ts condLabel 과 같은 규칙 — cond_label, 분야의 기한 낱말을 넘긴다)에
+작업을 가리키는 조건만 작업 이름을 덧붙인 것(report_label, R-42 ⑦).
 「내용」은 창의 점검 글(message) — 단 위반한 날짜 조건(finish_by · milestone_by · start_on)을 양식의 ① 표가 실제로 실은 줄이
 보이면(같은 종류 · 같은 기한 날, 마일스톤 기한 · 시작 지정일은 같은 액티비티) 「— ({① 절 제목} 표 참조)」(rulings R-36). ① 절이
 없는 양식은 마일스톤을 읽지 않는다.
@@ -25,6 +26,7 @@ STATES = (("violated", "위반"), ("uncheckable", "자동 점검 안 됨"))  # �
 COUNTED = ("passed", "violated", "uncheckable")  # summary 가 세는 상태(꺼짐 off 는 세지 않는다)
 DATED = ("finish_by", "milestone_by", "start_on")  # 날짜 조건 — ① 표에 실린 기한이면 내용은 ① 표 참조
 REF = "— ({} 표 참조)"
+NAMED = ("milestone_by", "start_on")  # 작업을 가리키는 조건 — 보고서에서는 id 뒤에 작업 이름(R-42 ⑦)
 
 
 def _s(v: object) -> str:
@@ -67,6 +69,27 @@ def cond_label(c: ConditionOut, resources: Sequence[ResourceOut], deadline_label
     if c.kind == "calendar":
         return f"주 {p.get('days_per_week')}일 근무{_holidays(p.get('holidays'))}"
     return c.text or c.id
+
+
+def report_label(c: ConditionOut, resources: Sequence[ResourceOut], deadline_label: str, names: dict[str, str]) -> str:
+    """보고서의 「조건」 칸 — 창의 이름표(cond_label)에 작업을 가리키는 조건(마일스톤 기한 · 시작 지정일)만 id 뒤에 작업 이름을
+    덧붙인다(「M2 골조 완료 · 마일스톤 기한 2027.03.22」, R-42 ⑦ — 고객은 「M2」를 찾을 수 없다). 창과 다른 것은 이것뿐이다.
+    names = 작업 id → 이름(ctx.view() 의 작업 목록). 이름을 못 찾으면 창의 이름표 그대로."""
+    label = cond_label(c, resources, deadline_label)
+    aid = _s(c.params.get("activity_id"))
+    name = names.get(aid) if c.layer != "base" and c.kind in NAMED else None
+    if not name or not label.startswith(f"{aid} "):
+        return label
+    return f"{aid} {name} · {label[len(aid) + 1:]}"
+
+
+def activity_names(ctx: Ctx) -> dict[str, str]:
+    """작업 id → 이름(ctx.view() — 생성기 · 다른 만들개와 같은 한 번 읽기). 읽지 못하면 빈 사전(이름 없이 창의 이름표)."""
+    try:
+        return {str(a.get("id")): str(a.get("name")) for a in ctx.view()["activities"] if a.get("name")}
+    except Exception:  # noqa: BLE001 — 이름 덧붙임 때문에 블록을 실패시키지 않는다(prose_facts.gather 와 같은 처리)
+        ctx.session.rollback()
+        return {}
 
 
 def _cell(text: str) -> str:
@@ -114,7 +137,8 @@ def build(sec: TemplateSection, ctx: Ctx) -> ReportBlock:
     dated = [c for _, c in listed if c.state == "violated" and c.kind in DATED]
     shown = _shown_deadlines(ctx) if ctx.promise_heading is not None and dated else set()
     refer = {c.id for c in dated if _dated_key(c) in shown}
-    rows = [[word, _cell(cond_label(c, out.resources, out.deadline_label)),
+    names = activity_names(ctx) if any(c.kind in NAMED for _, c in listed) else {}
+    rows = [[word, _cell(report_label(c, out.resources, out.deadline_label, names)),
              _cell(REF.format(ctx.promise_heading) if c.id in refer else c.message or "")] for word, c in listed]
     tables = [bindings.table(COLUMNS, rows, cap=CAP)] if rows else []
     return ReportBlock(**head, lead=lead, tables=tables)

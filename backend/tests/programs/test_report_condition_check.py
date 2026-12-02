@@ -31,11 +31,11 @@ GONE = "없는 액티비티를 가리킵니다."
 COND_LABELS = report_kit.ROOT / "frontend/src/shared/reports/__fixtures__/cond_labels.json"  # 화면 시험(sameText.test.ts)도 읽는다
 
 
-def _expected_rows(out) -> list[list[str]]:
+def _expected_rows(out, names: dict[str, str] | None = None) -> list[list[str]]:
     """조건 창의 겹(base → domain → mine → input)에서 위반 줄 먼저, 그다음 자동 점검 안 됨 줄 — 낱말 · 이름표 · 글은 창의 것
-    (① 절이 없는 양식이라 날짜 조건도 점검 글 그대로 — R-36)."""
+    (① 절이 없는 양식이라 날짜 조건도 점검 글 그대로 — R-36). 창과 다른 것은 작업을 가리키는 조건의 이름 덧붙임뿐(R-42 ⑦)."""
     layers = [out.layers.base, out.layers.domain, out.layers.mine, out.layers.input]
-    return [[word, condition_check.cond_label(c, out.resources, out.deadline_label), c.message]
+    return [[word, condition_check.report_label(c, out.resources, out.deadline_label, names or {}), c.message]
             for state, word in (("violated", "위반"), ("uncheckable", "자동 점검 안 됨"))
             for layer in layers for c in layer if c.state == state]
 
@@ -82,11 +82,14 @@ async def test_summary_and_rows_are_the_conditions_reading(session):
     assert t.columns == ["구분", "조건", "내용"] and t.more == 0
     rows = t.rows
     assert s.violated >= 1 and [r[0] for r in rows][: s.violated] == ["위반"] * s.violated
-    assert rows == _expected_rows(out)                                              # 창과 같은 줄 · 같은 글
+    names = {"M1": "기초 완료", "M2": "골조 완료", "M3": "준공"}
+    assert rows == _expected_rows(out, names)                                       # 창과 같은 줄 · 같은 글(이름 덧붙임 밖)
     # M2 의 기한 조건(위반): 「조건」 칸은 창의 이름표. 이 양식에는 ① 절이 없어 내용은 점검 글 그대로(R-36 — 「표 참조」는 ① 이 실을 때만)
     m2 = next(c for c in out.layers.input if c.id == "in.milestone_by.M2")
-    # 위젯 병합 뒤 창의 이름표가 「M2 마일스톤 기한 …」(옛 「M2 기한 …」)
-    assert m2.state == "violated" and ["위반", "M2 마일스톤 기한 2027.03.22", m2.message] in rows
+    # 위젯 병합 뒤 창의 이름표가 「M2 마일스톤 기한 …」(옛 「M2 기한 …」).
+    # 전체 검토 I-7 · R-42 ⑦: 보고서는 고객이 「M2」를 찾을 수 없어 id 뒤에 작업 이름을 덧붙인다 — 창의 이름표(condLabel)와 다른 곳은 이것뿐
+    assert condition_check.cond_label(m2, out.resources, out.deadline_label) == "M2 마일스톤 기한 2027.03.22"
+    assert m2.state == "violated" and ["위반", "M2 골조 완료 · 마일스톤 기한 2027.03.22", m2.message] in rows
     report_kit.golden("condition_check", blk)
 
 
@@ -165,7 +168,8 @@ def test_broken_rows_come_first_whatever_their_layer(session, monkeypatch):
     rows = condition_check.build(report_kit.sec("condition_check"), c).tables[0].rows
     # R-21: 낱말은 창의 「위반 · 자동 점검 안 됨」, 「조건」 칸은 창의 이름표(기본 규칙은 조건 글 그대로) — 위젯 병합 뒤 「M2 마일스톤 기한 …」
     # R-36: ① 절이 없는 맥락(만들개를 바로 부름)이라 날짜 조건(M2)도 점검 글 그대로
-    assert rows == [["위반", "M2 마일스톤 기한 2027.03.22", m2.message], ["자동 점검 안 됨", "말 조건", "생성할 때 지침으로만 씁니다."]]
+    # R-42 ⑦: 보고서는 작업을 가리키는 조건에 작업 이름을 덧붙인다(「M2 골조 완료 · …」)
+    assert rows == [["위반", "M2 골조 완료 · 마일스톤 기한 2027.03.22", m2.message], ["자동 점검 안 됨", "말 조건", "생성할 때 지침으로만 씁니다."]]
 
 
 async def test_without_a_user_the_block_is_one_failure_line(session):
@@ -351,3 +355,18 @@ def test_builtin_heading_is_used_when_the_template_keeps_it(session):
     secs = [report_kit.sec("promise_table", id="p", heading="5. 마일스톤 추적"), report_kit.sec("condition_check", id="c")]
     built = bindings.build_all(secs, report_kit.ctx(session, sid, user=report_samples.admin_of(session)))
     assert [r[2] for r in built[1].tables[0].rows] == ["— (5. 마일스톤 추적 표 참조)"]
+
+
+def test_report_label_names_only_conditions_that_point_at_an_activity():
+    """R-42 ⑦: 마일스톤 기한 · 시작 지정일만 이름을 덧붙인다. 이름을 못 찾거나 기본 규칙 · 다른 종류는 창의 이름표 그대로."""
+    filler = {"source": "", "enabled": True, "editable": False, "state": "violated", "message": None, "overridden_by": None,
+              "used_by": None, "text": ""}
+    names = {"M2": "골조 완료", "B": "골조 공사"}
+
+    def label(kind: str, params: dict, layer: str = "input") -> str:
+        c = ConditionOut(**filler, id=f"x.{kind}", layer=layer, kind=kind, params=params)
+        return condition_check.report_label(c, [], "준공 기한", names)
+    assert label("milestone_by", {"activity_id": "M2", "date": "2027-03-22"}) == "M2 골조 완료 · 마일스톤 기한 2027.03.22"
+    assert label("start_on", {"activity_id": "B", "date": "2027-03-05"}) == "B 골조 공사 · 시작 지정일 2027.03.05"
+    assert label("milestone_by", {"activity_id": "Z9", "date": "2027-03-22"}) == "Z9 마일스톤 기한 2027.03.22"  # 없는 작업
+    assert label("finish_by", {"date": "2027-04-09"}) == "준공 기한 2027.04.09"

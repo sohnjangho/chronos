@@ -17,7 +17,7 @@ from app.programs.conditions.schemas import ConditionsOut
 from app.programs.evidence import service as evidence_service
 from app.programs.evidence.schemas import EvidenceOut
 from app.programs.reports import bindings, schemas
-from app.programs.reports.bindings.condition_check import cond_label
+from app.programs.reports.bindings.condition_check import activity_names, report_label
 from app.programs.reports.bindings.context import Ctx
 from app.programs.reports.schemas import ReportBlock, TemplateSection
 from app.store.evidence import INFO_MODE, KNOWLEDGE_MODE, WEATHER_MODE
@@ -59,7 +59,8 @@ def _names(ctx: Ctx, rows: list[EvidenceOut]) -> dict[str, str]:
         return {}
     out: ConditionsOut = ctx.conditions()
     layers = (out.layers.base, out.layers.domain, out.layers.mine, out.layers.input)
-    return {c.id: cond_label(c, out.resources, out.deadline_label) for layer in layers for c in layer}  # ⑤ 와 같은 이름표
+    names = activity_names(ctx)
+    return {c.id: report_label(c, out.resources, out.deadline_label, names) for layer in layers for c in layer}  # ⑤ 와 같은 이름표
 
 
 def _where(e: EvidenceOut, names: dict[str, str]) -> str:
