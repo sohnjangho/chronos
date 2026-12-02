@@ -219,8 +219,8 @@ def ask_agent(session: Session, schedule_id: int, body: ChangesIn, user: User) -
     """모든 변경을 확인하고, 입력 조건 변경만 넣어 계산한 요청 글과 대화를 돌려준다."""
     loaded, before, _ = _changed(session, schedule_id, body, user)  # 모든 변경 확인(403·422)
     kept, domain_changed = input_only(loaded.stored, body.changes)
-    words_of = deadline_label_of(loaded.record.domain)
-    after = _Side(loaded.schedule, apply_changes(loaded.stored, kept, user, loaded.schedule.resources, words_of))
+    deadline_label = deadline_label_of(loaded.record.domain)
+    after = _Side(loaded.schedule, apply_changes(loaded.stored, kept, user, loaded.schedule.resources, deadline_label))
     saved = _need(before, STORED_BROKEN_AGENT)
     cpm = _need(after, AFTER_BROKEN)
     rows = _assess(session, loaded, before, after).summary["conditions_changed"] if kept else []
