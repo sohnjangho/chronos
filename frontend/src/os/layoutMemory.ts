@@ -171,8 +171,10 @@ export function tabletLayout(active: string, params: Params | undefined): Tablet
 
 export function readTablet(raw: unknown, role: Role): TabletLayout | null {
   if (!isObj(raw) || raw.v !== 1 || typeof raw.active !== 'string') return null;
-  if (!tabletAllowed(role).has(raw.active)) return null;
-  return tabletLayout(raw.active, isObj(raw.params) ? (raw.params as Params) : undefined);
+  // 옛 마일스톤 창(milestones)은 공정률의 위젯이 됐다 — 마지막에 그 창을 본 태블릿은 공정률로 연다(첫 화면으로 떨어지지 않게).
+  const active = raw.active === 'milestones' ? 'progress' : raw.active;
+  if (!tabletAllowed(role).has(active)) return null;
+  return tabletLayout(active, isObj(raw.params) ? (raw.params as Params) : undefined);
 }
 
 /** 다른 기기에서 맨 앞이던 프로그램을 태블릿에서 열 자리. 열 수 없으면 null. */

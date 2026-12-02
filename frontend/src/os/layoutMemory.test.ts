@@ -134,7 +134,9 @@ test('a progress window that carries show saves without it', () => {
   expect(JSON.stringify(l)).not.toContain('show');
 });
 
-test('tablet and phone layouts naming milestones fall back to the first screen', () => {
-  expect(readTablet({ v: 1, active: 'milestones' }, 'user')).toBeNull();
+// 전체 검토 M-6: 태블릿 배치의 옛 id 는 공정률로 푼다(전에는 못 읽는 배치로 보아 첫 화면으로 갔다 — 기대값을 바꿨다). show 는 붙지 않는다.
+test('a tablet layout naming milestones opens progress; a phone layout naming it falls back to the first screen', () => {
+  expect(readTablet({ v: 1, active: 'milestones' }, 'user')).toEqual({ v: 1, active: 'progress' });
+  expect(readTablet({ v: 1, active: 'milestones', params: { id: '3', show: 'milestones' } }, 'user')).toEqual({ v: 1, active: 'progress' }); // 공정률은 일정 id 를 기억하지 않는다
   expect(readPhone({ v: 1, tab: 'more', sub: 'gantt', more: 'milestones' }, 'user')).toBeNull();
 });
