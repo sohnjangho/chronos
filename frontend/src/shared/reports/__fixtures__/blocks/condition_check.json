@@ -9,7 +9,7 @@
  "table": null,
  "chart": null,
  "width": "full",
- "lead": "기본 규칙 4개 · 건 조건 2개 — 통과 5 · 위반 1 · 자동 점검 안 됨 0",
+ "lead": "기본·분야 규칙 4개 · 건 조건 2개 — 통과 5 · 위반 1 · 자동 점검 안 됨 0",
  "tables": [
   {
    "caption": "",

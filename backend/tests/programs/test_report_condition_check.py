@@ -54,11 +54,11 @@ async def test_summary_and_rows_are_the_conditions_reading(session):
     out = conditions_service.get_conditions(session, sid, user)
     blk = await report_kit.one(session, sid, "condition_check", user=user)
     s = out.summary
-    # R-21: 기본 규칙과 건 조건을 나눠 말한다. 낱말은 조건 창의 「통과 · 위반 · 자동 점검 안 됨」
-    assert blk.lead == f"기본 규칙 4개 · 건 조건 2개 — 통과 {s.passed} · 위반 {s.violated} · 자동 점검 안 됨 {s.uncheckable}"
+    # R-21 · R-25: 기본·분야 규칙(base + domain)과 건 조건(mine + input)을 나눠 말한다. 낱말은 조건 창의 「통과 · 위반 · 자동 점검 안 됨」
+    assert blk.lead == f"기본·분야 규칙 4개 · 건 조건 2개 — 통과 {s.passed} · 위반 {s.violated} · 자동 점검 안 됨 {s.uncheckable}"
     assert (s.passed, s.violated, s.uncheckable) == (5, 1, 0)
     counted = lambda layer: sum(c.state != "off" for c in layer)
-    by_layer = [counted(out.layers.base), counted(out.layers.domain) + counted(out.layers.mine) + counted(out.layers.input)]
+    by_layer = [counted(out.layers.base) + counted(out.layers.domain), counted(out.layers.mine) + counted(out.layers.input)]
     assert by_layer == [4, 2] and sum(by_layer) == s.passed + s.violated + s.uncheckable   # 겹으로 가른 수의 합 == 창의 summary
     t = blk.tables[0]
     assert t.columns == ["구분", "조건", "내용"] and t.more == 0
@@ -72,6 +72,7 @@ async def test_summary_and_rows_are_the_conditions_reading(session):
 
 
 # R-21 로 lead 가 겹을 나눠 말한다 — 가짜 겹에도 기본 규칙 줄을 넣는다(옛 시험은 빈 겹에 summary 만 3 이었다)
+# R-25: 「기본·분야 규칙」, 건 조건 0 의 문장에도 세 수를 붙인다(분야 규칙은 자동 점검 안 됨일 수 있다)
 def test_nothing_broken_is_the_sentence_only_and_no_conditions_is_one_line(session, monkeypatch):
     c = report_kit.ctx(session, milestone_kit.late(session), user=report_samples.admin_of(session)); out = c.conditions()
     base = out.layers.base[:3]
@@ -80,12 +81,12 @@ def test_nothing_broken_is_the_sentence_only_and_no_conditions_is_one_line(sessi
     only_base = LayersOut(base=base, domain=[], mine=[], input=[])
     monkeypatch.setattr(Ctx, "conditions", lambda self: out.model_copy(update={"layers": only_base, "summary": SummaryOut(passed=3, violated=0, uncheckable=0)}))
     blk = condition_check.build(report_kit.sec("condition_check"), c)
-    assert (blk.lead, blk.tables, blk.text) == ("이 일정에 따로 건 조건은 없습니다 — 기본 규칙 3개 통과", [], "")
+    assert (blk.lead, blk.tables, blk.text) == ("이 일정에 따로 건 조건은 없습니다 — 기본·분야 규칙 3개: 통과 3 · 위반 0 · 자동 점검 안 됨 0", [], "")
     input_ok = out.layers.input[0].model_copy(update={"state": "passed", "message": None})
     with_input = LayersOut(base=base, domain=[], mine=[], input=[input_ok])
     monkeypatch.setattr(Ctx, "conditions", lambda self: out.model_copy(update={"layers": with_input, "summary": SummaryOut(passed=4, violated=0, uncheckable=0)}))
     blk = condition_check.build(report_kit.sec("condition_check"), c)
-    assert (blk.lead, blk.tables, blk.text) == ("기본 규칙 3개 · 건 조건 1개 — 통과 4 · 위반 0 · 자동 점검 안 됨 0", [], "")
+    assert (blk.lead, blk.tables, blk.text) == ("기본·분야 규칙 3개 · 건 조건 1개 — 통과 4 · 위반 0 · 자동 점검 안 됨 0", [], "")
     monkeypatch.setattr(Ctx, "conditions", lambda self: out.model_copy(update={"layers": empty, "summary": SummaryOut(passed=0, violated=0, uncheckable=0)}))
     blk = condition_check.build(report_kit.sec("condition_check"), c)
     assert (blk.lead, blk.tables, blk.text) == ("", [], "이 일정에는 조건이 없습니다")
@@ -100,8 +101,21 @@ def test_rows_over_twelve_are_cut_and_counted_but_the_lead_is_not(session, monke
                                  "summary": SummaryOut(passed=1, violated=15, uncheckable=0)})
     monkeypatch.setattr(Ctx, "conditions", lambda self: big)
     blk = condition_check.build(report_kit.sec("condition_check"), c)
-    assert blk.lead == "기본 규칙 1개 · 건 조건 15개 — 통과 1 · 위반 15 · 자동 점검 안 됨 0"   # R-21 의 lead
+    assert blk.lead == "기본·분야 규칙 1개 · 건 조건 15개 — 통과 1 · 위반 15 · 자동 점검 안 됨 0"   # R-25 의 lead
     assert [r[1] for r in blk.tables[0].rows] == [f"조건 {i}" for i in range(12)] and blk.tables[0].more == 3
+
+
+def test_domain_rules_are_not_conditions_the_user_set(session, monkeypatch):
+    """R-25: 분야 묶음이 넣은 규칙(② 겹)은 「건 조건」이 아니다 — 사용자가 아무것도 걸지 않은 일정은 0 의 문장, 수는 그대로 보인다."""
+    c = report_kit.ctx(session, milestone_kit.late(session), user=report_samples.admin_of(session)); out = c.conditions()
+    m2 = next(x for x in out.layers.input if x.state == "violated")
+    domain = [m2.model_copy(update={"id": f"dm.{i}", "layer": "domain", "kind": "text_only", "text": f"분야 규칙 {i}",
+                                    "state": "uncheckable", "message": "생성할 때 지침으로만 씁니다."}) for i in range(4)]
+    layers = LayersOut(base=out.layers.base[:3], domain=domain, mine=[], input=[])
+    monkeypatch.setattr(Ctx, "conditions", lambda self: out.model_copy(update={"layers": layers, "summary": SummaryOut(passed=3, violated=0, uncheckable=4)}))
+    blk = condition_check.build(report_kit.sec("condition_check"), c)
+    assert blk.lead == "이 일정에 따로 건 조건은 없습니다 — 기본·분야 규칙 7개: 통과 3 · 위반 0 · 자동 점검 안 됨 4"
+    assert [r[:2] for r in blk.tables[0].rows] == [["자동 점검 안 됨", f"분야 규칙 {i}"] for i in range(4)]
 
 
 def test_cells_are_cut_at_the_cell_limit(session, monkeypatch):
@@ -167,7 +181,7 @@ def test_create_passes_the_user(client, session, admin, monkeypatch):
     r = client.post(f"/api/schedules/{sid}/reports", headers=admin, json={"cadence": "monthly"})
     assert r.status_code == 200, r.text
     blk = _block(r.json())
-    assert seen == ["admin"] and blk["text"] == "" and blk["lead"].startswith("기본 규칙 ")   # R-21 의 lead 머리
+    assert seen == ["admin"] and blk["text"] == "" and blk["lead"].startswith("기본·분야 규칙 ")   # R-25 의 lead 머리
 
 
 def test_regenerate_passes_the_user(client, session, admin, user, monkeypatch):    # 양식에 condition_check 가 있는 보고서
@@ -205,4 +219,4 @@ async def test_agent_tool_passes_the_user(client, session, admin, monkeypatch):
     assert res2.ok, res2.error
     assert seen == ["admin", "agent"]
     blocks = [_block(reports_service.get_report(session, sid, r.output["report_id"]).model_dump()) for r in (res, res2)]
-    assert all(b["text"] == "" and b["lead"].startswith("기본 규칙 ") for b in blocks)   # R-21 의 lead 머리
+    assert all(b["text"] == "" and b["lead"].startswith("기본·분야 규칙 ") for b in blocks)   # R-25 의 lead 머리

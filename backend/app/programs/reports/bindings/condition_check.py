@@ -2,7 +2,8 @@
 
 줄은 겹(base → domain → mine → input) 차례로 위반 줄 먼저, 그다음 자동 점검 안 됨 줄. 낱말은 창의 상태 글(labels.ts
 STATE_LABEL), 「조건」 칸은 창의 이름표(labels.ts condLabel 과 같은 규칙 — cond_label), 「내용」은 창의 점검 글(message) 그대로.
-lead 의 세 수는 창의 summary, 기본 규칙 · 건 조건의 수는 겹으로 가른 것(꺼진 조건은 summary 처럼 세지 않는다).
+lead 의 세 수는 창의 summary, 기본·분야 규칙(base + domain — 분야 묶음이 넣음) · 건 조건(mine + input)의 수는 겹으로 가른 것
+(꺼진 조건은 summary 처럼 세지 않는다, rulings R-25).
 날짜 조건 줄을 ① 표로 가리키는 글로 바꾸는 것은 ① 이 등록된 뒤(Task 7, rulings R-7) — 그 전에는 점검 글 그대로.
 """
 
@@ -75,12 +76,13 @@ def build(sec: TemplateSection, ctx: Ctx) -> ReportBlock:
     if s.passed + s.violated + s.uncheckable == 0:
         return ReportBlock(**head, text=EMPTY)
     layers = (out.layers.base, out.layers.domain, out.layers.mine, out.layers.input)
-    base = sum(c.state in COUNTED for c in out.layers.base)
-    mine = sum(c.state in COUNTED for layer in layers[1:] for c in layer)
-    if mine == 0 and s.violated == 0 and s.uncheckable == 0:
-        lead = f"이 일정에 따로 건 조건은 없습니다 — 기본 규칙 {base}개 통과"
+    rules = sum(c.state in COUNTED for layer in layers[:2] for c in layer)
+    mine = sum(c.state in COUNTED for layer in layers[2:] for c in layer)
+    counts = f"통과 {s.passed} · 위반 {s.violated} · 자동 점검 안 됨 {s.uncheckable}"
+    if mine == 0:
+        lead = f"이 일정에 따로 건 조건은 없습니다 — 기본·분야 규칙 {rules}개: {counts}"
     else:
-        lead = f"기본 규칙 {base}개 · 건 조건 {mine}개 — 통과 {s.passed} · 위반 {s.violated} · 자동 점검 안 됨 {s.uncheckable}"
+        lead = f"기본·분야 규칙 {rules}개 · 건 조건 {mine}개 — {counts}"
     rows = [[word, _cell(cond_label(c, out.resources)), _cell(c.message or "")]
             for state, word in STATES for layer in layers for c in layer if c.state == state]
     tables = [bindings.table(COLUMNS, rows, cap=CAP)] if rows else []
