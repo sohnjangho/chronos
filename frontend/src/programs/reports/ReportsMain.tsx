@@ -1,5 +1,5 @@
 // 「보고서」 가운데 칸: 도구 줄 · 알림 · 보고서 본문(항목별 블록) 또는 빈 화면.
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useWindows } from '../../os/windowStore';
 import { openExport } from '../../shared/export/open';
 import { isKnownBinding, windowOf } from '../../shared/reports/bindings';
@@ -8,10 +8,13 @@ import Badge from '../../shared/ui/Badge';
 import Button from '../../shared/ui/Button';
 import { BlockBody, UnknownBinding } from './ReportBlockBody';
 import { ReportChart } from './ReportCharts';
+import RegenConfirm, { regenTemplateName } from './RegenConfirm';
 import { CADENCE_TEXT, type ReportsCtl } from './reportsController';
 import { exportReportFile, type ReportBlock, type ReportDetail } from '../../shared/reports/reportsApi';
 
-function Toolbar({ c }: { c: ReportsCtl }) {
+type Ask = (from: HTMLElement) => void;
+
+function Toolbar({ c, onAsk }: { c: ReportsCtl; onAsk: Ask }) {
   const { activeReport, busy, scheduleId } = c;
   return (
     <div className="rp-toolbar">
@@ -30,7 +33,7 @@ function Toolbar({ c }: { c: ReportsCtl }) {
             <Button onClick={() => void c.handleSaveReportContent()} disabled={busy !== null}>
               내용 저장
             </Button>
-            <Button onClick={() => void c.handleRegenerate()} disabled={busy !== null}>
+            <Button onClick={(e) => onAsk(e.currentTarget)} disabled={busy !== null}>
               다시 만들기
             </Button>
             <span className="rp-tb-group">
@@ -86,13 +89,13 @@ function useOpeners(scheduleId: number): (binding: string) => (() => void) | und
   }, [scheduleId]);
 }
 
-function ProseBlock({ c, blk, idx }: { c: ReportsCtl; blk: ReportBlock; idx: number }) {
+function ProseBlock({ c, blk, idx, onAsk }: { c: ReportsCtl; blk: ReportBlock; idx: number; onAsk: Ask }) {
   return (
     <div className="rp-prose-box">
       {blk.auto_text && (
         <div className="rp-auto-note" role="note" aria-label={`${blk.heading} 자동 문안 안내`}>
           <span>AI 서술을 받지 못해 자동 문안으로 채웠습니다 —</span>
-          <button type="button" className="rp-mini-link" onClick={() => void c.handleRegenerate()} disabled={c.busy !== null}>
+          <button type="button" className="rp-mini-link" onClick={(e) => onAsk(e.currentTarget)} disabled={c.busy !== null}>
             다시 만들기
           </button>
         </div>
@@ -134,7 +137,7 @@ function ProseBlock({ c, blk, idx }: { c: ReportsCtl; blk: ReportBlock; idx: num
   );
 }
 
-function Sheet({ c, report }: { c: ReportsCtl; report: ReportDetail }) {
+function Sheet({ c, report, onAsk }: { c: ReportsCtl; report: ReportDetail; onAsk: Ask }) {
   const { projectName, scheduleId, dataDate } = c;
   const openerOf = useOpeners(scheduleId);
   return (
@@ -162,7 +165,7 @@ function Sheet({ c, report }: { c: ReportsCtl; report: ReportDetail }) {
             </div>
           )}
 
-          {(blk.block_kind === 'prose' || blk.block_kind === 'manual') && <ProseBlock c={c} blk={blk} idx={idx} />}
+          {(blk.block_kind === 'prose' || blk.block_kind === 'manual') && <ProseBlock c={c} blk={blk} idx={idx} onAsk={onAsk} />}
         </section>
       ))}
     </article>
@@ -191,10 +194,40 @@ function EmptyCanvas({ c }: { c: ReportsCtl }) {
   );
 }
 
+/** [다시 만들기] 확인 줄의 상태: 연 단추와 그때의 보고서(다른 보고서를 열면 닫힌 것으로 본다). 취소하면 바로, 다시 만들면 작업이
+ *  끝난 뒤(단추가 다시 켜지면) 연 단추로 초점을 돌린다. 다시 만드는 동안 단추가 꺼져 두 번 보내지 않는다. */
+function useRegenAsk(c: ReportsCtl) {
+  const [ask, setAsk] = useState<{ from: HTMLElement; reportId: number } | null>(null);
+  const returnTo = useRef<HTMLElement | null>(null);
+  const open = ask !== null && ask.reportId === c.activeReport?.id;
+  useEffect(() => {
+    if (c.busy !== null || !returnTo.current) return;
+    if (returnTo.current.isConnected) returnTo.current.focus();
+    returnTo.current = null;
+  }, [c.busy]);
+  return {
+    open,
+    onAsk: (from: HTMLElement) => c.activeReport && setAsk({ from, reportId: c.activeReport.id }),
+    cancel: () => {
+      ask?.from.focus();
+      setAsk(null);
+    },
+    confirm: () => {
+      returnTo.current = ask?.from ?? null;
+      setAsk(null);
+      void c.handleRegenerate();
+    },
+  };
+}
+
 export default function ReportsMain({ c }: { c: ReportsCtl }) {
+  const regen = useRegenAsk(c);
   return (
     <section className="rp-main" aria-label="보고서 미리 보기 및 편집">
-      <Toolbar c={c} />
+      <Toolbar c={c} onAsk={regen.onAsk} />
+      {regen.open && c.activeReport && (
+        <RegenConfirm templateName={regenTemplateName(c.activeReport, c.templates)} onConfirm={regen.confirm} onCancel={regen.cancel} />
+      )}
 
       {c.notice && (
         <div className="rp-banner is-info" role="status">
@@ -213,7 +246,7 @@ export default function ReportsMain({ c }: { c: ReportsCtl }) {
         </div>
       )}
 
-      <div className="rp-canvas">{c.activeReport ? <Sheet c={c} report={c.activeReport} /> : <EmptyCanvas c={c} />}</div>
+      <div className="rp-canvas">{c.activeReport ? <Sheet c={c} report={c.activeReport} onAsk={regen.onAsk} /> : <EmptyCanvas c={c} />}</div>
     </section>
   );
 }

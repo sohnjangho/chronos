@@ -279,6 +279,20 @@
   cursor: pointer;
   font-size: var(--fs-14);
 }
+/* [다시 만들기] 확인 한 줄 — 도구 줄 아래. 글이 길면 접히고 단추는 오른쪽에 붙는다 */
+.rp-regen-confirm {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 7px 12px;
+  font-size: var(--fs-12);
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
+}
+.rp-regen-text { flex: 1 1 320px; min-width: 0; overflow-wrap: anywhere; }
+.rp-regen-btns { flex: none; display: flex; gap: 6px; margin-left: auto; }
 
 .rp-canvas {
   flex: 1;

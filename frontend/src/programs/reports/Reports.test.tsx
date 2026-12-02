@@ -240,7 +240,9 @@ test('auto-made prose shows a notice with 다시 만들기, plain AI prose does 
 
   const note = await screen.findByRole('note', { name: '1. 요약 자동 문안 안내' });
   expect(note).toHaveTextContent('AI 서술을 받지 못해 자동 문안으로 채웠습니다');
+  // Task 12(R-8): 안내 안의 [다시 만들기]도 확인 줄을 거친다 — 누른 뒤 확인 줄의 [다시 만들기]로 다시 만든다.
   await userEvent.click(within(note).getByRole('button', { name: '다시 만들기' }));
+  await userEvent.click(within(screen.getByRole('group', { name: '다시 만들기 확인' })).getByRole('button', { name: '다시 만들기' }));
   await waitFor(() =>
     expect(
       fetchMock.mock.calls.some(([u, init]) => String(u) === '/api/schedules/1/reports/101/regenerate' && init?.method === 'POST'),
@@ -291,8 +293,106 @@ test('[내보내기…] is off while busy, and [PDF 인쇄]·[Word] stay in one 
   expect(screen.getByRole('button', { name: 'PDF 인쇄' }).parentElement).toBe(screen.getByRole('button', { name: 'Word (.docx)' }).parentElement);
   expect(screen.getByRole('button', { name: 'PDF 인쇄' }).parentElement).toHaveClass('rp-tb-group');
   const bar = document.querySelector('.rp-toolbar') as HTMLElement;
+  // Task 12(A7): 도구 줄의 [다시 만들기]는 확인 줄을 열 뿐이다 — 확인 줄의 [다시 만들기]를 눌러야 작업 중이 된다.
   await userEvent.click(within(bar).getByRole('button', { name: '다시 만들기' }));
+  await userEvent.click(within(screen.getByRole('group', { name: '다시 만들기 확인' })).getByRole('button', { name: '다시 만들기' }));
   await waitFor(() => expect(within(bar).getByRole('button', { name: '내보내기…' })).toBeDisabled());
+});
+
+// Task 12: [다시 만들기]는 확인 줄을 먼저 보인다(도구 줄 밖, 이름 있는 묶음). 쓸 양식을 이름으로 말하고, 고친 글 · 직접 입력 글이
+// 사라짐을 말한다. [취소] · Esc 는 아무것도 바꾸지 않고 연 단추로 초점을 돌린다.
+test('다시 만들기는 확인 글을 먼저 보인다', async () => {
+  const fetchMock = stubReportsFetch();
+  render(<Reports windowId="w1" params={{ id: '1' }} />);
+  await screen.findByText('실적 공정률 28.1%, SPI 0.92입니다.');
+  const regenCalls = () =>
+    fetchMock.mock.calls.filter(([u, init]) => String(u) === '/api/schedules/1/reports/101/regenerate' && init?.method === 'POST').length;
+  const bar = document.querySelector('.rp-toolbar') as HTMLElement;
+  const opener = within(bar).getByRole('button', { name: '다시 만들기' });
+
+  await userEvent.click(opener);
+  const confirm = screen.getByRole('group', { name: '다시 만들기 확인' });
+  expect(bar.contains(confirm)).toBe(false);
+  expect(confirm).toHaveTextContent('양식이 바뀌어 항목이 달라질 수 있습니다');
+  expect(confirm).toHaveTextContent('지금 일정으로 다시 만듭니다(양식 「발주처 월간 양식」)');
+  expect(confirm).toHaveTextContent('손으로 고친 글은 사라지고');
+  expect(confirm).toHaveTextContent('직접 입력 항목은 비웁니다');
+  expect(within(confirm).getByRole('button', { name: '취소' })).toHaveFocus();
+  expect(regenCalls()).toBe(0);
+
+  await userEvent.click(within(confirm).getByRole('button', { name: '취소' }));
+  expect(screen.queryByRole('group', { name: '다시 만들기 확인' })).toBeNull();
+  expect(opener).toHaveFocus();
+  expect(screen.getByText('실적 공정률 28.1%, SPI 0.92입니다.')).toBeVisible();
+  expect(regenCalls()).toBe(0);
+
+  await userEvent.click(opener);
+  await userEvent.click(within(screen.getByRole('group', { name: '다시 만들기 확인' })).getByRole('button', { name: '다시 만들기' }));
+  await waitFor(() => expect(regenCalls()).toBe(1));
+  expect(screen.queryByRole('group', { name: '다시 만들기 확인' })).toBeNull();
+  expect(await screen.findAllByText('AI 가 다시 쓴 문단입니다.')).not.toHaveLength(0);
+  await waitFor(() => expect(opener).toHaveFocus()); // 다 만든 뒤(단추가 다시 켜지면) 연 단추로
+});
+
+test('확인 줄은 키보드로 — Esc 는 취소하고 연 단추로 돌아가며, 확인 단추는 Enter 로 누른다', async () => {
+  const auto = {
+    ...SAMPLE_REPORT,
+    blocks: SAMPLE_REPORT.blocks.map((blk) => (blk.block_kind === 'prose' ? { ...blk, auto_text: true } : blk)),
+  };
+  const fetchMock = stubReportsFetch(auto);
+  render(<Reports windowId="w1" params={{ id: '1' }} />);
+  const note = await screen.findByRole('note', { name: '1. 요약 자동 문안 안내' });
+  const opener = within(note).getByRole('button', { name: '다시 만들기' });
+  const regenCalls = () => fetchMock.mock.calls.filter(([u]) => String(u).endsWith('/regenerate')).length;
+
+  await userEvent.click(opener);
+  expect(screen.getByRole('group', { name: '다시 만들기 확인' })).toBeVisible();
+  await userEvent.keyboard('{Escape}');
+  expect(screen.queryByRole('group', { name: '다시 만들기 확인' })).toBeNull();
+  expect(opener).toHaveFocus();
+  expect(regenCalls()).toBe(0);
+
+  await userEvent.click(opener);
+  within(screen.getByRole('group', { name: '다시 만들기 확인' })).getByRole('button', { name: '다시 만들기' }).focus();
+  await userEvent.keyboard('{Enter}');
+  await waitFor(() => expect(regenCalls()).toBe(1));
+});
+
+test('확인 글은 다시 만들 때 쓸 양식을 말한다 — 양식 없이 만든 보고서는 이 일정의 기본 양식, 없으면 기본 제공 양식', async () => {
+  const quarterly = { ...SAMPLE_REPORT, template_id: null, template_name: '기본 분기별 공정 보고서', cadence: 'quarterly' };
+  stubReportsFetch(quarterly as unknown as typeof SAMPLE_REPORT);
+  render(<Reports windowId="w1" params={{ id: '1' }} />);
+  await screen.findByText('실적 공정률 28.1%, SPI 0.92입니다.');
+  const bar = document.querySelector('.rp-toolbar') as HTMLElement;
+  await userEvent.click(within(bar).getByRole('button', { name: '다시 만들기' }));
+  expect(screen.getByRole('group', { name: '다시 만들기 확인' })).toHaveTextContent('양식 「기본 분기별 공정 보고서」');
+});
+
+test('월간 보고서를 양식 없이 만들었어도 이 일정에 기본 월간 양식이 있으면 그 양식으로 다시 만든다고 말한다', async () => {
+  const monthly = { ...SAMPLE_REPORT, template_id: null, template_name: '기본 월간 공정 보고서' };
+  stubReportsFetch(monthly as unknown as typeof SAMPLE_REPORT);
+  render(<Reports windowId="w1" params={{ id: '1' }} />);
+  await screen.findByText('실적 공정률 28.1%, SPI 0.92입니다.');
+  const bar = document.querySelector('.rp-toolbar') as HTMLElement;
+  await userEvent.click(within(bar).getByRole('button', { name: '다시 만들기' }));
+  expect(screen.getByRole('group', { name: '다시 만들기 확인' })).toHaveTextContent('양식 「발주처 월간 양식」');
+});
+
+test('다시 만드는 동안에는 두 번 보낼 수 없다 — 확인 줄은 닫히고 [다시 만들기]는 꺼진다', async () => {
+  const real = stubReportsFetch();
+  const hang = vi.fn(() => new Promise<Response>(() => {}));
+  vi.stubGlobal('fetch', (u: RequestInfo | URL, i?: RequestInit) => (String(u).endsWith('/regenerate') ? hang() : real(u, i)));
+  render(<Reports windowId="w1" params={{ id: '1' }} />);
+  await screen.findByText('실적 공정률 28.1%, SPI 0.92입니다.');
+  const bar = document.querySelector('.rp-toolbar') as HTMLElement;
+  const opener = within(bar).getByRole('button', { name: '다시 만들기' });
+  await userEvent.click(opener);
+  await userEvent.click(within(screen.getByRole('group', { name: '다시 만들기 확인' })).getByRole('button', { name: '다시 만들기' }));
+  await waitFor(() => expect(opener).toBeDisabled());
+  expect(screen.queryByRole('group', { name: '다시 만들기 확인' })).toBeNull();
+  await userEvent.click(opener);
+  expect(screen.queryByRole('group', { name: '다시 만들기 확인' })).toBeNull();
+  expect(hang).toHaveBeenCalledTimes(1);
 });
 
 // 목록 제목이 길어도 왼쪽 칸 너비는 CSS 로 고정이고, 잘린 제목은 title 로 전체를 보여 준다.
