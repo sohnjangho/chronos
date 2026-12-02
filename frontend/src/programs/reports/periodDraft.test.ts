@@ -20,7 +20,7 @@ test('backward is true only when both dates are given and the end is earlier', (
 
 test('usePeriodDraft starts empty, keeps typed dates when the cadence changes, and reset clears them', () => {
   const { result, rerender } = renderHook(({ c }: { c: 'monthly' | 'quarterly' }) => usePeriodDraft('2027-06-01', c), {
-    initialProps: { c: 'monthly' as const },
+    initialProps: { c: 'monthly' as 'monthly' | 'quarterly' },
   });
   expect(result.current).toMatchObject({ start: '', end: '', hint: { start: '2027-06-01', end: '2027-06-30' } });
   act(() => result.current.setStart('2027-06-05'));
