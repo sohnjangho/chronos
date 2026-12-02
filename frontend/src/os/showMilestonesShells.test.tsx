@@ -234,21 +234,39 @@ test('phone: a kept 「열어 줘」 waits on the 현장 점검 view and is hono
 
 // 사진 r3: 태블릿에서 강조(data-flash) 기록이 요청 하나에 2~3번이었다 — 강조를 붙이는 일은 요청마다 한 번이다(확인 스크립트의 기록은
 // 강조가 붙은 동안 같은 요소의 다른 속성 바뀜까지 센다).
-test('tablet: one request sets the highlight exactly once', async () => {
+// 사진 r4(O_tabP_1a_flash): 공정률을 이미 읽은 화면에 온 요청은 붙음 → 9ms 뒤 뗌 → 다시 붙음이었다 — 셸의 따라가기 effect 가 그린 때의
+// 옛 wins(쓰기 전 show 가 든 params)를 다시 넘겨, 공정률이 새 사본을 또 하나의 요청으로 썼다. 떼는 것도 세고 두 번째 요청도 본다.
+test('tablet: one request sets the highlight exactly once, also when progress is already loaded', async () => {
   vi.stubGlobal('innerWidth', 1024);
   vi.stubGlobal('innerHeight', 1366);
   const set = Element.prototype.setAttribute;
+  const remove = Element.prototype.removeAttribute;
   let flashes = 0;
+  let removals = 0;
   vi.spyOn(Element.prototype, 'setAttribute').mockImplementation(function (this: Element, k: string, v: string) {
     if (k === 'data-flash') flashes += 1;
     return set.call(this, k, v);
+  });
+  vi.spyOn(Element.prototype, 'removeAttribute').mockImplementation(function (this: Element, k: string) {
+    if (k === 'data-flash' && this.hasAttribute(k)) removals += 1; // 실제로 떼는 것만(확인 스크립트의 속성 기록과 같게)
+    return remove.call(this, k);
   });
   render(<TabletShell />);
   openMilestones();
   await waitFor(() => expect(widget()?.hasAttribute('data-flash')).toBe(true), { timeout: 3000 });
   churn();
   await new Promise((r) => setTimeout(r, 200));
-  expect(flashes).toBe(1);
+  expect([flashes, removals]).toEqual([1, 0]);
+
+  await waitFor(() => expect(widget()?.hasAttribute('data-flash')).toBe(false), { timeout: 3000 }); // 강조가 끝나기를 기다린다
+  flashes = 0;
+  removals = 0;
+  openMilestones(); // 공정률을 다 읽은 화면에 두 번째 요청
+  await waitFor(() => expect(widget()?.hasAttribute('data-flash')).toBe(true), { timeout: 3000 });
+  churn();
+  await new Promise((r) => setTimeout(r, 200));
+  expect([flashes, removals]).toEqual([1, 0]);
+  expect(saves).toHaveLength(1);
 });
 
 

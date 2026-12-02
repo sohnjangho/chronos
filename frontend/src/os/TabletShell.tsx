@@ -526,13 +526,18 @@ function primaryParamsFor(activeId: string, params: Record<string, string> | und
       : params;
 }
 
-/** 프로그램 내부에서 open(...) 또는 Computer Use stageFocus(...) 가 호출되면 태블릿 스테이지도 따라간다. */
+/**
+ * 프로그램 내부에서 open(...) 또는 Computer Use stageFocus(...) 가 호출되면 태블릿 스테이지도 따라간다.
+ * 따라갈 창은 그린 때의 wins 가 아니라 지금 저장소에서 본다 — 같은 커밋의 자식 effect(공정률이 「열어 줘」를 쓰고 show 를 뗌)가 먼저
+ * 돌므로, 옛 wins 를 넘기면 쓴 요청의 사본이 새 요청으로 다시 와 강조가 떼였다 다시 붙는다(사진 r4).
+ */
 function useFollowTopWindow(follow: (top: { programId: string; params?: Record<string, string> }) => void) {
   const wins = useWindows((s) => s.wins);
   const lastTopRef = useRef<string | null>(null);
   useEffect(() => {
-    if (wins.length === 0) return;
-    const top = wins.reduce((a, b) => (b.z > a.z ? b : a));
+    const now = useWindows.getState().wins;
+    if (now.length === 0) return;
+    const top = now.reduce((a, b) => (b.z > a.z ? b : a));
     const sig = `${top.id}:${top.z}:${JSON.stringify(top.params ?? {})}`;
     if (sig === lastTopRef.current) return;
     lastTopRef.current = sig;
