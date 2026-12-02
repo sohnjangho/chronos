@@ -183,15 +183,20 @@ def select_guides(user_text: str, ui: UiContext, has_files: bool) -> list[str]:
     for name, keywords, programs in _GUIDE_RULES:
         if (has_files and name in ("files", "import")) or (prog in programs) or any(k in q for k in keywords):
             picked.append(name)
-    creating = any(k in q for k in _CREATION_CUES)
     if not picked:
-        if creating:
+        if any(k in q for k in _CREATION_CUES):
             return ["evidence", "rules", "files"]
         return [f.stem for f in sorted(GUIDES_DIR.glob("*.md")) if not f.name.startswith("_")]
-    # 마일스톤 낱말(「기한 대비」 · 「약속」 …)이 든 생성 요청은 생성 안내 셋을 잃지 않는다 — 셋 뒤에 고른 안내를 더한다(검토 m-8)
-    if creating and "milestones" in picked:
+    # 물음 글이 마일스톤 낱말에 걸린 생성 요청은 생성 안내 셋을 잃지 않는다 — 셋 뒤에 고른 안내를 더한다(검토 m-8 · 재검토 N-3).
+    # 창이 열려 있어서 걸린 마일스톤 안내는 세지 않고, 생성 단서는 위와 같은 _CREATION_CUES 에서 「날짜」 · 「진짜」의 「짜」를 뺀다.
+    if _asks_milestones(q) and any(k in q.replace("날짜", "").replace("진짜", "") for k in _CREATION_CUES):
         return ["evidence", "rules", "files", *(g for g in picked if g not in ("evidence", "rules", "files"))]
     return picked
+
+
+def _asks_milestones(q: str) -> bool:
+    """물음 글이 마일스톤 안내 낱말에 걸리는가(창이 열린 것은 보지 않는다)."""
+    return any(k in q for name, keywords, _ in _GUIDE_RULES if name == "milestones" for k in keywords)
 
 
 def detect_active_domains(session: Session, ui: UiContext, rows: list[ChatMessage]) -> list[str]:

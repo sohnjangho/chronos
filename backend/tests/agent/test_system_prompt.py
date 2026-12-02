@@ -165,6 +165,17 @@ def test_a_generation_request_within_the_completion_deadline_gets_the_generation
 
 
 # 사진 r2(R-39): 맨 「기한 내」도 「준공 기한 내로 …」 생성 요청을 잡는다 — 「마일스톤 기한 내」로 좁혔다(물음 「기한 내로 끝나?」 → 「마일스톤 기한 내로 끝나?」)
+# 재검토 N-3: 「짜」는 「날짜」 · 「진짜」에도 걸린다 — 그것은 생성 요청이 아니다. 마일스톤 안내가 공정률 창이 열려 있어서 걸린 것만으로는
+# 생성 셋을 붙이지 않는다(물음 글이 마일스톤 낱말에 걸렸을 때만). 보고서 요청은 92082ae 전과 같은 목록.
+@pytest.mark.parametrize(("q", "program", "want"), [
+    ("마일스톤 날짜 알려 줘", None, ["milestones"]),
+    ("진짜 마일스톤 괜찮아?", None, ["milestones"]),
+    ("보고서 만들어 줘", "progress", ["actuals", "visual", "milestones"]),
+])
+def test_milestone_words_alone_or_an_open_window_do_not_bring_the_generation_guides(q, program, want):
+    assert context.select_guides(q, context.UiContext(program=program), has_files=False) == want
+
+
 # 검토 m-8: 마일스톤 낱말이 든 생성 요청도 생성 안내 셋을 잃지 않는다 — 마일스톤 안내만 걸리고 생성 단서가 있으면 생성 셋에 더한다
 # (「대비」의 「비」는 전부터 날씨 안내 낱말에 걸린다 — 그것은 그대로 더한다)
 @pytest.mark.parametrize(("q", "more"), [
