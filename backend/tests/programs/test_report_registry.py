@@ -39,7 +39,8 @@ def test_every_registered_binding_has_a_screen_name_and_a_learner_rule():
                 if (m := re.search(r"^\s*id:\s*'([^']+)'", p.read_text(encoding="utf-8"), re.MULTILINE))}
     for s in registry.specs():
         assert s.label.strip() and s.hint.strip(), s.id
-        assert s.id == "manual_input" or s.id in ruled, f"{s.id} 의 학습 낱말이 규칙표에 없습니다"
+        # Task 28 고침 1(I2): ⑩ visual_tables 는 일부러 낱말이 없다(확실한 낱말이 없다 — LLM 길로만 이어진다, R-37)
+        assert s.id in ("manual_input", "visual_tables") or s.id in ruled, f"{s.id} 의 학습 낱말이 규칙표에 없습니다"
         assert s.window is None or s.window in programs, f"{s.id} 의 창 {s.window} 이 화면 프로그램에 없습니다"
         assert s.kind in learn_outline.VALID_BLOCK_KINDS, f"{s.id} 의 종류 {s.kind} 는 블록 종류가 아닙니다"
     assert len(registry.specs()) == len(registry.ids())  # 같은 id 가 두 번 없다

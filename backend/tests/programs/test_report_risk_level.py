@@ -23,7 +23,9 @@ def test_item_of_unknown_schedule_is_404(session):
 
 
 async def test_level_and_counts_are_the_attention_item(session):
-    assert learn_outline.infer_binding("1. 종합 판정") == ("kpi", "risk_level")
+    # Task 28 고침 1(I2 · R-37): 한 낱말짜리 넓은 낱말을 뺐다 — 확실한 꼴만 초안에서 잇고 나머지는 LLM 이 정한다
+    assert learn_outline.infer_binding("1. 공정 위험 등급") == ("kpi", "risk_level")
+    assert learn_outline.infer_binding("1. 종합 판정") == ("manual", "manual_input")
     assert learn_outline.infer_binding("리스크 관리") == ("table", "delay_table")          # 옛 낱말 「리스크」는 그대로
     sid = milestone_kit.late(session)
     item = attention_service.item_of(session, sid)
@@ -52,7 +54,8 @@ def test_overall_review_heading_stays_the_summary_paragraph():
     # 「종합평가」는 흔히 총평 문단이다 — ⑧ 의 학습 낱말에서 뺐다(a-fix-1 ②). 「종합판정」은 그대로 ⑧
     assert learn_outline.infer_binding("종합 평가 및 총평") == ("prose", "summary_prose")
     assert learn_outline.infer_binding("공정 종합평가") != ("kpi", "risk_level")
-    assert learn_outline.infer_binding("1. 종합 판정") == ("kpi", "risk_level")
+    # Task 28 고침 1(I2 · R-37): 한 낱말짜리 넓은 낱말을 뺐다 — 확실한 꼴만 초안에서 잇고 나머지는 LLM 이 정한다
+    assert learn_outline.infer_binding("1. 종합 판정") != ("kpi", "risk_level")  # 「종합판정」도 뺐다(품질 시험의 종합 판정)
 
 
 def test_each_card_takes_its_own_count(session, monkeypatch):

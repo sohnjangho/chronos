@@ -58,7 +58,7 @@ _SPECS: tuple[BindingSpec, ...] = (
                 words=("계획이행률", "공정준수율", "계획대비편차", "공정편차"), window="progress",
                 hint="계획 이행률(누계)·주공정 편차·준공 편차·기한 여유 카드 — 공정률·SPI 카드는 kpi_summary"),
     BindingSpec("risk_level", "위험 등급", "위험·조건", "kpi", True,
-                words=("위험등급", "종합판정", "신호등"),
+                words=("위험등급",),  # 「종합판정」(품질 시험의 종합 판정) · 「신호등」(신호등 교체 공사)은 뺐다
                 hint="주의할 일정 위젯의 등급(위험·주의·양호) 하나와 그 수 다섯 카드 — 서술 글이 아니고 위험 요인·리스크 목록도 아니다"),
     BindingSpec("condition_check", "조건 점검", "위험·조건", "table", True,
                 words=("계약조건", "조건점검", "제약조건"), window="conditions",
@@ -80,22 +80,22 @@ _SPECS: tuple[BindingSpec, ...] = (
                 hint="지연별 여유 흡수·준공 영향·책임별 합과 만회안마다 당김이 준공에 반영되는 정도(표 둘) — "
                      "안끼리의 준공·크리티컬 비교는 scenario_compare"),
     BindingSpec("visual_tables", "요약 표(지연 영향 · 안 비교)", "지연·만회", "table", False,
-                words=("총괄표", "요약표", "종합표"),
+                # 낱말 없음 — 「총괄표 · 요약표 · 종합표」는 공정 전체의 표이지 이 자료가 아니다. LLM 이 뜻으로만 잇는다
                 hint="그림 창의 검증된 표 둘(지연 영향·안 비교)을 그림 없이 — 공정 전체의 총괄·요약 표가 아니다"),
     BindingSpec("critical_path", "주공정(크리티컬 패스)", "위험·조건", "table", False,
                 words=("주공정", "크리티컬", "criticalpath", "임계경로"), window="gantt",
                 hint="남은 주공정 작업 전체를 시작 순으로(시작·종료·기간·여유) — 지연 분석·위험 등급은 싣지 않는다"),
     BindingSpec("resource_load", "자원 부하", "그 밖", "table", False,
-                words=("자원", "인력투입", "장비투입", "인력동원", "장비동원"),
+                words=("자원투입", "자원부하", "자원배분"),  # 「자원 순환」 · 「인력 투입 실적」을 가져가지 않게
                 hint="일정에 넣은 자원(인력·장비)마다 한도·최고 사용·한도 넘은 날 — 투입 인원 실적·자재 반입 현황이 아니다"),
     BindingSpec("weather_notes", "날씨", "그 밖", "table", True,
-                words=("날씨", "기상", "강우", "우천", "작업불능일"),
+                words=("날씨", "기상현황", "기상조건", "기상여건"),  # 「기상 장비 반입」 · 「강우 대비 배수 계획」 · 작업 불능일 집계는 아니다
                 hint="이 일정에 붙은 날씨(평년 통계) 근거의 글 — 이번 기간의 관측값·작업 불능일 집계가 아니다"),
     BindingSpec("evidence_list", "근거 자료", "그 밖", "table", False,
                 words=("근거자료", "참고자료", "출처"),
                 hint="이 일정의 조건·가정에 붙은 근거(제목·출처·날짜·쓰인 곳) 목록 — 수치의 산정 근거나 지연 사유를 풀어 쓴 글이 아니다"),
     BindingSpec("promise_table", MILESTONES_TITLE, "기한·마일스톤", "table", False,
-                words=("약속", "계약마일스톤", "기한준수"), window="progress",  # 위젯 계획 뒤 마일스톤 추적은 공정률 창 안에 있다
+                words=("계약마일스톤", "기한준수"), window="progress",  # 위젯 계획 뒤 마일스톤 추적은 공정률 창 안에 있다
                 hint="마일스톤마다 기한 대비·Plan 대비를 한 표에(마일스톤 추적) — 상태·사유까지, 열 고정(원본 열 이름을 따르지 않는다)"),
     BindingSpec("manual_input", "직접 입력", "그 밖", "manual", True,
                 hint="위 ChronOS 공정 데이터와 무관한 순수 자유 기입란(예: 현장 안전 특기사항, 발주처 일반 전달메모)에만 사용"),

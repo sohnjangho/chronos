@@ -45,7 +45,8 @@ def _with_scenario(session, sid: int, name: str = "A 늘림 안") -> None:
 
 
 async def test_two_tables_each_caught_on_its_own(session):
-    assert learn_outline.infer_binding("부록. 공정 총괄표") == ("table", "visual_tables")
+    # Task 28 고침 1(I2 · R-37): 한 낱말짜리 넓은 낱말을 뺐다 — 확실한 꼴만 초안에서 잇고 나머지는 LLM 이 정한다
+    assert learn_outline.infer_binding("부록. 공정 총괄표") == ("manual", "manual_input")
     sid = _delayed(session)
     vt = visuals_store.build(session, "delay_impact", sid, today=TODAY)
     session.commit()
@@ -203,11 +204,14 @@ async def test_template_without_the_binding_does_not_build_it(session, monkeypat
 def test_registry_entry():
     s = registry.spec_of("visual_tables")
     assert (s.label, s.group, s.kind, s.half, s.window) == ("요약 표(지연 영향 · 안 비교)", "지연·만회", "table", False, None)
-    assert s.words == ("총괄표", "요약표", "종합표")
+    # Task 28 고침 1(I2 · R-37): 한 낱말짜리 넓은 낱말을 뺐다 — 확실한 꼴만 초안에서 잇고 나머지는 LLM 이 정한다
+    assert s.words == ()
     # Task 28(R-37): 한 줄 설명이 무엇을 보이지 않는지까지 말한다 — 앞머리는 그대로, 전체 글은 test_report_learn_bindings 가 본다
     assert s.hint.startswith("그림 창의 검증된 표 둘(지연 영향·안 비교)을 그림 없이")
 
 
-@pytest.mark.parametrize("heading", ["공정 총괄표", "요약표", "종합표"])
-def test_learning_words(heading):
-    assert learn_outline.infer_binding(heading) == ("table", "visual_tables")
+# Task 28 고침 1(I2): ⑩ 에는 낱말이 없다 — 「총괄표 · 요약표 · 종합표」는 공정 전체의 표이지 「지연 영향 · 안 비교」 표 둘이 아니다.
+# LLM 이 뜻으로만 잇는다(test_report_learn_bindings 의 LLM 길 시험)
+@pytest.mark.parametrize("heading", ["공정 총괄표", "요약표", "종합표", "원가 요약표"])
+def test_no_keyword_connects_the_summary_tables_in_the_draft(heading):
+    assert learn_outline.infer_binding(heading)[1] != "visual_tables"

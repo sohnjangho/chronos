@@ -171,7 +171,8 @@ def test_registry_entry():
     s = registry.spec_of("promise_table")
     assert (s.label, s.group, s.kind, s.half, s.window) == (sentence.TITLE, "기한·마일스톤", "table", False, "progress")
     assert sentence.TITLE == "마일스톤 추적"                     # 화면 위젯 이름(progress/widgetLayout.ts)과 같은 글
-    assert s.words == ("약속", "계약마일스톤", "기한준수")
+    # Task 28 고침 1(I2 · R-37): 한 낱말짜리 넓은 낱말을 뺐다 — 확실한 꼴만 초안에서 잇고 나머지는 LLM 이 정한다
+    assert s.words == ("계약마일스톤", "기한준수")
     # Task 28(R-37): 한 줄 설명이 무엇을 보이지 않는지까지 말한다 — 앞머리는 그대로, 전체 글은 test_report_learn_bindings 가 본다
     assert s.hint.startswith("마일스톤마다 기한 대비·Plan 대비를 한 표에(마일스톤 추적)")
 
@@ -183,9 +184,15 @@ def test_old_milestone_table_stays_for_old_templates():
     assert learn_outline.infer_binding("5. 주요 마일스톤 추적") == ("table", "milestone_table")
 
 
-@pytest.mark.parametrize("heading", ["3. 계약 마일스톤 기한 준수", "약속한 날", "마일스톤 기한준수 현황"])
+# Task 28 고침 1(I2): 「약속」을 뺐다(「발주처 약속 사항」) — 「약속한 날」은 초안에서 잇지 않는다
+@pytest.mark.parametrize("heading", ["3. 계약 마일스톤 기한 준수", "마일스톤 기한준수 현황"])
 def test_learning_words(heading):
     assert learn_outline.infer_binding(heading) == ("table", "promise_table")
+
+
+@pytest.mark.parametrize("heading", ["약속한 날", "발주처 약속 사항"])
+def test_bare_promise_word_stays_manual_in_the_draft(heading):
+    assert learn_outline.infer_binding(heading) == ("manual", "manual_input")
 
 
 def test_promise_table_has_no_words_of_its_own():           # 마일스톤 낱말을 베껴 적지 않는다 — 한글 글 상수가 없다(한 줄 docstring 제외)

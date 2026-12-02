@@ -112,15 +112,21 @@ async def test_columns_that_fit_nothing_never_change_a_new_block(session, bindin
 # ── 등록부 · 초안의 낱말 규칙(R-37: 확실한 것만, 두 자료의 낱말이 함께 걸리면 잇지 않는다) ─────────────────────
 def test_all_thirteen_are_registered_with_a_builder_a_rule_and_a_prompt_line():
     assert set(NEW) <= registry.ids() and set(NEW) == set(bindings.BUILDERS) == set(registry.LEARN_ORDER)
-    assert len(registry.ids()) == 23 and [r[2] for r in registry.learn_rules()] == list(registry.LEARN_ORDER)
+    # 고침 1(I2): ⑩ 요약 표에는 낱말이 없다(「총괄표 · 요약표」는 그 자료가 아니다 — LLM 길로만 이어진다). 규칙표는 나머지 열둘
+    assert len(registry.ids()) == 23
+    assert [r[2] for r in registry.learn_rules()] == [b for b in registry.LEARN_ORDER if b != "visual_tables"]
+    assert registry.spec_of("visual_tables").words == ()
     assert all(f"- {b} (block_kind=" in learner.SYSTEM_PROMPT for b in NEW)
 
 
 @pytest.mark.parametrize("heading, binding", [  # 확실한 낱말 하나씩 + 옛 규칙으로 남아야 하는 것
     ("전회 대비 변동 사항", "changes_since"), ("금월 주요 실적", "period_actuals"), ("공정 준수율", "plan_variance"),
     ("Critical Path 현황", "critical_path"), ("집중 관리 공정", "points_table"), ("제약 조건 검토", "condition_check"),
-    ("귀책 및 영향 분석", "delay_analysis"), ("공사 신호등", "risk_level"), ("장비 동원 현황", "resource_load"),
-    ("공정 요약표", "visual_tables"), ("우천 및 작업 불능일", "weather_notes"), ("계약 마일스톤", "promise_table"),
+    # 고침 1(I2): 한 낱말짜리 넓은 낱말을 더 좁혔다 — 계획의 「공사 신호등 → ⑧」 · 「장비 동원 현황 → ⑨」 · 「공정 요약표 → ⑩」 ·
+    # 「우천 및 작업 불능일 → ⑯」은 초안에서 잇지 않는다(아래 AMBIGUOUS). 확실한 꼴만 남는다
+    ("귀책 및 영향 분석", "delay_analysis"), ("공정 위험등급", "risk_level"), ("자원 부하 검토", "resource_load"),
+    ("자원 배분 계획", "resource_load"), ("기상 조건", "weather_notes"), ("현장 기상여건", "weather_notes"),
+    ("날씨", "weather_notes"), ("계약 마일스톤", "promise_table"),
     # 계획의 「참고 문헌」 → evidence_list 는 R-35 ⑤(「근거자료 · 참고자료 · 출처」만)로 빠졌다 — 그 제목은 아래 LLM 길 시험이 잇는다
     ("참고 자료", "evidence_list"), ("근거 자료 및 출처", "evidence_list"),
     ("주요 마일스톤", "milestone_table"), ("준공 전망", "milestone_table"), ("만회 시나리오 비교", "scenario_compare"),
@@ -144,10 +150,15 @@ AMBIGUOUS = [
     "설계 변경 사항", "계약 변경 내역", "안전 관리 변동사항", "인력 변동 사항",  # 견줌을 말하지 않는 「변경 · 변동」
     "주공정 지연 분석", "주공정 관리포인트", "주공정 위험등급",            # ③ + ⑥ · ④ · ⑧
     "장비 점검 결과", "인력 현황",                                      # ⑨ 는 「자원 · 인력/장비 투입 · 동원」 꼴만
-    "지연 요약표", "시나리오 비교 종합표",                               # ⑩ + 지연 표 · 시나리오 비교
     "리스크 및 제약조건", "계약조건 요약", "안전 수칙 준수 여부",          # ⑤ + 지연 표 · 요약 글 / 낱말 없음
     "품질 중점 관리 사항",                                              # ④ 는 「중점 · 집중 관리 공정」 꼴만
     "전월 대비 공정률 증감",                                            # ⑪ + WBS
+    # 고침 1(I2) — 검토가 든 「사람이 망설일」 제목
+    "기상 장비 반입", "기상 악화 대응 계획", "강우 대비 배수 계획", "우천 및 작업 불능일",   # ⑯ 은 「날씨 · 기상현황/조건/여건」 꼴만
+    "자원 순환 및 폐기물 처리", "인력 투입 실적", "장비 투입 실적", "장비 동원 현황",       # ⑨ 는 「자원투입 · 자원부하 · 자원배분」 꼴만
+    "공정 총괄표", "예산 총괄표", "공정 및 원가 종합표",                                 # ⑩ 에는 낱말이 없다
+    "품질 시험 결과 종합 판정", "신호등 교체 공사", "공사 신호등", "종합 판정",            # ⑧ 은 「위험등급」만
+    "발주처 약속 사항", "약속한 날",                                                  # ① 의 「약속」을 뺐다
 ]
 
 
@@ -163,9 +174,18 @@ def test_narrowed_words_give_old_headings_back_to_the_old_rules(heading, binding
     assert learn_outline.infer_binding(heading)[1] == binding
 
 
+@pytest.mark.parametrize("heading, binding", [
+    ("공정 요약표", "summary_prose"), ("원가 요약표", "summary_prose"), ("지연 요약표", "summary_prose"),
+    ("시나리오 비교 종합표", "scenario_compare")])
+def test_summary_table_headings_fall_to_the_old_rules_not_to_the_visual_tables(heading, binding):
+    """고침 1(I2): ⑩ 의 낱말을 빼면 「요약표」는 ⑩ 이 생기기 전처럼 옛 낱말 「요약」에 걸린다(옛 열 가지의 규칙은 바꾸지 않는다 —
+    LLM 이 있으면 LLM 이 정한다, R-40). ⑩ 으로는 가지 않는다."""
+    assert learn_outline.infer_binding(heading)[1] == binding
+
+
 def test_two_bindings_words_in_one_heading_are_not_ranked():
     """규칙 하나: 한 제목에 두 자료의 낱말이 함께 걸리면 우선순위로 한쪽을 고르지 않고 잇지 않는다."""
-    for a, b in (("주공정", "지연분석"), ("기상", "자원"), ("총괄표", "신호등"), ("계약조건", "관리포인트")):
+    for a, b in (("주공정", "지연분석"), ("기상현황", "자원투입"), ("위험등급", "출처"), ("계약조건", "관리포인트")):
         assert learn_outline.infer_binding(a)[1] != "manual_input" and learn_outline.infer_binding(b)[1] != "manual_input"
         assert learn_outline.infer_binding(f"{a} {b}") == learn_outline.infer_binding(f"{b} 및 {a}") == ("manual", "manual_input")
     # 새 낱말이 품은 옛 낱말(위험등급 ⊃ 위험 · 요약표 ⊃ 요약 · 지연분석 ⊃ 지연)은 같은 글자라 부딪힘이 아니다
@@ -181,7 +201,11 @@ def test_words_are_the_certain_ones_only():
     assert words["evidence_list"] == ("근거자료", "참고자료", "출처")  # R-35 ⑤
     assert words["changes_since"] == ("전월대비", "전회대비", "지난보고", "달라진")  # 견줌을 말하는 꼴만
     assert words["plan_variance"] == ("계획이행률", "공정준수율", "계획대비편차", "공정편차")
-    assert words["resource_load"] == ("자원", "인력투입", "장비투입", "인력동원", "장비동원")
+    assert words["resource_load"] == ("자원투입", "자원부하", "자원배분")  # 고침 1(I2): 「자원 순환」 · 「인력 투입 실적」을 가져갔다
+    assert words["weather_notes"] == ("날씨", "기상현황", "기상조건", "기상여건")  # 「기상 장비 반입」 · 「강우 대비 배수 계획」
+    assert words["risk_level"] == ("위험등급",)  # 「신호등 교체 공사」 · 「품질 시험 결과 종합 판정」
+    assert words["promise_table"] == ("계약마일스톤", "기한준수")  # 「발주처 약속 사항」
+    assert words["visual_tables"] == ()  # 「공정 총괄표」는 지연 영향 · 안 비교 표가 아니다
     assert words["points_table"] == ("관리포인트", "중점관리공정", "집중관리공정", "관심공정")
     assert words["delay_analysis"] == ("지연분석", "지연영향분석", "귀책", "만회효과", "만회대책")
     old = {s.id for s in registry.specs()} - set(NEW)
@@ -231,16 +255,17 @@ def test_prompt_stays_bounded_and_keeps_the_injection_sentence():
 AGENT_PICKS = [
     ("마일스톤 준수 여부", "promise_table"), ("공정률 및 이행률", "plan_variance"), ("CP 현황", "critical_path"),
     ("주공정 관리포인트", "points_table"), ("리스크 및 제약조건", "condition_check"), ("만회 대책 및 대안 비교", "delay_analysis"),
-    ("참고 문헌", "evidence_list"), ("주공정 위험등급", "risk_level"), ("인력 현황", "resource_load"),
-    ("지연 요약표", "visual_tables"), ("공정 변동 사항", "changes_since"), ("금월 실적 요약", "period_actuals"),
-    ("작업 불능 현황", "weather_notes"),
+    # 고침 1(M4): 대본의 예는 hint 가 말하는 그 자료와 맞는 제목으로(「작업 불능 현황 → ⑯」 · 「인력 현황 → ⑨」는 hint 가 아니라고 한다)
+    ("참고 문헌", "evidence_list"), ("주공정 위험등급", "risk_level"), ("인력·장비 한도 초과 검토", "resource_load"),
+    ("지연 영향과 만회안 비교표", "visual_tables"), ("공정 변동 사항", "changes_since"), ("금월 실적 요약", "period_actuals"),
+    ("평년 강우 통계", "weather_notes"),
 ]
-# 확실한 낱말이 있는 제목 — LLM 없이 규칙만으로 열세 가지에 하나씩 이어진다
+# 확실한 낱말이 있는 제목 — LLM 없이 규칙만으로 하나씩 이어진다. ⑩ 요약 표는 낱말이 없어 규칙 길에 없다(고침 1 I2 — LLM 길로만)
 RULE_PICKS = [
     ("계약 마일스톤", "promise_table"), ("계획 이행률", "plan_variance"), ("주공정 현황", "critical_path"),
     ("중점 관리 공정", "points_table"), ("계약 조건 준수", "condition_check"), ("지연 분석 및 만회 대책", "delay_analysis"),
-    ("참고 자료", "evidence_list"), ("종합 판정", "risk_level"), ("자원 투입 현황", "resource_load"),
-    ("공정 총괄표", "visual_tables"), ("전월 대비 변경 사항", "changes_since"), ("금월 추진 실적", "period_actuals"),
+    ("참고 자료", "evidence_list"), ("공정 위험등급", "risk_level"), ("자원 투입 현황", "resource_load"),
+    ("전월 대비 변경 사항", "changes_since"), ("금월 추진 실적", "period_actuals"),
     ("기상 현황", "weather_notes"),
 ]
 # 그 연결 자료의 블록인지 — 표가 있는 블록의 첫 표 열(만들개의 상수)
@@ -265,10 +290,13 @@ def _skeleton(headings: list[str]) -> str:
 
 
 def test_picks_cover_all_thirteen_and_the_draft_differs_from_the_agent():
-    assert [b for _, b in AGENT_PICKS] == list(NEW) == [b for _, b in RULE_PICKS]
+    assert [b for _, b in AGENT_PICKS] == list(NEW)
+    assert [b for _, b in RULE_PICKS] == [b for b in NEW if b != "visual_tables"]
     drafted = [learn_outline.infer_binding(h)[1] for h, _ in AGENT_PICKS]
-    assert drafted == ["milestone_table", "wbs_table"] + ["manual_input"] * 11  # 초안은 새 연결 자료에 하나도 잇지 않았다
-    assert [learn_outline.infer_binding(h)[1] for h, _ in RULE_PICKS] == list(NEW)
+    assert not set(drafted) & set(NEW)  # 초안은 새 연결 자료에 하나도 잇지 않았다(직접 입력이거나 옛 자료)
+    assert drafted.count("manual_input") == 10
+    assert [learn_outline.infer_binding(h)[1] for h, _ in RULE_PICKS] == [b for _, b in RULE_PICKS]
+    assert learn_outline.infer_binding("공정 총괄표") == ("manual", "manual_input")
 
 
 def test_agent_may_pick_any_new_binding_and_code_accepts_it():
@@ -355,7 +383,8 @@ def _assert_thirteen_blocks(rep: dict, picks: list[tuple[str, str]]) -> None:
             assert b["tables"] and b["tables"][0]["columns"] == FIRST_COLUMNS[binding], binding
     by = {b["data_binding"]: b for b in blocks}
     assert by["plan_variance"]["metrics"] and by["risk_level"]["metrics"]
-    assert [t["caption"] for t in by["visual_tables"]["tables"]] == list(visual_tables.NAMES.values())
+    if "visual_tables" in by:  # 규칙 길에는 ⑩ 이 없다
+        assert [t["caption"] for t in by["visual_tables"]["tables"]] == list(visual_tables.NAMES.values())
     assert by["changes_since"]["lead"].startswith("첫 보고 — Plan 과 견줍니다")
     assert by["resource_load"]["text"] and not by["resource_load"]["tables"]  # 이 일정에는 자원이 없다 — 그림 창의 글 그대로
 
@@ -380,7 +409,7 @@ def test_rule_path_every_new_binding_reaches_the_generated_report(client, sessio
     session.commit()
     monkeypatch.delenv("CHRONOS_FAKE_LLM", raising=False)  # LLM 연결이 없다 → 규칙만(failed)
     learned, rep = _learn_save_generate(client, admin, sid, [h for h, _ in RULE_PICKS], monkeypatch)
-    assert learned["coverage"]["llm"] == "failed" and learned["coverage"]["bound"] == 13
+    assert learned["coverage"]["llm"] == "failed" and learned["coverage"]["bound"] == 12
     assert {i["decided_by"] for i in learned["outline"]} == {"rule"}
     _assert_thirteen_blocks(rep, RULE_PICKS)
 

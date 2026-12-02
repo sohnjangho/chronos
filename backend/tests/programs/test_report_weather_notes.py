@@ -232,11 +232,18 @@ async def test_template_without_the_binding_does_not_build_it(session, monkeypat
 def test_registry_entry():
     s = registry.spec_of("weather_notes")
     assert (s.label, s.group, s.kind, s.half, s.window) == ("날씨", "그 밖", "table", True, None)
-    assert s.words == ("날씨", "기상", "강우", "우천", "작업불능일")
+    # Task 28 고침 1(I2 · R-37): 한 낱말짜리 넓은 낱말을 뺐다 — 확실한 꼴만 초안에서 잇고 나머지는 LLM 이 정한다
+    assert s.words == ("날씨", "기상현황", "기상조건", "기상여건")
     # Task 28(R-37): 한 줄 설명이 무엇을 보이지 않는지까지 말한다 — 앞머리는 그대로, 전체 글은 test_report_learn_bindings 가 본다
     assert s.hint.startswith("이 일정에 붙은 날씨(평년 통계) 근거의 글")
 
 
-@pytest.mark.parametrize("heading", ["날씨", "기상 현황", "강우 현황", "우천 일수", "작업불능일"])
+# Task 28 고침 1(I2): 「기상」 → 기상현황 · 기상조건 · 기상여건, 「강우 · 우천 · 작업불능일」은 뺐다(설명이 「작업 불능일 집계가 아니다」)
+@pytest.mark.parametrize("heading", ["날씨", "기상 현황", "기상 조건", "현장 기상여건"])
 def test_learning_words(heading):
     assert learn_outline.infer_binding(heading) == ("table", "weather_notes")
+
+
+@pytest.mark.parametrize("heading", ["강우 현황", "우천 일수", "작업불능일", "기상 장비 반입", "강우 대비 배수 계획"])
+def test_wide_weather_words_stay_manual_in_the_draft(heading):
+    assert learn_outline.infer_binding(heading) == ("manual", "manual_input")
