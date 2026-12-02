@@ -477,3 +477,32 @@ async def test_what_the_user_typed_in_chat_this_turn_is_a_source_of_numbers(clie
     assert not (await registry.call("report.revise", args, answered)).ok       # 이번 턴의 사용자 줄이 글이 아니다
     session.expire_all()
     assert reports_service.get_report(session, sid, rid).blocks[0].text == "지연은 12일입니다."
+
+
+async def test_generate_tool_note_and_period_numbers_must_be_typed_this_turn(client, session, admin, monkeypatch):
+    """전체 검토 I-1 · R-42 ②: 도구 report.generate 의 특기사항 · 기간 이름은 채팅 LLM 이 쓴 글이다 — 그 안의 수는 이번 턴에
+    사용자가 친 글에 있을 때만 지나간다(R-39 ① 과 같은 규칙). 기본 꼴 기간 이름(「2027년 3월」)은 코드가 범위로 읽는 기간이라 허락.
+    보고서 창에서 사람이 적은 추가 메모(서비스 길)는 그대로 믿는다."""
+    monkeypatch.setattr(llm_fake, "enabled", lambda: True)
+    sid = milestone_kit.late(session)
+    who = session.scalars(select(User).where(User.login_id == "admin")).one()
+    registry.load_all()
+
+    def said(t: str) -> ToolContext:
+        chat = chats.create_chat(session, user_id=who.id, schedule_id=sid)
+        chats.add_message(session, chat.id, "user", {"kind": "text", "text": t})
+        session.commit()
+        return ToolContext(session=session, user=who, schedule_id=sid, emit=lambda e: None, chat_session_id=chat.id)
+
+    before = session.query(ReportRow).count()
+    note = {"cadence": "monthly", "extra_note": "공정률 95% 달성, 준공 10일 단축"}
+    refused = await registry.call("report.generate", note, said("이 자료 참고해서 월간 보고서 만들어 줘"))
+    assert not refused.ok and "95" in refused.error and "10" in refused.error
+    label = {"cadence": "monthly", "period_label": "3월 공정률 95% 달성분"}
+    assert not (await registry.call("report.generate", label, said("월간 보고서 만들어 줘"))).ok
+    assert session.query(ReportRow).count() == before                          # 거절이면 만들지 않는다
+
+    ok = await registry.call("report.generate", note, said("특기사항에 공정률 95% 달성, 준공 10일 단축 넣어서 만들어 줘"))
+    assert ok.ok, ok.error
+    plain = await registry.call("report.generate", {"cadence": "monthly", "period_label": "2027년 3월"}, said("3월 보고서"))
+    assert plain.ok, plain.error                                                # 기본 꼴 기간 이름 — 해를 치지 않았어도 된다

@@ -7,7 +7,7 @@ from sqlalchemy import select
 
 from app.agent.events import AgentEvent
 from app.errors import ApiError
-from app.programs.reports import service
+from app.programs.reports import generator, numcheck, period, service
 from app.programs.reports.schemas import (
     ReportGenerateIn,
     ReportReviseIn,
@@ -164,6 +164,7 @@ async def learn_template(args: LearnTemplateArgs, ctx: ToolContext) -> LearnTemp
 )
 async def generate_report(args: GenerateReportArgs, ctx: ToolContext) -> GenerateReportOut:
     sid = args.schedule_id if args.schedule_id is not None else ctx.require_schedule_id()
+    _untyped_numbers(args, _typed_this_turn(ctx))
     try:
         report = await service.generate_report(
             ctx.session,
@@ -232,6 +233,16 @@ def _typed_this_turn(ctx: ToolContext) -> str:
     ).first()
     content = (last.content_json or {}) if last is not None else {}
     return str(content.get("text") or "") if content.get("kind") == "text" else ""
+
+
+def _untyped_numbers(args: GenerateReportArgs, typed: str) -> None:
+    """특기사항 · 기간 이름은 채팅 LLM 이 쓴 인자다 — 요약 글의 수 대조가 허락 글로 쓰므로, 그 안의 수는 이번 턴에 사용자가 친
+    글에 있어야 한다(R-42 ② · R-39 ①). 기본 꼴 기간 이름(「2027년 3월」)은 코드가 범위로 읽는 기간이라 그대로 둔다."""
+    label = (args.period_label or "").strip()
+    for what, text in (("특기사항", args.extra_note), ("기간 이름", "" if period.label_range(label) else label)):
+        bad = numcheck.invented(text, typed)[:generator.MAX_NAMED]
+        if bad:
+            raise ToolError(f"{what}의 수 {', '.join(bad)} 는 사용자가 적은 글에 없습니다 — 사용자의 말 그대로 넘기세요.")
 
 
 @tool(
