@@ -345,3 +345,20 @@ test('an id-less 「열어 줘」 is not carried onto a cue for another schedule
   act(() => void useWindows.getState().stageFocus('progress', { id: '1' })); // 지금 일정의 cue 는 잇는다
   expect(params()).toEqual({ id: '1', show: 'milestones' });
 });
+
+// 재검토 N-5: 바탕화면에서 현장 params 에 실려 기다리던 요청은 창 안 토글로 대시보드에 가면(실제 보기를 따라) 그때 한 번 쓴다.
+test('desktop: a request waiting on field-view params is honoured once when the in-window toggle goes to the dashboard', async () => {
+  useCurrentSchedule.setState({ current: { id: 1, name: '일정' } });
+  act(() => void useWindows.getState().open('milestones', {}));
+  act(() => void useWindows.getState().open('progress', { view: 'field' }));
+  render(<DesktopProgress />);
+  await waitFor(() => expect(document.querySelector('.pg-tab.is-field-view')).not.toBeNull(), { timeout: 3000 });
+  await new Promise((r) => setTimeout(r, 300));
+  expect(saves).toHaveLength(0);
+  await userEvent.click(screen.getByRole('button', { name: '현장 모바일 점검' })); // 창 안 토글 → 대시보드
+  await waitFor(() => expect(widget()).not.toBeNull(), { timeout: 3000 });
+  expect(saves).toHaveLength(1);
+  expect(useWindows.getState().wins.some((w) => w.params?.show !== undefined)).toBe(false);
+  churn();
+  expect(saves).toHaveLength(1);
+});

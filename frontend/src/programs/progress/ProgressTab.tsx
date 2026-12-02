@@ -422,7 +422,7 @@ export default function ProgressTab({
   const { data, error } = useProgress(scheduleId, unit, version, weightMode);
   const onImage = () => data && void exportImage(data, name, `${name} v${data.version} 공정률`);
   const reveal = useRevealWidget(board.ref, 'milestone');
-  useShowWidget(showMilestones, data !== null, () => {
+  useShowWidget(view === 'field' ? undefined : showMilestones, data !== null, () => {
     setView('dashboard');
     updateLayout((prev) => showWidget(prev, 'milestone')); // 꺼져 있으면 켜서 저장(사용자 편집 밖에서 배치를 바꾸는 유일한 길)
     reveal();
