@@ -1,10 +1,10 @@
-// 인쇄용 PDF 의 마일스톤 쪽(설계 6절 · 시안2_PDF.png): 1쪽 = 한 문장 → 차트(창과 같은 FlowSvg) → 표. 표가 넘치면 다음 쪽으로(머리 줄 되풀이).
+// 인쇄용 PDF 의 마일스톤 쪽(설계 6절 · 7절 · 시안2_PDF.png): 1쪽 = 한 문장 → 차트(창과 같은 FlowSvg) → 표. 표가 넘치면 다음 쪽으로(묶음 머리 줄 · 칸 이름 줄 되풀이).
 // 마지막 표 쪽의 끝(들지 않으면 한 쪽 더)에 지연 분석 상자(서버 summary.focus_id 의 줄 — 다시 고르지 않는다, 판정 P9) → 상태 범례 한 줄.
 // 값·글은 마일스톤 읽기 API(서버 계산)를 보이는 모양으로만 바꾼다(화면 글은 shared/milestones/format). 차트 높이는 차트 셈 함수가 돌려준 값(판정 P5)으로 쪽을 나눈다.
 import type { CSSProperties } from 'react';
 import { flowSpan, layoutGroups } from '../../../shared/milestones/flow';
 import { FlowSvg, Legend } from '../../../shared/milestones/FlowSvg';
-import { COL, dash, daysLeftText, forecastText, LEGEND, mdDot, STATUS_LEGEND, TITLE, TONE, whyBoxTitle } from '../../../shared/milestones/format';
+import { COL, dash, daysLeftText, forecastText, GROUP_HEAD, LEGEND, mdDot, STATUS_LEGEND, TITLE, TONE, whyBoxTitle } from '../../../shared/milestones/format';
 import type { MilestoneRow, MilestonesData } from '../../../shared/milestones/milestonesApi';
 import { WhyBody } from '../../../shared/milestones/WhyBody';
 import { dot } from '../../../shared/schedule/format';
@@ -13,7 +13,7 @@ import { textW } from './GanttPages';
 import { PageFrame, type PageMeta } from './PageFrame';
 import { rowBands, type Band } from './paginate';
 import type { PageSet } from './PdfPreview';
-import { headBox, sheetSub, STOP_OTHER, TableSheet, TH_H, TR_H, type Col } from './TablePages';
+import { headBox, sheetSub, STOP_OTHER, TableSheet, TG_H, TH_H, TR_H, type Col, type ColGroup } from './TablePages';
 
 /** 1쪽 한 문장 띠 · 한 줄 차트 그림 · 상태 범례 줄 · 덩이 사이 간격(px). */
 export const MS_SENT_H = 36, MS_FLOW_H = 180, MS_LEGEND_H = 20, MS_GAP = 8;
@@ -42,20 +42,22 @@ export function whyRow(d: MilestonesData, rows: MilestoneRow[]): MilestoneRow | 
 }
 
 /**
- * 쪽 나눔. 1쪽 표 위 = 한 문장 + 차트 + 간격 둘 → 1쪽 줄 수 floor((innerH − 그것 − 머리 줄) / 줄 높이)(0 이면 표는 2쪽부터),
- * 그 뒤 쪽 floor((innerH − 머리 줄) / 줄 높이). 꼬리(지연 분석 상자 + 범례 줄)가 마지막 표 쪽에 들면 그 쪽, 아니면 표 없는 쪽을 하나 더.
- * 줄이 없으면 빈 띠 하나(표 자리에 MS_EMPTY 한 줄).
+ * 쪽 나눔. 머리 = 칸 이름 줄 + 묶음 머리 줄(TH_H + TG_H). 1쪽 표 위 = 한 문장 + 차트 + 간격 둘 →
+ * 1쪽 줄 수 floor((innerH − 그것 − 머리) / 줄 높이)(0 이면 표는 2쪽부터), 그 뒤 쪽 floor((innerH − 머리) / 줄 높이).
+ * 줄 높이는 rowH(이름 · 상태가 접히면 msRowH 가 높인 값, 없으면 TR_H). 꼬리(지연 분석 상자 + 범례 줄)가 마지막 표 쪽에 들면 그 쪽,
+ * 아니면 표 없는 쪽을 하나 더. 줄이 없으면 빈 띠 하나(표 자리에 MS_EMPTY 한 줄).
  */
-export function planMilestonePages(i: { rows: number; innerH: number; flowH: number; why: boolean }): { bands: Band[]; whyOn: number; total: number } {
+export function planMilestonePages(i: { rows: number; innerH: number; flowH: number; why: boolean; rowH?: number }): { bands: Band[]; whyOn: number; total: number } {
+  const head = TH_H + TG_H, rowH = i.rowH ?? TR_H;
   const lead = MS_SENT_H + i.flowH + 2 * MS_GAP;
-  const per1 = Math.max(0, Math.floor((i.innerH - lead - TH_H) / TR_H));
-  const perN = Math.max(1, Math.floor((i.innerH - TH_H) / TR_H));
+  const per1 = Math.max(0, Math.floor((i.innerH - lead - head) / rowH));
+  const perN = Math.max(1, Math.floor((i.innerH - head) / rowH));
   const tail = (i.why ? MS_WHY_H + MS_GAP : 0) + MS_LEGEND_H + MS_GAP;
   const first: Band = { first: 0, last: Math.min(per1, i.rows) - 1 };
   const rest = i.rows > per1 ? rowBands(i.rows - per1, perN).map((b) => ({ first: b.first + per1, last: b.last + per1 })) : [];
   const bands = i.rows <= 0 ? [{ first: 0, last: -1 }] : [...(per1 > 0 ? [first] : [{ first: 0, last: -1 }]), ...rest];
   const b = bands[bands.length - 1];
-  const tableH = i.rows <= 0 ? TH_H + TR_H : b.last >= b.first ? TH_H + (b.last - b.first + 1) * TR_H : 0;
+  const tableH = i.rows <= 0 ? head + TR_H : b.last >= b.first ? head + (b.last - b.first + 1) * rowH : 0;
   const used = (bands.length === 1 ? lead : 0) + tableH;
   const whyOn = used + tail <= i.innerH ? bands.length : bands.length + 1;
   return { bands, whyOn, total: whyOn };
@@ -63,20 +65,65 @@ export function planMilestonePages(i: { rows: number; innerH: number; flowH: num
 
 const deltaTone = (d: number | null) => (d === null || d === 0 ? '' : d > 0 ? 'is-bad' : 'is-good');
 
-/** 창의 표와 같은 칸(차례·글 — COL). 차이 칸은 서버 글(없으면 「—」), 색은 수(deadline_delta)의 부호. 폭은 A4 가로 안쪽(1047px)에 줄이지 않고 들게 — 더 좁은 종이면 TableSheet 가 통째로 줄인다. */
+/**
+ * 창의 표 가 꼴과 같은 11칸 · 같은 차례(칸 이름 COL · 묶음 머리 GROUP_HEAD — 화면과 같은 상수). 글은 서버 값 그대로(null 은 「—」, kind 를 보지 않는다),
+ * 기한 쪽 차이의 색은 수(deadline_delta)의 부호 — 글이 「초과/여유」를 말하므로 색만으로 말하지 않는다. Plan 쪽 차이는 회색(화면과 같다).
+ * 폭(합 1,046 — A4 가로 안쪽 1,047 에 줄이지 않고 든다, 더 좁은 종이면 TableSheet 가 통째로 줄인다): 수 · 상태 칸은 세 자리 일수
+ * (「▲ 지연 전망 · 120일」 · 「+120일 초과」 · 「120일 지남」)가 아래 어림으로 한 줄에 드는 폭, 기한 종류는 「마일스톤 기한」이 드는 폭.
+ * 사유만 한 줄 말줄임(서버 60자 글 — 바탕 사실은 지연 분석 상자 · 엑셀에), 나머지는 자르지 않고 띄어쓰기에서 접는다(wrap — R-20 의 종이 쪽).
+ */
 const COLS: Col<MilestoneRow>[] = [
-  { key: 'st', header: COL.status, width: 130, text: (r) => `${r.glyph} ${r.status_text}`, tone: (r) => `xp-ms-st ${TONE[r.status]}` },
-  { key: 'name', header: COL.name, width: 170, text: (r) => r.name, tone: () => 'xp-ms-name' },
-  { key: 'kind', header: COL.kind, width: 78, text: (r) => r.kind_label },
-  { key: 'deadline', header: COL.deadline, width: 56, text: (r) => mdDot(r.deadline) },
-  { key: 'forecast', header: COL.forecast, width: 92, text: forecastText },
-  { key: 'delta', header: COL.deadlineDelta, width: 82, right: true, text: (r) => dash(r.deadline_delta_text), tone: (r) => deltaTone(r.deadline_delta) },
-  { key: 'left', header: COL.left, width: 58, right: true, text: daysLeftText },
-  { key: 'plan', header: COL.plan, width: 64, text: (r) => mdDot(r.plan) },
-  { key: 'crit', header: COL.critical, width: 58, text: (r) => (r.critical ? COL.critical : ''), tone: () => 'xp-ms-crit' },
-  { key: 'reason', header: COL.reason, width: 258, text: (r) => r.reason },
+  { key: 'status', header: COL.status, width: 140, wrap: true, text: (r) => `${r.glyph} ${r.status_text}`, tone: (r) => `xp-ms-st ${TONE[r.status]}` },
+  { key: 'name', header: COL.name, width: 166, wrap: true, text: (r) => r.name, tone: () => 'xp-ms-name' },
+  { key: 'kind', header: COL.kind, width: 86, wrap: true, text: (r) => r.kind_label },
+  { key: 'forecast', header: COL.forecast, width: 76, wrap: true, text: forecastText },
+  { key: 'deadline', header: COL.deadline, width: 56, wrap: true, text: (r) => mdDot(r.deadline) },
+  {
+    key: 'deadlineDelta', header: COL.delta, label: `${COL.deadlineDelta} ${COL.delta}`, width: 80, right: true, wrap: true,
+    text: (r) => dash(r.deadline_delta_text), tone: (r) => deltaTone(r.deadline_delta),
+  },
+  { key: 'plan', header: COL.plan, width: 56, wrap: true, text: (r) => mdDot(r.plan) },
+  { key: 'planDelta', header: COL.delta, label: `${COL.planDelta} ${COL.delta}`, width: 80, right: true, wrap: true, text: (r) => dash(r.plan_delta_text), tone: () => 'xp-ms-plan' },
+  { key: 'left', header: COL.left, width: 72, right: true, wrap: true, text: daysLeftText },
+  { key: 'critical', header: COL.critical, width: 58, wrap: true, text: (r) => (r.critical ? COL.critical : ''), tone: () => 'xp-ms-crit' },
+  { key: 'reason', header: COL.reason, width: 176, text: (r) => r.reason },
 ];
 const TABLE_W = COLS.reduce((n, c) => n + c.width, 0);
+const colAt = (key: string) => COLS.findIndex((c) => c.key === key);
+/** 묶음 머리 둘: 「◇ 기한 대비」(기한 · 차이) · 「─ Plan 대비」(Plan · 차이). */
+const GROUPS: ColGroup[] = [
+  { label: GROUP_HEAD.deadline, from: colAt('deadline'), span: 2, tone: 'is-deadline' },
+  { label: GROUP_HEAD.plan, from: colAt('plan'), span: 2, tone: 'is-plan' },
+];
+
+/** .xp-tbl 의 글 11px · 줄 높이 14px · 칸 좌우 여백 6 + 6(export.css 와 같은 값). */
+const CELL_PX = 11, CELL_LINE = 14, CELL_PAD = 12;
+/** 글 폭 어림 — 넉넉히(ASCII 0.6em, 한글 · 모양 글자 · 가운뎃점 1em). 모자라게 세면 접힌 줄이 쪽 밖으로 밀리고, 넉넉하면 자리가 남을 뿐이다. */
+const wideW = (t: string) => [...t].reduce((n, ch) => n + (ch.charCodeAt(0) < 128 ? 0.6 : 1), 0) * CELL_PX;
+
+/** 띄어쓰기에서만 접을 때(word-break: keep-all)의 줄 수 어림. 칸보다 긴 낱말은 그 안에서 접힌다(overflow-wrap: anywhere). */
+function linesOf(text: string, width: number): number {
+  const room = width - CELL_PAD, space = wideW(' ');
+  let lines = 1, used = 0;
+  for (const word of text.split(' ')) {
+    const w = wideW(word);
+    if (used > 0 && used + space + w <= room) {
+      used += space + w;
+      continue;
+    }
+    if (used > 0) lines += 1;
+    const extra = Math.max(0, Math.ceil(w / room) - 1);
+    lines += extra;
+    used = w - extra * room;
+  }
+  return lines;
+}
+
+/** 표의 줄 높이: 접는 칸 가운데 가장 많은 줄 수로(모두 한 줄이면 TR_H). 쪽 나눔은 모든 줄을 이 높이로 센다 — 낮은 줄은 그보다 낮게 그려질 뿐 넘치지 않는다. */
+export function msRowH(rows: MilestoneRow[]): number {
+  const lines = Math.max(1, ...rows.flatMap((r) => COLS.filter((c) => c.wrap).map((c) => linesOf(c.text(r), c.width))));
+  return Math.max(TR_H, lines * CELL_LINE + 2);
+}
 
 /** 머리의 차트 범례(FlowSvg Legend — 12px 글 + 견본 16 · 14 · 26 · 26 + 사이 5 · 칸 사이 14)의 폭 어림(머리 한 줄에 드는지 셈). */
 const LEGEND_SAMPLE_W = [16, 14, 26, 26];
@@ -116,7 +163,8 @@ export function milestonePages(d: MilestonesData, s: State): PageSet {
   // 놓을 줄이 없으면 차트를 그리지 않는다(빈 축만 남은 그림 — 창도 한 문장만 보인다)
   const flowH = rows.length === 0 ? 0 : d.many ? layoutGroups(d, rows, flowSpan(d, 'all'), box.innerW, MS_LANE_H).height : MS_FLOW_H;
   if (MS_SENT_H + MS_GAP + flowH > box.innerH) return { total: 0, box, render: () => null, cannot: 'narrow', why: STOP_OTHER.narrow };
-  const p = planMilestonePages({ rows: rows.length, innerH: box.innerH, flowH, why: focus !== null });
+  const rowH = msRowH(rows);
+  const p = planMilestonePages({ rows: rows.length, innerH: box.innerH, flowH, why: focus !== null, rowH });
   const k = Math.min(1, box.innerW / TABLE_W);
   const meta = (n: number, printedAt: string): PageMeta => ({
     title: `${d.name} — ${TITLE}`, sub, n, total: p.total, printedAt, legend: n === 1 && legendOn ? <Legend /> : undefined,
@@ -125,10 +173,10 @@ export function milestonePages(d: MilestonesData, s: State): PageSet {
     const b = p.bands[n - 1];
     if (!b || (b.last < b.first && rows.length > 0)) return null;
     // 줄인 표(transform)는 자리가 줄지 않는다 — 다음 덩이가 줄인 표 바로 아래 오게 자리도 같은 배율로(쪽 나눔은 줄이기 전 높이로 넉넉히 셌다)
-    const h = (TH_H + Math.max(1, b.last - b.first + 1) * TR_H) * k;
+    const h = (TH_H + TG_H + (rows.length === 0 ? TR_H : (b.last - b.first + 1) * rowH)) * k;
     return (
       <div style={{ height: h }}>
-        <TableSheet cols={COLS} rows={rows.slice(b.first, b.last + 1)} k={k} idOf={(r) => r.id} empty={MS_EMPTY} />
+        <TableSheet cols={COLS} rows={rows.slice(b.first, b.last + 1)} k={k} idOf={(r) => r.id} empty={MS_EMPTY} groups={GROUPS} />
       </div>
     );
   };

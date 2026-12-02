@@ -16,7 +16,7 @@ export interface Options {
   cpmMode: 'fit' | 'tile';
   rowCuts: number[]; dateCuts: string[];                                                                       // 쪽 나눔 보기에서 옮긴 경계(간트)
   append: boolean; changedOnly: boolean;                                                                      // 원본 양식
-  msPlan: boolean; msDone: boolean; msWhy: boolean;                                                            // 마일스톤 PDF: 계획 마일스톤도 · 끝난 것 · 왜 상자 넣기
+  msPlan: boolean; msDone: boolean; msWhy: boolean;                                                            // 마일스톤 PDF: 기한 없는 마일스톤도 · 완료한 것 · 지연 분석 상자 넣기
 }
 
 /** A3 · 가로 · 여백 10mm · 쪽마다 머리·꼬리(시안 2) · 주 단위 · 덧붙임 켬 · 나머지 꺼짐/없음. */
@@ -30,7 +30,7 @@ export const DEFAULT_OPTIONS: Options = {
   msPlan: true, msDone: true, msWhy: true,
 };
 
-/** 마일스톤 현황은 A4 한 장(설계 6절) — 이 대상을 고르면(여는 인자로든 ① 에서든) 용지를 A4 로. 방향은 그대로(기본 가로). */
+/** 마일스톤 추적은 A4 한 장(설계 6절) — 이 대상을 고르면(여는 인자로든 ① 에서든) 용지를 A4 로. 방향은 그대로(기본 가로). */
 const paperFor = (t: Target, o: Options): Options => (t === 'milestones' && o.paper !== 'A4' ? { ...o, paper: 'A4' } : o);
 
 /** 형식 이름(카드·위 줄 꼬리표)과 짧은 이름(형식 바꾸기 단추·대상 카드의 형식 줄). */

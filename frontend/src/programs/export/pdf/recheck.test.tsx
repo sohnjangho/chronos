@@ -97,6 +97,10 @@ describe('인쇄 전 다시 확인', () => {
     expect(printSpy).not.toHaveBeenCalled();
     expect(printedCalls('/api/schedules/3/export/printed')).toBe(0);
     await waitFor(() => expect(document.querySelector('.xp-pv-main .xp-page')).toHaveTextContent('남은 기한 마일스톤 2개 모두 기한 내 전망'));
+    // Task 9: 다시 그린 쪽도 같은 11칸 표 — 묶음 머리 둘과 서버의 Plan 대비 글
+    const page = document.querySelector<HTMLElement>('.xp-pv-main .xp-page')!;
+    expect([...page.querySelectorAll('.xp-tbl th[scope="colgroup"]')].map((h) => h.textContent)).toEqual(['◇ 기한 대비', '─ Plan 대비']);
+    expect(page.querySelector('tr[data-id="M1"]')).toHaveTextContent('+3일 지연');
     await press('인쇄…');
     await waitFor(() => expect(printSpy).toHaveBeenCalledTimes(1));
     expect(printedCalls('/api/schedules/3/export/printed')).toBe(1);
