@@ -159,10 +159,14 @@ def test_old_report_period_follows_its_own_label_or_data_date(client, session, a
     """R-27: 기간이 빈 옛 보고서는 이름표와 맞는 기간을 얻는다 — 이름표 · 제목은 그대로, 기준일만 지금 것."""
     sid = milestone_kit.late(session)
     rid = _old_row(session, sid, **over)
+    # 전체 검토 Minor(지금): 날짜 없는 줄의 기간은 한 함수(period.row_range)로 — 다시 만들기 · 지난 보고 고르기(row_start)가 같은 답
+    span = period.row_range(session.get(ReportRow, rid))
+    assert period.row_start(session.get(ReportRow, rid)) == (span[0] if span else None)
     again = client.post(f"/api/schedules/{sid}/reports/{rid}/regenerate", headers=admin, json={})
     assert again.status_code == 200, again.text
     got = again.json()
     assert (got["period_start"], got["period_end"]) == want
+    assert span is None or tuple(d.isoformat() for d in span) == want
     assert (got["period_label"], got["title"]) == (over["period_label"], "옛 보고서")
 
 
@@ -269,3 +273,12 @@ def test_code_before_this_task_still_works_on_a_new_db(tmp_path):
     with Session(engine) as session:
         assert session.get(ReportRow, 1).period_start is None
     engine.dispose()
+
+
+def test_previous_report_does_not_read_the_blocks(client, session, admin):
+    """전체 검토 Minor(I-5 와 같은 묶음): 지난 보고 고르기는 이름표 · 기간 · 버전 칸만 쓴다 — 줄마다 blocks_json 을 읽지 않는다."""
+    sid = milestone_kit.late(session)
+    _old_row(session, sid, period_label="2027년 2월")
+    session.expire_all()
+    found = period.previous_report(session, sid, "monthly", start=date(2027, 3, 1))
+    assert found is not None and "blocks_json" in inspect(found).unloaded

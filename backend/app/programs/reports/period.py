@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from app.errors import ApiError
 from app.programs.reports.fmt import format_date
@@ -79,15 +79,21 @@ def resolve(
     return p
 
 
-def row_start(row: ReportRow) -> date | None:
-    """보고서 줄의 기간 시작 — 저장된 날짜, 없으면(옛 줄) R-27 차례로 끌어낸 범위(기본 꼴 이름표 → 그 줄의 날짜 꼴로 되읽은
-    기준일의 달 · 분기). 끌어낼 수 없으면 None."""
-    if row.period_start:
-        return date.fromisoformat(row.period_start)
+def row_range(row: ReportRow) -> tuple[date, date] | None:
+    """날짜가 빈 옛 줄의 기간(R-27) — 이름표가 기본 꼴이면 그 범위, 아니면 (덮어쓰기 전의) 기준일 글을 그 줄의 날짜 꼴로
+    되읽은 날의 달 · 분기. 둘 다 안 되면 None. 다시 만들기(service)와 지난 보고 고르기(row_start)가 이 한 함수를 쓴다."""
     span = label_range(row.period_label)
     if span is None:
         day = read_day(row.data_date, StyleMemory.model_validate(row.style_json or {}).date_format)
         span = default_range(day, row.cadence) if day else None  # type: ignore[arg-type]
+    return span
+
+
+def row_start(row: ReportRow) -> date | None:
+    """보고서 줄의 기간 시작 — 저장된 날짜, 없으면(옛 줄) row_range. 끌어낼 수 없으면 None."""
+    if row.period_start:
+        return date.fromisoformat(row.period_start)
+    span = row_range(row)
     return span[0] if span else None
 
 
@@ -104,7 +110,9 @@ def previous_report(session: Session, schedule_id: int, cadence: Cadence, *, sta
     지난 보고가 아니다. 양식 · 상태 · 만든 사람은 보지 않는다. 줄의 기간을 끌어낼 수 없거나 start 가 없으면 만든 차례로
     견준다(이 보고서보다 먼저 만든 것 — 새 보고서면 있는 것 모두). 그런 줄은 기간을 아는 줄보다 뒤에 고른다.
     report_id = [다시 만들기]의 자기 — 뺀다(그 밖은 첫 생성과 같은 답)."""
-    rows = list(session.scalars(select(ReportRow).where(ReportRow.schedule_id == schedule_id, ReportRow.cadence == cadence)))
+    # 블록(blocks_json)은 읽지 않는다 — 고르기와 ⑪ 이 쓰는 칸은 기간 · 이름표 · 기준일 · 버전 · 만든 시각뿐
+    rows = list(session.scalars(select(ReportRow).options(defer(ReportRow.blocks_json))
+                                .where(ReportRow.schedule_id == schedule_id, ReportRow.cadence == cadence)))
     me = next((r for r in rows if r.id == report_id), None)
 
     def before(r: ReportRow, s: date | None) -> bool:
