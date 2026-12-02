@@ -23,6 +23,7 @@ from app.programs.reports.bindings import (
     resource_load,
     risk_level,
     visual_tables,
+    weather_notes,
 )
 from app.programs.reports.bindings.context import Ctx
 from app.programs.reports.schemas import ReportBlock, ReportTable, TemplateSection
@@ -101,3 +102,4 @@ BUILDERS["critical_path"] = critical_path.build
 BUILDERS["resource_load"] = resource_load.build
 BUILDERS["visual_tables"] = visual_tables.build
 BUILDERS["evidence_list"] = evidence_list.build
+BUILDERS["weather_notes"] = weather_notes.build

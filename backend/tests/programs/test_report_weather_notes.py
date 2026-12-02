@@ -1,0 +1,197 @@
+"""⑯ 날씨(weather_notes): 이 일정에 붙은 날씨 근거(평년 통계, mode weather)를 근거 목록 API 와 같은 함수(list_evidence)의 줄에서 그대로.
+예보 줄(검색 글이 「3일 예보」로 끝남)은 빼고 새것부터 5건. 기상청을 부르지 않는다 — 저장된 글만 읽는다.
+"""
+
+import inspect
+import socket
+
+import pytest
+from sqlalchemy import event, select
+
+from app.llm.search import SearchHit
+from app.programs.evidence import service as evidence_service
+from app.programs.reports import bindings, learn_outline, registry
+from app.programs.reports.bindings import weather_notes
+from app.store import evidence as store
+from app.store.evidence import WEATHER_MODE
+from app.store.tables import User
+from app.tools.data import weather
+from tests import report_kit, schedules
+
+HISTORY_QUERY = "가상시 3월 날씨(지난 10년)"
+FORECAST_QUERY = "가상시 3일 예보"
+
+
+@pytest.fixture(autouse=True)
+def fake_llm(monkeypatch):
+    monkeypatch.setenv("CHRONOS_FAKE_LLM", "1")
+
+
+def _hit(title, description="평균기온 -3.2℃ · 1mm 이상 강수 7일. 출처: 기상청 ASOS 일자료 · 공공데이터포털") -> SearchHit:
+    return SearchHit(title=title, url="https://www.data.go.kr", hostname="data.go.kr", description=description, date=None)
+
+
+def _weather(session, sid, query, title, description=None, *, link=True) -> int:
+    hit = _hit(title) if description is None else _hit(title, description)
+    _, items = store.record_search(session, chat_session_id=None, query=query, mode=WEATHER_MODE, ok=True, error_code=None,
+                                   latency_ms=1, hits=[hit])
+    if link:
+        store.link(session, evidence_ids=[items[0].id], schedule_id=sid, assumption_label="우천 일수")
+    return items[0].id
+
+
+def _sid(session) -> int:
+    return schedules.store(session, schedules.sample())
+
+
+def _with_history_and_forecast(session):
+    sid = _sid(session)
+    history = _weather(session, sid, HISTORY_QUERY, "가상시 기후 3월 — 기상청 ASOS 일자료 · 공공데이터포털")
+    _weather(session, sid, FORECAST_QUERY, "가상시 예보 2027-03-03 — 기상청 단기예보 · 공공데이터포털", "하루별 …")
+    session.commit()
+    return sid, history
+
+
+def _admin(session) -> User:
+    return session.scalars(select(User).where(User.login_id == "admin")).one()
+
+
+def _listed(session, sid):
+    return {e.id: e for e in evidence_service.list_evidence(session, _admin(session), sid, None)}
+
+
+async def test_rows_are_weather_history_evidence_as_written(session):
+    assert learn_outline.infer_binding("10. 기상 현황") == ("table", "weather_notes")
+    sid, history = _with_history_and_forecast(session)
+    shown = _listed(session, sid)[history]
+    blk = await report_kit.one(session, sid, "weather_notes", user=_admin(session))
+    assert blk.lead == "이 일정의 가정에 쓰인 날씨 근거 1건 — 평년 통계이며 이번 기간의 관측값이 아닙니다"
+    t = blk.tables[0]
+    assert t.columns == ["자료", "내용"]
+    # 글 그대로(음수 부호만 보고서의 U+2212) — 예보 줄은 없다
+    assert t.rows == [[shown.title, shown.description.replace("-3.2", "−3.2")]]
+    assert "예보" not in t.rows[0][0] and "−3.2℃" in t.rows[0][1] and "-3.2" not in t.rows[0][1]
+    report_kit.golden("weather_notes", blk)
+
+
+def test_forecast_mark_matches_the_weather_tool():
+    assert weather_notes.FORECAST_END in inspect.getsource(weather)  # 도구가 글을 바꾸면 이 시험이 알린다
+
+
+async def test_no_weather_evidence_is_one_line(session):
+    sid = _sid(session)
+    blk = await report_kit.one(session, sid, "weather_notes", user=_admin(session))
+    assert blk.text.startswith("이 일정에 붙은 날씨 근거가 없습니다 — ") and blk.tables == [] and blk.lead == ""
+
+
+async def test_only_forecast_evidence_is_the_empty_line(session):
+    sid = _sid(session)
+    _weather(session, sid, FORECAST_QUERY, "가상시 예보", "하루별 …")
+    session.commit()
+    blk = await report_kit.one(session, sid, "weather_notes", user=_admin(session))
+    assert blk.text.startswith("이 일정에 붙은 날씨 근거가 없습니다") and blk.tables == []
+
+
+async def test_not_linked_or_not_weather_evidence_is_not_shown(session):
+    sid = _sid(session)
+    _weather(session, sid, HISTORY_QUERY, "붙지 않은 기후", link=False)  # 이 일정에 붙지 않음
+    _, items = store.record_search(session, chat_session_id=None, query="골조 공기", mode="web", ok=True, error_code=None,
+                                   latency_ms=1, hits=[_hit("웹 근거")])
+    store.link(session, evidence_ids=[items[0].id], schedule_id=sid, assumption_label="x")
+    session.commit()
+    blk = await report_kit.one(session, sid, "weather_notes", user=_admin(session))
+    assert blk.tables == [] and blk.text.startswith("이 일정에 붙은 날씨 근거가 없습니다")
+
+
+async def test_newest_first_and_cap_counts_the_rest(session, monkeypatch):
+    sid = _sid(session)
+    ids = [_weather(session, sid, f"가상시 {m}월 날씨(지난 10년)", f"{m}월 기후") for m in range(1, 8)]
+    session.commit()
+    blk = await report_kit.one(session, sid, "weather_notes", user=_admin(session))
+    t = blk.tables[0]
+    assert [r[0] for r in t.rows] == [f"{m}월 기후" for m in range(7, 2, -1)] and t.more == 2  # 근거 id 큰 순 5건
+    assert "7건" in blk.lead and ids == sorted(ids)
+    monkeypatch.setattr(weather_notes, "CAP", 2)
+    blk = weather_notes.build(report_kit.sec("weather_notes"), report_kit.ctx(session, sid, user=_admin(session)))
+    assert len(blk.tables[0].rows) == 2 and blk.tables[0].more == 5
+
+
+async def test_never_calls_the_weather_provider(session, monkeypatch):
+    """기상청 쪽 함수·소켓이 불리면 시험이 실패한다 — 저장된 근거만 읽는다."""
+    sid, _ = _with_history_and_forecast(session)
+
+    def boom(*a, **k):
+        raise AssertionError("날씨 제공자를 불렀다")
+    for name in ("_conn", "_history", "_forecast"):
+        monkeypatch.setattr(weather, name, boom)
+    monkeypatch.setattr(socket.socket, "connect", boom)
+    blk = await report_kit.one(session, sid, "weather_notes", user=_admin(session))
+    assert blk.tables and blk.tables[0].rows
+
+
+async def test_same_block_for_every_user(session, user_token):
+    sid, _ = _with_history_and_forecast(session)
+    other = session.scalars(select(User).where(User.login_id == "user1")).one()
+    a = await report_kit.one(session, sid, "weather_notes", user=_admin(session))
+    b = await report_kit.one(session, sid, "weather_notes", user=other)
+    assert a.model_dump() == b.model_dump() and a.tables
+
+
+async def test_hostile_text_is_a_safe_bounded_cell(session):
+    sid = _sid(session)
+    _weather(session, sid, HISTORY_QUERY, "<script>alert(1)</script>", "첫 줄\n둘째 줄\x07\x00끝" + "길" * 3000)
+    session.commit()
+    blk = await report_kit.one(session, sid, "weather_notes", user=_admin(session))
+    row = blk.tables[0].rows[0]
+    assert row[0] == "<script>alert(1)</script>" and len(row[1]) <= 2000 and row[1].endswith("…") and "\n" not in row[1]
+    assert "<script>alert(1)" not in report_kit.html([blk.model_dump(mode="json")])
+    assert "\x07" not in report_kit.document_xml([blk.model_dump(mode="json")])
+
+
+def test_minus_only_before_a_number():
+    assert weather_notes._minus("평균기온 -3.2℃ · 03-14 · 최저 -0.5℃ (-1~2) a-b") == "평균기온 −3.2℃ · 03-14 · 최저 −0.5℃ (−1~2) a-b"
+
+
+def test_two_sections_read_the_list_once(session, monkeypatch):
+    sid, _ = _with_history_and_forecast(session)
+    calls, real = [], evidence_service.list_evidence
+    monkeypatch.setattr(evidence_service, "list_evidence", lambda *a: calls.append(a) or real(*a))
+    secs = [report_kit.sec("weather_notes", id="a"), report_kit.sec("evidence_list", id="b"), report_kit.sec("weather_notes", id="c")]
+    built = bindings.build_all(secs, report_kit.ctx(session, sid, user=_admin(session)))
+    assert len(calls) == 1 and built[0].tables == built[2].tables
+
+
+def test_building_writes_nothing(session):
+    sid, _ = _with_history_and_forecast(session)
+    writes = []
+
+    def spy(conn, cursor, statement, *a):
+        if statement.lstrip().split()[0].upper() in {"INSERT", "UPDATE", "DELETE", "REPLACE"}:
+            writes.append(statement)
+    engine = session.get_bind()
+    event.listen(engine, "before_cursor_execute", spy)
+    try:
+        blk = weather_notes.build(report_kit.sec("weather_notes"), report_kit.ctx(session, sid, user=_admin(session)))
+    finally:
+        event.remove(engine, "before_cursor_execute", spy)
+    assert blk.tables[0].rows and writes == []
+    assert not (session.new or session.dirty or session.deleted)
+
+
+async def test_template_without_the_binding_does_not_build_it(session, monkeypatch):
+    calls = []
+    monkeypatch.setattr(evidence_service, "list_evidence", lambda *a: calls.append(a))
+    await report_kit.one(session, _sid(session), "plan_variance", kind="kpi")
+    assert calls == []
+
+
+def test_registry_entry():
+    s = registry.spec_of("weather_notes")
+    assert (s.label, s.group, s.kind, s.half, s.window) == ("날씨", "그 밖", "table", True, None)
+    assert s.words == ("날씨", "기상", "강우", "우천", "작업불능일")
+    assert s.hint == "이 일정에 붙은 날씨(평년 통계) 근거의 글"
+
+
+@pytest.mark.parametrize("heading", ["날씨", "기상 현황", "강우 현황", "우천 일수", "작업불능일"])
+def test_learning_words(heading):
+    assert learn_outline.infer_binding(heading) == ("table", "weather_notes")

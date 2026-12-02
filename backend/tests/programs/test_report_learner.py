@@ -106,7 +106,8 @@ async def test_docx_is_read_from_the_original_without_llm(session, admin_user):
     # 낱말 「추진실적」(Task 17)이 견본의 「4. 금월 추진 실적」을 period_actuals 로 이어 bound 9 → 10 · manual 7 → 6(R-11)
     # 낱말 「주공정」(Task 23)이 견본의 「7. 주공정 현황」을 critical_path 로 이어 bound 10 → 11 · manual 6 → 5(R-11)
     # 낱말 「자원」(Task 24)이 견본의 「11. 자원 투입 현황」을 resource_load 로 이어 bound 11 → 12 · manual 5 → 4(R-11)
-    assert _cov(got.coverage) == ("docx", "failed", 16, 16, 12, 4, 14, 6, 6, True)
+    # 낱말 「기상」(Task 27)이 견본의 「12. 기상 현황」을 weather_notes 로 이어 bound 12 → 13 · manual 4 → 3(R-11)
+    assert _cov(got.coverage) == ("docx", "failed", 16, 16, 13, 3, 14, 6, 6, True)
     assert report_samples.summary({"coverage": got.coverage.model_dump()}) == e["summary"]  # 판정 R-X4
     assert got.style.tone == e["tone"] and got.style.date_format == e["date_format"]
     assert "표 안의 표 1개는 바깥 칸의 글로만 읽었습니다" in got.notes and got.notes[-1] == FAILED
@@ -114,7 +115,8 @@ async def test_docx_is_read_from_the_original_without_llm(session, admin_user):
     # 같은 까닭(Task 16 의 「전월대비」·「변경사항」 — 「5. 전월 대비 변경 사항」이 changes_since)으로 직접 입력 8 → 7(R-11)
     # 같은 까닭(Task 17 의 「추진실적」 — 「4. 금월 추진 실적」이 period_actuals)으로 직접 입력 7 → 6(R-11)
     # 항목 6개 → 5개: 위 manual 6 → 5(Task 23, R-11) → 4개(Task 24)
-    assert got.summary.endswith("자료와 잇지 못한 항목 4개는 직접 입력으로 두었습니다.")
+    # 낱말 「기상」(Task 27): manual 4 → 3(R-11)
+    assert got.summary.endswith("자료와 잇지 못한 항목 3개는 직접 입력으로 두었습니다.")
     assert len(got.outline) == 30 and {i.decided_by for i in got.outline} == {"rule"}
 
 
@@ -229,7 +231,8 @@ async def test_agent_removes_a_draft_item_with_a_reason(session, admin_user, mon
     # 낱말 「추진실적」(Task 17)이 견본의 「4. 금월 추진 실적」을 period_actuals 로 이어 manual 6 → 5(R-11)
     # 낱말 「주공정」(Task 23)이 견본의 「7. 주공정 현황」을 critical_path 로 이어 manual 5 → 4(R-11)
     # 낱말 「자원」(Task 24)이 견본의 「11. 자원 투입 현황」을 resource_load 로 이어 manual 4 → 3(R-11)
-    assert (c.headings_total, c.captured, c.manual, c.dropped) == (16, 15, 3, 15)
+    # 낱말 「기상」(Task 27)이 견본의 「12. 기상 현황」을 weather_notes 로 이어 manual 3 → 2(R-11)
+    assert (c.headings_total, c.captured, c.manual, c.dropped) == (16, 15, 2, 15)
 
 
 async def test_ids_are_read_leniently_and_unknown_ones_are_discarded_and_said(session, admin_user, monkeypatch):
@@ -272,7 +275,8 @@ async def test_more_than_the_cap_keeps_the_first_in_original_order(session, admi
 
 async def test_a_binding_outside_the_registry_is_not_used(session, admin_user, monkeypatch):
     answer = _agree("monthly")
-    answer[0] = _sec(answer[0]["candidate"], "weather_notes")  # 등록부에 없음 → 규칙이 맞춘 것
+    # weather_notes 는 Task 27 에서 등록되었다 — 끝내 등록하지 않을 id(하네스와 같은 risk_matrix)로 바꿈(B4)
+    answer[0] = _sec(answer[0]["candidate"], "risk_matrix")  # 등록부에 없음 → 규칙이 맞춘 것
     answer[-2] = _sec(answer[-2]["candidate"], "없는_자료")
     scripted(monkeypatch, session, _answer(answer))
     row = report_samples.upload(session, admin_user, "monthly")
@@ -486,7 +490,7 @@ async def test_agent_tool_saves_the_sections_the_learner_checked(session, admin_
     session.commit()
     row = files_store.save_upload(session, make_samples.tiny(headings=["1. 공정 요약", "2. 지연 현황", "3. 현장 메모"]),
                                   "작은.docx", admin_user)
-    answer = _answer([_sec("c1", "summary_prose"), _sec("c2", "weather_notes"), _sec("c9", "wbs_table"), _sec("c3")])
+    answer = _answer([_sec("c1", "summary_prose"), _sec("c2", "risk_matrix"), _sec("c9", "wbs_table"), _sec("c3")])
     scripted(monkeypatch, session, answer, answer)
     checked = await learner.learn_from_file(session, row.id)
     ctx = ToolContext(session=session, user=admin_user, schedule_id=sid, emit=[].append)

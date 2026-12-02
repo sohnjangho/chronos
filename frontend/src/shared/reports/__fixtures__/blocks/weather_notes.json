@@ -1,0 +1,32 @@
+{
+ "id": "s1",
+ "heading": "시험 항목",
+ "block_kind": "table",
+ "data_binding": "weather_notes",
+ "text": "",
+ "auto_text": false,
+ "metrics": [],
+ "table": null,
+ "chart": null,
+ "width": "full",
+ "lead": "이 일정의 가정에 쓰인 날씨 근거 1건 — 평년 통계이며 이번 기간의 관측값이 아닙니다",
+ "tables": [
+  {
+   "caption": "",
+   "columns": [
+    "자료",
+    "내용"
+   ],
+   "groups": [],
+   "rows": [
+    [
+     "가상시 기후 3월 — 기상청 ASOS 일자료 · 공공데이터포털",
+     "평균기온 −3.2℃ · 1mm 이상 강수 7일. 출처: 기상청 ASOS 일자료 · 공공데이터포털"
+    ]
+   ],
+   "more": 0,
+   "note": "",
+   "row_links": []
+  }
+ ]
+}

@@ -64,8 +64,8 @@ def test_unmatched_section_with_a_table_is_manual_and_keeps_the_columns_as_a_not
     item = next(i for i in sk.items if i.heading == sec.heading)
     assert (item.status, item.section_id, item.table_columns) == ("manual", sec.id, ["구분", "계획"])
     assert item.reason == "맞는 연결 자료가 없습니다 — 원본 표 열을 항목 지시에 남겼습니다"
-    # 「7. 주공정 현황」은 Task 23 의 낱말 「주공정」으로 이어졌다 — 못 맞춘 절의 예는 「12. 기상 현황」으로(R-11, 아직 어느 연결 자료도 잇지 않음)
-    assert next(i for i in o.items if i.heading == "12. 기상 현황").reason == "맞는 연결 자료가 없습니다"
+    # 「12. 기상 현황」은 Task 27 의 낱말 「기상」으로 이어졌다 — 못 맞춘 절의 예는 어느 낱말도 걸리지 않는 「15. 발주처 요청사항」으로(R-11)
+    assert next(i for i in o.items if i.heading == "15. 발주처 요청사항").reason == "맞는 연결 자료가 없습니다"
 
 
 def test_section_with_only_a_picture_does_not_take_the_next_sections_table():  # R-T2
@@ -163,8 +163,8 @@ def test_hand_number_levels_follow_the_kinds_that_appear():
 
 
 def test_a_table_does_not_send_an_unmatched_heading_to_wbs():
-    # 「7. 주공정 현황」은 Task 23 의 낱말 「주공정」으로 이어졌다 — 못 맞춘 제목의 예는 「12. 기상 현황」으로(R-11)
-    assert infer_binding("12. 기상 현황") == ("manual", "manual_input")
+    # 「12. 기상 현황」은 Task 27 의 낱말 「기상」으로 이어졌다 — 못 맞춘 제목의 예는 「15. 발주처 요청사항」으로(R-11)
+    assert infer_binding("15. 발주처 요청사항") == ("manual", "manual_input")
     assert infer_binding("3. 공종별 진도 현황") == ("table", "wbs_table")
 
 
@@ -177,7 +177,8 @@ def test_coverage_counts():
     # 낱말 「추진실적」(Task 17)이 견본의 「4. 금월 추진 실적」을 period_actuals 로 이어 bound 9 → 10 · manual 7 → 6(R-11)
     # 낱말 「주공정」(Task 23)이 견본의 「7. 주공정 현황」을 critical_path 로 이어 bound 10 → 11 · manual 6 → 5(R-11)
     # 낱말 「자원」(Task 24)이 견본의 「11. 자원 투입 현황」을 resource_load 로 이어 bound 11 → 12 · manual 5 → 4(R-11)
-    assert (c.headings_total, c.captured, c.bound, c.manual, c.dropped, c.order_kept) == (16, 16, 12, 4, 14, True)
+    # 낱말 「기상」(Task 27)이 견본의 「12. 기상 현황」을 weather_notes 로 이어 bound 12 → 13 · manual 4 → 3(R-11)
+    assert (c.headings_total, c.captured, c.bound, c.manual, c.dropped, c.order_kept) == (16, 16, 13, 3, 14, True)
     assert report_samples.summary({"coverage": c.model_dump()}) == report_samples.expected("monthly")["summary"]
     assert (c.source, c.llm) == ("docx", "skipped")
     c = coverage_of(o, list(reversed(o.sections)), "docx", "used")
