@@ -22,4 +22,6 @@ def build(sec: TemplateSection, ctx: Ctx) -> ReportBlock:
     rows = [[a["name"], ctx.day(a["es"]), ctx.day(a["ef"]), fmt.plain_number(a["od"]), fmt.plain_number(a["tf"])] for a in left]
     table = bindings.table(list(COLUMNS), rows, cap=CAP)
     lead = f"남은 주공정 작업 {len(table.rows) + table.more}개 · 여유가 음수인 작업 {view['summary']['negative_float_count']}개"
+    if table.more:  # 상한에서 잘랐으면 무엇을 남겼는지 말한다
+        lead += f" — 표는 시작이 빠른 순 {len(table.rows)}개"
     return ReportBlock(**head, lead=lead, tables=[table])

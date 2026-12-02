@@ -2,6 +2,7 @@
 scenario_compare)의 열 · 줄 그대로 — 그림 없이. 새 계산 없음.
 """
 
+import inspect
 from dataclasses import replace
 from datetime import date
 
@@ -9,8 +10,9 @@ import pytest
 from sqlalchemy import event
 
 from app.agent import context
+from app.core.cpm import ScheduleError
 from app.llm import visualization
-from app.programs.reports import bindings, learn_outline, registry
+from app.programs.reports import bindings, fmt, learn_outline, registry
 from app.programs.reports.bindings import visual_tables
 from app.store import scenarios
 from app.store import visuals as visuals_store
@@ -109,6 +111,42 @@ def test_negative_numbers_use_the_minus_sign(session, monkeypatch):
     blk = visual_tables.build(report_kit.sec("visual_tables"), report_kit.ctx(session, sid))
     assert blk.tables[0].rows[0][3] == "−2"
     assert "-" not in "".join(c for r in blk.tables[0].rows for c in r)
+
+
+def test_cells_go_through_the_reports_number_text():
+    """Task 28(묶음 C 고침): 칸의 수는 fmt.plain_number 를 거친다(R-33 — 빼기 부호를 만들개가 따로 만들지 않는다)."""
+    assert "MINUS" not in inspect.getsource(visual_tables)
+    assert [visual_tables._cell(c) for c in (-2, 0, 5, -2.5, 1.5)] == [fmt.plain_number(-2), "0", "5", "−2.5", "1.5"]
+    assert [visual_tables._cell(c) for c in (True, "-3일", "가-나", None)] == ["True", "-3일", "가-나", "None"]  # 수가 아닌 칸은 글 그대로
+
+
+def test_table_names_are_the_visuals_windows_titles(client, user, session, liner):
+    """표를 못 읽었을 때 그 자리에 쓰는 이름(NAMES)이 그림 창 응답의 title 과 같다 — 창이 이름을 바꾸면 여기서 걸린다."""
+    sid = _delayed(session)
+    _with_scenario(session, sid)
+    for kind, name in visual_tables.NAMES.items():
+        win = client.post(f"/api/schedules/{sid}/visuals", json={"kind": kind}, headers=user).json()
+        assert win["title"] == name == visuals_store.build(session, kind, sid, today=TODAY).title
+    blk = visual_tables.build(report_kit.sec("visual_tables"), report_kit.ctx(session, sid))
+    assert [t.caption for t in blk.tables] == list(visual_tables.NAMES.values())
+    empty = visual_tables.build(report_kit.sec("visual_tables"), report_kit.ctx(session, milestone_kit.late(session)))
+    assert [t.caption for t in empty.tables] == list(visual_tables.NAMES.values())  # 자료 없음 줄도 같은 이름
+
+
+def test_broken_schedule_is_the_blocks_failure_line_and_the_rest_is_built(session, monkeypatch):
+    """ScheduleError 갈래: 깨진 일정이면 표 자리의 한 줄(TableError 갈래)이 아니라 이 블록만 「자료를 읽지 못했습니다 — {일정 API 의 글}」.
+    예외는 밖으로 나가지 않고 다른 블록은 만들어진다."""
+    sid = _delayed(session)
+
+    def broken(*a, **k):
+        raise ScheduleError("cycle", {"path": ["A", "B", "A"]})
+    monkeypatch.setattr(visuals_store, "build", broken)
+    secs = [report_kit.sec("visual_tables", id="v"), report_kit.sec("critical_path", id="c")]
+    built = bindings.build_all(secs, report_kit.ctx(session, sid))
+    assert built[0].text == "자료를 읽지 못했습니다 — 선후 관계가 고리를 이룹니다." and built[0].tables == []
+    assert "A" not in built[0].text and built[1].tables and not built[1].text  # detail 은 싣지 않는다 · 뒤 블록은 그대로
+    with pytest.raises(ScheduleError):  # 만들개 자신은 삼키지 않는다 — 틀(bindings.build)이 블록마다 잡는다
+        visual_tables.build(report_kit.sec("visual_tables"), report_kit.ctx(session, sid))
 
 
 def test_caps_keep_the_first_and_count_the_rest(session, monkeypatch):

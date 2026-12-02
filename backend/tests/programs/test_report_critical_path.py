@@ -103,6 +103,14 @@ def test_cap_keeps_the_first_and_counts_the_rest(session, monkeypatch):
     t = blk.tables[0]
     assert [r[0] for r in t.rows] == ["기초 공사", "골조 공사"] and t.more == 1
     assert blk.lead.startswith("남은 주공정 작업 3개")  # 자르기 전 전체
+    # Task 28(묶음 C 고침): 상한에서 잘랐을 때 lead 가 무엇을 남겼는지 말한다 — 시작이 빠른 순으로 앞의 것
+    assert blk.lead.endswith(" — 표는 시작이 빠른 순 2개")
+
+
+def test_lead_names_the_cut_only_when_rows_were_cut(session):
+    sid = milestone_kit.late(session)
+    blk = critical_path.build(report_kit.sec("critical_path"), report_kit.ctx(session, sid))  # 3줄 — 상한 20 안
+    assert blk.tables[0].more == 0 and "시작이 빠른 순" not in blk.lead and critical_path.CAP == 20
 
 
 def test_no_remaining_critical_task_is_one_line(session, monkeypatch):

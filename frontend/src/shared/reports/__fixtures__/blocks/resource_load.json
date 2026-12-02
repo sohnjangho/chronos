@@ -9,7 +9,7 @@
  "table": null,
  "chart": null,
  "width": "full",
- "lead": "한도를 넘는 자원이 없습니다",
+ "lead": "한도를 넘는 자원이 없습니다(일정 전체 기준)",
  "tables": [
   {
    "caption": "",

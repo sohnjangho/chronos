@@ -1,12 +1,12 @@
 """⑩ 요약 표 — 그림 창(POST /api/schedules/{id}/visuals)이 그림의 바탕으로 쓰는 같은 두 표(store.visuals.build 의
 delay_impact · scenario_compare)의 제목 · 열 · 줄 그대로, 그림 없이. 새 계산 없음 — 표마다 따로 읽고(ctx.once) 따로 잡는다:
-그 표가 TableError(자료 없음)면 그 자리에 표 이름과 서버의 글 한 줄. 안 비교의 준공 칸만 날짜 표기. 읽기만 한다(쓰지 않는다).
+그 표가 TableError(자료 없음)면 그 자리에 표 이름과 서버의 글 한 줄. 깨진 일정(ScheduleError)은 잡지 않는다 — 틀(bindings.build)이
+이 블록만 「자료를 읽지 못했습니다 — …」 한 줄로 바꾼다. 안 비교의 준공 칸만 날짜 표기. 읽기만 한다(쓰지 않는다).
 """
 
 from app.agent import context
-from app.programs.reports import bindings
+from app.programs.reports import bindings, fmt
 from app.programs.reports.bindings.context import Ctx
-from app.programs.reports.fmt import MINUS
 from app.programs.reports.schemas import ReportBlock, ReportTable, TemplateSection
 from app.store import visuals
 from app.store.visuals import TableError
@@ -18,8 +18,8 @@ FINISH = 1  # 안 비교의 「준공」 칸
 
 
 def _cell(c) -> str:
-    """칸은 글 — 음수는 U+2212(R-33)."""
-    return f"{MINUS}{-c}" if isinstance(c, (int, float)) and not isinstance(c, bool) and c < 0 else str(c)
+    """칸은 글 — 수는 보고서의 수 글(fmt.plain_number — 음수는 U+2212, R-33), 그 밖은 글 그대로."""
+    return fmt.plain_number(c) if isinstance(c, (int, float)) and not isinstance(c, bool) else str(c)
 
 
 def _table(kind: str, cap: int, ctx: Ctx) -> ReportTable:

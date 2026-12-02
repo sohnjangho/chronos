@@ -54,7 +54,8 @@ async def test_rows_are_the_resource_table(session):
     assert t.columns == vt.columns and [[r[0], r[1], r[2], r[4]] for r in t.rows] == [
         [str(r[0]), str(r[1]), str(r[2]), str(r[4])] for r in vt.rows]
     assert t.rows[0][3] == fmt.format_date(vt.rows[0][3], "YYYY.MM.DD")
-    assert blk.lead == ("한도를 넘는 자원 1개" if vt.rows[0][4] > 0 else "한도를 넘는 자원이 없습니다")
+    # Task 28(묶음 C 고침): lead 가 집계 범위를 말한다 — 「일정 전체 기준」(보고 기간이 아니다)
+    assert blk.lead == ("한도를 넘는 자원 1개(일정 전체 기준)" if vt.rows[0][4] > 0 else "한도를 넘는 자원이 없습니다(일정 전체 기준)")
     report_kit.golden("resource_load", blk)
 
 
@@ -66,7 +67,8 @@ async def test_over_the_limit_first_and_said_in_words(session):
     t = blk.tables[0]
     assert [r[0] for r in t.rows] == ["타워크레인", "리프트", "작업반"]  # 한도 넘은 날 많은 순
     assert [r[4] for r in t.rows] == ["3", "1", "0"]
-    assert blk.lead == "한도를 넘는 자원 2개"  # 색이 아니라 글로
+    # Task 28(묶음 C 고침): lead 가 집계 범위를 말한다 — 「일정 전체 기준」(보고 기간이 아니다)
+    assert blk.lead == "한도를 넘는 자원 2개(일정 전체 기준)"  # 색이 아니라 글로
 
 
 def test_equal_over_days_keep_the_screens_order(session, monkeypatch):
@@ -81,7 +83,20 @@ def test_equal_over_days_keep_the_screens_order(session, monkeypatch):
 async def test_no_over_is_the_nothing_over_lead(session):
     blk = await report_kit.one(session, schedules.store(session, schedules.make(
         [schedules.task("A", 2, resources=("crew",))], [], [CREW])), "resource_load")
-    assert blk.lead == "한도를 넘는 자원이 없습니다" and blk.tables[0].rows[0][4] == "0"
+    # Task 28(묶음 C 고침): lead 가 집계 범위를 말한다 — 「일정 전체 기준」(보고 기간이 아니다)
+    assert blk.lead == "한도를 넘는 자원이 없습니다(일정 전체 기준)" and blk.tables[0].rows[0][4] == "0"
+
+
+async def test_lead_says_the_whole_schedule_whatever_the_period(session):
+    """보고 기간을 줘도 값 · 글이 같다 — 자원 부하는 일정 전체를 집계하고 lead 가 그것을 말한다."""
+    from app.programs.reports import period
+
+    sid = _over(session)
+    plain = await report_kit.one(session, sid, "resource_load")
+    march = await report_kit.one(session, sid, "resource_load", period=period.resolve(date(2027, 3, 1), "monthly", None, None))
+    june = await report_kit.one(session, sid, "resource_load",
+                                period=period.resolve(date(2027, 3, 1), "monthly", date(2027, 6, 1), date(2027, 6, 30)))
+    assert plain == march == june and plain.lead.endswith("(일정 전체 기준)")
 
 
 async def test_no_used_resource_is_the_table_message(session):
@@ -122,7 +137,8 @@ def test_cap_keeps_the_first_and_counts_the_rest(session, monkeypatch):
     blk = resource_load.build(report_kit.sec("resource_load"), report_kit.ctx(session, sid))
     t = blk.tables[0]
     assert [r[0] for r in t.rows] == ["타워크레인", "리프트"] and t.more == 1
-    assert blk.lead == "한도를 넘는 자원 2개"
+    # Task 28(묶음 C 고침): lead 가 집계 범위를 말한다 — 「일정 전체 기준」(보고 기간이 아니다)
+    assert blk.lead == "한도를 넘는 자원 2개(일정 전체 기준)"
 
 
 def test_two_sections_read_the_table_once(session, monkeypatch):

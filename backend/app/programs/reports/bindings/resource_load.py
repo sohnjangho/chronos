@@ -13,6 +13,7 @@ from app.store.visuals import TableError
 
 CAP = 15
 NONE_OVER = "한도를 넘는 자원이 없습니다"
+SCOPE = "(일정 전체 기준)"  # 집계 범위 — 보고 기간이 아니다
 WHEN, OVER = 3, 4  # 표의 「최고 사용일」 · 「한도 넘은 날(일)」 칸
 
 
@@ -26,5 +27,5 @@ def build(sec: TemplateSection, ctx: Ctx) -> ReportBlock:
     ordered = sorted(vt.rows, key=lambda r: -r[OVER])  # 안정 정렬 — 같으면 받은 차례
     rows = [[ctx.day(c) if i == WHEN else str(c) for i, c in enumerate(r)] for r in ordered]
     over = sum(r[OVER] > 0 for r in vt.rows)
-    lead = f"한도를 넘는 자원 {over}개" if over else NONE_OVER
+    lead = (f"한도를 넘는 자원 {over}개" if over else NONE_OVER) + SCOPE
     return ReportBlock(**head, lead=lead, tables=[bindings.table(list(vt.columns), rows, cap=CAP)])
