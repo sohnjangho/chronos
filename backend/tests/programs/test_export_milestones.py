@@ -265,3 +265,11 @@ def test_sheet_choice_and_file_name_option(client, session, admin):
     assert [s["name"] for s in p["sheets"]] == ["요약"] and p["file_name"] == "현황.xlsx"
     r = client.post(url(sid, "preview"), json={"target": "milestones", "options": {"sheets": ["zzz"]}}, headers=admin)
     assert r.status_code == 422 and r.json()["code"] == "export_sheets"
+
+
+def test_summary_label_column_fits_the_longest_label(client, session, admin):
+    """검토 m-7: 「요약」 첫 칸 폭(엑셀 글자 폭 — 한글 · 기호 2, ASCII 1)이 가장 긴 이름표 「여유 부족(기한 마일스톤)」보다 좁아 잘렸다."""
+    p = preview(client, admin, kit.late(session), {"target": "milestones"})
+    [s] = [s for s in p["sheets"] if s["name"] == "요약"]
+    need = max(sum(2 if ord(ch) > 0x7F else 1 for ch in str(r[0]["v"])) for r in s["rows"])
+    assert s["widths"][0] >= need >= 24

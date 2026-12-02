@@ -45,9 +45,15 @@ def _pick(sheets: list[Sheet], opt: BookOptions) -> tuple[Sheet, ...]:
     return tuple(s for s in sheets if opt.sheets is None or s.name in opt.sheets)
 
 
+def _label_width(label: str) -> float:
+    """엑셀 글자 폭 어림: 한글 · 기호(ASCII 밖)는 2, ASCII 는 1."""
+    return float(sum(2 if ord(ch) > 0x7F else 1 for ch in label))
+
+
 def _facts(facts: list[tuple[str, Cell]]) -> Sheet:
     rows = ((text("항목", **HEAD), text("값", **HEAD)), *[(text(k), v) for k, v in facts])
-    return Sheet("요약", (18.0, 28.0), rows)
+    # 첫 칸은 18, 그보다 긴 이름표(「여유 부족(기한 마일스톤)」 등)가 있으면 그 폭 + 2(잘리지 않게)
+    return Sheet("요약", (max(18.0, *(_label_width(k) + 2 for k, _ in facts)), 28.0), rows)
 
 
 def progress_book(out: ProgressOut, name: str, *, today: date, opt: BookOptions) -> Book:
