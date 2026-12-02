@@ -1,18 +1,20 @@
 """⑪ 지난 보고 이후 달라진 것(changes_since): 비교판과 같은 함수(scenarios.compare.compare)로 지난 보고서의 버전
-(첫 보고는 Plan)과 지금 일정을 견준다. 지난 보고서 = 같은 일정 · 같은 주기에서 이 보고서보다 먼저 만든((created_at, id))
-것 가운데 가장 나중 것 — 양식 · 상태 · 만든 사람은 보지 않는다. [다시 만들기]는 자기와 자기보다 나중에 만든 것을 뺀다."""
+(첫 보고는 Plan)과 지금 일정을 견준다. 지난 보고서(R-29) = 같은 일정 · 같은 주기에서 이 보고서보다 기간 시작이 앞선 것
+가운데 기간 시작이 가장 늦은 것(같으면 created_at, id 가 나중) — 양식 · 상태 · 만든 사람은 보지 않는다. 날짜 없는 옛 줄은
+R-27 차례로 끌어낸 범위로, 끌어낼 수 없으면 만든 시각으로 견준다. 모든 상태 글이 견준 보고서를 이름으로 말한다."""
 
 import re
 from dataclasses import replace
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 import pytest
 from sqlalchemy import event
 
 from app.errors import ApiError
-from app.programs.reports import learn_outline, period
+from app.programs.reports import generator, learn_outline, period
 from app.programs.reports.bindings import READ_FAILED, changes_since
+from app.programs.reports.schemas import StyleMemory
 from app.programs.scenarios import compare
 from app.store.tables import ReportRow
 from tests import milestone_kit, report_kit
@@ -43,10 +45,11 @@ async def test_first_report_compares_with_the_plan(session):
     blk = await report_kit.one(session, sid, "changes_since")
     t = blk.tables[0]
     # 지시서의 「({finish_delta:+d}일)」 — 양수는 비교판 글(deltaText)과 같다(+3일)
-    assert blk.lead == (f"첫 보고 — Plan 과 견줍니다 · 작업 {cmp['changed_count']}개가 달라졌습니다 — "
+    # R-30: 수에 마일스톤이 들어가므로 「작업·마일스톤」(다른 블록의 「작업」은 마일스톤을 뺀다)
+    assert blk.lead == (f"첫 보고 — Plan 과 견줍니다 · 작업·마일스톤 {cmp['changed_count']}개가 달라졌습니다 — "
                         f"준공 2027.03.26 → 2027.03.31({cmp['finish_delta']:+d}일)")
     assert len(t.rows) + t.more == cmp["changed_count"] and t.columns[1] == "Plan 종료"
-    assert t.columns == ["작업", "Plan 종료", "지금 종료", "차이(근무일)", "구분"]
+    assert t.columns == ["작업·마일스톤", "Plan 종료", "지금 종료", "차이(근무일)", "구분"]
     # 표 칸은 글이라 지시서의 abs(r[3]) 대신 비교판 줄에서 기대 줄 전체를 만들어 견준다(크기 순 · 같은 크기는 받은 차례)
     assert t.rows == _expected_rows(cmp)
     assert t.note == f"크리티컬 {cmp['base']['critical_count']} → {cmp['other']['critical_count']}개 · 조건 위반 {cmp['base']['violations']} → {cmp['other']['violations']}개"
@@ -66,8 +69,10 @@ def _template(client, admin, sid: int) -> int:
     return r.json()["id"]
 
 
-def _make(client, headers, sid: int, tid: int) -> dict:
-    r = client.post(f"/api/schedules/{sid}/reports", headers=headers, json={"cadence": "monthly", "template_id": tid})
+def _make(client, headers, sid: int, tid: int, label: str = "2027년 3월") -> dict:
+    """label = 기간 이름표 — 기본 꼴이면 기간도 그 달(R-27). 기준일은 늘 2027-03-03."""
+    r = client.post(f"/api/schedules/{sid}/reports", headers=headers,
+                    json={"cadence": "monthly", "template_id": tid, "period_label": label})
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -99,34 +104,67 @@ def _v3(session, sid: int) -> None:
 
 
 def test_second_report_compares_with_the_first_and_same_version_is_one_line(client, session, admin):
-    # 양식 = changes_since 한 절. ① 보고서 A(v2) ② 바로 보고서 B → 같은 버전 ③ milestone_kit.save_now 로 v3 ④ 보고서 C
+    # R-29 로 지난 보고는 기간 차례 — 지시서의 「A · B 를 같은 달로」는 이제 서로 지난 보고가 아니라 달을 나눴다:
+    # ① 2월 보고 A(v2) ② 3월 보고 B → 같은 버전 ③ milestone_kit.save_now 로 v3 ④ 4월 보고 C
     sid = milestone_kit.late(session)
     tid = _template(client, admin, sid)
-    a = _make(client, admin, sid, tid)
+    a = _make(client, admin, sid, tid, "2027년 2월")
     assert a["schedule_version"] == 2 and lead_of(a).startswith("첫 보고 — Plan 과 견줍니다 · ")
     b = _make(client, admin, sid, tid)
-    assert text_of(b) == "지난 보고 이후 일정이 바뀌지 않았습니다(v2)"
+    assert text_of(b) == "지난 보고(2027년 2월 · v2) 이후 일정이 바뀌지 않았습니다"  # 무엇과 견줬는지 이름으로(R-29)
     assert (lead_of(b), _blk(b)["tables"]) == ("", [])
     assert _blk(_again(client, admin, sid, b["id"])) == _blk(b)  # 다시 만들어도 같은 블록(지난 보고서 = A 그대로)
     _v3(session, sid)
-    c = _make(client, admin, sid, tid)
+    c = _make(client, admin, sid, tid, "2027년 4월")
     cmp = compare.compare(session, sid, "v:2", "current")
-    assert lead_of(c).startswith("지난 보고(2027년 3월 · v2) 이후 작업 ")
-    assert lead_of(c) == f"지난 보고(2027년 3월 · v2) 이후 작업 {cmp['changed_count']}개가 달라졌습니다 — 준공 2027.03.31 → 2027.04.02(+2일)"
+    assert lead_of(c) == (f"지난 보고(2027년 3월 · v2) 이후 작업·마일스톤 {cmp['changed_count']}개가 달라졌습니다 — "
+                          "준공 2027.03.31 → 2027.04.02(+2일)")
     assert _blk(c)["tables"][0]["columns"][1] == "지난 보고 때 종료" and _blk(c)["tables"][0]["rows"] == _expected_rows(cmp)
     assert _blk(_again(client, admin, sid, c["id"])) == _blk(c)  # 다른 것이 바뀌지 않았으면 다시 만들어도 같다(자기와 비교하지 않는다)
-    again = client.post(f"/api/schedules/{sid}/reports/{a['id']}/regenerate", headers=admin, json={}).json()
-    assert lead_of(again).startswith("첫 보고 — ")            # 다시 만들기는 자기와 자기보다 나중 보고서를 빼고 고른다
+    again = _again(client, admin, sid, a["id"])
+    assert lead_of(again).startswith("첫 보고 — ")            # 2월 앞에는 보고가 없다 — 나중에 만든 3월 · 4월은 지난 보고가 아니다
+
+
+def test_month_made_late_takes_its_own_previous(client, session, admin):
+    """2월 보고를 먼저 만들고 1월 보고를 늦게 만들면: 1월의 지난 보고는 12월(없음 → Plan), 2월은 다시 만들면 1월."""
+    sid = milestone_kit.late(session)
+    tid = _template(client, admin, sid)
+    feb = _make(client, admin, sid, tid, "2027년 2월")
+    jan = _make(client, admin, sid, tid, "2027년 1월")
+    assert lead_of(feb).startswith("첫 보고 — ") and lead_of(jan).startswith("첫 보고 — ")
+    assert text_of(_again(client, admin, sid, feb["id"])) == "지난 보고(2027년 1월 · v2) 이후 일정이 바뀌지 않았습니다"
+    assert lead_of(_again(client, admin, sid, jan["id"])).startswith("첫 보고 — ")
+
+
+def test_two_reports_of_the_same_month_are_not_each_others_previous(client, session, admin):
+    """같은 달을 새로 다시 만든 것(시험 초안 · 진짜 보고)은 지난 보고가 아니다 — 둘 다 그 앞 달과(없으면 Plan) 견준다."""
+    sid = milestone_kit.late(session)
+    tid = _template(client, admin, sid)
+    _make(client, admin, sid, tid, "2027년 2월")
+    draft, real = _make(client, admin, sid, tid), _make(client, admin, sid, tid)
+    for r in (draft, real, _again(client, admin, sid, draft["id"]), _again(client, admin, sid, real["id"])):
+        assert text_of(r) == "지난 보고(2027년 2월 · v2) 이후 일정이 바뀌지 않았습니다"
+
+
+def test_deleted_previous_then_regenerate_names_the_one_before(client, session, admin):
+    sid = milestone_kit.late(session)
+    tid = _template(client, admin, sid)
+    _make(client, admin, sid, tid, "2027년 1월")
+    feb = _make(client, admin, sid, tid, "2027년 2월")
+    mar = _make(client, admin, sid, tid)
+    assert text_of(mar) == "지난 보고(2027년 2월 · v2) 이후 일정이 바뀌지 않았습니다"
+    assert client.delete(f"/api/schedules/{sid}/reports/{feb['id']}", headers=admin).status_code == 204
+    assert text_of(_again(client, admin, sid, mar["id"])) == "지난 보고(2027년 1월 · v2) 이후 일정이 바뀌지 않았습니다"
 
 
 def test_report_does_not_depend_on_who_presses_the_button(client, session, admin, user):
     """R-20: 지난 보고서는 만든 사람을 보지 않고, 누가 다시 만들어도 같은 블록이다."""
     sid = milestone_kit.late(session)
     tid = _template(client, admin, sid)
-    _make(client, user, sid, tid)              # 일반 사용자가 만든 A
+    _make(client, user, sid, tid, "2027년 2월")  # 일반 사용자가 만든 A
     _v3(session, sid)
     b = _make(client, admin, sid, tid)         # 관리자가 만든 B — 지난 보고는 A(v2)
-    assert lead_of(b).startswith("지난 보고(2027년 3월 · v2) 이후 작업 ")
+    assert lead_of(b).startswith("지난 보고(2027년 2월 · v2) 이후 작업·마일스톤 ")
     assert _blk(_again(client, user, sid, b["id"])) == _blk(b)
 
 
@@ -148,25 +186,45 @@ def test_other_cadence_and_other_schedule_are_not_previous(session):
     assert period.previous_report(session, sid, "quarterly").cadence == "quarterly"
 
 
-def test_previous_is_the_latest_made_before_this_one(session):
-    """만든 시각(created_at, 같으면 id) 차례 — id 차례 · 기간 · 양식 · 상태 · 만든 사람은 보지 않는다."""
+# R-29 가 「만든 차례」(옛 시험 test_previous_is_the_latest_made_before_this_one 이 못 박던 것)를 「기간 시작 차례」로 좁혔다
+def test_previous_is_the_latest_period_start_before_this_one(session):
+    """기간 시작이 이 보고서보다 앞선 것 가운데 가장 늦은 것(같으면 created_at, id 가 나중). 만든 차례 · 상태 · 양식 ·
+    만든 사람은 보지 않고, 기간 시작이 같은 것(다시 쓴 것)은 지난 보고가 아니다."""
     sid = milestone_kit.late(session)
-    late = _row(session, sid, datetime(2027, 3, 20), period_label="2027년 1월", status="final", template_name="다른 양식")
-    early = _row(session, sid, datetime(2027, 3, 10), period_label="2027년 3월", created_by="다른 사람")
-    tie = _row(session, sid, datetime(2027, 3, 20), period_label="2027년 2월")  # late 와 같은 시각 · id 가 뒤
-    assert period.previous_report(session, sid, "monthly").id == tie            # 새 보고서: 있는 것 가운데 가장 나중
-    assert period.previous_report(session, sid, "monthly", report_id=tie).id == late   # 같은 시각이면 id 가 앞선 것
-    assert period.previous_report(session, sid, "monthly", report_id=late).id == early  # 자기 · 나중 것(tie)은 뺀다
-    assert period.previous_report(session, sid, "monthly", report_id=early) is None     # 가장 먼저 만든 것 = 첫 보고
+    jan = _row(session, sid, datetime(2027, 3, 20), period_start="2027-01-01", period_end="2027-01-31", status="final",
+               template_name="다른 양식", created_by="다른 사람")
+    feb = _row(session, sid, datetime(2027, 3, 10), period_start="2027-02-01", period_end="2027-02-28")  # 1월보다 먼저 만듦
+    feb2 = _row(session, sid, datetime(2027, 3, 10), period_start="2027-02-01", period_end="2027-02-28")  # 같은 시각 · id 가 뒤
+    mar = _row(session, sid, datetime(2027, 3, 1), period_start="2027-03-01", period_end="2027-03-31")
+    prev = lambda start, rid=None: getattr(period.previous_report(session, sid, "monthly", start=start, report_id=rid), "id", None)
+    assert prev(date(2027, 3, 1)) == feb2                    # 2월 둘 가운데 (created_at, id) 가 나중인 것
+    assert prev(date(2027, 3, 1), mar) == feb2               # 다시 만들기도 같은 답(자기는 뺀다)
+    assert prev(date(2027, 2, 1), feb) == jan                # 같은 2월의 feb2 는 지난 보고가 아니다 · 늦게 만든 1월이 지난 보고
+    assert prev(date(2027, 1, 1), jan) is None               # 1월 앞에는 없다 → 첫 보고
+    assert prev(date(2027, 4, 1)) == mar
+
+
+def test_old_rows_without_dates_use_the_derived_range(session):
+    """날짜 없는 옛 줄: 이름표(기본 꼴) → 저장된 기준일(그 줄의 날짜 꼴) → 끌어낼 수 없으면 만든 시각(R-27 차례)."""
+    sid = milestone_kit.late(session)
+    by_label = _row(session, sid, datetime(2027, 1, 5), period_label="2027년 1월")
+    by_day = _row(session, sid, datetime(2027, 1, 6), period_label="2월 보고", data_date="2027.02.20")
+    unknown = _row(session, sid, datetime(2027, 1, 7), period_label="옛 보고", data_date="02.25", style_json={"date_format": "MM.DD"})
+    prev = lambda start, rid=None: getattr(period.previous_report(session, sid, "monthly", start=start, report_id=rid), "id", None)
+    assert prev(date(2027, 3, 1)) == by_day                  # 기간을 아는 줄이 먼저 — 2월(기준일) > 1월(이름표)
+    assert prev(date(2027, 2, 1)) == by_label                # 2월 보고서의 지난 보고 = 이름표로 1월인 줄
+    assert prev(date(2027, 1, 1)) == unknown                 # 기간을 모르는 줄은 만든 시각이 앞서면(새 보고서는 늘) 후보
+    assert prev(date(2027, 1, 1), unknown) is None           # 그 줄 자신을 다시 만들면 — 앞선 줄들은 기간이 1월 · 2월이라 아님
+    assert prev(None, unknown) == by_day                     # 이 보고서의 기간도 모르면 만든 시각으로 — 그 가운데 기간이 가장 늦은 것
 
 
 def test_ctx_reads_the_previous_report_once(session, monkeypatch):
     calls, real = [], period.previous_report
     monkeypatch.setattr(period, "previous_report", lambda *a, **k: calls.append((a[1:], k)) or real(*a, **k))
     sid = milestone_kit.late(session)
-    c = report_kit.ctx(session, sid, report_id=7)
+    c = report_kit.ctx(session, sid, report_id=7, period=period.Period(date(2027, 3, 1), date(2027, 3, 31), date(2027, 3, 3)))
     assert c.previous() is None and c.previous() is None
-    assert calls == [((sid, "monthly"), {"report_id": 7})]
+    assert calls == [((sid, "monthly"), {"start": date(2027, 3, 1), "report_id": 7})]
 
 
 async def test_uncomputable_previous_version(session, monkeypatch):
@@ -224,7 +282,7 @@ def test_rows_order_words_and_missing_sides(session, monkeypatch):
         ["뺀 작업", "2027.03.10", "—", "—", "빠짐"],
         ["기간 작업", "2027.03.10", "2027.03.12", "0", "기간만 바뀜"],
     ]
-    assert blk.lead == "첫 보고 — Plan 과 견줍니다 · 작업 6개가 달라졌습니다 — 준공 2027.04.02 → 2027.03.29(−3일)"
+    assert blk.lead == "첫 보고 — Plan 과 견줍니다 · 작업·마일스톤 6개가 달라졌습니다 — 준공 2027.04.02 → 2027.03.29(−3일)"
     assert blk.tables[0].note == "크리티컬 4 → 5개 · 조건 위반 1 → 0개"
 
 
@@ -235,7 +293,7 @@ def test_rows_over_fifteen_are_cut_and_counted_but_the_lead_is_not(session, monk
     blk = changes_since.build(report_kit.sec("changes_since"), report_kit.ctx(session, milestone_kit.late(session)))
     t = blk.tables[0]
     assert (len(t.rows), t.more, t.rows[0][0], t.rows[-1][0]) == (15, 3, "작업 0", "작업 14")
-    assert " 작업 18개가 달라졌습니다 — " in blk.lead
+    assert " 작업·마일스톤 18개가 달라졌습니다 — " in blk.lead
 
 
 def test_block_agrees_with_the_compare_screen(client, session, admin):
@@ -245,7 +303,7 @@ def test_block_agrees_with_the_compare_screen(client, session, admin):
     _v3(session, sid)
     api = client.get(f"/api/schedules/{sid}/compare", headers=admin, params={"base": "v:2", "other": "current"}).json()
     blk = changes_since.build(report_kit.sec("changes_since"), report_kit.ctx(session, sid))
-    assert api["changed_count"] == 2 and f"이후 작업 {api['changed_count']}개가 달라졌습니다" in blk.lead
+    assert api["changed_count"] == 2 and f"이후 작업·마일스톤 {api['changed_count']}개가 달라졌습니다" in blk.lead
     assert blk.tables[0].rows == _expected_rows(api)
     assert blk.tables[0].note == (f"크리티컬 {api['base']['critical_count']} → {api['other']['critical_count']}개 · "
                                   f"조건 위반 {api['base']['violations']} → {api['other']['violations']}개")
@@ -279,7 +337,7 @@ def test_reading_an_old_version_writes_nothing(session):
         blk = changes_since.build(report_kit.sec("changes_since"), c)
     finally:
         event.remove(engine, "before_cursor_execute", spy)
-    assert blk.lead.startswith("지난 보고(2027년 3월 · v1) 이후 작업 ") and writes == []
+    assert blk.lead.startswith("지난 보고(2027년 3월 · v1) 이후 작업·마일스톤 ") and writes == []
     assert not (session.new or session.dirty or session.deleted)
 
 
@@ -289,3 +347,26 @@ async def test_template_without_the_binding_reads_nothing_new(session, monkeypat
     monkeypatch.setattr(period, "previous_report", lambda *a, **k: calls.append("previous"))
     await report_kit.one(session, milestone_kit.late(session), "plan_variance", kind="kpi")
     assert calls == []
+
+
+async def test_two_sections_compare_once(session, monkeypatch):
+    """R-30: 한 양식에 ⑪ 절이 둘이어도 compare 는 한 번(맥락이 기억) — 두 블록은 같은 값."""
+    calls, real = [], compare.compare
+    monkeypatch.setattr(compare, "compare", lambda *a: calls.append(a[2:]) or real(*a))
+    sid = milestone_kit.late(session)
+    secs = [report_kit.sec("changes_since", id="s1"), report_kit.sec("changes_since", id="s2", heading="변동 사항")]
+    _, _, _, blocks = await generator.generate_report_blocks(session, sid, "monthly", "2027년 3월", secs, StyleMemory())
+    assert calls == [("plan", "current")]
+    assert blocks[0].lead == blocks[1].lead and blocks[0].tables == blocks[1].tables and blocks[0].lead
+
+
+def test_new_version_without_changed_rows(session):
+    """M-2: 버전은 다르지만 바뀐 줄이 없음(같은 내용으로 저장) — 0개 · 차이는 비교판의 0 꼴 「(0)」 · 줄 없는 표에 note 만."""
+    sid = milestone_kit.late(session)
+    _row(session, sid, datetime(2027, 3, 1), version=2)
+    milestone_kit.save_now(session, sid, milestone_kit.slipped(milestone_kit.base()), LATE_CONDS)  # v3 = v2 와 같은 내용
+    cmp = compare.compare(session, sid, "v:2", "current")
+    blk = changes_since.build(report_kit.sec("changes_since"), report_kit.ctx(session, sid))
+    assert cmp["changed_count"] == 0 and cmp["other"]["version"] == 3
+    assert blk.lead == "지난 보고(2027년 3월 · v2) 이후 작업·마일스톤 0개가 달라졌습니다 — 준공 2027.03.31 → 2027.03.31(0)"
+    assert (blk.tables[0].rows, blk.tables[0].more) == ([], 0) and blk.tables[0].note.startswith("크리티컬 ")

@@ -38,7 +38,7 @@ class Ctx:
     style: StyleMemory
     user: User | None = None
     period: Period | None = None  # 보고 기간(생성 · 다시 만들기가 넘긴다). 생성기를 직접 부르는 길은 None
-    report_id: int | None = None  # [다시 만들기]의 보고서 — 지난 보고서를 고를 때 자기와 나중 것을 뺀다. 새로 만들 때는 None
+    report_id: int | None = None  # [다시 만들기]의 보고서 — 지난 보고서를 고를 때 자기를 뺀다. 새로 만들 때는 None
     _read: dict[str, tuple[bool, Any]] = field(default_factory=dict, init=False, repr=False)
 
     def _once(self, key: str, read: Callable[[], Any]) -> Any:
@@ -77,9 +77,15 @@ class Ctx:
         return self._once("conditions", read)
 
     def previous(self) -> ReportRow | None:
-        """지난 보고서(period.previous_report — 같은 일정 · 같은 주기, 누가 만들었는지는 보지 않는다)."""
+        """지난 보고서(period.previous_report — 같은 일정 · 같은 주기에서 이 보고서보다 기간 시작이 앞선 것, R-29.
+        누가 만들었는지는 보지 않는다)."""
         return self._once("previous", lambda: periods.previous_report(
-            self.session, self.schedule_id, self.cadence, report_id=self.report_id))
+            self.session, self.schedule_id, self.cadence, start=self.period.start if self.period else None,
+            report_id=self.report_id))
+
+    def once(self, key: str, read: Callable[[], Any]) -> Any:
+        """만들개가 쓰는 한 번 읽기(같은 양식에 같은 연결 자료 절이 여럿일 때 — 오류도 기억)."""
+        return self._once(key, read)
 
     def delays(self) -> dict:
         return self._once("delays", lambda: delays_store.report(self.session, self.schedule_id))

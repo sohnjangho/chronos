@@ -7,14 +7,14 @@
 import calendar
 import re
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 
-from sqlalchemy import and_, or_, select
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from app.errors import ApiError
 from app.programs.reports.fmt import format_date
-from app.programs.reports.schemas import Cadence
+from app.programs.reports.schemas import Cadence, StyleMemory
 from app.store.tables import ReportRow, ScheduleVersion
 
 BACKWARD = "보고 기간의 끝이 시작보다 앞입니다."
@@ -79,15 +79,41 @@ def resolve(
     return p
 
 
-def previous_report(session: Session, schedule_id: int, cadence: Cadence, *, report_id: int | None = None) -> ReportRow | None:
-    """지난 보고서(설계 3.2) — 같은 일정 · 같은 주기에서 가장 나중에 만든((created_at, id) 차례) 것. 양식 · 상태 · 기간 ·
-    만든 사람은 보지 않는다. report_id 를 주면([다시 만들기]) 그 보고서와 그보다 나중에 만든 것을 빼고 고른다."""
-    stmt = select(ReportRow).where(ReportRow.schedule_id == schedule_id, ReportRow.cadence == cadence)
-    if report_id is not None:
-        me = aliased(ReportRow)
-        at = select(me.created_at).where(me.id == report_id).scalar_subquery()
-        stmt = stmt.where(or_(ReportRow.created_at < at, and_(ReportRow.created_at == at, ReportRow.id < report_id)))
-    return session.scalars(stmt.order_by(ReportRow.created_at.desc(), ReportRow.id.desc()).limit(1)).first()
+def row_start(row: ReportRow) -> date | None:
+    """보고서 줄의 기간 시작 — 저장된 날짜, 없으면(옛 줄) R-27 차례로 끌어낸 범위(기본 꼴 이름표 → 그 줄의 날짜 꼴로 되읽은
+    기준일의 달 · 분기). 끌어낼 수 없으면 None."""
+    if row.period_start:
+        return date.fromisoformat(row.period_start)
+    span = label_range(row.period_label)
+    if span is None:
+        day = read_day(row.data_date, StyleMemory.model_validate(row.style_json or {}).date_format)
+        span = default_range(day, row.cadence) if day else None  # type: ignore[arg-type]
+    return span[0] if span else None
+
+
+def _made(row: ReportRow) -> tuple[datetime, int]:
+    """(만든 시각, id) — 저장 꼴(UTC, 시간대 없음)으로 맞춰 견준다."""
+    at = row.created_at
+    return (at.replace(tzinfo=None) if at.tzinfo else at), row.id
+
+
+def previous_report(session: Session, schedule_id: int, cadence: Cadence, *, start: date | None = None,
+                    report_id: int | None = None) -> ReportRow | None:
+    """지난 보고서(R-29, 설계 3.2 를 좁힘) — 같은 일정 · 같은 주기에서 기간 시작이 start(이 보고서의 기간 시작)보다 앞선 것
+    가운데 기간 시작이 가장 늦은 것(같으면 (created_at, id) 가 나중인 것). 기간 시작이 같은 것(다시 쓴 것 · 시험 초안)은
+    지난 보고가 아니다. 양식 · 상태 · 만든 사람은 보지 않는다. 줄의 기간을 끌어낼 수 없거나 start 가 없으면 만든 차례로
+    견준다(이 보고서보다 먼저 만든 것 — 새 보고서면 있는 것 모두). 그런 줄은 기간을 아는 줄보다 뒤에 고른다.
+    report_id = [다시 만들기]의 자기 — 뺀다(그 밖은 첫 생성과 같은 답)."""
+    rows = list(session.scalars(select(ReportRow).where(ReportRow.schedule_id == schedule_id, ReportRow.cadence == cadence)))
+    me = next((r for r in rows if r.id == report_id), None)
+
+    def before(r: ReportRow, s: date | None) -> bool:
+        if s is not None and start is not None:
+            return s < start
+        return me is None or _made(r) < _made(me)
+
+    found = [(s or date.min, _made(r), r) for r in rows if r.id != report_id and before(r, s := row_start(r))]
+    return max(found, key=lambda x: x[:2])[2] if found else None
 
 
 def start_version(session: Session, schedule_id: int, start: date) -> int | None:
