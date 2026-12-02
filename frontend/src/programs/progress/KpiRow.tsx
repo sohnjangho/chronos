@@ -1,10 +1,11 @@
-// 위 띠: 상태(계획보다 늦음/계획대로 · n주차 / N주 · 준공 +n일 · 준공 여유 m일) + KPI 다섯
+// 위 띠: 상태(계획보다 늦음/계획대로 · n주차 / N주 · 준공 +n일 · {기한 낱말}까지 여유 m일) + KPI 다섯
 // (계획 공정률 · 실적 공정률(차이 %p) · 일정 수행 지수 · 준공 · 작업(마일스톤 제외)). 값은 모두 서버 값.
 import type { ReactNode } from 'react';
 import Badge from '../../shared/ui/Badge';
 import { days, md, pct, signed } from '../../shared/progress/format';
 import type { ProgressData } from '../../shared/progress/progressApi';
 import { weekLabel } from '../../shared/progress/scurve';
+import { useSchedule } from '../../shared/schedule/scope';
 
 function finishText(delta: number | null): string {
   if (delta === null) return 'Plan 준공 없음';
@@ -13,16 +14,17 @@ function finishText(delta: number | null): string {
   return '준공 Plan 대로';
 }
 
-function floatText(float: number | null): string | null {
+function floatText(float: number | null, deadlineLabel: string): string | null {
   if (float === null) return null; // 기한(finish_by)이 없다
-  return float >= 0 ? `준공 여유 ${float}일` : `기한 넘김 ${Math.abs(float)}일`;
+  return float >= 0 ? `${deadlineLabel}까지 여유 ${float}일` : `기한 초과 ${Math.abs(float)}일`;
 }
 
 function Status({ data, planStart }: { data: ProgressData; planStart: string | null }) {
   // 수행 지수가 1 아래이거나 준공이 Plan 보다 늦으면 늦음(초록 「계획대로」 옆에 빨간 「준공 +n일」을 두지 않는다).
   const late = (data.spi !== null && data.spi < 1) || (data.finish.delta ?? 0) > 0;
   const plan = data.finish.plan;
-  const float = floatText(data.finish.deadline_float);
+  const deadlineLabel = useSchedule((s) => s.view?.display?.deadline_label ?? '완료 기한'); // 분야의 기한 낱말(판정 R-7·R-8)
+  const float = floatText(data.finish.deadline_float, deadlineLabel);
   return (
     <div className="pg-status">
       <div className="pg-status-top">

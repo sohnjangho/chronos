@@ -44,7 +44,7 @@ from app.store.schedules import NotFound, get_record, load, run, to_json
 from app.store.settings import approval_mode
 from app.store.tables import ChatSession, ScheduleRecord, User
 from app.store.versions import VersionConflict
-from app.store.view import view_of
+from app.store.view import deadline_label_of, view_of
 
 CONFLICT_MESSAGE = "그 사이 일정이 바뀌었습니다. 다시 불러와 주세요."
 NO_CHANGE_MESSAGE = "바뀌는 것이 없습니다."
@@ -124,6 +124,7 @@ def _conditions_out(session: Session, loaded: _Loaded, s: _Side, user: User) -> 
         "summary": states.summary(s.report),
         "invalid": s.unreadable + s.report.invalid,
         "resources": to_json(loaded.schedule)["resources"],
+        "deadline_label": deadline_label_of(loaded.record.domain),
     })
 
 
@@ -135,7 +136,7 @@ def get_conditions(session: Session, schedule_id: int, user: User) -> Conditions
 def _changed(session: Session, schedule_id: int, body: ChangesIn, user: User) -> tuple[_Loaded, _Side, _Side]:
     """(불러온 것, 저장된 조건 쪽, 바꾼 조건 쪽). 확인 차례는 모듈 설명글."""
     loaded = _load(session, schedule_id, body.base_version)
-    after_stored = apply_changes(loaded.stored, body.changes, user, loaded.schedule.resources)
+    after_stored = apply_changes(loaded.stored, body.changes, user, loaded.schedule.resources, deadline_label_of(loaded.record.domain))
     return loaded, _Side(loaded.schedule, loaded.stored), _Side(loaded.schedule, after_stored)
 
 
@@ -218,7 +219,8 @@ def ask_agent(session: Session, schedule_id: int, body: ChangesIn, user: User) -
     """모든 변경을 확인하고, 입력 조건 변경만 넣어 계산한 요청 글과 대화를 돌려준다."""
     loaded, before, _ = _changed(session, schedule_id, body, user)  # 모든 변경 확인(403·422)
     kept, domain_changed = input_only(loaded.stored, body.changes)
-    after = _Side(loaded.schedule, apply_changes(loaded.stored, kept, user, loaded.schedule.resources))
+    words_of = deadline_label_of(loaded.record.domain)
+    after = _Side(loaded.schedule, apply_changes(loaded.stored, kept, user, loaded.schedule.resources, words_of))
     saved = _need(before, STORED_BROKEN_AGENT)
     cpm = _need(after, AFTER_BROKEN)
     rows = _assess(session, loaded, before, after).summary["conditions_changed"] if kept else []

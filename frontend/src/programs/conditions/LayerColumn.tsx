@@ -19,6 +19,7 @@ interface ColumnProps {
   saved: Map<string, Cond>;
   edits: Record<string, AnyChange>;
   resources: CondView['resources'];
+  deadlineLabel?: string;
   /** 입력 칸 열쇠(바뀌면 칸을 저장값으로 새로 그린다). */
   fieldsKey: string;
   onEdit(id: string, patch: EditPatch): void;
@@ -40,6 +41,7 @@ export default function LayerColumn(props: ColumnProps) {
         saved={props.saved.get(c.id) ?? c}
         change={isAdd(change) ? undefined : change}
         resources={props.resources}
+        deadlineLabel={props.deadlineLabel}
         onEdit={props.onEdit}
       />
     );

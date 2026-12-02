@@ -18,14 +18,24 @@ OLD = (r"약속|지킬 전망|늦을 전망|빠듯|기준 계획|남은 날|까�
 SCOPE = [  # 파일 통째(폴더는 그 아래 *.py·*.ts·*.tsx·*.css·*.md, 시험 파일 *.test.* 과 __fixtures__ 는 뺀다)
     "backend/app/programs/milestones", "backend/app/tools/data/read_milestones.py", "backend/app/programs/export/book_milestones.py",
     "backend/app/programs/devconsole/harness_milestones.py", "backend/app/agent/prompts/guides/milestones.md",  # Task 2
+    "backend/app/programs/conditions/words.py",  # Task 4: 조건 종류 이름(용어 표 77~79)
     "frontend/src/shared/milestones", "frontend/src/programs/export/pdf/MilestonePages.tsx",
+    "frontend/src/programs/conditions/labels.ts", "frontend/src/programs/progress/KpiRow.tsx",  # Task 4: 조건 종류 이름 · KPI 줄
     "frontend/src/programs/milestones",  # Task 3(Task 7 에서 frontend/src/programs/progress/milestones 로 옮긴다)
 ]
 LINES: dict[str, str] = {  # 그 파일에서 needle 이 든 줄만 본다(다른 기능의 말이 같은 파일에 있다) — 뒤 Task 가 더한다
     "frontend/src/programs/export/StepOptions.tsx": "ms",  # Task 3: msPlan · msDone · msWhy 줄
+    "backend/app/harness/checks.py": "시작이",  # Task 4: start_on 위반 글(용어 표 80)
+    "frontend/src/shared/schedule/format.ts": "early",  # Task 4: 스케줄표 상태 「앞섬」(용어 표 81 · 부록 3)
+    "backend/app/programs/export/book_gantt.py": "early",  # Task 4: 엑셀 상태(용어 표 82)
 }
 EXTRA: dict[str, str] = {  # 파일마다 OLD 에 더해 볼 옛 말(판정 R-15) — 뒤 Task 가 더한다
     "frontend/src/programs/export/StepOptions.tsx": "계획 마일스톤|끝난 것|왜 상자",  # Task 3: 용어 표 66 · 67
+    "frontend/src/shared/schedule/format.ts": "선행",  # Task 4: 「선행 -2일」 · 거르기 「선행」(칸 이름 「선행」은 columns.tsx 에 그대로)
+    "backend/app/programs/export/book_gantt.py": "선행",  # Task 4
+    "backend/app/programs/conditions/words.py": r"\"finish_by\": \"완료 기한\"|\] 기한 ",  # Task 4: 78번 「{id} 기한」 · 77번 고정 「완료 기한」
+    "frontend/src/programs/conditions/labels.ts": r"`완료 기한 |'완료 기한 날짜|\} 기한 ",  # Task 4: 77 · 78번(대체어 기본값 '완료 기한' 만 남는다)
+    "frontend/src/programs/progress/KpiRow.tsx": "준공 여유|기한 넘김",  # Task 4: 83 · 84번
 }
 SUFFIXES = {".py", ".ts", ".tsx", ".css", ".md"}
 _SOURCE_COMMENT = re.compile(r"^\s*(//|\*|/\*|\{/\*)")

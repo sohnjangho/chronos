@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { useCurrentSchedule } from '../../os/currentSchedule';
 import { useWindows } from '../../os/windowStore';
 import { forgetSchedules, scheduleStore } from '../../shared/schedule/scheduleStore';
-import { setup } from '../../shared/schedule/testKit';
+import { makeView, server, setup } from '../../shared/schedule/testKit';
 import manifest from './index';
 import Progress from './Progress';
 import { json } from '../../test-helpers';
@@ -53,16 +53,39 @@ test('late status banner', async () => {
   show();
   expect(await screen.findByText(/계획보다 늦음/)).toBeVisible();
   expect(screen.getByText('준공 +1일')).toBeVisible();
-  expect(screen.queryByText(/준공 여유/)).toBeNull(); // 기한이 없으면 여유도 없다
+  expect(screen.queryByText(/까지 여유/)).toBeNull(); // 기한이 없으면 여유도 없다
 });
+
+const withDeadlineWord = (word: string) => {
+  server.view = makeView({ display: { gantt_group_by: 'wbs', deadline_label: word, extra_columns: [] } });
+};
 
 test('on or ahead of plan the banner says so with the deadline float', async () => {
   mockProgress({ ...P, spi: 1.05, finish: { ...P.finish, delta: 0, deadline: '2027-03-19', deadline_float: 4 } });
+  withDeadlineWord('준공 기한'); // 건설 일정의 기한 낱말(마일스톤 위젯 Task 4 — 용어 표 83)
   show();
   expect(await screen.findByText('계획대로')).toBeVisible();
   expect(screen.queryByText(/계획보다 늦음/)).toBeNull();
   expect(screen.getByText('준공 Plan 대로')).toBeVisible();
-  expect(screen.getByText('· 준공 여유 4일')).toBeVisible();
+  expect(screen.getByText('· 준공 기한까지 여유 4일')).toBeVisible();
+});
+
+test('the float line takes the schedule domain word, and 「완료 기한」 when the view has none', async () => {
+  mockProgress({ ...P, spi: 1.05, finish: { ...P.finish, delta: 0, deadline: '2027-03-19', deadline_float: 4 } });
+  withDeadlineWord('납기');
+  const { unmount } = show();
+  expect(await screen.findByText('· 납기까지 여유 4일')).toBeVisible();
+  unmount();
+  forgetSchedules();
+  server.view = makeView(); // display 가 없는 일정(판정 R-7)
+  show();
+  expect(await screen.findByText('· 완료 기한까지 여유 4일')).toBeVisible();
+});
+
+test('a deadline passed reads 「기한 초과 n일」', async () => {
+  mockProgress({ ...P, finish: { ...P.finish, deadline: '2027-03-19', deadline_float: -2 } });
+  show();
+  expect(await screen.findByText('· 기한 초과 2일')).toBeVisible();
 });
 
 test('a late finish is late even when the spi is on plan', async () => {

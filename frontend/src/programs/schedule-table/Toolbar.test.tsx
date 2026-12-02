@@ -216,7 +216,7 @@ describe('그 밖의 도구', () => {
     const lines = text.replace(/^\uFEFF/, '').trim().split('\r\n');
     expect(lines[0]).toBe('ID,이름,유형,WBS,가중치(%),OD,RD,Plan 시작,Plan 종료,Actual 시작,Actual 종료,진도(%),상태,TF,FF,선행');
     expect(lines).toHaveLength(12);
-    expect(lines).toContain('A2020,지상 1~5층 골조,작업,2 골조,20.2,50,32,2027.05.06,2027.07.14,2027.05.11,,36,지연 +4일,0,0,"A2010, A1040"');
+    expect(lines).toContain('A2020,지상 1~5층 골조,작업,2 골조,20.2,50,32,2027.05.06,2027.07.14,2027.05.11,,36,지연 4일,0,0,"A2010, A1040"');
   });
 
   test('the weighted progress of the whole schedule is shown', async () => {

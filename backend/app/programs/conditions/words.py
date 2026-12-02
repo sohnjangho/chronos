@@ -26,22 +26,23 @@ def _holidays(value: object) -> str:
     return f" · 공휴일 {len(value)}일" if isinstance(value, list) and value else ""
 
 
-def condition_text(kind: str, params: dict, resources: Sequence[Resource]) -> str | None:
+def condition_text(kind: str, params: dict, resources: Sequence[Resource], deadline_label: str = "완료 기한") -> str | None:
     """값이 있는 조건의 글을 종류와 값으로 다시 만든다(값을 바꾸면 저장 글도 새 값을 말하게).
 
     화면(labels.ts condLabel)과 같은 꼴이다. 값이 없는 종류(말로 된 조건 등)는 None(글을 그대로 둔다).
+    deadline_label 은 분야의 기한 낱말(건설 「준공 기한」 · 생산 「납기」) — finish_by 의 이름이다.
     """
     p = params
     if kind == "resource_cap":
         r = next((x for x in resources if x.id == p["resource_id"]), None)
         return f"{r.name if r else p['resource_id']} {p['capacity']}{r.unit if r else ''}"
-    dated = {"finish_by": "완료 기한", "start_after": "시작 가능일"}
+    dated = {"finish_by": deadline_label, "start_after": "시작 가능일"}
     if kind in dated:
         return f"{dated[kind]} {_dot(p['date'])}"
     if kind == "milestone_by":
-        return f"{p['activity_id']} 기한 {_dot(p['date'])}"
+        return f"{p['activity_id']} 마일스톤 기한 {_dot(p['date'])}"
     if kind == "start_on":
-        return f"{p['activity_id']} 시작 못 박기 {_dot(p['date'])}"
+        return f"{p['activity_id']} 시작 지정일 {_dot(p['date'])}"
     if kind == "min_gap":
         unit = "달력일" if p.get("unit") == "calendar_days" else "근무일"
         return f"'{p['after_tag']}' 뒤 {unit} {p['days']}일 비우기"

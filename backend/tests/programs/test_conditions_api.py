@@ -9,6 +9,8 @@ import pytest
 
 from app.core.model import Relation, Resource
 from app.harness.conditions import Condition
+from app.programs.conditions.words import condition_text
+from app.store.schedules import create_schedule
 from app.store.tables import ScheduleVersion
 from tests.schedules import make, store, task
 
@@ -369,7 +371,7 @@ def test_ask_agent_creates_a_chat_for_the_caller_with_the_request_text(client, a
     assert client.get(f"/api/chat/sessions/{body['chat_session_id']}", headers=user).status_code == 404
     assert body["text"] == (
         "'시험 일정' 일정의 조건을 아래처럼 바꾸려고 합니다. 이 조건에 맞게 일정을 고쳐 주세요.\n"
-        "- 완료 기한 2027.06.30(in.finish_by): 2027-12-31 → 2027-06-30\n"  # fix1 I6: 값을 바꾸면 글을 다시 만든다
+        "- 준공 기한 2027.06.30(in.finish_by): 2027-12-31 → 2027-06-30\n"  # fix1 I6: 값을 바꾸면 글을 다시 만든다 · 분야(건설)의 기한 낱말(위젯 Task 4)
         "바꾼 조건으로 계산하면 준공 2027-08-13(그대로), 위반 1건입니다.\n"
         "- 준공이 기한보다 32일 늦습니다."
     )
@@ -440,26 +442,26 @@ def test_i3_only_domain_changes_ask_to_fix_the_current_conditions(client, admin,
 def test_i6_a_changed_value_regenerates_the_condition_text(client, admin, sid):
     client.put("/api/settings/approval", json={"mode": "auto"}, headers=admin)
     late = [{"id": "in.finish_by", "params": {"date": "2027-09-30"}}]
-    assert _rows(_post(client, admin, sid, "preview", late).json()["conditions"])["in.finish_by"]["text"] == "완료 기한 2027.09.30"
+    assert _rows(_post(client, admin, sid, "preview", late).json()["conditions"])["in.finish_by"]["text"] == "준공 기한 2027.09.30"
     assert _post(client, admin, sid, "commit", [*late, *CRANE_TWO]).json()["applied"] is True
     rows = _rows(client.get(_url(sid), headers=admin).json())
-    assert (rows["in.finish_by"]["text"], rows["in.crane"]["text"]) == ("완료 기한 2027.09.30", "타워크레인 2대")
+    assert (rows["in.finish_by"]["text"], rows["in.crane"]["text"]) == ("준공 기한 2027.09.30", "타워크레인 2대")
     assert rows["in.safety"]["text"] == "안전 우선으로 여유 있게"  # 값이 없는 조건과 바꾸지 않은 조건은 글 그대로
 
 
 def test_start_on_names_its_activity_and_a_changed_date_regenerates_the_text(client, admin, session):
-    """시작 못 박기(start_on)도 걸리는 액티비티를 알리고, 날짜를 바꾸면 글이 새 날짜를 말한다. D 는 원래 07.19 시작."""
+    """시작 지정일(start_on)도 걸리는 액티비티를 알리고, 날짜를 바꾸면 글이 새 날짜를 말한다. D 는 원래 07.19 시작."""
     pin = cond("in.start_on.D", "input", "start_on", {"activity_id": "D", "date": "2027-08-02"}, "마감 8월 2일 시작", "초안 검토")
     sid = store(session, office(), conditions=[*CONDITIONS, pin])
     row = _rows(client.get(_url(sid), headers=admin).json())["in.start_on.D"]
     assert (row["used_by"], row["state"], row["text"]) == (["D"], "passed", "마감 8월 2일 시작")
     later = [{"id": "in.start_on.D", "params": {"activity_id": "D", "date": "2027-08-09"}}]
     shown = _rows(_post(client, admin, sid, "preview", later).json()["conditions"])["in.start_on.D"]
-    assert (shown["text"], shown["used_by"]) == ("D 시작 못 박기 2027.08.09", ["D"])
+    assert (shown["text"], shown["used_by"]) == ("D 시작 지정일 2027.08.09", ["D"])
     client.put("/api/settings/approval", json={"mode": "auto"}, headers=admin)
     assert _post(client, admin, sid, "commit", later).json()["applied"] is True
     saved = _rows(client.get(_url(sid), headers=admin).json())["in.start_on.D"]
-    assert (saved["text"], saved["params"]["date"]) == ("D 시작 못 박기 2027.08.09", "2027-08-09")  # 저장 글도 새 날짜
+    assert (saved["text"], saved["params"]["date"]) == ("D 시작 지정일 2027.08.09", "2027-08-09")  # 저장 글도 새 날짜
 
 
 def _broken(session, sid) -> None:
@@ -544,3 +546,25 @@ def test_16e_preview_of_a_condition_without_date_effect_moves_nothing(client, ad
     _late_start(client, admin, sid)
     r = _post(client, admin, sid, "preview", [{"id": "in.finish_by", "params": {"date": "2028-03-31"}}], base_version=3)
     assert r.status_code == 200 and r.json()["moved"] == []
+
+
+# ── 조건 종류 이름(마일스톤 위젯 용어 표 77~79): 분야의 기한 낱말 · 마일스톤 기한 · 시작 지정일 ──
+@pytest.mark.parametrize(("label", "want"), [("납기", "납기 2027.09.30"), ("완료 기한", "완료 기한 2027.09.30")])
+def test_condition_text_uses_the_domain_word(label, want):
+    assert condition_text("finish_by", {"date": "2027-09-30"}, [], label) == want
+
+
+def test_condition_text_kind_names():
+    assert condition_text("finish_by", {"date": "2027-09-30"}, []) == "완료 기한 2027.09.30"  # 낱말을 안 주면 판정 R-7 의 대체어
+    assert condition_text("milestone_by", {"activity_id": "M2", "date": "2027-03-22"}, []) == "M2 마일스톤 기한 2027.03.22"
+    assert condition_text("start_on", {"activity_id": "D", "date": "2027-03-08"}, []) == "D 시작 지정일 2027.03.08"
+
+
+@pytest.mark.parametrize(("domain", "word"), [("construction", "준공 기한"), ("manufacturing", "납기"), ("shipbuilding", "완료 기한")])
+def test_conditions_api_carries_the_deadline_label_and_regenerated_text_uses_it(client, admin, session, domain, word):
+    sid = create_schedule(session, name="분야 시험", domain=domain, level="L3", schedule=office(), conditions=list(CONDITIONS),
+                          by_kind="agent", by_name="에이전트", note="처음 만듦")
+    assert client.get(_url(sid), headers=admin).json()["deadline_label"] == word
+    late = [{"id": "in.finish_by", "params": {"date": "2027-09-30"}}]
+    shown = _rows(_post(client, admin, sid, "preview", late).json()["conditions"])["in.finish_by"]
+    assert shown["text"] == f"{word} 2027.09.30"

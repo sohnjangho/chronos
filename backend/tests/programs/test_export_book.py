@@ -229,7 +229,7 @@ def test_table_book_default_columns(view):
 def test_status_and_preds_text():
     from app.programs.export.book_gantt import status_text
 
-    assert status_text("late +3") == "지연 +3일" and status_text("early -2") == "선행 -2일" and status_text("done") == "완료" and status_text("weird") == "weird"
+    assert status_text("late +3") == "지연 3일" and status_text("early -2") == "앞섬 2일" and status_text("done") == "완료" and status_text("weird") == "weird"
 
 
 @pytest.mark.skipif(not FRONTEND.is_dir(), reason="frontend 폴더가 없다(Docker backend 컨테이너)")

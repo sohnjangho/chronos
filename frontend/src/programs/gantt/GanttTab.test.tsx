@@ -159,6 +159,14 @@ test('an activity without Plan dates has no Plan bar and says so beside its row'
   expect(screen.queryByText(/Plan 을 계산할 수 없어/)).toBeNull();
 });
 
+// 마일스톤 위젯 Task 4: 막대 옆 지연 글은 부호가 없다(스케줄표 상태 칸과 같은 글).
+test('a late activity names its delay beside its bar without a sign', async () => {
+  setupGantt(makeView());
+  await renderGantt();
+  expect(screen.getByText('지상 1~5층 골조 · 지연 4일')).toBeInTheDocument(); // A2020 은 서버 status 「late +4」
+  expect(screen.queryByText(/지연 \+/)).toBeNull();
+});
+
 // Task 17 리뷰 M12: 모든 액티비티의 Plan 이 없으면 줄마다가 아니라 창에 한 번 알린다.
 test('when no activity has Plan dates the window says so once', async () => {
   setupGantt(makeView({ activities: makeView().activities.map((a) => ({ ...a, plan_start: null, plan_finish: null, status: 'new' })), plan_finish: null }));

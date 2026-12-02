@@ -93,7 +93,7 @@ function Columns({ model, shown, state, query }: { model: ConditionsModel; shown
   const column = (i: number) => {
     const spec = LAYERS[i];
     const all = shown.layers[spec.layer];
-    const label = (c: Cond) => condLabel(saved.get(c.id) ?? c, shown.resources);
+    const label = (c: Cond) => condLabel(saved.get(c.id) ?? c, shown.resources, shown.deadline_label);
     return (
       <LayerColumn
         key={spec.layer}
@@ -103,6 +103,7 @@ function Columns({ model, shown, state, query }: { model: ConditionsModel; shown
         saved={saved}
         edits={model.edits}
         resources={shown.resources}
+        deadlineLabel={shown.deadline_label}
         fieldsKey={model.fieldsKey}
         onEdit={model.edit}
       >

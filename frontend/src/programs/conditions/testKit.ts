@@ -21,7 +21,7 @@ export const cond = (over: Partial2<Cond> & Pick<Cond, 'id' | 'layer' | 'kind' |
 
 const base = (id: string, text: string) => cond({ id: `base.${id}`, layer: 'base', kind: id, text, editable: false });
 
-export function makeView(input: Cond[] = INPUTS): CondView {
+export function makeView(input: Cond[] = INPUTS, deadlineLabel = '완료 기한'): CondView {
   return {
     schedule_id: 1,
     name: '5층 사무동 신축',
@@ -41,6 +41,7 @@ export function makeView(input: Cond[] = INPUTS): CondView {
       { id: 'tower_crane', name: '타워크레인', unit: '대', capacity: 1 },
       { id: 'rebar_crew', name: '철근공', unit: '명', capacity: 10 },
     ],
+    deadline_label: deadlineLabel,
   };
 }
 

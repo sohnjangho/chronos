@@ -1,4 +1,4 @@
-"""조건 start_on(시작 못 박기): 형식, 조립(SNET), 점검(늦으면 위반), 겨루기, 승인 요약의 값."""
+"""조건 start_on(시작 지정일): 형식, 조립(SNET), 점검(늦으면 위반), 겨루기, 승인 요약의 값."""
 
 from datetime import date
 
@@ -18,7 +18,7 @@ RELS = [Relation("A", "B"), Relation("B", "C")]
 
 def start_on(aid: str, day: date, cid: str | None = None) -> Condition:
     params = {"activity_id": aid, "date": day.isoformat()}
-    return Condition(cid or f"in.start_on.{aid}", "input", "start_on", params, f"{aid} 시작 못 박기", "초안 검토")
+    return Condition(cid or f"in.start_on.{aid}", "input", "start_on", params, f"{aid} 시작 지정일", "초안 검토")
 
 
 def run(s: Schedule, stored: list[dict]) -> CpmResult:
@@ -48,7 +48,7 @@ def test_violation_when_predecessor_ends_later(s):
     early = date(2027, 3, 1)  # B 는 A 가 끝난 뒤 03.04 에야 시작한다
     v = check(s, [start_on("B", early)]).violations
     assert [x.condition_id for x in v] == ["in.start_on.B"] and v[0].amount == 3 and "3일 늦습니다" in v[0].message
-    assert v == [Violation("in.start_on.B", "B 시작이 못 박은 날보다 3일 늦습니다.", ("B",), 3)]
+    assert v == [Violation("in.start_on.B", "B 시작이 시작 지정일보다 3일 늦습니다.", ("B",), 3)]
 
 
 def test_holiday_pin_moves_to_next_workday_without_violation(s):
@@ -62,7 +62,7 @@ def test_late_days_after_a_holiday_pin_count_from_the_next_workday():
     """토요일(03.06)에 못 박았는데 앞 작업 때문에 화요일(03.09)에 시작 → 월요일부터 세어 1일."""
     s = make([task("A", 6), task("B", 2)], [Relation("A", "B")])
     v = check(s, [start_on("B", date(2027, 3, 6))]).violations
-    assert [(x.amount, x.message) for x in v] == [(1, "B 시작이 못 박은 날보다 1일 늦습니다.")]
+    assert [(x.amount, x.message) for x in v] == [(1, "B 시작이 시작 지정일보다 1일 늦습니다.")]
 
 
 def test_later_of_existing_snet_and_pin():

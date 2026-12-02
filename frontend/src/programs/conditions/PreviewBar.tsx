@@ -24,7 +24,7 @@ function Violations({ model }: { model: ConditionsModel }) {
   const conds = allConds(model.shown);
   const name = (id: string) => {
     const c = conds.find((x) => x.id === id);
-    return c ? condLabel(c, model.shown!.resources) : id;
+    return c ? condLabel(c, model.shown!.resources, model.shown!.deadline_label) : id;
   };
   return (
     <div className="cd-alert" role="alert">
