@@ -362,3 +362,18 @@ test('desktop: a request waiting on field-view params is honoured once when the 
   churn();
   expect(saves).toHaveLength(1);
 });
+
+// 재검토 시험 공백(보호): 「현장 점검」 params 로 그려진 창에 새 「열어 줘」(id 없는 params 가 옛 것을 갈아 끼움)가 오면 대시보드로
+// 돌아와 위젯을 한 번 켠다.
+test('desktop: a new 「열어 줘」 on a window showing the field view returns to the dashboard and turns the widget on once', async () => {
+  useCurrentSchedule.setState({ current: { id: 1, name: '일정' } });
+  act(() => void useWindows.getState().open('progress', { view: 'field' }));
+  render(<DesktopProgress />);
+  await waitFor(() => expect(document.querySelector('.pg-tab.is-field-view')).not.toBeNull(), { timeout: 3000 });
+  act(() => void useWindows.getState().open('milestones', {}));
+  await waitFor(() => expect(widget()).not.toBeNull(), { timeout: 3000 });
+  expect(document.querySelector('.pg-tab.is-field-view')).toBeNull();
+  expect(saves).toHaveLength(1);
+  churn();
+  expect(saves).toHaveLength(1);
+});
