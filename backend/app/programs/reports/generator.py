@@ -92,6 +92,7 @@ def _deterministic_summary(
 
     is_bullet = "개조식" in style.tone or "~함" in style.tone
     period_word = "분기" if cadence == "quarterly" else "월간"
+    said = period_word == "분기" and "분기" in period_label  # 이름표가 이미 「n분기」 — 「1분기 분기」로 겹치지 않게(실행 확인 8)
     open_n = sum(1 for ev in delay_events if ev.get("status") == "open")
     events_txt = f"기록된 지연 사건 {len(delay_events)}건"
     if delay_events:
@@ -99,7 +100,7 @@ def _deterministic_summary(
 
     if is_bullet:
         lines = [
-            (f"• {project_name} {period_label}({period_word}) 실적 공정률 {_fmt_pct(prog.actual_now, p)} "
+            (f"• {project_name} {period_label}{'' if said else f'({period_word})'} 실적 공정률 {_fmt_pct(prog.actual_now, p)} "
             f"(계획 {_fmt_pct(prog.plan_now, p)}, 차이 {_fmt_signed(prog.gap, p)}%p, SPI {spi_txt}) 기록함."),
             (f"• {finish_desc}이며 전체 {prog.counts.total}개 작업 중 완료 {prog.counts.done}건, 진행 {prog.counts.in_progress}건, "
             f"계획보다 늦은 작업 {prog.counts.late}건임."),
@@ -107,7 +108,7 @@ def _deterministic_summary(
         ]
     else:
         lines = [
-            (f"{project_name}의 {period_label} {period_word} 공정률은 계획 {_fmt_pct(prog.plan_now, p)} 대비 "
+            (f"{project_name}의 {period_label}{'' if said else f' {period_word}'} 공정률은 계획 {_fmt_pct(prog.plan_now, p)} 대비 "
             f"실적 {_fmt_pct(prog.actual_now, p)}({ _fmt_signed(prog.gap, p) }%p), SPI {spi_txt}입니다."),
             (f"{finish_desc}이며, 총 {prog.counts.total}개 액티비티 중 {prog.counts.done}개가 완료되었고 "
             f"{prog.counts.in_progress}개가 진행 중이며, 계획보다 늦은 작업은 {prog.counts.late}개입니다."),

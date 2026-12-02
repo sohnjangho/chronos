@@ -357,6 +357,19 @@ def test_code_summary_without_the_milestone_block_is_unchanged(session):
     assert generator._deterministic_summary("현장", "monthly", "2027년 4월", prog, [], StyleMemory(), promise_line="끝.").endswith("끝.")
 
 
+def test_code_summary_does_not_repeat_the_quarter_word(session):
+    """실행 확인 8(abc-fix 12): 이름표가 이미 「n분기」를 말하면 「1분기 분기 공정률」 · 「1분기(분기)」로 겹치지 않는다(월간은 그대로)."""
+    prog = milestones_progress(session, schedules.store(session, schedules.sample()))
+    q = generator._deterministic_summary("현장", "quarterly", "2027년 1분기", prog, [], StyleMemory())
+    assert q.startswith("현장의 2027년 1분기 공정률은") and "분기 분기" not in q
+    qb = generator._deterministic_summary("현장", "quarterly", "2027년 1분기", prog, [], StyleMemory(tone="개조식"))
+    assert qb.startswith("• 현장 2027년 1분기 실적 공정률")
+    assert generator._deterministic_summary("현장", "quarterly", "상반기 점검", prog, [], StyleMemory()).startswith(
+        "현장의 상반기 점검 분기 공정률은")  # 이름표가 분기를 말하지 않으면 그대로
+    assert generator._deterministic_summary("현장", "monthly", "2027년 4월", prog, [], StyleMemory()).startswith(
+        "현장의 2027년 4월 월간 공정률은")
+
+
 def _report(client, session, admin, monkeypatch) -> tuple[int, int, dict]:
     monkeypatch.setattr(llm_fake, "enabled", lambda: True)
     sid = milestone_kit.late(session)
