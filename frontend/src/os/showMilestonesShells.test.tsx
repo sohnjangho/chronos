@@ -534,3 +534,37 @@ test('tablet: a new 「열어 줘」 while the in-window toggle shows the field 
   await userEvent.click(within(screen.getByRole('navigation', { name: '태블릿 탐색' })).getByRole('button', { name: /공정률/ })); // 레일의 「공정률」
   await newRequestLeavesToggledFieldView();
 });
+
+// 전체 검토 M-1: 전화 셸의 따라가기도 그린 때의 wins 가 아니라 지금 저장소를 본다(태블릿 r4 와 같은 꼴) — 공정률 탭을 보는 중 온 요청이
+// 같은 틱에 쓴 요청의 옛 사본으로 다시 와 강조가 떼였다 다시 붙지 않는다.
+test('phone: one request on the loaded progress tab sets the highlight exactly once', async () => {
+  vi.stubGlobal('innerWidth', 390);
+  vi.stubGlobal('innerHeight', 844);
+  useCurrentSchedule.setState({ current: { id: 1, name: '일정' } });
+  render(<MobileShell />);
+  await goToProgress();
+  await screen.findByRole('button', { name: '배치 편집 (숨김 1)' }, { timeout: 3000 });
+  const set = Element.prototype.setAttribute;
+  const remove = Element.prototype.removeAttribute;
+  let flashes = 0;
+  let removals = 0;
+  vi.spyOn(Element.prototype, 'setAttribute').mockImplementation(function (this: Element, k: string, v: string) {
+    if (k === 'data-flash') flashes += 1;
+    return set.call(this, k, v);
+  });
+  vi.spyOn(Element.prototype, 'removeAttribute').mockImplementation(function (this: Element, k: string) {
+    if (k === 'data-flash' && this.hasAttribute(k)) removals += 1;
+    return remove.call(this, k);
+  });
+  for (const expectSaves of [1, 1]) {
+    flashes = 0;
+    removals = 0;
+    openMilestones(); // 첫 요청(꺼진 위젯을 켠다) · 두 번째 요청(이미 보이는 위젯)
+    await waitFor(() => expect(widget()?.hasAttribute('data-flash')).toBe(true), { timeout: 3000 });
+    churn();
+    await new Promise((r) => setTimeout(r, 200));
+    expect([flashes, removals]).toEqual([1, 0]);
+    expect(saves).toHaveLength(expectSaves);
+    await waitFor(() => expect(widget()?.hasAttribute('data-flash')).toBe(false), { timeout: 3000 }); // 강조가 끝나기를 기다린다
+  }
+});

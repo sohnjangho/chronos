@@ -327,8 +327,11 @@ function useFollowTopWindow(
   const lastTopRef = useRef<string | null>(null);
   const { setTab, setScheduleSub, setMoreProgram, setParams } = set;
   useEffect(() => {
-    if (wins.length === 0) return;
-    const top = wins.reduce((a, b) => (b.z > a.z ? b : a));
+    // 그린 때의 wins 가 아니라 지금 저장소를 본다 — 같은 커밋의 자식 effect(공정률이 「열어 줘」를 쓰고 show 를 뗌)가 먼저 돌므로,
+    // 옛 wins 를 넘기면 쓴 요청의 사본이 새 요청으로 다시 온다(태블릿 셸과 같게 — 전체 검토 M-1).
+    const now = useWindows.getState().wins;
+    if (now.length === 0) return;
+    const top = now.reduce((a, b) => (b.z > a.z ? b : a));
     const sig = `${top.id}:${top.z}:${JSON.stringify(top.params ?? {})}`;
     if (sig === lastTopRef.current) return;
     lastTopRef.current = sig;
