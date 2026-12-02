@@ -8,12 +8,15 @@ import json
 
 import pytest
 
+from app.core.cpm import ScheduleError
 from app.errors import ApiError
 from app.programs.milestones import service as milestones_service
+from app.programs.milestones.schemas import MilestonesOut
 from app.programs.progress import service as progress_service
 from app.programs.reports import bindings, generator
 from app.programs.reports.schemas import ReportBlock, StyleMemory
 from app.store import delays as delays_store
+from app.store.schedules import NotFound
 from app.store.tables import ReportTemplate
 from app.store.visuals import TableError
 from tests import milestone_kit, report_kit
@@ -229,11 +232,76 @@ def test_failure_text_is_short_and_safe(session, monkeypatch):
     assert text.startswith("자료를 읽지 못했습니다 — 첫 줄 둘째 줄 가") and "\n" not in text and len(text) <= 220
 
 
+async def test_write_that_fails_at_commit_becomes_the_failure_text(session, monkeypatch):
+    """만들개(또는 그 안에서 처음 읽힌 자료)의 쓰기가 commit 때에야 실패해도(제약 위반 · database is locked) 그 블록만 실패 글(검토 M-1)."""
+    sid = milestone_kit.late(session)
+
+    def writer(s, c):
+        c.session.add(ReportTemplate(schedule_id=sid, cadence="monthly", name="앞 만들개가 쓴 것", is_default=False,
+                                     sections_json=[], style_json={}, created_by="시험"))
+        return ok_block(s, c)
+
+    def bad_write(s, c):  # name 은 NOT NULL — add 만으로는 flush 되지 않고 commit 때 IntegrityError
+        c.session.add(ReportTemplate(schedule_id=sid, cadence="monthly", name=None, is_default=False,
+                                     sections_json=[], style_json={}, created_by="시험"))
+        return ok_block(s, c)
+
+    monkeypatch.setitem(bindings.BUILDERS, "t_write", writer)
+    monkeypatch.setitem(bindings.BUILDERS, "t_bad_write", bad_write)
+    secs = [report_kit.sec("t_write", id="a", raw=True), report_kit.sec("t_bad_write", id="b", raw=True), report_kit.sec("wbs_table", id="c")]
+    _, _, _, blocks = await generator.generate_report_blocks(session, sid, "monthly", "2027년 3월", secs, StyleMemory())
+    assert [b.text for b in blocks[:2]] == ["", "자료를 읽지 못했습니다 — 알 수 없는 오류"]
+    assert blocks[1].lead == "" and blocks[2].table["rows"]
+    session.expire_all()
+    assert [t.name for t in session.query(ReportTemplate).filter_by(schedule_id=sid)] == ["앞 만들개가 쓴 것"]
+
+
+@pytest.mark.parametrize(
+    ("exc", "reason"),
+    [
+        (ScheduleError("cycle", {"path": ["/Users/someone/secret"]}), "선후 관계가 고리를 이룹니다."),
+        (ScheduleError("no_workdays", {}), "일할 수 있는 날이 없는 달력입니다."),
+        (NotFound("/Users/someone/app.db 일정 99"), "일정을 찾을 수 없습니다."),
+    ],
+    ids=["cycle", "no-workdays", "not-found"],
+)
+def test_schedule_errors_show_the_server_message(session, monkeypatch, exc, reason):
+    """지연 묶음 읽기(delays.report)는 ScheduleError · NotFound 를 날것으로 던진다 — 까닭은 서버의 한국어 글(검토 M-2).
+    예외의 str() · detail 은 싣지 않는다."""
+    def raw(*a):
+        raise exc
+
+    monkeypatch.setattr(delays_store, "report", raw)
+    monkeypatch.setitem(bindings.BUILDERS, "t_delays", lambda s, c: (c.delays(), ok_block(s, c))[1])
+    c = report_kit.ctx(session, milestone_kit.late(session))
+    assert bindings.build(report_kit.sec("t_delays", raw=True), c).text == f"자료를 읽지 못했습니다 — {reason}"
+
+
+def test_validation_error_from_a_source_is_not_called_over_the_bounds(session, monkeypatch):
+    """자료를 읽다가 난 ValidationError(저장 자료의 모양)는 「블록이 한도를 넘었다」가 아니다(검토 M-3)."""
+    monkeypatch.setattr(milestones_service, "read", lambda *a: MilestonesOut.model_validate({}))
+    monkeypatch.setitem(bindings.BUILDERS, "t_ms", lambda s, c: (c.milestones(), ok_block(s, c))[1])
+    c = report_kit.ctx(session, milestone_kit.late(session))
+    assert bindings.build(report_kit.sec("t_ms", raw=True), c).text == "자료를 읽지 못했습니다 — 알 수 없는 오류"
+
+
+async def test_duplicate_section_ids_get_their_own_blocks(session, monkeypatch):
+    """양식의 절 id 가 유일하다는 보장이 없다 — 새 블록은 절 차례로 짝짓는다(검토 M-5)."""
+    sid = milestone_kit.late(session)
+    monkeypatch.setitem(bindings.BUILDERS, "t_one", lambda s, c: ok_block(s, c, lead="하나"))
+    monkeypatch.setitem(bindings.BUILDERS, "t_two", lambda s, c: ok_block(s, c, lead="둘"))
+    secs = [report_kit.sec("t_one", id="s3", raw=True), report_kit.sec("manual_input", "manual", id="s3"),
+            report_kit.sec("t_two", id="s3", raw=True)]
+    _, _, _, blocks = await generator.generate_report_blocks(session, sid, "monthly", "2027년 3월", secs, StyleMemory())
+    assert [(b.data_binding, b.lead) for b in blocks] == [("t_one", "하나"), ("manual_input", ""), ("t_two", "둘")]
+
+
 def test_build_all_builds_only_registered_builders_in_the_template(session, monkeypatch):
     monkeypatch.setitem(bindings.BUILDERS, "t_ok", lambda s, c: ok_block(s, c))
     c = report_kit.ctx(session, milestone_kit.late(session))
     built = bindings.build_all([report_kit.sec("wbs_table", id="a"), report_kit.sec("t_ok", id="b", raw=True)], c)
-    assert list(built) == ["b"] and built["b"].lead == "됨"
+    # 열쇠는 절 차례(검토 M-5 — 절 id 는 겹칠 수 있다)
+    assert list(built) == [1] and built[1].lead == "됨"
 
 
 def test_frame_fixture_is_a_valid_block():

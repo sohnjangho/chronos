@@ -298,7 +298,7 @@ async def generate_report_blocks(
     dfmt = style.date_format
     blocks: list[ReportBlock] = []
 
-    for sec in sections:
+    for i, sec in enumerate(sections):
         binding = sec.data_binding
         if binding == "kpi_summary":
             spi_val = f"{prog.spi:.2f}" if prog.spi is not None else "—"
@@ -482,8 +482,8 @@ async def generate_report_blocks(
             blocks.append(
                 ReportBlock(id=sec.id, heading=sec.heading, block_kind="prose", data_binding=binding, text=prose, auto_text=auto)
             )
-        elif sec.id in built:
-            blocks.append(built[sec.id])
+        elif i in built:  # 절 차례로 짝짓는다(절 id 는 겹칠 수 있다)
+            blocks.append(built[i])
         else:
             blocks.append(
                 ReportBlock(
