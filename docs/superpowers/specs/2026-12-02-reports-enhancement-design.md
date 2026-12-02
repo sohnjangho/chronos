@@ -116,7 +116,7 @@
 - 월/분: 둘 다. 절반: 됨(표 2~3칸, 긴 글은 줄 바꿈). Word: 문단 + 표.
 
 **⑥ 지연 분석과 만회안 효과 — id `delay_analysis` · 「지연 분석과 만회안 효과」**
-- 보이는 것: `lead` 「기록된 지연 {n}건이 준공을 {finish_impact}일 밀었고 {absorbed}일은 여유로 흡수 — 책임별: 발주처 {a} · 시공사 {b} · 불가항력 {c} · 미정 {d}일 · 열린 지연 {open_count}건」 + (열린 지연이 있으면) 「열린 지연을 넣으면 준공 {with_open}」. 표 둘:
+- 보이는 것: `lead` 는 열린 지연과 반영된 지연을 나눠 말하고 두 몫을 더하지 않는다(R-42 ④): 「기록된 지연 {n}건 — 열린 지연 {o}건을 지금 일정(v{k})에 넣으면 준공이 {m}일 밀립니다(아직 반영 전 · 준공 {with_open} · 여유 흡수 {y}일 · 책임별 근무일: 발주처 · 불가항력 · 시공사 · 미정)」(열린 지연이 없으면 「열린 지연은 없습니다」) + (반영된 지연이 있으면) 「반영됨 {a}건은 지금 일정에 들어 있습니다(반영 전 분석의 준공 영향 {x}일 · 책임별 근무일 …)」 — 분석이 없으면 「(분석 없음)」. 표 둘:
   - 「지연별 영향」 — 작업 · 까닭 · 지연(일) · 흡수(일) · 준공 영향(일) · 책임 · 상태. 준공 영향 큰 순.
   - 「만회안 효과」 — 안 · 당긴 일수(`pulled_days`) · 준공 반영(`finish_gain`) · 예상 준공 · 다음 결정 줄(`next_chain`) · 상태. 효과를 셀 수 없는 안은 그 까닭(`accel_reason`)을 「준공 반영」 칸에.
 - 자료: `store/delays.report(session, schedule_id)`(= `programs/delays/service.list_delays` 가 돌려주는 묶음 — `events[].impact`·`totals`·`finish`)와 `programs/scenarios/compare.summary(session, schedule_id)` 의 `sides[]` 가운데 `accel` 이 있거나 `accel_reason` 이 있는 안.

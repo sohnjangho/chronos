@@ -82,9 +82,10 @@ async def test_totals_and_rows_are_the_delay_report(session):
     blk = await report_kit.one(session, sid, "delay_analysis")
     t = rep["totals"]
     ev = rep["events"][0]
-    assert blk.lead == (f"기록된 지연 1건이 준공을 {t['finish_impact']}일 밀었고 {t['absorbed']}일은 여유로 흡수 — "
-                        f"책임별 준공 영향(근무일): 발주처 0 · 불가항력 0 · 시공사 0 · 미정 {t['by_responsibility']['undecided']} · 열린 지연 1건"
-                        f" · 열린 지연을 지금 일정(v2)에 넣으면 준공 {fmt.format_date(rep['finish']['with_open'], 'YYYY.MM.DD')}")
+    # 전체 검토 I-4 · R-42 ④: 열린 지연은 아직 일정에 없다 — 「밀었고」(과거) 대신 「넣으면 … 밀립니다(아직 반영 전)」
+    assert blk.lead == (f"기록된 지연 1건 — 열린 지연 1건을 지금 일정(v2)에 넣으면 준공이 {t['finish_impact']}일 밀립니다"
+                        f"(아직 반영 전 · 준공 {fmt.format_date(rep['finish']['with_open'], 'YYYY.MM.DD')} · 여유 흡수 {t['absorbed']}일 · "
+                        f"책임별 근무일: 발주처 0 · 불가항력 0 · 시공사 0 · 미정 {t['by_responsibility']['undecided']})")
     first, plans = blk.tables
     assert (first.caption, first.columns) == ("지연별 영향", delay_analysis.DELAY_COLUMNS)
     assert first.rows == [["골조 공사", "자재 반입 지연", "2", str(ev["impact"]["absorbed"]),
@@ -107,10 +108,11 @@ async def test_values_are_the_delay_windows(client, admin, session):
     blk = await report_kit.one(session, sid, "delay_analysis")
     t, f = win["totals"], win["finish"]
     by = t["by_responsibility"]
-    assert blk.lead == (f"기록된 지연 4건이 준공을 {t['finish_impact']}일 밀었고 {t['absorbed']}일은 여유로 흡수 — "
-                        f"책임별 준공 영향(근무일): 발주처 {by['owner']} · 불가항력 {by['force']} · 시공사 {by['ours']} · 미정 {by['undecided']} · "
-                        f"열린 지연 {t['open_count']}건 · 열린 지연을 지금 일정(v{win['version']})에 넣으면 준공 "
-                        f"{fmt.format_date(f['with_open'], 'YYYY.MM.DD')}")
+    # I-4 · R-42 ④: 반영됨 · 분석 없음 사건은 열린 지연의 합에 들지 않고 따로 「반영됨 1건 … (분석 없음)」
+    assert blk.lead == (f"기록된 지연 4건 — 열린 지연 {t['open_count']}건을 지금 일정(v{win['version']})에 넣으면 준공이 "
+                        f"{t['finish_impact']}일 밀립니다(아직 반영 전 · 준공 {fmt.format_date(f['with_open'], 'YYYY.MM.DD')} · "
+                        f"여유 흡수 {t['absorbed']}일 · 책임별 근무일: 발주처 {by['owner']} · 불가항력 {by['force']} · "
+                        f"시공사 {by['ours']} · 미정 {by['undecided']}) · 반영됨 1건은 지금 일정에 들어 있습니다(분석 없음)")
     events = {e["cause"]: e for e in win["events"]}
     applied = sorted((e for e in win["events"] if e["impact"] and e["impact"]["applied"]),
                      key=lambda e: e["impact"]["finish_delta"], reverse=True)
@@ -140,7 +142,27 @@ async def test_reflected_delay_keeps_its_analysis_and_says_so(session):
     assert blk.tables[0].rows == [["골조 공사", "자재 반입 지연", "2", str(ev["impact"]["absorbed"]),
                                    fmt.signed_number(ev["impact"]["finish_delta"]), "미정", "반영됨 v3"]]
     assert blk.tables[0].note == "반영된 지연의 몫은 반영 전 마지막 분석 값입니다"
-    assert blk.lead.endswith("열린 지연 0건")  # 열린 지연이 없으면 「넣으면 준공」 꼬리가 없다
+    fd = max(0, ev["impact"]["finish_delta"])  # I-4: 열린 지연이 없으면 「넣으면」 글이 없고, 반영된 몫은 반영 전 분석 값이라 밝힌다
+    assert blk.lead == (f"기록된 지연 1건 — 열린 지연은 없습니다 · 반영됨 1건은 지금 일정에 들어 있습니다(반영 전 분석의 준공 영향 "
+                        f"{fd}일 · 책임별 근무일: 발주처 0 · 불가항력 0 · 시공사 0 · 미정 {fd})")
+
+
+async def test_open_and_reflected_shares_are_not_added(session):
+    """I-4 · R-42 ④: 열린 지연(넣어 본 값)과 반영된 지연(이미 지금 일정에 듦)의 준공 영향을 한 수로 더하지 않는다."""
+    sid = milestone_kit.late(session)
+    done = _event(session, sid, "A", 3, "비로 타설 중지", date(2027, 3, 2), resp="force")
+    delays_store.report(session, sid)
+    delays_store.mark_reflected(session, [done], 3)
+    session.commit()
+    _event(session, sid, "B", 2, "자재 반입 지연", date(2027, 3, 11), resp="ours")
+    rep = delays_store.report(session, sid)
+    session.commit()
+    blk = await report_kit.one(session, sid, "delay_analysis")
+    ev = {e["status"]: e for e in rep["events"]}
+    m, x = (max(0, ev[k]["impact"]["finish_delta"]) for k in ("open", "reflected"))
+    assert f"열린 지연 1건을 지금 일정(v{rep['version']})에 넣으면 준공이 {m}일 밀립니다(아직 반영 전" in blk.lead
+    assert f"시공사 {m} · 미정 0) · 반영됨 1건은 지금 일정에 들어 있습니다(반영 전 분석의 준공 영향 {x}일 · " in blk.lead
+    assert blk.lead.endswith(f"발주처 0 · 불가항력 {x} · 시공사 0 · 미정 0)")
 
 
 def test_responsibility_words_are_the_delay_windows():
@@ -229,7 +251,7 @@ async def test_caps_keep_the_newest_and_count_the_rest(session, monkeypatch):
     monkeypatch.setattr(delay_analysis, "CAP_PLANS", 1)
     blk = await report_kit.one(session, sid, "delay_analysis")
     first, plans = blk.tables
-    assert (len(first.rows), first.more) == (1, 1) and blk.lead.startswith("기록된 지연 2건이")  # lead 의 수는 자르기 전
+    assert (len(first.rows), first.more) == (1, 1) and blk.lead.startswith("기록된 지연 2건 — 열린 지연 2건")  # lead 의 수는 자르기 전(I-4 로 글 꼴만 바뀜)
     assert ([r[0].split("\n")[0] for r in plans.rows], plans.more) == (["둘째 안"], 1)
 
 

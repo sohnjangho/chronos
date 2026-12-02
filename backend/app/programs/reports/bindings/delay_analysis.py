@@ -39,6 +39,9 @@ DELAY_COLUMNS = ["작업", "사건(원인)", "지연(근무일)", "여유 흡수
 PLAN_COLUMNS = ["안", "당긴 일수(근무일)", "준공 반영(근무일)", "예상 준공", "다음 결정 줄", "상태"]
 OPEN_BASIS = "열린 지연의 몫은 지금 일정(v{})에 넣어 본 값"
 REFLECTED_BASIS = "반영된 지연의 몫은 반영 전 마지막 분석 값"
+OPEN_LEAD = "열린 지연 {}건을 지금 일정(v{})에 넣으면 준공이 {}일 밀립니다"
+NO_OPEN = "열린 지연은 없습니다"
+REFLECTED_LEAD = "반영됨 {}건은 지금 일정에 들어 있습니다"
 
 
 def _cell(text: str) -> str:
@@ -79,14 +82,37 @@ def _basis(rep: dict) -> str:
     return " · ".join(parts) + "입니다" if parts else ""
 
 
+def _share(events: list[dict]) -> tuple[int, int, str]:
+    """(준공 영향 합, 여유 흡수 합, 책임별 글) — 사건별 몫(표의 칸)을 더하기만. 준공 영향은 민 근무일만(당긴 것은 0 — 창의 합과 같은 규칙)."""
+    by = dict.fromkeys(RESP, 0)
+    for e in events:
+        by[e["responsibility"]] = by.get(e["responsibility"], 0) + max(0, e["impact"]["finish_delta"])
+    shown = " · ".join(f"{label} {by[key]}" for key, label in RESP.items())
+    return sum(by.values()), sum(e["impact"]["absorbed"] for e in events), f"책임별 근무일: {shown}"
+
+
 def _lead(rep: dict, ctx: Ctx) -> str:
-    t = rep["totals"]
-    by = " · ".join(f"{label} {t['by_responsibility'][key]}" for key, label in RESP.items())
-    lead = (f"기록된 지연 {len(rep['events'])}건이 준공을 {t['finish_impact']}일 밀었고 {t['absorbed']}일은 여유로 흡수 — "
-            f"책임별 준공 영향(근무일): {by} · 열린 지연 {t['open_count']}건")
-    if t["open_count"]:
-        lead += f" · 열린 지연을 지금 일정(v{rep['version']})에 넣으면 준공 {ctx.day(rep['finish']['with_open'])}"
-    return lead
+    """열린 지연(아직 일정에 없음 — 넣어 본 값)과 반영된 지연(이미 지금 일정에 듦)을 나눠 말한다(R-42 ④). 두 몫을 더하지 않는다."""
+    events = rep["events"]
+    opened = [e for e in events if e["status"] == "open"]
+    reflected = [e for e in events if e["status"] != "open"]
+    parts = []
+    if opened:
+        m, y, by = _share([e for e in opened if e["impact"]])
+        parts.append(OPEN_LEAD.format(len(opened), rep["version"], m) + f"(아직 반영 전 · 준공 {ctx.day(rep['finish']['with_open'])}"
+                     f" · 여유 흡수 {y}일 · {by})")
+    else:
+        parts.append(NO_OPEN)
+    if reflected:
+        known = [e for e in reflected if e["impact"]]
+        if known:
+            x, _, by = _share(known)
+            rest = len(reflected) - len(known)
+            tail = f"반영 전 분석의 준공 영향 {x}일 · {by}" + (f" · 분석 없음 {rest}건" if rest else "")
+        else:
+            tail = "분석 없음"
+        parts.append(REFLECTED_LEAD.format(len(reflected)) + f"({tail})")
+    return f"기록된 지연 {len(events)}건 — " + " · ".join(parts)
 
 
 def _plan_row(s: dict, delayed: int, ctx: Ctx) -> list[str]:
