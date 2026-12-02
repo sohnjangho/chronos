@@ -25,10 +25,18 @@ export function regenTemplateName(report: ReportDetail, templates: TemplateLists
 
 export const REGEN_GONE_TEXT = '이 보고서의 양식이 지워져 다시 만들 수 없습니다.';
 
+/** 이름 뒤의 「(으)로」: 끝 글자가 받침 없는 한글이거나 ㄹ 받침이면 「로」, 그 밖(다른 받침 · 한글이 아닌 글자 · 빈 이름)은 「으로」. */
+export function roParticle(name: string): string {
+  const code = name.charCodeAt(name.length - 1) - 0xac00;
+  if (!(code >= 0 && code <= 0xd7a3 - 0xac00)) return '으로';
+  const final = code % 28; // 0 = 받침 없음, 8 = ㄹ
+  return final === 0 || final === 8 ? '로' : '으로';
+}
+
 /** 다시 만들기가 사라지게 하는 것(rulings R-22) — 고친 글(손 · 에이전트) · 직접 입력 항목의 글(빈 글로) · 만들 때 적은 추가 메모
  *  (저장되지 않아 다시 넣지 않음). 저장된 제목 · 기간은 남는다. */
 export function regenConfirmText(templateName: string): string {
-  return `지금 일정과 양식 「${templateName}」으로 다시 만듭니다. 고친 글, 직접 입력한 글, 만들 때 적은 추가 메모는 사라집니다. 제목·기간은 그대로입니다.`;
+  return `지금 일정과 양식 「${templateName}」${roParticle(templateName)} 다시 만듭니다. 고친 글, 직접 입력한 글, 만들 때 적은 추가 메모는 사라집니다. 제목·기간은 그대로입니다.`;
 }
 
 interface Props {

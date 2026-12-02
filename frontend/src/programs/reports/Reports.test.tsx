@@ -8,6 +8,7 @@ import { setup } from '../../shared/schedule/testKit';
 import { json } from '../../test-helpers';
 import manifest from './index';
 import Reports from './Reports';
+import { roParticle } from './RegenConfirm';
 import { exportParams } from '../../shared/export/open';
 
 const SAMPLE_TPL_CURRENT = {
@@ -419,6 +420,7 @@ test('다른 보고서를 열면 확인 줄이 닫히고, 돌아와도 다시 �
   expect(screen.queryByRole('group', { name: '다시 만들기 확인' })).toBeNull();
 });
 
+// 받침 없는 이름은 「로」(a-fix-1 ⑪) — 「…보고서」으로 → 「…보고서」로
 test('확인 글은 다시 만들 때 쓸 양식을 말한다 — 양식 없이 만든 보고서는 이 일정의 기본 양식, 없으면 기본 제공 양식', async () => {
   const quarterly = { ...SAMPLE_REPORT, template_id: null, template_name: '기본 분기별 공정 보고서', cadence: 'quarterly' };
   stubReportsFetch(quarterly as unknown as typeof SAMPLE_REPORT);
@@ -426,7 +428,19 @@ test('확인 글은 다시 만들 때 쓸 양식을 말한다 — 양식 없이 
   await screen.findByText('실적 공정률 28.1%, SPI 0.92입니다.');
   const bar = document.querySelector('.rp-toolbar') as HTMLElement;
   await userEvent.click(within(bar).getByRole('button', { name: '다시 만들기' }));
-  expect(screen.getByRole('group', { name: '다시 만들기 확인' })).toHaveTextContent('지금 일정과 양식 「기본 분기별 공정 보고서」으로 다시 만듭니다.');
+  expect(screen.getByRole('group', { name: '다시 만들기 확인' })).toHaveTextContent('지금 일정과 양식 「기본 분기별 공정 보고서」로 다시 만듭니다.');
+});
+
+test.each([
+  ['발주처 월간 양식', '으로'], // 받침 ㄱ
+  ['기본 분기별 공정 보고서', '로'], // 받침 없음
+  ['현장 메일', '로'], // ㄹ 받침은 「로」
+  ['월간 계획', '으로'],
+  ['Monthly', '으로'], // 한글이 아닌 끝 글자는 「으로」
+  ['양식 2', '으로'],
+  ['', '으로'],
+])('양식 이름 %j 뒤의 조사는 %j', (name, particle) => {
+  expect(roParticle(name)).toBe(particle);
 });
 
 test('월간 보고서를 양식 없이 만들었어도 이 일정에 기본 월간 양식이 있으면 그 양식으로 다시 만든다고 말한다', async () => {
