@@ -34,18 +34,21 @@ RULES: list[dict[str, Any]] = [
     {
         "id": "H-RPT-02", "group": "보고서", "area": "양식 학습",
         "title": "Word 읽기 한도 — 서버를 지키고 손상은 「손상」으로 알림",
-        "description": "읽개는 document · styles · numbering 의 압축 풀린 크기 합이 상한(30MB)을 넘으면 풀기 전에 「너무 큼」으로 멈추고, "
-                       "부분 파일은 그 상한까지만 풀어 읽는다(목록에 적힌 크기를 믿지 않음). DTD(<!DOCTYPE · <!ENTITY)가 있는 부분 "
+        "description": "읽개는 꾸러미의 항목이 10,000개를 넘거나 선언된 압축 풀린 크기 합이 1GiB 를 넘으면, 또는 document · styles · "
+                       "numbering 의 압축 풀린 크기 합이 상한(30MB)을 넘으면 풀기 전에 「너무 큼」으로 멈춘다. 항목은 stored · deflate 로 "
+                       "압축된 것만 받고(bzip2 · LZMA 등 다른 방식이 하나라도 있으면 풀기 전에 「손상」), 부분 파일은 그 상한까지만 풀어 "
+                       "읽는다 — 한 번의 풀기도 상한 + 1 바이트로 묶인다(목록에 적힌 크기를 믿지 않음). DTD(<!DOCTYPE · <!ENTITY)가 있는 부분 "
                        "파일은 파싱 전에 거절한다(엔티티 확장 막기). 자동 번호의 시작 값(start · startOverride)은 0~9,999 로 묶고, "
                        "세어 가며 9,999 를 넘은 값은 로마 · 글자 꼴 대신 아라비아 숫자로 쓴다. 번호 글(lvlText)과 그린 번호는 32자까지, "
-                       "번호 단계는 0~8 만 읽는다. 문단 50,000개 · 표 2,000개 · 한 표의 줄 5,000개 · 뼈대 글 400,000자를 넘으면 "
-                       "예외 없이 거기서 멈추고 「문서가 커서 앞부분만 읽었습니다」 알림을 남긴다. 표 머리는 3줄 · 64칸까지(넘으면 "
+                       "번호 단계는 0~8 만 읽는다. 문단 50,000개 · 표 2,000개 · 뼈대 글 400,000자를 넘으면 예외 없이 거기서 멈추고, "
+                       "한 표의 줄 5,000개를 넘으면 그 표는 앞 5,000줄만 세고 문서 읽기는 이어 간다 — 어느 쪽이든 「문서가 커서 "
+                       "앞부분만 읽었습니다」 알림을 남긴다. 표 머리는 3줄 · 64칸까지(넘으면 "
                        "알림), 제목 한 줄은 200자 · 표 열 이름은 60자에서 자르고 「…」, 스타일 상속은 32걸음까지만 따라간다. Word 가 "
                        "아니거나 깨진 파일 · DTD 가 있는 파일 · 뜻밖의 오류는 그대로 새지 않고 DocxUnreadable(까닭 한 줄 — 「파일이 "
                        "손상되었거나 Word 형식이 아닙니다」, 암호 파일은 「암호가 걸린 파일입니다」, 너무 크면 「파일 안의 글이 너무 "
                        "큽니다」)로 바뀌고, 학습기는 글만으로 분석한다. 읽기는 이벤트 루프 밖(스레드)에서 돈다.",
         "code": "app/programs/reports/docx_reader.py:_open·_xml·_start·_Numbering·_read·_skeleton·read_docx · "
-                "app/files/extract.py:read_xml · app/programs/reports/learner.py:_read_source",
+                "app/files/extract.py:check_archive·read_xml · app/programs/reports/learner.py:_read_source",
         "mode": "코드가 막음 — LLM 없음",
         "feedback_sample": '{"case": "풀면 상한을 넘는 꾸러미", "bytes": 629, "reason": "파일 안의 글이 너무 큽니다"}',
     },

@@ -41,8 +41,9 @@ RULES: list[dict[str, Any]] = [
                        "앞이면 시작 마일스톤, 뒤면 종료 마일스톤이 된다(코드). 선후 관계는 LLM 이 종류만 제안하고 간격은 코드가 날짜에서 "
                        "세며, 작업 → 마일스톤 제안도 남는다. 끝 마일스톤에 선행을 준 제안이 없으면 코드가 후행 없는 작업들 → 끝 "
                        "마일스톤 FS 제안을 더한다 — 날짜 간격은 가장 늦게 끝나는 작업에만, 나머지는 0. 받아들여도 다른 작업의 날짜는 "
-                       "그대로다 — 끝 마일스톤이 가장 늦게 끝나는 작업보다 앞이면 그 간격을 0 으로 두고 끝 마일스톤 날짜만 그 뒤로 "
-                       "옮기며 까닭(END_MOVED)을 남긴다.",
+                       "그대로다 — 끝 마일스톤이 가장 늦게 끝나는 작업의 끝보다 앞이면 그 간격을 0 으로 두고 끝 마일스톤 날짜만 그 뒤로 "
+                       "옮기며 까닭(END_MOVED)을 남긴다. 다만 그 작업의 시작일보다도 앞이면 중간 마일스톤으로 보아 끝 마일스톤 제안을 "
+                       "더하지 않고 날짜도 옮기지 않는다. 간격이 MAX_LAG 를 넘는 제안은 버린다.",
         "code": "app/files/schedule_import.py:ImportedRow.merged·preds_unread · app/agent/import_proposals.py:_ending·settle_proposals",
         "mode": "코드가 종류·간격·안전망을 정함(LLM 은 관계 종류 제안만)",
         "feedback_sample": '{"kinds": {"1": "start_ms", "4": "finish_ms", "7": "finish_ms"}, '
