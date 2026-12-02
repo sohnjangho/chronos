@@ -403,6 +403,8 @@ async def revise_report_block(
     idx = next((i for i, b in enumerate(blocks) if b.get("id") == body.block_id), -1)
     if idx < 0:
         raise ApiError(404, "not_found", "수정할 보고서 항목을 찾을 수 없습니다.")
+    if blocks[idx].get("block_kind") not in ("prose", "manual"):  # 표 · 카드의 text 는 보이지 않는다(전체 검토 M-11)
+        raise ApiError(422, "not_text_block", "글 항목만 고쳐 쓸 수 있습니다 — 표 · 카드 항목은 [다시 만들기]로 새 자료를 싣습니다.")
     style = StyleMemory.model_validate(row.style_json or {})
     new_text = await generator.revise_block_text(
         session, blocks[idx], body.instruction, style, schedule_id=schedule_id, trust_instruction=trust_instruction,

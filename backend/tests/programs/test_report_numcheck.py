@@ -523,3 +523,19 @@ async def test_generate_tool_note_and_period_numbers_must_be_typed_this_turn(cli
     assert ok.ok, ok.error
     plain = await registry.call("report.generate", {"cadence": "monthly", "period_label": "2027년 3월"}, said("3월 보고서"))
     assert plain.ok, plain.error                                                # 기본 꼴 기간 이름 — 해를 치지 않았어도 된다
+
+
+async def test_revise_refuses_a_table_or_card_block(client, session, admin, monkeypatch):
+    """전체 검토 M-11: 표 · 카드 블록을 가리킨 고쳐 쓰기는 어디에도 보이지 않는 text 만 바꾸고 「고쳤다」고 했다 — 글 · 직접 입력
+    블록이 아니면 422(화면 단추도 글 블록에만 있다). 서비스 · 도구 길 모두."""
+    sid, rid, _ = _report(client, session, admin, monkeypatch)
+    table = next(b for b in reports_service.get_report(session, sid, rid).blocks if b.block_kind in ("table", "kpi"))
+    body = ReportReviseIn(block_id=table.id, instruction="짧게", remember_rule=False)
+    with pytest.raises(ApiError) as err:
+        await reports_service.revise_report_block(session, sid, rid, body)
+    assert (err.value.status_code, err.value.code) == (422, "not_text_block")
+    registry.load_all()
+    who = session.scalars(select(User).where(User.login_id == "admin")).one()
+    done = await registry.call("report.revise", {"report_id": rid, "block_id": table.id, "instruction": "짧게"},
+                               ToolContext(session=session, user=who, schedule_id=sid, emit=lambda e: None))
+    assert not done.ok and done.error == err.value.message
