@@ -51,6 +51,9 @@ _SPECS: tuple[BindingSpec, ...] = (
     BindingSpec("plan_variance", "계획 이행률과 편차", "요약·지표", "kpi", True,
                 words=("이행률", "준수율", "계획대비편차", "공정편차"), window="progress",
                 hint="계획 이행률(누계)·주공정 편차·준공 편차·기한 여유 카드"),
+    BindingSpec("risk_level", "위험 등급", "위험·조건", "kpi", True,
+                words=("위험등급", "종합판정", "종합평가", "신호등"),
+                hint="주의할 일정 위젯의 등급(위험·주의·양호)과 그 수 다섯"),
     BindingSpec("manual_input", "직접 입력", "그 밖", "manual", True,
                 hint="위 ChronOS 공정 데이터와 무관한 순수 자유 기입란(예: 현장 안전 특기사항, 발주처 일반 전달메모)에만 사용"),
 )

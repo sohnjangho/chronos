@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.core.calendar import WorkCalendar
 from app.core.points import compute_points
+from app.errors import ApiError
 from app.harness.assemble import assemble_all, prepare_stored
 from app.harness.checks import check
 from app.harness.conditions import read_conditions
@@ -22,7 +23,7 @@ from app.points import card
 from app.programs.attention.schemas import AttentionItem, AttentionOut
 from app.store import points as points_store
 from app.store.delays import open_events
-from app.store.schedules import list_records, load, run
+from app.store.schedules import NotFound, get_record, list_records, load, run
 from app.store.settings import can_human_read, points_config
 from app.store.tables import FieldItem, ScheduleRecord, User
 from app.store.timeutil import as_utc
@@ -85,6 +86,15 @@ def _item(session: Session, record: ScheduleRecord) -> AttentionItem:
         return _compute(session, record, open_delays)
     except Exception:  # noqa: BLE001 - 일정 하나의 오류가 위젯 전체를 막지 않게
         return _broken(record, open_delays)
+
+
+def item_of(session: Session, schedule_id: int) -> AttentionItem:
+    """일정 하나의 등급과 수(위젯 목록의 그 일정 줄과 같은 값 — 보고서 ⑧ 이 쓴다). 없는 일정은 404."""
+    try:
+        record = get_record(session, schedule_id)
+    except NotFound:
+        raise ApiError(404, "not_found", "일정을 찾을 수 없습니다.") from None
+    return _item(session, record)
 
 
 def _human_waits(session: Session) -> dict[int, int]:
