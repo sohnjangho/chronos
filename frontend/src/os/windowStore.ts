@@ -256,6 +256,16 @@ function stripScheduleParams(params?: Params): Params | undefined {
   return Object.keys(next).length ? next : undefined;
 }
 
+/**
+ * 이미 열린 창의 params 를 새것으로 바꿀 때: 남겨 둔 한 번용 요청(공정률의 show — 「열어 줘」)은 새 params 에 없고 같은 일정이면
+ * 이어 붙인다(R-49 — 같은 턴의 다음 도구 cue 가 요청을 지우지 않게). 다른 일정이면 그 일정의 요청이 아니라 버린다. 쓰면 dropParam 이 뗀다.
+ */
+function carryShow(prev: Params | undefined, next: Params): Params {
+  const show = prev?.show;
+  if (show === undefined || next.show !== undefined || (next.id !== undefined && next.id !== prev?.id)) return next;
+  return { ...next, show };
+}
+
 function nextIdAndZ(s: Pick<WindowState, 'wins' | 'topZ' | 'seq'>): { seq: number; z: number } {
   let maxSeq = s.seq;
   let maxZ = s.topZ;
@@ -444,7 +454,7 @@ export const useWindows = create<WindowState>((set, get) => {
       set((s) => {
         const nextZ = s.topZ + 1;
         const prepared = s.wins.map((w) =>
-          w.id === found.id ? { ...w, ...fitRect(w), minimized: false, ...(params ? { params } : {}), z: nextZ } : w,
+          w.id === found.id ? { ...w, ...fitRect(w), minimized: false, ...(params ? { params: carryShow(w.params, params) } : {}), z: nextZ } : w,
         );
         const layout = stageRects(prepared, found.id, s.insetRight, s.insetTop);
         return {
@@ -482,7 +492,7 @@ export const useWindows = create<WindowState>((set, get) => {
       if (getProgram(programId)?.adminOnly && useSession.getState().session?.user.role !== 'admin') return '';
       const found = get().wins.find((w) => w.programId === programId && !isClosing(w));
       if (found) {
-        restore(found.id, params ? { params } : {});
+        restore(found.id, params ? { params: carryShow(found.params, params) } : {});
         return found.id;
       }
       const s = get();

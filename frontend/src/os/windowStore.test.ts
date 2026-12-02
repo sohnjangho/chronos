@@ -540,6 +540,24 @@ describe('프로젝트 격리 · 일정 동기화 · 2단 스테이지 배치', 
     expect(win(id).params).toBeUndefined();
   });
 
+  // R-49(task-11 고침 검토 I-1): 남겨 둔 「열어 줘」(show)는 같은 창으로의 다음 focus/open 이 params 를 바꿔도 살아남는다 — 같은 일정이면
+  // 새 params 에 이어 붙인다. 쓰이거나(dropParam) 일정이 바뀔 때만 없어진다.
+  test('a pending show survives a later focus or open of the same window on the same schedule', () => {
+    const id = s().open('milestones', { id: '1' });
+    s().stageFocus('progress', { id: '1' }); // 같은 턴의 milestones.read cue
+    expect(win(id).params).toEqual({ id: '1', show: 'milestones' });
+    s().stageLayout('progress', { id: '1', view: 'dashboard' });
+    expect(win(id).params).toEqual({ id: '1', view: 'dashboard', show: 'milestones' });
+    s().open('progress', { id: '1' });
+    expect(win(id).params).toEqual({ id: '1', show: 'milestones' });
+    s().dropParam('progress', 'show'); // 쓰였다
+    s().stageFocus('progress', { id: '1' });
+    expect(win(id).params).toEqual({ id: '1' }); // 쓴 뒤에는 이어 붙일 것이 없다
+    s().open('milestones', { id: '1' });
+    s().stageFocus('progress', { id: '2' }); // 다른 일정 — 그 일정의 요청이 아니다
+    expect(win(id).params).toEqual({ id: '2' });
+  });
+
   test('a contacts window opened with params.id follows the project and drops what pointed into the old one', () => {
     useCurrentSchedule.setState({ userId: 1, current: { id: 1, name: '5층 사무동' } });
     const full = { id: '1', contact: '4', tab: 'calls', compose: '내일 7시 타설', activity: 'A2020', call: '12' };

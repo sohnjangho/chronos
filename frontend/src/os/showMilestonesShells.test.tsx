@@ -164,3 +164,48 @@ test('phone: a kept 「열어 줘」 is dropped when progress fails to load — 
   expect(widget()).toBeNull();
   expect(saves).toHaveLength(0);
 });
+
+// R-49(task-11 고침 검토 I-1): 같은 턴에 ui.open_window(milestones) 다음 milestones.read 가 오면, 그 도구의 cue 가 공정률 창을
+// stageFocus('progress', {id}) 로 앞으로 내며 params 를 바꾼다 — 남겨 둔 「열어 줘」가 그래도 살아남아 공정률에서 한 번 쓰인다.
+const toolCue = () => act(() => void useWindows.getState().stageFocus('progress', { id: '1' }));
+
+test('phone: 「열어 줘」 followed by milestones.read in the same turn is still honoured once on the progress view', async () => {
+  vi.stubGlobal('innerWidth', 390);
+  vi.stubGlobal('innerHeight', 844);
+  useCurrentSchedule.setState({ current: { id: 1, name: '일정' } });
+  render(<MobileShell />);
+  act(() => useAgentView.setState((s) => ({ focus: { ...s.focus, active: true, programId: 'progress', label: '여는 중', stepN: 1 } })));
+  openMilestones();
+  toolCue();
+  act(() => useAgentView.getState().reset());
+  expect(screen.queryByRole('tab', { name: '공정률' })).toBeNull(); // 대화 탭에 머문다
+  await goToProgress();
+  await waitFor(() => expect(widget()).not.toBeNull(), { timeout: 3000 });
+  expect(saves).toHaveLength(1);
+  await hideByHand();
+  toolCue(); // 쓴 뒤의 도구 사건은 꺼진 위젯을 켜지 않는다
+  await userEvent.click(screen.getByRole('button', { name: '대화' }));
+  await goToProgress();
+  await screen.findByRole('button', { name: '배치 편집 (숨김 1)' }, { timeout: 3000 });
+  expect(widget()).toBeNull();
+  expect(saves).toHaveLength(2); // 켬 1 · 숨김 1 — 다시 켜지 않았다
+});
+
+test('tablet: a request carried over by the next tool cue turns the widget on once, and stays off after it is hidden', async () => {
+  vi.stubGlobal('innerWidth', 1024);
+  vi.stubGlobal('innerHeight', 1366);
+  render(<TabletShell />);
+  act(() => {
+    useWindows.getState().open('milestones', { id: '1' });
+    useWindows.getState().stageFocus('progress', { id: '1' }); // 공정률을 읽기 전에 다음 cue
+  });
+  await waitFor(() => expect(widget()).not.toBeNull(), { timeout: 3000 });
+  expect(saves).toHaveLength(1);
+  expect(useWindows.getState().wins.some((w) => w.params?.show !== undefined)).toBe(false); // 쓴 뒤 남지 않는다
+  await hideByHand();
+  toolCue();
+  churn();
+  expect(widget()).toBeNull();
+  expect(visibleSaved()).toBe(false);
+  expect(saves).toHaveLength(2);
+});
