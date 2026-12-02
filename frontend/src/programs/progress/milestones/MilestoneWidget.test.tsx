@@ -299,6 +299,29 @@ test('an error offers 다시 시도, which reads again', async () => {
   expect(widget().style.height).toBe('440px');
 });
 
+// 전체 검토 M-3: [다시 시도]를 누르면 되먹임이 있다 — 다시 읽는 동안 오류 글과 단추 대신 「읽는 중…」을 보이고, 같은 오류가 다시
+// 와도 알림(role=alert)이 새로 그려져 다시 읽힌다(전에는 화면이 그대로였다).
+test('다시 시도 shows the reading line while it reads again, and a repeated error is announced anew', async () => {
+  saveLayout(HALF);
+  const waiting: ((r: Response) => void)[] = [];
+  stubBoard(M, () => new Promise<Response>((ok) => waiting.push(ok)));
+  const fail = () => json(500, { code: 'internal', message: '마일스톤 서버 오류(시험)', detail: null });
+  show();
+  await waitFor(() => expect(waiting).toHaveLength(1));
+  act(() => waiting[0](fail()));
+  const first = await within(widget()).findByRole('alert');
+  await userEvent.click(within(widget()).getByRole('button', { name: '다시 시도' }));
+  await waitFor(() => expect(waiting).toHaveLength(2));
+  expect(within(widget()).getByText('마일스톤을 읽는 중…')).toBeVisible();
+  expect(within(widget()).queryByRole('alert')).toBeNull();
+  expect(within(widget()).queryByRole('button', { name: '다시 시도' })).toBeNull();
+  act(() => waiting[1](fail()));
+  const second = await within(widget()).findByRole('alert');
+  expect(second).toHaveTextContent('마일스톤 서버 오류(시험)');
+  expect(second).not.toBe(first);
+  expect(within(widget()).getByRole('button', { name: '다시 시도' })).toBeEnabled();
+});
+
 // Task 7 fix round 1(R-26): 읽는 중에는 [내보내기…] 가 없다 — 읽은 뒤에 나타난다.
 test('reading shows a quiet line first', async () => {
   saveLayout(HALF);

@@ -33,7 +33,10 @@ const BOARD_PAD = 24;
 const sizeOf = (span: WidgetSpan, boardHeight: number): CSSProperties =>
   span === 12 ? { minHeight: Math.max(FULL_MIN, boardHeight - BOARD_PAD) } : { height: HEIGHT };
 
-/** 마일스톤 읽기. again 은 [다시 시도] — 같은 의존값으로 한 번 더 읽는다. */
+/**
+ * 마일스톤 읽기. again 은 [다시 시도] — 같은 의존값으로 한 번 더 읽는다. 읽는 동안은 오류를 지워 「읽는 중…」을 보인다 — 같은 오류가
+ * 다시 와도 누른 것이 보이고 알림이 다시 읽힌다(전체 검토 M-3).
+ */
 function useMilestones(id: number, version: number | undefined, delaysToken: number) {
   const [state, setState] = useState<{ data: MilestonesData | null; error: string | null }>({ data: null, error: null });
   const [tries, setTries] = useState(0);
@@ -47,7 +50,11 @@ function useMilestones(id: number, version: number | undefined, delaysToken: num
       live = false;
     };
   }, [id, version, delaysToken, tries]);
-  return { ...state, again: () => setTries((n) => n + 1) };
+  const again = () => {
+    setState({ data: null, error: null });
+    setTries((n) => n + 1);
+  };
+  return { ...state, again };
 }
 
 /**
