@@ -2,7 +2,8 @@
 import { expect, test } from 'vitest';
 import { chartOf, GROUPS, PANEL_COLS, PANEL_MIN, panelOf, SHAPE_COLS, SHAPE_MIN, shapeOf, type ColKey } from './shape';
 
-test.each([[1200, 'a'], [1199, 'b'], [860, 'b'], [859, 'c'], [580, 'c'], [579, 'd'], [360, 'd'], [359, 'e']])('shapeOf(%i) is %s', (w, s) => expect(shapeOf(w)).toBe(s));
+// 사진 r2(R-42): 가 꼴 경계 1,200 → 1,180 — FHD 에서 창을 2/3 로 두면 위젯이 1,194px(막대 자리 15px)라 가 꼴(11칸)이어야 한다
+test.each([[1194, 'a'], [1180, 'a'], [1179, 'b'], [860, 'b'], [859, 'c'], [580, 'c'], [579, 'd'], [360, 'd'], [359, 'e']])('shapeOf(%i) is %s', (w, s) => expect(shapeOf(w)).toBe(s));
 
 // 경계마다 −1 · 그대로 · +1(경계 값은 SHAPE_MIN 에서 읽는다 — 옮기면 이 시험이 함께 따라간다).
 test.each([
@@ -12,7 +13,8 @@ test.each([
   expect([shapeOf(at - 1), shapeOf(at), shapeOf(at + 1)]).toEqual([below, s, s]);
 });
 
-test('the thresholds are the design values', () => expect(SHAPE_MIN).toEqual({ a: 1200, b: 860, c: 580, d: 360 }));
+// 사진 r2(R-42): 가 꼴 경계를 설계 값 1,200 에서 ±40 안의 1,180 으로 옮겼다
+test('the thresholds are the design values', () => expect(SHAPE_MIN).toEqual({ a: 1180, b: 860, c: 580, d: 360 }));
 
 test('very wide and very narrow ends', () => {
   expect(shapeOf(3840)).toBe('a');

@@ -4,8 +4,8 @@
 /** a 가 · b 나 · c 다 · d 라 · e 마. */
 export type Shape = 'a' | 'b' | 'c' | 'd' | 'e';
 
-/** 꼴마다의 가장 좁은 폭(px, 그 값 이상이면 그 꼴). 마는 그 밖 전부. */
-export const SHAPE_MIN = { a: 1200, b: 860, c: 580, d: 360 } as const;
+/** 꼴마다의 가장 좁은 폭(px, 그 값 이상이면 그 꼴). 마는 그 밖 전부. 가는 설계 1,200 에서 1,180 으로(R-42 — FHD 2/3 너비 1,194px 가 가 꼴). */
+export const SHAPE_MIN = { a: 1180, b: 860, c: 580, d: 360 } as const;
 
 export function shapeOf(innerWidth: number): Shape {
   if (innerWidth >= SHAPE_MIN.a) return 'a';
