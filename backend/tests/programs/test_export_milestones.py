@@ -21,6 +21,14 @@ from tests.programs.test_export_api import _features, _same_cells, _stale, _work
 FORMATS = ["xlsx", "pdf", "original", "docx"]
 
 
+# Fix round 1: 「요약」 끝의 읽는 법 — 화면의 말(「+n일 초과」 · 「여유 n일」 · 「+n일 지연」 · 「n일 앞섬」)과 같은 뜻
+READING = {
+    "기한 대비(근무일)": "+ = 기한 초과(늦음), − = 여유",
+    "Plan 대비(근무일)": "+ = 지연, − = 앞섬",
+    "잔여일(달력일)": "달력일 기준",
+}
+
+
 def url(sid: int, end: str) -> str:
     return f"/api/schedules/{sid}/export/{'book/' if end in ('preview', 'file') else ''}{end}"
 
@@ -95,7 +103,7 @@ def test_book_cells_are_the_api_values(client, session, admin):
     assert facts(p) == {
         "일정": "시험 일정", "버전": 2, "기준일": "2027-03-03", "요약 문장": s["headline"], "주요 위험": s["detail"],
         "기한 마일스톤": s["total"], "남은 기한 마일스톤": s["remaining"], "기한 내 전망": s["keeping"], "지연 전망": s["late"],
-        "여유 부족": s["tight"], "완료": s["done"],
+        "여유 부족": s["tight"], "완료": s["done"], **READING,
     }
     assert "_chain_ids" not in str(p)
     # 최종 검토 B-Minor: 크리티컬 칸 ● 는 모든 줄에서 API 의 critical 값과 같다
@@ -139,13 +147,34 @@ def test_sheet_head_and_blank_deadline_cells(client, session, admin):
     assert (m1[3]["v"], m1[6]["v"], m1[7]["v"]) == ("2027-03-10", "2027-03-05", 3)  # Plan 대비는 수 칸(수 서식은 시트 규칙 그대로)
 
 
+def test_difference_columns_carry_their_sign_and_a_reading_guide(client, session, admin, tmp_path):
+    """Fix round 1: 두 차이 칸은 부호가 늘 보이는 서식, 부호의 뜻은 「요약」에. 값은 서버 필드 그대로(M2 +2/+3 늦음 · M3 −7 여유)."""
+    sid = kit.late(session)
+    p = preview(client, admin, sid, {"target": "milestones"})
+    api = milestones(client, admin, sid)
+    assert [(api_row(api, i)["deadline_delta"], api_row(api, i)["plan_delta"]) for i in ("M1", "M2", "M3")] == [
+        (None, 3), (2, 3), (-7, 3)]
+    assert [(r[5]["v"], r[7]["v"]) for r in p["sheets"][0]["rows"][1:]] == [(None, 3), (2, 3), (-7, 3)]
+    wb = _workbook(client.post(url(sid, "file"), json={"target": "milestones", "token": p["token"]}, headers=admin))
+    for r in wb["마일스톤"].iter_rows(min_row=2):
+        assert r[5].number_format == r[7].number_format == "+0;-0;0"
+        assert r[8].number_format == "General"
+    assert {k: facts(p)[k] for k in READING} == READING
+
+
 def test_head_words_match_the_screen():
-    """R-30: 칸 이름 글자는 화면(format.ts 의 COL)과 같다 — 단위 꼬리표(근무일 · 달력일)만 엑셀이 더한다."""
-    src = (Path(__file__).parents[3] / "frontend/src/shared/milestones/format.ts").read_text(encoding="utf-8")
+    """R-30: 칸 이름 글자와 차례는 화면(format.ts 의 COL · shape.ts 의 ALL)과 같다 — 단위 꼬리표(근무일 · 달력일)만 엑셀이 더한다."""
+    root = Path(__file__).parents[3] / "frontend/src"
+    src = (root / "shared/milestones/format.ts").read_text(encoding="utf-8")
     col = dict(re.findall(r"(\w+): '([^']+)'", src[src.index("export const COL"):src.index("as const")]))
-    want = [col[k] for k in ("status", "name", "kind", "forecast", "deadline", "deadlineDelta", "plan", "planDelta", "left",
-                             "critical", "reason")]
-    assert [h.split("(")[0] for h in MILESTONE_HEAD] == want
+    shape = (root / "programs/progress/milestones/shape.ts").read_text(encoding="utf-8")
+    m = re.search(r"const ALL[^=]*=\s*\[([^\]]+)\]", shape)
+    assert m, "shape.ts 에서 ALL 배열을 못 찾음"
+    keys = re.findall(r"'(\w+)'", m.group(1))
+    assert len(keys) == 11, f"화면 가 꼴 칸이 11개가 아님: {keys}"
+    want = [col[k] for k in keys]
+    got = [h.split("(")[0] for h in MILESTONE_HEAD]
+    assert got == want, f"엑셀 머리 {got} 가 화면(차례·낱말) {want} 와 다름"
     assert len(set(MILESTONE_HEAD)) == 11
 
 
@@ -153,7 +182,7 @@ def test_summary_labels(client, session, admin):
     """「요약」 이름표(용어 표 64): 기한 마일스톤이 있으면 「기한 …」, 하나도 없으면 「Plan 마일스톤 · 남은 Plan 마일스톤 · 계획 내 전망」."""
     labels = list(facts(preview(client, admin, kit.late(session), {"target": "milestones"})))
     assert labels == ["일정", "버전", "기준일", "요약 문장", "주요 위험", "기한 마일스톤", "남은 기한 마일스톤", "기한 내 전망",
-                      "지연 전망", "여유 부족", "완료"]
+                      "지연 전망", "여유 부족", "완료", *READING]
     plan = list(facts(preview(client, admin, kit.store(session, kit.base(), []), {"target": "milestones"})))
     assert plan[5:8] == ["Plan 마일스톤", "남은 Plan 마일스톤", "계획 내 전망"]
 

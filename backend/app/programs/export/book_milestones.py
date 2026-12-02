@@ -16,11 +16,17 @@ MILESTONE_HEAD = ("상태", "마일스톤", "기한 종류", "실적·예측", "
                   "잔여일(달력일)", "크리티컬", "사유")
 WIDTHS = (18.0, 28.0, 11.0, 13.0, 11.0, 14.0, 11.0, 14.0, 8.0, 8.0, 48.0)
 CRITICAL = "●"
+SIGNED = "+0;-0;0"  # 차이 칸은 부호가 늘 보이게(+ 가 늦음 · 지연, − 가 여유 · 앞섬)
+READING = (  # 「요약」 끝의 읽는 법 — 화면의 말(「+n일 초과」 · 「여유 n일」 · 「+n일 지연」 · 「n일 앞섬」)과 같은 뜻
+    (MILESTONE_HEAD[5], "+ = 기한 초과(늦음), − = 여유"),
+    (MILESTONE_HEAD[7], "+ = 지연, − = 앞섬"),
+    (MILESTONE_HEAD[8], "달력일 기준"),
+)
 
 
 def _row(r: RowOut) -> tuple:
     return (text(f"{r.glyph} {r.status_text}"), text(r.name), text(r.kind_label), day(r.forecast), day(r.deadline),
-            number(r.deadline_delta), day(r.plan), number(r.plan_delta), number(r.days_left),
+            number(r.deadline_delta, fmt=SIGNED), day(r.plan), number(r.plan_delta, fmt=SIGNED), number(r.days_left),
             text(CRITICAL if r.critical else ""), text(r.reason_full))  # 기한 없는 줄의 기한 · 기한 대비 · 잔여일은 빈칸
 
 
@@ -37,6 +43,7 @@ def milestone_book(out: MilestonesOut, *, today: date, opt: BookOptions) -> Book
         (word, number(s.total)), (f"남은 {word}", number(s.remaining)),
         ("계획 내 전망" if plan else "기한 내 전망", number(s.keeping)),
         ("지연 전망", number(s.late)), ("여유 부족", number(s.tight)), ("완료", number(s.done)),
+        *[(k, text(v)) for k, v in READING],
     ])  # fmt: skip
     name = _name(opt, out.name, out.version, "milestones", out.data_date)
     return Book(name, _pick([table, summary], opt), all_sheets=(table.name, summary.name))

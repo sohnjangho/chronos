@@ -33,6 +33,7 @@ class Cell:
     kind: Literal["text", "number", "date", "blank"] = "blank"
     fill: str | None = None
     bold: bool = False
+    fmt: str | None = None  # 수 칸의 엑셀 서식(없으면 General)
 
 
 @dataclass(frozen=True)
