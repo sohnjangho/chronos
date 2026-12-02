@@ -248,7 +248,9 @@ async def test_report_agent_tools(client, session):
     assert service.list_reports(session, sid, "quarterly").items
 
 
-async def test_learn_from_file_fixes_llm_manual_input_misbinding(session, monkeypatch):
+# R-40 ①: 옛 이름은 test_learn_from_file_fixes_llm_manual_input_misbinding — LLM 의 직접 입력을 규칙이 「바로잡던」 동작을 고정했다.
+# 이제 LLM 이 답했으면 LLM 의 정함이 이긴다(직접 입력은 직접 입력). 규칙이 맞추는 것은 등록부에 없는 id 를 낸 절뿐이다.
+async def test_learn_from_file_keeps_llm_manual_input_and_the_rule_only_fixes_unregistered_ids(session, monkeypatch):
     from types import SimpleNamespace
 
     from app.llm import fake as llm_fake
@@ -267,6 +269,7 @@ async def test_learn_from_file_fixes_llm_manual_input_misbinding(session, monkey
     ).encode()
     row = files_store.save_upload(session, md, "발주처_월간공정보고_양식.md", user)
     monkeypatch.setattr(llm_fake, "enabled", lambda: False)
+    answers = {"2": "manual_input"}
 
     async def fake_chat(self, purpose, messages, **kwargs):
         return SimpleNamespace(
@@ -280,7 +283,7 @@ async def test_learn_from_file_fixes_llm_manual_input_misbinding(session, monkey
                 "date_format": "YYYY.MM.DD",
                 "sections": [
                     {"heading": "1. 금월 프로젝트 핵심 요약", "block_kind": "manual", "data_binding": "manual_input", "table_columns": [], "section_prompt": ""},
-                    {"heading": "2. 마일스톤 표", "block_kind": "manual", "data_binding": "manual_input", "table_columns": [], "section_prompt": ""},
+                    {"heading": "2. 마일스톤 표", "block_kind": "manual", "data_binding": answers["2"], "table_columns": [], "section_prompt": ""},
                     {"heading": "3. 지연 원인 분석", "block_kind": "manual", "data_binding": "manual_input", "table_columns": [], "section_prompt": ""},
                     {"heading": "4. 3주 룩어헤드", "block_kind": "manual", "data_binding": "manual_input", "table_columns": [], "section_prompt": ""},
                     {"heading": "5. 현장 특기사항", "block_kind": "manual", "data_binding": "manual_input", "table_columns": [], "section_prompt": ""},
@@ -290,17 +293,21 @@ async def test_learn_from_file_fixes_llm_manual_input_misbinding(session, monkey
         )
 
     monkeypatch.setattr(LlmClient, "chat", fake_chat)
-    sections = (await learner.learn_from_file(session, row.id, "monthly")).sections  # 돌려주는 꼴이 Learned 로 바뀜(Task 4)
-    bindings = {s.heading: s.data_binding for s in sections}
-    assert bindings == {
-        "1. 금월 프로젝트 핵심 요약": "summary_prose",
-        "2. 마일스톤 표": "milestone_table",
-        "3. 지연 원인 분석": "delay_table",
-        "4. 3주 룩어헤드": "lookahead_3w",
-        "5. 현장 특기사항": "manual_input",
-    }
-    ms_sec = next(s for s in sections if s.heading == "2. 마일스톤 표")
-    assert ms_sec.table_columns == ["마일스톤", "계획일", "전망", "상태"]
+    got = await learner.learn_from_file(session, row.id, "monthly")  # 돌려주는 꼴이 Learned 로 바뀜(Task 4)
+    assert {s.heading: s.data_binding for s in got.sections} == dict.fromkeys(
+        ["1. 금월 프로젝트 핵심 요약", "2. 마일스톤 표", "3. 지연 원인 분석", "4. 3주 룩어헤드", "5. 현장 특기사항"], "manual_input")
+    ms_sec = next(s for s in got.sections if s.heading == "2. 마일스톤 표")
+    assert ms_sec.table_columns == [] and ms_sec.section_prompt == "원본 표 열: 마일스톤 · 계획일 · 전망 · 상태"
+    # 규칙이 이었던 네 줄은 에이전트가 직접 입력으로 돌린 줄, 초안도 직접 입력이던 5절은 그대로 규칙의 줄
+    assert [(i.decided_by, i.reason.split(" — ")[0]) for i in got.outline] == [("agent", "에이전트가 직접 입력으로 두었습니다")] * 4 + [
+        ("rule", "맞는 연결 자료가 없습니다")]
+
+    answers["2"] = "risk_matrix"  # 등록부에 없는 id — 검증에서 떨어진 답은 규칙이 맞춘다(열 이름도 규칙의 표 그대로)
+    got = await learner.learn_from_file(session, row.id, "monthly")
+    by = {s.heading: s for s in got.sections}
+    assert by["2. 마일스톤 표"].data_binding == "milestone_table" and by["3. 지연 원인 분석"].data_binding == "manual_input"
+    assert by["2. 마일스톤 표"].table_columns == ["마일스톤", "계획일", "전망", "상태"]
+    assert next(i for i in got.outline if i.heading == "2. 마일스톤 표").decided_by == "rule"
 
 
 async def test_prose_length_cutoff_and_revise_failure_protect_content(client, session, admin, monkeypatch):

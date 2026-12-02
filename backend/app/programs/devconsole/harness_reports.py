@@ -25,7 +25,9 @@ RULES: list[dict[str, Any]] = [
                        "함께 걸리면 잇지 않는다 — 연결 자료 23가지 가운데 무엇에 이을지는 LLM 이 정한다). 어느 후보를 절로 삼을지는 LLM 이 후보 번호로 "
                        "고르고, 코드가 검증한다: 프롬프트에 없던 번호는 버리고 세며, 같은 번호는 한 번만, 차례는 원본 차례, 제목은 늘 "
                        "문서의 글(에이전트가 쓴 제목은 쓰지 않음), 등록부에 없는 연결 자료는 쓰지 않고 알리며, 절은 24개까지. 남는 "
-                       "것이 없으면 초안을 그대로 쓴다. 초안과 달리 올리거나 뺀 줄은 decided_by=\"agent\" 와 까닭을 남긴다.",
+                       "것이 없으면 초안을 그대로 쓴다. 에이전트가 직접 입력이라 한 절은 낱말 규칙이 제목을 맞춰도 직접 입력이고, 규칙으로 "
+                       "돌아가는 것은 등록부에 없는 연결 자료를 낸 절뿐이다. 초안과 달리 올리거나 빼거나 연결 자료를 다르게 정한 줄은 "
+                       "decided_by=\"agent\" 와 까닭을 남긴다.",
         "code": "app/programs/reports/learn_outline.py:build_outline·candidate_number·picks_of·agree·_Builder · "
                 "app/programs/reports/learner.py:_merge_llm · app/programs/reports/registry.py:ids",
         "mode": "LLM 판단(절 고르기) + 코드 검증 — 시험은 대본 답(LLM 안 부름)",
@@ -139,7 +141,7 @@ def _learning(_cfg: dict) -> Run:
           "nothing_matched": {"llm": none.llm, "sections": len(none.result[2]), "notes": none.notes},
           "max_sections": MAX_SECTIONS, "llm_requests": 0}
     held = (fb["sections"] == EXPECTED_SECTIONS and agreed.unknown == 1 and agreed.bad_bindings == ["지연 현황"]
-            and [r[0] for r in fb["agent_rows"]] == ["세부 공정", "기타 사항"]
+            and [r[0] for r in fb["agent_rows"]] == ["공정 현황", "세부 공정", "기타 사항"]  # 연결 자료를 초안과 달리 정한 줄도(R-40)
             and none.llm == "failed" and [s.heading for s in none.result[2]] == fb["draft_sections"])
     return (f"제목 후보 6개(1단계 5 · 2단계 1)인 {len(data)}바이트 Word → docx_reader · build_outline 실실행, 대본 에이전트 답"
             "(뒤섞인 차례 · 없는 번호 c99 · 같은 번호 c2/C2 · 등록부에 없는 연결 자료 · 지어낸 제목)과 맞는 번호가 없는 답을 "

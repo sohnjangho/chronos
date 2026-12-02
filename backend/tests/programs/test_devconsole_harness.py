@@ -426,7 +426,9 @@ def test_report_learning_keeps_only_what_the_code_can_verify(client, admin):
     assert fb["sections"] == [["요약", "summary_prose"], ["공정 현황", "wbs_table"], ["세부 공정", "manual_input"],
                               ["지연 현황", "delay_table"], ["향후 계획", "lookahead_3w"]]  # 원본 차례 · 원본 제목
     assert fb["unknown_numbers"] == 1 and fb["bad_bindings"] == ["지연 현황"]
-    assert fb["agent_rows"] == [["세부 공정", "manual", "에이전트가 항목으로 올렸습니다 — 아래 단계지만 따로 보고"],
+    # R-40 ②: 초안이 직접 입력으로 둔 「공정 현황」을 에이전트가 wbs_table 로 이은 줄도 에이전트의 판단으로 나간다
+    assert fb["agent_rows"] == [["공정 현황", "bound", "에이전트가 연결 자료를 정했습니다"],
+                                ["세부 공정", "manual", "에이전트가 항목으로 올렸습니다 — 아래 단계지만 따로 보고"],
                                 ["기타 사항", "dropped", "에이전트가 항목에서 뺐습니다 — 부록"]]
     assert fb["max_sections"] == 24 and fb["llm_requests"] == 0
     assert fb["nothing_matched"] == {"llm": "failed", "sections": 5,

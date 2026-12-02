@@ -332,6 +332,8 @@ def coverage_of(outline: Outline, sections: list[TemplateSection], source: str, 
 AGENT_UP = "에이전트가 항목으로 올렸습니다"
 AGENT_DOWN = "에이전트가 항목에서 뺐습니다"
 AGENT_SKIP = "에이전트가 항목으로 삼지 않았습니다"  # 초안도 싣지 않았지만 그 까닭(같은 제목 · 상한)이 에이전트 판단 뒤 맞지 않게 된 후보
+AGENT_BOUND = "에이전트가 연결 자료를 정했습니다"  # 초안 항목인데 연결 자료를 초안과 다르게 정한 줄(R-40 ②)
+AGENT_MANUAL = "에이전트가 직접 입력으로 두었습니다"  # 그 가운데 규칙이 이은 것을 직접 입력으로 돌린 줄
 AGENT_REASON_MAX = 80
 _STALE = (DUP_REASON, CAP_REASON)  # 다른 항목의 운명에 따라 달라지는 초안의 까닭
 _NUMBER = re.compile(r"\[?[cC]?(\d{1,6})\]?")
@@ -392,13 +394,11 @@ def _match_fallback_cols(heading: str, fallback_sections: list[TemplateSection])
     return []
 
 
-def _resolve(heading: str, kind: str, binding: str) -> tuple[BlockKind, DataBinding]:
-    """종류 · 연결 자료(값 목록 안) → 쓸 값. manual_input 인데 규칙이 제목으로 맞추면 규칙 것, 그 밖은 연결 자료의 종류."""
+def _resolve(heading: str, kind: str, binding: str, bad: bool) -> tuple[BlockKind, DataBinding]:
+    """종류 · 연결 자료(값 목록 안) → 쓸 값. 에이전트의 정함이 이긴다(R-40) — 직접 입력이라 했으면 규칙이 제목을 맞춰도 직접 입력.
+    규칙으로 돌아가는 것은 검증에서 떨어진 답(bad — 등록부에 없는 연결 자료)뿐이다. 그 밖은 연결 자료의 종류."""
     if binding == "manual_input":
-        inf_kind, inf_binding = infer_binding(heading)
-        if inf_binding != "manual_input":
-            return inf_kind, inf_binding
-        return "manual", "manual_input"
+        return infer_binding(heading) if bad else ("manual", "manual_input")
     return _BINDING_KIND_MAP.get(binding, kind), binding  # type: ignore[return-value]
 
 
@@ -444,7 +444,7 @@ def _agent_reason(base: str, why: str) -> str:
 
 def _picked_section(sid: str, heading: str, pick: Pick, cols: list[str]) -> TemplateSection:
     """에이전트가 고른 절(제목은 후보의 글). 못 맞춘 표 절은 원본 표 열을 절 지시 앞에 남긴다(규칙 6)."""
-    kind, binding = _resolve(heading, pick.block_kind, pick.data_binding)
+    kind, binding = _resolve(heading, pick.block_kind, pick.data_binding, pick.bad_binding)
     prompt = pick.section_prompt
     if binding == "manual_input" and cols:
         prompt = "원본 표 열: " + " · ".join(cols) + (f" — {prompt}" if prompt else "")
@@ -452,14 +452,19 @@ def _picked_section(sid: str, heading: str, pick: Pick, cols: list[str]) -> Temp
                            table_columns=list(cols) if kind == "table" else [], section_prompt=prompt[:PROMPT_MAX])
 
 
-def _carried(item: LearnOutlineItem, sec: TemplateSection, promoted: bool, why: str) -> LearnOutlineItem:
+def _carried(item: LearnOutlineItem, sec: TemplateSection, promoted: bool, why: str, rebound: bool = False) -> LearnOutlineItem:
+    """항목이 된 줄. promoted = 초안이 싣지 않았는데 에이전트가 올림, rebound = 초안 항목인데 에이전트가 연결 자료를 초안과
+    다르게 정함(R-40 ②) — 둘 다 에이전트의 판단(decided_by="agent")이고 까닭은 에이전트가 낸 글이다."""
     manual = sec.data_binding == "manual_input"
     if promoted:
         reason = _agent_reason(AGENT_UP, why)
+    elif rebound:
+        reason = _agent_reason(AGENT_MANUAL if manual else AGENT_BOUND, why)
     else:
         reason = MANUAL_REASON + (MANUAL_TABLE_NOTE if item.table_columns else "") if manual else ""
     return item.model_copy(update={"status": "manual" if manual else "bound", "data_binding": sec.data_binding,
-                                   "section_id": sec.id, "reason": reason, "decided_by": "agent" if promoted else "rule"})
+                                   "section_id": sec.id, "reason": reason,
+                                   "decided_by": "agent" if promoted or rebound else "rule"})
 
 
 def _dropped(item: LearnOutlineItem, reason: str, by: str = "rule") -> LearnOutlineItem:
@@ -501,7 +506,10 @@ class _Builder:
         self.tables[0] += table
         self.tables[1] += table and bool(cols)
         self.bad += [item.heading] if pick is not None and pick.bad_binding else []
-        self.items.append(_carried(item, sec, promoted, pick.reason if pick else ""))
+        # 초안 항목의 연결 자료를 에이전트가 다르게 정했는가 — 검증에서 떨어진 답(bad)은 규칙이 정한 것이라 아니다
+        rebound = (pick is not None and not pick.bad_binding and not promoted and item.status != "dropped"
+                   and sec.data_binding != item.data_binding)
+        self.items.append(_carried(item, sec, promoted, pick.reason if pick else "", rebound))
 
     def keep(self, item: LearnOutlineItem, shown: bool) -> None:
         """에이전트가 고르지 않은 후보(에이전트에게 번호를 보인 것 shown): 초안이 실었으면 「에이전트가 뺌」, 초안이 같은 제목 · 상한으로
