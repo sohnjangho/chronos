@@ -89,8 +89,10 @@ async def test_used_where_joins_labels_and_condition_names(session):
     store.link(session, evidence_ids=ids, schedule_id=sid, condition_id="gone.id")
     session.commit()
     blk = await report_kit.one(session, sid, "evidence_list", user=_admin(session))
-    # 조건 창의 이름표 — 건설 일정의 finish_by 는 분야의 기한 낱말 「준공 기한」(Task 7 검토 I-2: 「완료 기한」은 낱말을 넘기지 않아서였다) · 못 찾으면 조건 id
-    assert blk.tables[0].rows[0][3] == f"준공 기한 2027.12.31 · {LABEL} · gone.id"
+    # 조건 창의 이름표 — 건설 일정의 finish_by 는 분야의 기한 낱말 「준공 기한」(Task 7 검토 I-2: 「완료 기한」은 낱말을 넘기지 않아서였다)
+    # R-35 ②: 이름을 못 찾은 조건은 내부 id(gone.id) 대신 「(지워진 조건)」 — 고객 문서에 내부 id 를 싣지 않는다
+    assert blk.tables[0].rows[0][3] == f"준공 기한 2027.12.31 · {LABEL} · (지워진 조건)"
+    assert "gone.id" not in blk.model_dump_json()
 
 
 def test_condition_and_evidence_sections_write_the_same_label(session):
@@ -132,28 +134,70 @@ async def test_only_title_source_date_and_used_where_are_disclosed(session):
     assert all(len(r) == 4 for r in blk.tables[0].rows)
 
 
-async def test_retired_evidence_stays_as_on_the_list_screen(session):
-    """목록 API 는 「다시 쓰지 않기」 줄을 빼지 않는다(이미 붙은 곳에는 그대로 보인다) — 보고서도 같다."""
+# R-35 ③: 목록 화면은 「다시 쓰지 않기」 줄을 그대로 보이지만(붙은 곳 확인용), 고객이 읽는 보고서에는 싣지 않는다 — 기대를 뒤집었다
+async def test_retired_evidence_is_not_in_the_report(session):
     sid = _sid(session)
-    ids = _search(session, [_hit("낡은 근거", "https://example.com/old")])
+    ids = _search(session, [_hit("낡은 근거", "https://example.com/old"), _hit("쓰는 근거", "https://example.com/new")])
     store.link(session, evidence_ids=ids, schedule_id=sid, assumption_label=LABEL)
     from app.store import evidence_reuse
     assert evidence_reuse.set_retired(session, ids[0], True)
     session.commit()
     shown = [e.title for e in evidence_service.list_evidence(session, _admin(session), sid, None)]
     blk = await report_kit.one(session, sid, "evidence_list", user=_admin(session))
-    assert shown == ["낡은 근거"] and [r[0] for r in blk.tables[0].rows] == shown
+    assert shown == ["낡은 근거", "쓰는 근거"] and [r[0] for r in blk.tables[0].rows] == ["쓰는 근거"]
+    assert blk.lead == "이 일정의 조건·가정을 받친 근거 1건" and blk.tables[0].row_links == ["https://example.com/new"]
+    assert evidence_reuse.set_retired(session, ids[1], True)
+    session.commit()
+    gone = await report_kit.one(session, sid, "evidence_list", user=_admin(session))
+    assert gone.text == "이 일정에 붙은 근거가 없습니다" and gone.tables == []  # 모두 「다시 쓰지 않기」면 빈 글
+
+
+# R-35 ①: 정보 API(info) · 관리 포인트 겨냥 검색(knowledge) 줄의 주소는 키 없는 API 주소 · 서비스 첫 화면이라 출처 링크가 아니다
+async def test_info_and_knowledge_rows_carry_no_link(session):
+    sid = _sid(session)
+    web = _search(session, [_hit("골조 공기 기준", "https://example.com/a")])
+    info = _search(session, [_hit("철근 가격 지수", "https://api.example.com/v1/prices?item=rebar")], mode=store.INFO_MODE)
+    known = _search(session, [_hit("환율 동향", "https://example.com/")], mode=store.KNOWLEDGE_MODE)
+    store.link(session, evidence_ids=[*web, *info, *known], schedule_id=sid, assumption_label=LABEL)
+    session.commit()
+    blk = await report_kit.one(session, sid, "evidence_list", user=_admin(session))
+    t = blk.tables[0]
+    assert [r[0] for r in t.rows] == ["골조 공기 기준", "철근 가격 지수", "환율 동향"]  # 줄은 싣는다
+    assert t.row_links == ["https://example.com/a", "", ""]  # 링크만 싣지 않는다
+    data = [blk.model_dump(mode="json")]
+    assert "api.example.com/v1" not in report_kit.html(data) and "api.example.com/v1" not in report_kit.document_xml(data)
+
+
+# R-35 ④: 칸 글에서 제어 글자(탭 · 줄바꿈 밖의 \x00–\x1f)와 양방향 제어 글자(U+202A–202E · U+2066–2069)를 지운다
+def test_cell_text_drops_control_and_bidi_characters():
+    raw = "가\x00나\x07다\x1f라\t마\n바\u202e사\u202a아\u2066자\u2069차"
+    assert evidence_list._text(raw) == "가나다라 마 바사아자차"
+    assert evidence_list._text("exe.\u202efdp") == "exe.fdp"  # 글자 차례를 뒤집어 보이게 하는 글자가 남지 않는다
+    assert evidence_list._text("보통 글 — 2027.03.01 (가)") == "보통 글 — 2027.03.01 (가)"
+
+
+async def test_another_schedules_assumption_name_does_not_leak(session):
+    """같은 근거가 두 일정에 붙어 있어도 「쓰인 곳」은 이 일정의 것만 — 다른 일정의 가정 이름 · 조건이 새지 않는다."""
+    sid, other = _sid(session), _sid(session)
+    ids = _search(session, [_hit("함께 쓰는 근거", "https://example.com/a")])
+    store.link(session, evidence_ids=ids, schedule_id=sid, assumption_label=LABEL)
+    store.link(session, evidence_ids=ids, schedule_id=other, assumption_label="다른 현장의 비밀 가정")
+    store.link(session, evidence_ids=ids, schedule_id=other, condition_id="in.finish_by")
+    session.commit()
+    blk = await report_kit.one(session, sid, "evidence_list", user=_admin(session))
+    assert blk.tables[0].rows[0][3] == LABEL and "다른 현장" not in blk.model_dump_json()
 
 
 async def test_hostile_file_name_is_a_safe_bounded_cell(session):
     sid = _sid(session)
-    names = ["<script>alert(1)</script>", "첫 줄\n둘째 줄\x07\x00끝", "길" * 3000]
+    names = ["<script>alert(1)</script>", "첫 줄\n둘째 줄\x07\x00끝", "길" * 3000]  # R-35 ④: 제어 글자는 블록에도 남지 않는다
     ids = _search(session, [_hit(n, f"https://example.com/{i}") for i, n in enumerate(names)])
     store.link(session, evidence_ids=ids, schedule_id=sid, assumption_label=LABEL)
     session.commit()
     blk = await report_kit.one(session, sid, "evidence_list", user=_admin(session))
     cells = [r[0] for r in blk.tables[0].rows]
     assert all(len(c) <= 2000 for c in cells) and cells[2].endswith("…") and "\n" not in cells[1]
+    assert cells[1] == "첫 줄 둘째 줄끝"
     assert cells[0] == "<script>alert(1)</script>"  # 글 그대로 — 가리는 일은 그리는 쪽
     out = report_kit.html([blk.model_dump(mode="json")])
     assert "<script>alert(1)" not in out and "&lt;script&gt;alert(1)&lt;/script&gt;" in out
