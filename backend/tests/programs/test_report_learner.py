@@ -100,14 +100,16 @@ async def test_docx_is_read_from_the_original_without_llm(session, admin_user):
     got = await learner.learn_from_file(session, row.id, "monthly")
     assert got.file_name == "monthly_sample.docx" and got.name == e["title"]
     assert [s.heading for s in got.sections] == [x["heading"] for x in e["sections"]]
-    # 판정 R-A1: 정답 파일의 수(16/16/8/8/14) · 판정 R-X1: 연결이 없어 실제 값은 failed
+    # 판정 R-A1: 정답 파일의 수(16/16/9/7/14) · 판정 R-X1: 연결이 없어 실제 값은 failed
     # 낱말 「계약조건」(Task 10)이 견본의 「10. 계약 조건 준수」를 condition_check 로 이어 bound 7 → 8 · manual 9 → 8(R-11)
-    assert _cov(got.coverage) == ("docx", "failed", 16, 16, 8, 8, 14, 6, 6, True)
+    # 낱말 「전월대비」·「변경사항」(Task 16)이 견본의 「5. 전월 대비 변경 사항」을 changes_since 로 이어 bound 8 → 9 · manual 8 → 7(R-11)
+    assert _cov(got.coverage) == ("docx", "failed", 16, 16, 9, 7, 14, 6, 6, True)
     assert report_samples.summary({"coverage": got.coverage.model_dump()}) == e["summary"]  # 판정 R-X4
     assert got.style.tone == e["tone"] and got.style.date_format == e["date_format"]
     assert "표 안의 표 1개는 바깥 칸의 글로만 읽었습니다" in got.notes and got.notes[-1] == FAILED
     # 같은 까닭(Task 10 의 「계약조건」 — 「10. 계약 조건 준수」가 condition_check)으로 직접 입력 9 → 8(R-11)
-    assert got.summary.endswith("자료와 잇지 못한 항목 8개는 직접 입력으로 두었습니다.")
+    # 같은 까닭(Task 16 의 「전월대비」·「변경사항」 — 「5. 전월 대비 변경 사항」이 changes_since)으로 직접 입력 8 → 7(R-11)
+    assert got.summary.endswith("자료와 잇지 못한 항목 7개는 직접 입력으로 두었습니다.")
     assert len(got.outline) == 30 and {i.decided_by for i in got.outline} == {"rule"}
 
 
@@ -218,7 +220,8 @@ async def test_agent_removes_a_draft_item_with_a_reason(session, admin_user, mon
     assert DIFF.format(up=0, down=1) in got.notes
     c = got.coverage
     # 낱말 「계약조건」(Task 10)이 견본의 「10. 계약 조건 준수」를 condition_check 로 이어 직접 입력이 하나 줄어 manual 8 → 7(R-11)
-    assert (c.headings_total, c.captured, c.manual, c.dropped) == (16, 15, 7, 15)
+    # 낱말 「전월대비」·「변경사항」(Task 16)이 견본의 「5. 전월 대비 변경 사항」을 changes_since 로 이어 manual 7 → 6(R-11)
+    assert (c.headings_total, c.captured, c.manual, c.dropped) == (16, 15, 6, 15)
 
 
 async def test_ids_are_read_leniently_and_unknown_ones_are_discarded_and_said(session, admin_user, monkeypatch):
