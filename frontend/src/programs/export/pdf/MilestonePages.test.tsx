@@ -197,7 +197,8 @@ describe('milestonePages', () => {
   test('a 60-character reason is printed whole, wrapped at spaces', () => {
     const reason = '골조 공사 종료가 Plan 보다 3일 늦음 · 기초 공사 3일 지연(비로 타설 중지) · 자재 반입 지연(…';
     expect([...reason]).toHaveLength(60);
-    const long: MilestonesData = { ...M, rows: M.rows.map((r) => (r.id === 'M2' ? { ...r, reason } : r)) };
+    // 사진 r2: 종이는 전문(reason_full)을 그린다 — 자료의 전문도 같은 글로
+    const long: MilestonesData = { ...M, rows: M.rows.map((r) => (r.id === 'M2' ? { ...r, reason, reason_full: reason } : r)) };
     render(<>{milestonePages(long, stateFor('milestones')).render(1, AT)}</>);
     const cell = document.querySelector<HTMLElement>('tr[data-id="M2"] td:last-child')!;
     // 서버 글 그대로(화면이 자르거나 다시 쓰지 않는다), 접는 칸(is-wrap — 말줄임 없음 · 줄 수 제한 없음)
@@ -212,6 +213,29 @@ describe('milestonePages', () => {
 
   // R-20 · R-31(종이): 이름 · 기한 종류 · 사유는 자르지 않고 띄어쓰기에서 접는다(keep-all). 쪽 나눔이 그 높이를 센다
   // Fix round 1: 수 · 상태 · 날짜 · 크리티컬 칸은 접지 않는다(nowrap — 낱말 가운데서 끊기지 않게) — 폭은 세 자리 일수가 드는 만큼
+  // 사진 r2(R-31): 종이의 사유는 서버가 60자로 자른 reason 이 아니라 전문 reason_full 이다(엑셀과 같다)
+  test('the full reason (reason_full) is printed, not the 60-character cut', () => {
+    const full = '골조 공사 종료가 Plan 보다 3일 늦음 · 기초 공사 3일 지연(비로 타설 중지) · 자재 반입 지연(설계 변경 승인 미정임(시공사 확인 중))';
+    expect([...full].length).toBeGreaterThan(60);
+    const cut = `${[...full].slice(0, 59).join('')}…`;
+    const long: MilestonesData = { ...M, rows: M.rows.map((r) => (r.id === 'M2' ? { ...r, reason: cut, reason_full: full } : r)) };
+    render(<>{milestonePages(long, stateFor('milestones')).render(1, AT)}</>);
+    expect(document.querySelector('tr[data-id="M2"] td:last-child')!.textContent).toBe(full);
+  });
+
+  // 사진 r2(R-31): 접힌 줄도 한 줄 줄과 같은 위아래 여백(TR_H − 줄 높이 14) — 줄 높이는 접힌 줄 수로 자라고, 그린 줄(tr)이 그 높이다
+  test('a wrapped row is as tall as its line count plus the one-line padding, and is drawn at that height', () => {
+    const full = '골조 공사 종료가 Plan 보다 3일 늦음 · 기초 공사 3일 지연(비로 타설 중지)';
+    const data: MilestonesData = { ...M, rows: M.rows.map((r) => (r.id === 'M2' ? { ...r, reason: full, reason_full: full } : r)) };
+    const heights = msRowHeights(data.rows);
+    // 줄 수 n 이면 n × 14 + (TR_H − 14) — 한 줄(n = 1)이 TR_H
+    for (const h of heights) expect((h - (TR_H - 14)) % 14, `${h}`).toBe(0);
+    expect(heights[1]).toBeGreaterThanOrEqual(2 * 14 + (TR_H - 14));
+    render(<>{milestonePages(data, stateFor('milestones')).render(1, AT)}</>);
+    const drawn = data.rows.map((r) => parseFloat(document.querySelector<HTMLElement>(`tr[data-id="${r.id}"]`)!.style.height));
+    expect(drawn).toEqual(heights);
+  });
+
   test('names, kinds and reasons wrap; number-bearing and single-word cells stay on one line', () => {
     render(<>{milestonePages(M, stateFor('milestones')).render(1, AT)}</>);
     const m2 = document.querySelector<HTMLElement>('tr[data-id="M2"]')!;
@@ -258,8 +282,9 @@ describe('milestonePages', () => {
   test('long reasons make taller rows and every page holds only what fits', () => {
     const reason = '골조 공사 종료가 Plan 보다 3일 늦음 · 기초 공사 3일 지연(비로 타설 중지) · 자재 반입 지연(…';
     const name = '지하 2층 기계실 및 전기실 골조 공사 완료 후 방수층 시공 검측';
-    expect(msRowHeights(MANY.rows.slice(0, 1).map((r) => ({ ...r, reason: '자재' })))).toEqual([TR_H]);
-    const data: MilestonesData = { ...MANY, rows: MANY.rows.map((r, n) => ({ ...r, reason, name: n === 0 ? name : r.name })) };
+    // 사진 r2: 종이는 전문(reason_full)을 그린다 — 자료의 전문도 같은 글로
+    expect(msRowHeights(MANY.rows.slice(0, 1).map((r) => ({ ...r, reason: '자재', reason_full: '자재' })))).toEqual([TR_H]);
+    const data: MilestonesData = { ...MANY, rows: MANY.rows.map((r, n) => ({ ...r, reason, reason_full: reason, name: n === 0 ? name : r.name })) };
     const heights = msRowHeights(data.rows);
     expect(Math.min(...heights)).toBeGreaterThanOrEqual(3 * 14 + 2); // 60자 사유는 186 칸에서 세 줄 이상
     const set = milestonePages(data, stateFor('milestones'));

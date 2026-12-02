@@ -79,8 +79,8 @@ function GroupRow({ count, groups }: { count: number; groups: ColGroup[] }) {
   return <tr style={{ height: TG_H }}>{cells}</tr>;
 }
 
-/** 표 한 장(머리줄 + 그 쪽의 줄)을 k 배로. 줄이 없으면 empty 한 줄. groups 가 있으면 머리줄 위에 묶음 머리 줄. */
-export function TableSheet<T>({ cols, rows, k, idOf, empty, groups }: { cols: Col<T>[]; rows: T[]; k: number; idOf?(row: T): string; empty?: string; groups?: ColGroup[] }) {
+/** 표 한 장(머리줄 + 그 쪽의 줄)을 k 배로. 줄이 없으면 empty 한 줄. groups 가 있으면 머리줄 위에 묶음 머리 줄. heights 가 있으면 i 번째 줄의 높이(없으면 TR_H). */
+export function TableSheet<T>({ cols, rows, k, idOf, empty, groups, heights }: { cols: Col<T>[]; rows: T[]; k: number; idOf?(row: T): string; empty?: string; groups?: ColGroup[]; heights?: readonly number[] }) {
   const w = widthOf(cols);
   return (
     <div className="xp-fit" style={{ width: w, transform: `scale(${k})` }}>
@@ -102,7 +102,7 @@ export function TableSheet<T>({ cols, rows, k, idOf, empty, groups }: { cols: Co
         </thead>
         <tbody>
           {rows.map((r, i) => (
-            <tr key={idOf?.(r) ?? i} data-id={idOf?.(r)} style={{ height: TR_H }}>
+            <tr key={idOf?.(r) ?? i} data-id={idOf?.(r)} style={{ height: heights?.[i] ?? TR_H }}>
               {cols.map((c) => (
                 <td key={c.key} className={[c.right && 'is-num', c.wrap && 'is-wrap', c.tone?.(r)].filter(Boolean).join(' ') || undefined}>
                   {c.text(r)}

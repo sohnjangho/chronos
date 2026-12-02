@@ -102,7 +102,7 @@ const COLS: Col<MilestoneRow>[] = [
   { key: 'planDelta', header: COL.delta, label: `${COL.planDelta} ${COL.delta}`, width: 82, right: true, text: (r) => dash(r.plan_delta_text), tone: () => 'xp-ms-plan' },
   { key: 'left', header: COL.left, width: 72, right: true, text: daysLeftText },
   { key: 'critical', header: COL.critical, width: 60, text: (r) => (r.critical ? COL.critical : ''), tone: () => 'xp-ms-crit' },
-  { key: 'reason', header: COL.reason, width: 186, wrap: true, text: (r) => r.reason },
+  { key: 'reason', header: COL.reason, width: 186, wrap: true, text: (r) => r.reason_full }, // 종이에는 풀이가 없다 — 60자로 자른 reason 이 아니라 전문
 ];
 const TABLE_W = COLS.reduce((n, c) => n + c.width, 0);
 const colAt = (key: string) => COLS.findIndex((c) => c.key === key);
@@ -137,10 +137,14 @@ function linesOf(text: string, width: number): number {
   return lines;
 }
 
-/** 줄마다의 높이: 접는 칸(이름 · 기한 종류 · 사유) 가운데 가장 많은 줄 수로(한 줄이면 TR_H). 어림이 상한이라 그린 줄은 이보다 높지 않다. */
+/**
+ * 줄마다의 높이: 접는 칸(이름 · 기한 종류 · 사유) 가운데 가장 많은 줄 수 n 으로 n × CELL_LINE + 한 줄 줄의 위아래 여백(TR_H − CELL_LINE) —
+ * 한 줄이면 TR_H, 접힌 줄도 같은 여백이라 둘째 줄이 줄 경계선에 닿지 않는다. 표는 줄을 이 높이로 그리고(TableSheet heights) 쪽 나눔도 이 값으로 센다.
+ * 어림이 상한이라 그린 글은 이 안에 든다.
+ */
 export function msRowHeights(rows: MilestoneRow[]): number[] {
   const wraps = COLS.filter((c) => c.wrap);
-  return rows.map((r) => Math.max(TR_H, Math.max(...wraps.map((c) => linesOf(c.text(r), c.width))) * CELL_LINE + 2));
+  return rows.map((r) => Math.max(...wraps.map((c) => linesOf(c.text(r), c.width))) * CELL_LINE + (TR_H - CELL_LINE));
 }
 
 /** 머리의 차트 범례(FlowSvg Legend — 12px 글 + 견본 16 · 14 · 26 · 26 + 사이 5 · 칸 사이 14)의 폭 어림(머리 한 줄에 드는지 셈). */
@@ -194,7 +198,7 @@ export function milestonePages(d: MilestonesData, s: State): PageSet {
     const h = (TH_H + TG_H + (rows.length === 0 ? TR_H : heights.slice(b.first, b.last + 1).reduce((a, x) => a + x, 0))) * k;
     return (
       <div style={{ height: h }}>
-        <TableSheet cols={COLS} rows={rows.slice(b.first, b.last + 1)} k={k} idOf={(r) => r.id} empty={MS_EMPTY} groups={GROUPS} />
+        <TableSheet cols={COLS} rows={rows.slice(b.first, b.last + 1)} k={k} idOf={(r) => r.id} empty={MS_EMPTY} groups={GROUPS} heights={heights.slice(b.first, b.last + 1)} />
       </div>
     );
   };
