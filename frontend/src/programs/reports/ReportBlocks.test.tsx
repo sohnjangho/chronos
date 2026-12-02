@@ -185,6 +185,24 @@ test('글이 아닌 묶음 이름 · 칸 · lead · note · 제목 · 열도 화
   expect(screen.getAllByText('[object Object]')).toHaveLength(3); // 묶음 이름 · 칸 · note
 });
 
+test('옛 KPI 카드 · 옛 표의 글이 아닌 값도 화면을 멈추지 않고 글로 보인다(빈 칸은 그대로 —)', () => {
+  const odd = (v: unknown) => v as string;
+  const kpi = served({ id: 'k', heading: '옛 지표', block_kind: 'kpi', data_binding: 'kpi_summary', metrics: [{ label: odd({ a: 1 }), value: odd(1.05), sub: odd({ b: 2 }) }] });
+  const { unmount } = render(<BlockBody blk={kpi} />);
+  expect(screen.getByText('1.05')).toBeVisible();
+  expect(screen.getAllByText('[object Object]')).toHaveLength(2); // 이름 · 밑글
+  unmount();
+
+  const old = served({
+    id: 't', heading: '옛 표', block_kind: 'table', data_binding: 'wbs_table',
+    table: { columns: [odd({ c: 3 }), '나'], rows: [[odd({ d: 4 }), odd(null)]] },
+  });
+  render(<BlockBody blk={old} />);
+  const table = screen.getByRole('table', { name: '옛 표' });
+  expect(within(table).getAllByText('[object Object]')).toHaveLength(2); // 열 · 칸
+  expect(within(table).getByRole('cell', { name: '—' })).toBeVisible();
+});
+
 test('빈 줄 [] 은 인쇄처럼 빈 칸 하나', () => {
   const blk = served({
     id: 'r', heading: '빈 줄', block_kind: 'table', data_binding: 'manual_input',

@@ -152,9 +152,9 @@ function KpiCards({ metrics }: { metrics: ReportBlock['metrics'] }) {
     <div className="rp-kpi-grid">
       {metrics.map((m, i) => (
         <div key={i} className="rp-kpi-card">
-          <div className="rp-kpi-label">{m.label}</div>
-          <div className="rp-kpi-val">{m.value}</div>
-          {m.sub && <div className="rp-kpi-sub">{m.sub}</div>}
+          <div className="rp-kpi-label">{txt(m.label)}</div>
+          <div className="rp-kpi-val">{txt(m.value)}</div>
+          {m.sub && <div className="rp-kpi-sub">{txt(m.sub)}</div>}
         </div>
       ))}
     </div>
@@ -169,7 +169,7 @@ function OldTable({ blk }: { blk: ReportBlock }) {
         <thead>
           <tr>
             {blk.table.columns.map((col, i) => (
-              <th key={i}>{col}</th>
+              <th key={i}>{txt(col)}</th>
             ))}
           </tr>
         </thead>
@@ -177,7 +177,7 @@ function OldTable({ blk }: { blk: ReportBlock }) {
           {blk.table.rows.map((row, ri) => (
             <tr key={ri}>
               {row.map((cell, ci) => (
-                <td key={ci}>{cell ?? '—'}</td>
+                <td key={ci}>{txt(cell ?? '—')}</td>
               ))}
             </tr>
           ))}
