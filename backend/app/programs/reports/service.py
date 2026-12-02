@@ -54,7 +54,7 @@ def _template_out(row: ReportTemplate, project_names: dict[int, str]) -> Templat
         is_builtin=False,
         source_file_id=row.source_file_id,
         source_file_name=row.source_file_name,
-        sections=[TemplateSection.read(s) for s in (row.sections_json or [])],
+        sections=TemplateSection.read_all(row.sections_json or []),
         style=StyleMemory.model_validate(row.style_json or {}),
         created_by=row.created_by,
         updated_at=_iso(row.updated_at),
@@ -248,7 +248,7 @@ def _resolve_template(
         return (
             row.id,
             row.name,
-            [TemplateSection.read(s) for s in (row.sections_json or [])],
+            TemplateSection.read_all(row.sections_json or []),
             StyleMemory.model_validate(row.style_json or {}),
         )
     # 프로젝트별 기억: 현재 프로젝트(schedule_id)의 기본 양식만 자동 회상한다.
@@ -266,7 +266,7 @@ def _resolve_template(
         return (
             project_default.id,
             project_default.name,
-            [TemplateSection.read(s) for s in (project_default.sections_json or [])],
+            TemplateSection.read_all(project_default.sections_json or []),
             StyleMemory.model_validate(project_default.style_json or {}),
         )
     b = builtin_template(cadence)

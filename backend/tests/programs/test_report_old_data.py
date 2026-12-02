@@ -15,6 +15,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from pydantic import ValidationError
 
 from app.programs.reports import export
 from app.programs.reports.schemas import ReportBlock, ReportTable, TemplateSection
@@ -130,14 +131,100 @@ def test_unknown_binding_in_a_stored_template_reads_as_manual(client, session, a
     )
     session.add(tpl)
     session.commit()
+    tid = tpl.id
     with caplog.at_level("WARNING"):
         listed = client.get(f"/api/reports/templates?schedule_id={sid}", headers=admin)
     assert listed.status_code == 200
-    mine = next(t for t in listed.json()["current_project"] if t["id"] == tpl.id)
-    got = [(s["data_binding"], s["block_kind"]) for s in mine["sections"]]
-    assert got[1] == ("manual_input", "manual")
-    assert got[0] == (OLD["sections"][0]["data_binding"], OLD["sections"][0]["block_kind"])  # 나머지 절은 그대로
-    assert "gone_binding" in caplog.text  # 말없이 바꾸지 않는다
+    mine = next(t for t in listed.json()["current_project"] if t["id"] == tid)
+    assert mine["sections"][1] == {
+        "id": "sx", "heading": "되돌려진 항목", "block_kind": "manual", "data_binding": "manual_input",
+        "table_columns": ["가", "나"], "section_prompt": "", "width": "full",
+    }  # fmt: skip
+    assert mine["sections"][0] == {**OLD["sections"][0], "width": "full"}  # 나머지 절은 그대로
+    assert len([r for r in caplog.records if "gone_binding" in r.getMessage()]) == 1  # 말없이 바꾸지 않는다 — 양식 하나에 한 번
+    session.expire_all()
+    assert session.get(ReportTemplate, tid).sections_json[1]["data_binding"] == "gone_binding"  # 읽기는 저장을 바꾸지 않는다
+
+
+@pytest.mark.parametrize("bad", [["x"], 7, None, {"a": 1}])
+def test_non_string_stored_binding_reads_as_manual(client, session, admin, sid, bad):
+    secs = _gone_sections()
+    secs[1] = {**secs[1], "data_binding": bad}
+    session.add(ReportTemplate(schedule_id=sid, cadence="monthly", name="깨진 양식", is_default=False, sections_json=secs, style_json=OLD["style"], created_by="가"))
+    session.commit()
+    listed = client.get(f"/api/reports/templates?schedule_id={sid}", headers=admin)
+    assert listed.status_code == 200
+    mine = next(t for t in listed.json()["current_project"] if t["name"] == "깨진 양식")
+    assert (mine["sections"][1]["data_binding"], mine["sections"][1]["block_kind"]) == ("manual_input", "manual")
+
+
+def _add_gone_template(session, sid, default):
+    tpl = ReportTemplate(
+        schedule_id=sid, cadence="monthly", name="되돌린 양식", is_default=default, sections_json=_gone_sections(), style_json=OLD["style"], created_by="가상 작성자"
+    )
+    session.add(tpl)
+    session.commit()
+    return tpl.id
+
+
+@pytest.mark.parametrize("route", ["default", "explicit"])
+def test_generating_from_a_stored_template_with_unknown_binding(client, session, admin, sid, monkeypatch, route):
+    monkeypatch.setenv("CHRONOS_FAKE_LLM", "1")
+    tid = _add_gone_template(session, sid, default=route == "default")
+    body = {"cadence": "monthly"} if route == "default" else {"cadence": "monthly", "template_id": tid}
+    made = client.post(f"/api/schedules/{sid}/reports", headers=admin, json=body)
+    assert made.status_code == 200, made.text
+    blocks = made.json()["blocks"]
+    assert (blocks[1]["heading"], blocks[1]["data_binding"], blocks[1]["block_kind"]) == ("되돌려진 항목", "manual_input", "manual")
+    assert blocks[0]["data_binding"] == OLD["sections"][0]["data_binding"]
+
+
+def test_patching_a_template_with_unknown_binding_is_rejected_and_keeps_storage(client, session, admin, sid):
+    tid = _add_gone_template(session, sid, default=False)
+    good = {"id": "s1", "heading": "하나", "block_kind": "prose", "data_binding": "summary_prose"}
+    bad = {**good, "data_binding": "gone_binding"}
+    r = client.patch(f"/api/reports/templates/{tid}", headers=admin, json={"sections": [good, bad]})
+    assert r.status_code == 422
+    assert r.json()["code"] == "invalid_request" and r.json()["detail"][0]["type"] == "literal_error"
+    session.expire_all()
+    assert session.get(ReportTemplate, tid).sections_json == _gone_sections()  # 저장은 그대로
+
+
+def test_report_block_binding_length_is_bounded_but_any_string_within_it_is_kept():
+    base = {"id": "x", "heading": "h", "block_kind": "table"}
+    assert ReportBlock.model_validate({**base, "data_binding": "g" * 64}).data_binding == "g" * 64
+    with pytest.raises(ValidationError):
+        ReportBlock.model_validate({**base, "data_binding": "g" * 65})
+
+
+def test_old_input_stays_within_the_new_bounds():
+    for b in OLD["blocks"]:
+        ReportBlock.model_validate(b)
+    for sec in OLD["sections"]:
+        TemplateSection.model_validate(sec)
+
+
+def test_report_table_bounds():
+    ok = ReportTable(columns=["c"] * 24, rows=[["x" * 2000] * 24] * 2000, row_links=[""] * 2000)
+    assert len(ok.rows) == 2000
+    assert ReportTable(rows=[[1, 2.5, True, None, "글"]]).rows == [["1", "2.5", "True", "", "글"]]  # 칸은 글로
+    for bad in (
+        {"columns": ["c"] * 25},
+        {"rows": [["x"]] * 2001},
+        {"rows": [["x"] * 25]},
+        {"rows": [["x" * 2001]]},
+        {"rows": [[{"a": 1}]]},
+        {"rows": [[["a"]]]},
+        {"row_links": [""] * 2001},
+    ):
+        with pytest.raises(ValidationError):
+            ReportTable.model_validate(bad)
+    base = {"id": "x", "heading": "h", "block_kind": "table", "data_binding": "wbs_table"}
+    ReportBlock.model_validate({**base, "tables": [{}] * 12, "lead": "가" * 2000})
+    with pytest.raises(ValidationError):
+        ReportBlock.model_validate({**base, "tables": [{}] * 13})
+    with pytest.raises(ValidationError):
+        ReportBlock.model_validate({**base, "lead": "가" * 2001})
 
 
 def test_unknown_binding_is_still_rejected_when_saving_a_template(client, admin, sid):

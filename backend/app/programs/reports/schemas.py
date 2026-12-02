@@ -1,9 +1,9 @@
 """보고서 스키마(월간 · 분기별, 일간 제외)."""
 
 import logging
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, BeforeValidator, Field, field_validator
 from pydantic_core import PydanticCustomError
 
 from app.programs.reports import registry
@@ -14,7 +14,7 @@ MAX_HEADING_LEVEL = 9  # 제목 단계의 끝 — Word 읽개 · 절 목록(`#{1
 
 Cadence = Literal["monthly", "quarterly"]
 BlockKind = Literal["prose", "kpi", "table", "chart", "manual"]
-DataBinding = str  # 연결 자료 id — 등록부(registry)가 아는 값은 TemplateSection 이 쓸 때 걸러 낸다. 읽을 때는 모르는 값도 받는다
+DataBinding = Annotated[str, Field(max_length=64)]  # 연결 자료 id — 등록부(registry)가 아는 값은 TemplateSection 이 쓸 때 걸러 낸다. 읽을 때는 모르는 값도 받는다(길이만 막는다)
 Width = Literal["full", "half"]
 
 
@@ -36,13 +36,21 @@ class TemplateSection(BaseModel):
         return v
 
     @classmethod
-    def read(cls, raw: dict[str, Any]) -> "TemplateSection":
-        """저장된 양식 한 줄을 읽는다 — 등록부에 없는 연결 자료는 직접 입력으로(양식 목록 전체가 오류가 되지 않게). 바꾸면 경고를 남긴다."""
-        binding = raw.get("data_binding")
-        if binding not in registry.ids():
-            log.warning("양식 항목 %r 의 연결 자료 %r 을 알 수 없어 직접 입력으로 읽습니다", raw.get("id"), binding)
-            raw = {**raw, "data_binding": "manual_input", "block_kind": "manual"}
-        return cls.model_validate(raw)
+    def read_all(cls, raws: list[dict[str, Any]]) -> list["TemplateSection"]:
+        """저장된 양식의 항목들을 읽는다 — 등록부에 없는(문자열이 아닌 것 포함) 연결 자료는 직접 입력으로(양식 목록 전체가 오류가 되지 않게).
+        바꾼 것이 있으면 경고를 양식 하나에 한 번만 남긴다. 저장된 줄은 고치지 않는다."""
+        ids = registry.ids()
+        out: list[TemplateSection] = []
+        changed: list[str] = []
+        for raw in raws:
+            binding = raw.get("data_binding")
+            if not isinstance(binding, str) or binding not in ids:
+                changed.append(f"{raw.get('id')!r}={binding!r}"[:120])
+                raw = {**raw, "data_binding": "manual_input", "block_kind": "manual"}
+            out.append(cls.model_validate(raw))
+        if changed:
+            log.warning("양식 항목 %d개의 연결 자료를 알 수 없어 직접 입력으로 읽습니다: %s", len(changed), ", ".join(changed[:5]))
+        return out
 
 
 class LearnOutlineItem(BaseModel):
@@ -151,16 +159,37 @@ class TemplateAdoptIn(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=160)
 
 
+MAX_TABLE_COLUMNS = 24
+MAX_TABLE_ROWS = 2000
+MAX_CELL_CHARS = 2000
+MAX_BLOCK_TABLES = 12
+MAX_LEAD_CHARS = 2000
+
+
+def _cell(v: Any) -> str:
+    """칸은 글로 둔다 — 수 · 참거짓 · 빈 값은 글로 바꾸고, 목록 · 사전은 받지 않는다."""
+    if v is None:
+        return ""
+    if isinstance(v, str):
+        return v
+    if isinstance(v, (bool, int, float)):
+        return str(v)
+    raise ValueError("표의 칸은 글 또는 수여야 합니다")
+
+
+Cell = Annotated[str, BeforeValidator(_cell), Field(max_length=MAX_CELL_CHARS)]
+
+
 class ReportTable(BaseModel):
     """새 연결 자료의 표 — 한 블록에 여러 개(`ReportBlock.tables`)."""
 
     caption: str = ""
-    columns: list[str] = Field(default_factory=list)
-    groups: list[dict] = Field(default_factory=list)  # 표 머리 묶음 [{label, span}] — 없으면 빈 목록
-    rows: list[list] = Field(default_factory=list)  # 칸은 글·수. 글 안의 「\n」 뒤는 작은 글(둘째 줄)
+    columns: list[str] = Field(default_factory=list, max_length=MAX_TABLE_COLUMNS)
+    groups: list[dict] = Field(default_factory=list, max_length=MAX_TABLE_COLUMNS)  # 표 머리 묶음 [{label, span}] — 없으면 빈 목록
+    rows: list[Annotated[list[Cell], Field(max_length=MAX_TABLE_COLUMNS)]] = Field(default_factory=list, max_length=MAX_TABLE_ROWS)  # 칸은 글(수는 글로). 글 안의 「\n」 뒤는 작은 글(둘째 줄)
     more: int = 0  # 잘린 줄 수 → 「외 n개」
     note: str = ""  # 표 아래 한 줄. rows 가 비면 표 대신 이 글
-    row_links: list[str] = Field(default_factory=list)  # 줄마다 첫 칸의 주소("" = 없음)
+    row_links: list[str] = Field(default_factory=list, max_length=MAX_TABLE_ROWS)  # 줄마다 첫 칸의 주소("" = 없음)
 
 
 class ReportBlock(BaseModel):
@@ -174,8 +203,8 @@ class ReportBlock(BaseModel):
     table: dict | None = None
     chart: dict | None = None
     width: Width = "full"
-    lead: str = ""
-    tables: list[ReportTable] = Field(default_factory=list)
+    lead: str = Field(default="", max_length=MAX_LEAD_CHARS)
+    tables: list[ReportTable] = Field(default_factory=list, max_length=MAX_BLOCK_TABLES)
 
 
 class ReportGenerateIn(BaseModel):
