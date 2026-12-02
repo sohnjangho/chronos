@@ -1,0 +1,35 @@
+"""② 계획 이행률과 편차(plan_variance): 카드 값은 진행 화면과 같은 함수(progress · read_schedule)의 값이다."""
+
+from app.programs.progress import service as progress_service
+from app.programs.progress.schemas import CpmOut
+from app.programs.reports import learn_outline
+from app.programs.reports.bindings import plan_variance
+from app.programs.reports.bindings.context import Ctx
+from tests import milestone_kit, report_kit
+
+
+async def test_cards_are_the_progress_values(session):
+    assert learn_outline.infer_binding("2. 계획 이행률 및 공정 편차") == ("kpi", "plan_variance")
+    sid = milestone_kit.late(session)
+    prog, view = progress_service.progress(session, sid, "month"), progress_service.read_schedule(session, sid)[0]
+    blk = await report_kit.one(session, sid, "plan_variance", "kpi")
+    assert [m["label"] for m in blk.metrics] == ["계획 이행률(누계)", "주공정 편차(근무일)", "준공 편차(근무일)", "기한 여유(근무일)"]
+    assert prog.cpm.plan_compliance is None and blk.metrics[0]["value"] == "—"       # 기준일 전에 끝났어야 할 작업이 없다
+    assert blk.metrics[1] == {"label": "주공정 편차(근무일)", "value": f"{prog.cpm.critical_variance.days:+d}일", "sub": "가장 큰 작업: 기초 공사"}
+    assert blk.metrics[2]["value"] == f"{prog.finish.delta:+d}일" == "+3일" and blk.metrics[2]["sub"] == "Plan 2027.03.26 → 지금 2027.03.31"
+    assert blk.metrics[3] == {"label": "기한 여유(근무일)", "value": f"{prog.finish.deadline_float}일", "sub": f"{view['display']['deadline_label']} 2027.04.09"}
+    assert blk.metrics[3]["value"] == "7일"
+    report_kit.golden("plan_variance", blk)
+
+
+def test_no_plan_is_one_line(session, monkeypatch):
+    c = report_kit.ctx(session, milestone_kit.late(session))
+    prog = c.progress()
+    bare = prog.model_copy(update={"cpm": CpmOut(plan_compliance=None, critical_variance=None, finish_variance=None)})
+    monkeypatch.setattr(Ctx, "progress", lambda self: bare)
+    blk = plan_variance.build(report_kit.sec("plan_variance", "kpi"), c)
+    assert (blk.metrics, blk.text) == ([], "Plan 이 없어 이행률과 편차를 내지 않았습니다")
+
+
+async def test_kpi_summary_still_has_five_cards(session):          # 옛 KPI 는 그대로(설계 3.4)
+    assert len((await report_kit.one(session, milestone_kit.late(session), "kpi_summary", "kpi")).metrics) == 5

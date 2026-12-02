@@ -48,6 +48,9 @@ _SPECS: tuple[BindingSpec, ...] = (
                 hint="지연 작업·지연 원인 분석·만회 대책·리스크/이슈 표"),
     BindingSpec("scenario_compare", "만약에 시나리오 비교 표", "지연·만회", "table", False,
                 hint="만회안·단축안·시나리오 비교 표"),
+    BindingSpec("plan_variance", "계획 이행률과 편차", "요약·지표", "kpi", True,
+                words=("이행률", "준수율", "계획대비편차", "공정편차"), window="progress",
+                hint="계획 이행률(누계)·주공정 편차·준공 편차·기한 여유 카드"),
     BindingSpec("manual_input", "직접 입력", "그 밖", "manual", True,
                 hint="위 ChronOS 공정 데이터와 무관한 순수 자유 기입란(예: 현장 안전 특기사항, 발주처 일반 전달메모)에만 사용"),
 )

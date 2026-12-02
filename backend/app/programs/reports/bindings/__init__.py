@@ -11,6 +11,7 @@ from pydantic import ValidationError
 
 from app.core.cpm import ScheduleError
 from app.errors import ApiError
+from app.programs.reports.bindings import plan_variance
 from app.programs.reports.bindings.context import Ctx
 from app.programs.reports.schemas import ReportBlock, ReportTable, TemplateSection
 from app.store.messages import SCHEDULE_ERROR_MESSAGES, schedule_error_message
@@ -75,3 +76,6 @@ def build_all(sections: list[TemplateSection], ctx: Ctx) -> dict[int, ReportBloc
     """절 차례(sections 안의 번호) → 블록. BUILDERS 에 있는 절만(양식에 없는 연결 자료는 읽지 않는다).
     절 id 가 아니라 차례로 짝짓는다 — 양식의 절 id 가 유일하다는 보장이 없다."""
     return {i: build(sec, ctx) for i, sec in enumerate(sections) if sec.data_binding in BUILDERS}
+
+
+BUILDERS["plan_variance"] = plan_variance.build
