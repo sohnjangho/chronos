@@ -1,6 +1,8 @@
 // 고른 줄이 표의 고정 머리 밑에 가려지지 않게 보이는 곳으로 옮긴다(후속 판정 (c)).
 // Task 5: 너비별 꼴 다섯(shape) — 칸 꾸러미 · 묶음 머리 「◇ 기한 대비」「─ Plan 대비」 · 좁은 꼴의 둘째 줄 · 칩.
 import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { PLAN_TIP } from '../../../shared/milestones/format';
 import type { MilestonesData } from '../../../shared/milestones/milestonesApi';
@@ -274,4 +276,30 @@ test('the panel layout rules keep the sizes of the design', () => {
   expect(css).toMatch(/\.ms-split\.is-side \.ms-table-card\s*\{[^}]*flex:\s*0 0 300px/);
   expect(css).toMatch(/\.ms-split\.is-side \.ms-why-panel\s*\{[^}]*min-width:\s*390px/);
   expect(css).toMatch(/\.ms-why-scroll\s*\{[^}]*overflow-y:\s*auto/);
+});
+
+// 사진 r2: 「모두 접기」 뒤 고르개는 「▲ 지연 전망 5」(지금 거르기)인데 표에 줄이 없었다. 동작 항목은 고른 값이 되지 않는다 — 보이는 값은
+// 지금 거르기 그대로. 줄이 있던 자리에는 묶음 머리(수)가 남고, 모두 접혔다는 것을 글로 한 줄 보인다.
+function Stateful({ shape }: { shape: Shape }) {
+  const [state, setState] = useState({ ...initialTable(MANY), filter: 'late' as const });
+  return <MilestoneTable data={MANY} state={state} onState={setState} selected={null} onPick={() => {}} shape={shape} />;
+}
+test('after 모두 접기 the select still shows the filter, the group heads stay and the fold is said in words', async () => {
+  for (const shape of ['d', 'b'] as const) {
+    const { unmount } = render(<Stateful shape={shape} />);
+    if (shape === 'd') {
+      const pick = screen.getByRole('combobox', { name: '거르기' });
+      await userEvent.selectOptions(pick, 'a:close');
+      expect(pick).toHaveValue('f:late');
+      expect(within(pick).getByRole('option', { selected: true })).toHaveTextContent('▲ 지연 전망 5');
+    } else {
+      await userEvent.click(screen.getByRole('button', { name: '모두 접기' }));
+    }
+    expect(table().querySelectorAll('tr[data-row]')).toHaveLength(0);
+    expect([...table().querySelectorAll('.ms-group-row')].map((r) => r.textContent)).toEqual(['골조4개 · 지연 전망 3 · 여유 부족 1', '외장3개 · 지연 전망 2']);
+    expect(within(table()).getByText('묶음을 모두 접었습니다 — 묶음 이름을 누르면 펼칩니다')).toBeInTheDocument();
+    await userEvent.click(within(table()).getByRole('button', { name: '골조' }));
+    expect(within(table()).queryByText('묶음을 모두 접었습니다 — 묶음 이름을 누르면 펼칩니다')).toBeNull();
+    unmount();
+  }
 });

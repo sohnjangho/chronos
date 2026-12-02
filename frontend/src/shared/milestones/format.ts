@@ -40,7 +40,7 @@ export const CHIP: Record<'all' | 'late' | 'tight' | 'ok' | 'done', string> = {
 export const chipShort = (label: string) => label.split(' ')[0];
 
 /** 라 · 마 꼴의 「거르기」 고르개(칩 · 기한 종류 · 모두 펼치기/접기를 하나로 — R-34): 이름 · 묶음 이름 · 고른 것 표시. */
-export const FILTER = { label: '거르기', status: '상태', groups: '묶음', open: '모두 펼치기', close: '모두 접기', on: '✓ ' } as const;
+export const FILTER = { label: '거르기', status: '상태', groups: '묶음', open: '모두 펼치기', close: '모두 접기', on: '✓ ', folded: '묶음을 모두 접었습니다 — 묶음 이름을 누르면 펼칩니다' } as const;
 
 /** 기한 종류 거르기: 이름 · 기한 있는 것만 | 모두(좁은 꼴 「기한만」). */
 export const SCOPE = { label: '기한 종류로 거르기', only: '기한 있는 것만', onlyShort: '기한만', all: '모두' } as const;

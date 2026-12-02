@@ -256,7 +256,8 @@ export default function MilestoneTable({ data, state, onState, selected, onPick,
   const secs = sections(data, state);
   const toggle = (code: string) =>
     onState({ ...state, open: state.open.includes(code) ? state.open.filter((c) => c !== code) : [...state.open, code] });
-  const empty = secs.every((s) => s.rows.length === 0);
+  // 줄이 그려지지 않는 까닭을 줄 자리에 글로: 맞는 줄이 없거나, 맞는 줄이 있는 묶음이 모두 접혔다(묶음 머리와 수는 남는다 — 사진 r2)
+  const note = secs.every((s) => s.rows.length === 0) ? '맞는 마일스톤이 없습니다' : secs.every((s) => !s.shown) ? FILTER.folded : null;
   const grouped = shape !== 'e' && cols.some(groupOf);
   return (
     <section className={`ms-card ms-table-card${compact ? ' is-compact' : ''}`}>
@@ -266,13 +267,6 @@ export default function MilestoneTable({ data, state, onState, selected, onPick,
           <table className={`ui-table ms-table is-${shape}${data.many ? ' is-many' : ''}${grouped ? ' has-groups' : ''}`} aria-label="마일스톤 표">
             <Head cols={cols} shape={shape} headRef={head} />
             <tbody>
-              {empty && (
-                <tr>
-                  <td colSpan={cols.length} className="ui-table-empty">
-                    맞는 마일스톤이 없습니다
-                  </td>
-                </tr>
-              )}
               {secs.map((s) => [
                 s.group && (
                   <tr key={`g-${s.group.code}`} className="ms-group-row">
@@ -288,6 +282,11 @@ export default function MilestoneTable({ data, state, onState, selected, onPick,
                 ),
                 ...(s.shown ? s.rows.map((r) => <Row key={r.id} r={r} selected={selected === r.id} onPick={onPick} cols={cols} shape={shape} />) : []),
               ])}
+              {note && (
+                <tr>
+                  <td colSpan={cols.length} className="ui-table-empty">{note}</td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
