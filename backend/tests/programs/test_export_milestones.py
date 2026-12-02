@@ -102,8 +102,8 @@ def test_book_cells_are_the_api_values(client, session, admin):
     # 마일스톤 위젯 Task 2: 「요약」 이름표를 새 말로(용어 표 64)
     assert facts(p) == {
         "일정": "시험 일정", "버전": 2, "기준일": "2027-03-03", "요약 문장": s["headline"], "주요 위험": s["detail"],
-        "기한 마일스톤": s["total"], "남은 기한 마일스톤": s["remaining"], "기한 내 전망": s["keeping"], "지연 전망": s["late"],
-        "여유 부족": s["tight"], "완료": s["done"], **READING,
+        "기한 마일스톤": s["total"], "남은 기한 마일스톤": s["remaining"], "기한 내 전망": s["keeping"],
+        "지연 전망(기한 마일스톤)": s["late"], "여유 부족(기한 마일스톤)": s["tight"], "완료(기한 마일스톤)": s["done"], **READING,
     }
     assert "_chain_ids" not in str(p)
     # 최종 검토 B-Minor: 크리티컬 칸 ● 는 모든 줄에서 API 의 critical 값과 같다
@@ -181,10 +181,22 @@ def test_head_words_match_the_screen():
 def test_summary_labels(client, session, admin):
     """「요약」 이름표(용어 표 64): 기한 마일스톤이 있으면 「기한 …」, 하나도 없으면 「Plan 마일스톤 · 남은 Plan 마일스톤 · 계획 내 전망」."""
     labels = list(facts(preview(client, admin, kit.late(session), {"target": "milestones"})))
+    # 사진 r2(R-45): 「요약」의 세 수는 기한 마일스톤만 센 수(summary)다 — 화면 칩(「▲ 지연 전망 n」 · 표의 줄 수 counts)과 다른 수라
+    # 같은 이름표를 쓰지 않는다. 이름표 뒤에 센 범위를 붙인다(용어 표 64 의 낱말로)
     assert labels == ["일정", "버전", "기준일", "요약 문장", "주요 위험", "기한 마일스톤", "남은 기한 마일스톤", "기한 내 전망",
-                      "지연 전망", "여유 부족", "완료", *READING]
+                      "지연 전망(기한 마일스톤)", "여유 부족(기한 마일스톤)", "완료(기한 마일스톤)", *READING]
     plan = list(facts(preview(client, admin, kit.store(session, kit.base(), []), {"target": "milestones"})))
-    assert plan[5:8] == ["Plan 마일스톤", "남은 Plan 마일스톤", "계획 내 전망"]
+    assert plan[5:11] == ["Plan 마일스톤", "남은 Plan 마일스톤", "계획 내 전망", "지연 전망(Plan 마일스톤)", "여유 부족(Plan 마일스톤)", "완료(Plan 마일스톤)"]
+
+
+def test_summary_counts_are_not_the_screen_chip_counts_under_the_same_label(client, session, admin):
+    """사진 r2(R-45): late 일정은 화면 칩 「▲ 지연 전망」이 Plan 줄까지 센 2(counts), 「요약」은 기한 마일스톤만 센 1(summary) —
+    두 수가 다르면 「요약」에는 맨 「지연 전망」 이름표가 없다."""
+    sid = kit.late(session)
+    api = milestones(client, admin, sid)
+    assert api["counts"]["late"] != api["summary"]["late"]
+    f = facts(preview(client, admin, sid, {"target": "milestones"}))
+    assert "지연 전망" not in f and f["지연 전망(기한 마일스톤)"] == api["summary"]["late"]
 
 
 def test_file_equals_the_preview_and_the_name(client, session, admin):

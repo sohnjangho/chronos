@@ -42,7 +42,8 @@ def milestone_book(out: MilestonesOut, *, today: date, opt: BookOptions) -> Book
         ("요약 문장", text(s.headline)), *([("주요 위험", text(s.detail))] if s.detail else []),
         (word, number(s.total)), (f"남은 {word}", number(s.remaining)),
         ("계획 내 전망" if plan else "기한 내 전망", number(s.keeping)),
-        ("지연 전망", number(s.late)), ("여유 부족", number(s.tight)), ("완료", number(s.done)),
+        # 세 수는 summary(센 줄 = word)의 수 — 화면 칩(counts · 표의 모든 줄)과 다른 수라 센 범위를 이름표에 붙인다(R-45)
+        (f"지연 전망({word})", number(s.late)), (f"여유 부족({word})", number(s.tight)), (f"완료({word})", number(s.done)),
         *[(k, text(v)) for k, v in READING],
     ])  # fmt: skip
     name = _name(opt, out.name, out.version, "milestones", out.data_date)
