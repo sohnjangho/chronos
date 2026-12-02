@@ -302,18 +302,24 @@ test('an error offers 다시 시도, which reads again', async () => {
 // Task 7 fix round 1(R-26): 읽는 중에는 [내보내기…] 가 없다 — 읽은 뒤에 나타난다.
 test('reading shows a quiet line first', async () => {
   saveLayout(HALF);
-  let answer: (r: Response) => void = () => {};
-  stubBoard(M, () => new Promise<Response>((ok) => (answer = ok)));
+  // 전체 검토 M-2: 대기 요청을 모두 모아 모두 풀고, 요청이 정확히 하나인지 본다(마지막 하나만 풀던 약점). 「읽는 중…」 글은 위젯이
+  // 그려진 커밋에 이미 있고 읽기 요청은 그 뒤의 effect 가 보낸다 — 글만 보고 바로 답하면 요청보다 먼저 답해(아무도 받지 않는다)
+  // 표가 끝내 안 뜨는 경합이 있었다. 그래서 요청이 나간 것을 기다린 뒤에 답한다.
+  const waiting: ((r: Response) => void)[] = [];
+  stubBoard(M, () => new Promise<Response>((ok) => waiting.push(ok)));
+  const answer = (r: Response) => waiting.forEach((ok) => ok(r));
   show();
   expect(await screen.findByText('마일스톤을 읽는 중…')).toBeVisible();
+  await waitFor(() => expect(waiting).toHaveLength(1));
   expect(screen.getByRole('group', { name: '마일스톤 도구' })).toHaveTextContent('마일스톤 추적');
   expect(within(widget()).queryByRole('button', { name: '내보내기…' })).toBeNull();
   // Task 7 fix round 3(R-36): 읽는 중은 낮은 카드 — 「높이 그대로」(설계 5-6)는 실측 뒤 판정으로 바뀌었다.
   expect([widget().style.height, widget().className]).toEqual(['', 'pg-card msw-card is-low']);
   act(() => answer(json(200, M)));
-  await screen.findByRole('table', { name: '마일스톤 표' });
+  await screen.findByRole('table', { name: '마일스톤 표' }, { timeout: 3000 }); // 전체 시험으로 바쁠 때 표 그리기가 1초를 넘지 않게 넉넉히
   expect(screen.queryByText('마일스톤을 읽는 중…')).toBeNull();
   expect(within(widget()).getByRole('button', { name: '내보내기…' })).toBeEnabled();
+  expect(waiting).toHaveLength(1); // 평소의 읽기는 한 번이다(두 번 읽지 않는다)
 });
 
 // Task 7 fix round 1(R-26 · 검토 M-3): 일정이 바뀌면 위젯은 새 일정의 마일스톤을 읽는다(useMilestones 의 의존값 id).
