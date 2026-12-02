@@ -58,7 +58,7 @@ _OLD_RULES: tuple[tuple[tuple[str, ...], BlockKind, DataBinding], ...] = (
     (("wbs", "공종", "공정률", "진도", "진척", "실적현황", "세부일정"), "table", "wbs_table"),
 )
 RULES: tuple[tuple[tuple[str, ...], BlockKind, DataBinding], ...] = (
-    *registry.learn_rules(),  # type: ignore[list-item]  # 등록부의 종류 · id 는 등록부가 지키는 값
+    *registry.learn_rules(),
     *_OLD_RULES,
 )
 
@@ -352,7 +352,7 @@ class Agreed:
 # LLM 답의 값 목록(등록부) — 응답 스키마(learner.LEARN_SCHEMA)와 검증이 함께 쓴다
 VALID_BLOCK_KINDS: set[str] = {"prose", "kpi", "table", "chart", "manual"}
 VALID_BINDINGS: set[str] = set(registry.ids())
-_BINDING_KIND_MAP: dict[str, BlockKind] = {s.id: s.kind for s in registry.specs()}  # type: ignore[misc]
+_BINDING_KIND_MAP: dict[str, BlockKind] = {s.id: s.kind for s in registry.specs()}
 
 
 def _match_fallback_cols(heading: str, fallback_sections: list[TemplateSection]) -> list[str]:

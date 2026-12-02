@@ -6,7 +6,9 @@
 """
 
 from dataclasses import dataclass
+from typing import Literal
 
+Kind = Literal["prose", "kpi", "table", "chart", "manual"]  # 블록 종류 — schemas.BlockKind 와 같은 값(시험이 견준다)
 GROUPS = ("요약·지표", "기한·마일스톤", "실적·변경", "지연·만회", "위험·조건", "그 밖")
 
 
@@ -15,7 +17,7 @@ class BindingSpec:
     id: str
     label: str  # 화면 고르개의 이름
     group: str  # GROUPS 가운데 하나
-    kind: str  # 블록 종류(prose · kpi · table · chart · manual)
+    kind: Kind  # 블록 종류
     half: bool  # 절반 너비를 허락하는가(설계 5.5)
     words: tuple[str, ...] = ()  # 학습 규칙의 낱말(새 13가지만 — 옛 10가지의 규칙은 learn_outline 의 표 그대로)
     hint: str = ""  # 학습 프롬프트의 한 줄 설명
@@ -50,12 +52,20 @@ _SPECS: tuple[BindingSpec, ...] = (
                 hint="위 ChronOS 공정 데이터와 무관한 순수 자유 기입란(예: 현장 안전 특기사항, 발주처 일반 전달메모)에만 사용"),
 )
 
-_ORDERED: tuple[BindingSpec, ...] = tuple(sorted(_SPECS, key=lambda s: GROUPS.index(s.group)))  # 안정 정렬 — 묶음 안은 적힌 차례
+
+
+def _order_key(s: BindingSpec) -> tuple[int, bool]:
+    """묶음 차례, 직접 입력은 늘 맨 끝(프롬프트의 그 줄이 「위」의 슬롯 줄 전부를 가리키고 고르개에서도 묶음 끝) — 안정 정렬이라
+    묶음 안은 적힌 차례."""
+    return GROUPS.index(s.group), s.id == "manual_input"
+
+
+_ORDERED: tuple[BindingSpec, ...] = tuple(sorted(_SPECS, key=_order_key))
 _BY_ID: dict[str, BindingSpec] = {s.id: s for s in _ORDERED}
 
 
 def specs() -> tuple[BindingSpec, ...]:
-    """묶음 차례(GROUPS), 묶음 안은 적힌 차례."""
+    """묶음 차례(GROUPS), 묶음 안은 적힌 차례, manual_input 은 맨 끝."""
     return _ORDERED
 
 
@@ -67,7 +77,7 @@ def spec_of(binding: str) -> BindingSpec | None:
     return _BY_ID.get(binding)
 
 
-def kind_of(binding: str) -> str:
+def kind_of(binding: str) -> Kind:
     """연결 자료의 블록 종류. 모르면 "manual"."""
     spec = _BY_ID.get(binding)
     return spec.kind if spec else "manual"
@@ -79,7 +89,7 @@ def allows_half(binding: str) -> bool:
     return spec.half if spec else False
 
 
-def learn_rules() -> tuple[tuple[tuple[str, ...], str, str], ...]:
+def learn_rules() -> tuple[tuple[tuple[str, ...], Kind, str], ...]:
     """학습 규칙표의 새 줄 (낱말, 종류, id) — LEARN_ORDER 차례, 등록되고 낱말이 있는 것만."""
     return tuple((s.words, s.kind, s.id) for b in LEARN_ORDER if (s := _BY_ID.get(b)) is not None and s.words)
 

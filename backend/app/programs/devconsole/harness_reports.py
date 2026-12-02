@@ -26,7 +26,7 @@ RULES: list[dict[str, Any]] = [
                        "문서의 글(에이전트가 쓴 제목은 쓰지 않음), 등록부에 없는 연결 자료는 쓰지 않고 알리며, 절은 24개까지. 남는 "
                        "것이 없으면 초안을 그대로 쓴다. 초안과 달리 올리거나 뺀 줄은 decided_by=\"agent\" 와 까닭을 남긴다.",
         "code": "app/programs/reports/learn_outline.py:build_outline·candidate_number·picks_of·agree·_Builder · "
-                "app/programs/reports/learner.py:_merge_llm",
+                "app/programs/reports/learner.py:_merge_llm · app/programs/reports/registry.py:ids",
         "mode": "LLM 판단(절 고르기) + 코드 검증 — 시험은 대본 답(LLM 안 부름)",
         "feedback_sample": '{"unknown_numbers": 1, "bad_bindings": ["지연 현황"], "notes": ["에이전트가 없는 후보 번호 1개를 내어 '
                            '버렸습니다", …]}',
