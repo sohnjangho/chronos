@@ -1,0 +1,22 @@
+{
+ "resources": [{ "id": "crane", "name": "타워크레인", "unit": "대", "capacity": 1 }],
+ "cases": [
+  [{ "id": "base.no_cycle", "layer": "base", "kind": "no_cycle", "params": {}, "text": "선후 관계에 고리가 없음" }, "선후 관계에 고리가 없음"],
+  [{ "id": "base.calendar", "layer": "base", "kind": "calendar", "params": {}, "text": "" }, "base.calendar"],
+  [{ "id": "in.cap", "layer": "input", "kind": "resource_cap", "params": { "resource_id": "crane", "capacity": 2 }, "text": "크레인 2대" }, "타워크레인"],
+  [{ "id": "in.pump", "layer": "input", "kind": "resource_cap", "params": { "resource_id": "pump", "capacity": 1 }, "text": "펌프 1대" }, "pump"],
+  [{ "id": "in.finish", "layer": "input", "kind": "finish_by", "params": { "date": "2027-09-30" }, "text": "준공 기한" }, "완료 기한 2027.09.30"],
+  [{ "id": "in.start", "layer": "input", "kind": "start_after", "params": { "date": "2027-03-02" }, "text": "착공" }, "시작 가능일 2027.03.02"],
+  [{ "id": "in.m2", "layer": "input", "kind": "milestone_by", "params": { "activity_id": "M2", "date": "2027-03-22" }, "text": "기한 조건" }, "M2 기한 2027.03.22"],
+  [{ "id": "in.pin", "layer": "input", "kind": "start_on", "params": { "activity_id": "D", "date": "2027-08-09" }, "text": "시작 못 박기" }, "D 시작 못 박기 2027.08.09"],
+  [{ "id": "dm.gap", "layer": "domain", "kind": "min_gap", "params": { "after_tag": "타설", "unit": "calendar_days", "days": 7 }, "text": "타설 뒤 비우기" }, "'타설' 뒤 달력일 7일 비우기"],
+  [{ "id": "mn.gap", "layer": "mine", "kind": "min_gap", "params": { "after_tag": "양생", "days": 2 }, "text": "양생 뒤 비우기" }, "'양생' 뒤 근무일 2일 비우기"],
+  [{ "id": "in.max", "layer": "input", "kind": "max_duration", "params": { "days": 35 }, "text": "긴 작업 없음" }, "액티비티 기간 35일 이하"],
+  [{ "id": "dm.cal", "layer": "domain", "kind": "calendar", "params": { "days_per_week": 6, "holidays": "KR" }, "text": "달력" }, "주 6일 근무 · 한국 공휴일 쉼"],
+  [{ "id": "in.cal", "layer": "input", "kind": "calendar", "params": { "days_per_week": 5, "holidays": ["2027-05-05", "2027-06-06"] }, "text": "달력" }, "주 5일 근무 · 공휴일 2일"],
+  [{ "id": "in.cal0", "layer": "input", "kind": "calendar", "params": { "days_per_week": 5, "holidays": [] }, "text": "달력" }, "주 5일 근무"],
+  [{ "id": "dm.block", "layer": "domain", "kind": "blocked_period", "params": { "tag": "타설", "start_md": [12, 1], "end_md": [2, 28] }, "text": "동절기 타설 금지" }, "동절기 타설 금지"],
+  [{ "id": "in.talk", "layer": "input", "kind": "text_only", "params": {}, "text": "야간 작업 금지" }, "야간 작업 금지"],
+  [{ "id": "in.empty", "layer": "input", "kind": "text_only", "params": {}, "text": "" }, "in.empty"]
+ ]
+}

@@ -100,7 +100,7 @@ async def test_docx_is_read_from_the_original_without_llm(session, admin_user):
     got = await learner.learn_from_file(session, row.id, "monthly")
     assert got.file_name == "monthly_sample.docx" and got.name == e["title"]
     assert [s.heading for s in got.sections] == [x["heading"] for x in e["sections"]]
-    # 판정 R-A1: 정답 파일의 수(16/16/7/9/14) · 판정 R-X1: 연결이 없어 실제 값은 failed
+    # 판정 R-A1: 정답 파일의 수(16/16/8/8/14) · 판정 R-X1: 연결이 없어 실제 값은 failed
     # 낱말 「계약조건」(Task 10)이 견본의 「10. 계약 조건 준수」를 condition_check 로 이어 bound 7 → 8 · manual 9 → 8(R-11)
     assert _cov(got.coverage) == ("docx", "failed", 16, 16, 8, 8, 14, 6, 6, True)
     assert report_samples.summary({"coverage": got.coverage.model_dump()}) == e["summary"]  # 판정 R-X4
