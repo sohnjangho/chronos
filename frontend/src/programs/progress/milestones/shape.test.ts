@@ -54,7 +54,17 @@ test.each([['split', 'side'], ['side', 'replace']] as const)('around PANEL_MIN.%
 
 test('the panel thresholds are the design values', () => expect(PANEL_MIN).toEqual({ split: 1400, side: 700 }));
 
-test('chart per shape', () => expect((['a', 'b', 'c', 'd', 'e'] as const).map(chartOf)).toEqual(['full', 'full', 'band', 'band', 'none']));
+// Task 7 fix round 1(R-24): 차트는 꼴과 「전체」 너비인가로 정한다 — 이름표 있는 차트는 「전체」 너비의 가 · 나 꼴에서만,
+// 「전체」가 아닌 너비(440 카드)에서는 가~라 모두 띠, 마는 어디서나 없음.
+const SHAPES = ['a', 'b', 'c', 'd', 'e'] as const;
+test('chart per shape at full width', () => expect(SHAPES.map((s) => chartOf(s, true))).toEqual(['full', 'full', 'band', 'band', 'none']));
+test('chart per shape below full width: always the band, none at 마', () =>
+  expect(SHAPES.map((s) => chartOf(s, false))).toEqual(['band', 'band', 'band', 'band', 'none']));
+test('around SHAPE_MIN.b and SHAPE_MIN.d the chart follows the width only at full width', () => {
+  const at = (w: number, full: boolean) => chartOf(shapeOf(w), full);
+  expect([at(SHAPE_MIN.b - 1, true), at(SHAPE_MIN.b, true), at(SHAPE_MIN.b - 1, false), at(SHAPE_MIN.b, false)]).toEqual(['band', 'full', 'band', 'band']);
+  expect([at(SHAPE_MIN.d - 1, true), at(SHAPE_MIN.d, true), at(SHAPE_MIN.d - 1, false), at(SHAPE_MIN.d, false)]).toEqual(['none', 'band', 'none', 'band']);
+});
 
 // R-19: 판이 열린 때의 7칸은 「기한 종류」 대신 「Plan 대비」를 남긴다 — 두 기준이 표에서 사라지지 않는다. 옆 판의 표는 2칸(300px = 마 꼴).
 test('columns beside an open panel keep both bases', () => {

@@ -24,10 +24,16 @@ import tabCss from './milestone-widget.css?raw';
 const saveLayout = (items: { id: string; span: number; visible: boolean }[]) =>
   localStorage.setItem('chronos.progress.widgets', JSON.stringify(items));
 
+/** 「전체」가 아닌 너비(기본 1/2)로 둔 배치 — 440 카드 · 띠. */
+const HALF = [{ id: 'milestone', span: 6, visible: true }];
+
+// Task 7 fix round 1(R-24): 옮겨 온 창 시험은 「전체」 너비(옛 창과 같은 화면 — 이름표 차트 · 표 바닥 240)에서 본다.
+// 기본 배치(1/2)의 440 카드는 띠라서, 그 모습을 보는 시험은 HALF 를 저장하고 시작한다.
 beforeEach(() => {
   localStorage.clear();
   setup();
   stubBoard();
+  saveLayout([{ id: 'milestone', span: 12, visible: true }]);
 });
 afterEach(() => {
   forgetSchedules();
@@ -250,7 +256,9 @@ test('server error shows the message', async () => {
 });
 
 // Task 7(설계 5-6 · 5-7): 마일스톤 읽기가 실패해도 공정률 보드는 보인다 — 오류는 위젯 카드 안의 alert 하나(높이 그대로).
+// Task 7 fix round 1(R-26): 오류일 때는 [내보내기…] 가 없다(자료가 있을 때만).
 test('error_stays_inside_the_card', async () => {
+  saveLayout(HALF);
   stubBoard(M, () => Promise.resolve(json(500, { code: 'internal', message: '마일스톤 서버 오류(시험)', detail: null })));
   show();
   const alert = await within(await screen.findByRole('region', { name: '마일스톤 추적' })).findByRole('alert');
@@ -259,18 +267,44 @@ test('error_stays_inside_the_card', async () => {
   expect(screen.getByRole('region', { name: '공정률 요약' })).toBeVisible();
   expect(screen.getByRole('img', { name: /Data Date 2027\.03\.03, 계획 20\.0%, 실적 10\.0%/ })).toBeInTheDocument();
   expect(widget().style.height).toBe('440px');
+  expect(within(widget()).queryByRole('button', { name: '내보내기…' })).toBeNull();
 });
 
+// Task 7 fix round 1(R-26): 읽는 중에는 [내보내기…] 가 없다 — 읽은 뒤에 나타난다.
 test('reading shows a quiet line first', async () => {
+  saveLayout(HALF);
   let answer: (r: Response) => void = () => {};
   stubBoard(M, () => new Promise<Response>((ok) => (answer = ok)));
   show();
   expect(await screen.findByText('마일스톤을 읽는 중…')).toBeVisible();
   expect(screen.getByRole('group', { name: '마일스톤 도구' })).toHaveTextContent('마일스톤 추적');
+  expect(within(widget()).queryByRole('button', { name: '내보내기…' })).toBeNull();
   expect(widget().style.height).toBe('440px'); // 읽는 중에도 높이 그대로 — 읽은 뒤 보드가 움직이지 않는다
   act(() => answer(json(200, M)));
   await screen.findByRole('table', { name: '마일스톤 표' });
   expect(screen.queryByText('마일스톤을 읽는 중…')).toBeNull();
+  expect(within(widget()).getByRole('button', { name: '내보내기…' })).toBeEnabled();
+});
+
+// Task 7 fix round 1(R-26 · 검토 M-3): 일정이 바뀌면 위젯은 새 일정의 마일스톤을 읽는다(useMilestones 의 의존값 id).
+test('changing the schedule reads the new schedule', async () => {
+  const one = globalThis.fetch;
+  const asked: string[] = [];
+  // 일정 2 는 일정 1 의 가짜 자료로 답한다(주소만 바꿔 넘김) — 위젯이 어느 일정을 묻는지만 본다.
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/milestones')) asked.push(url);
+      return one(url.replace('/api/schedules/2', '/api/schedules/1'), init);
+    }),
+  );
+  const { rerender } = show();
+  await screen.findByRole('table', { name: '마일스톤 표' });
+  expect(asked).toEqual(['/api/schedules/1/milestones']);
+  rerender(<Progress windowId="w1" params={{ id: '2' }} />);
+  await waitFor(() => expect(asked).toEqual(['/api/schedules/1/milestones', '/api/schedules/2/milestones']));
+  await screen.findByRole('table', { name: '마일스톤 표' });
 });
 
 // Task 7(Review Focus 6 · 설계 5-7): 위젯은 스스로 읽는다 — 일정 버전 · 지연 기록이 바뀔 때만. 공정률의 단위(주/월)와 상관없다.
@@ -717,6 +751,7 @@ test('the sentence keeps its head on one line and its detail to two in narrow sh
 // Task 7(설계 5-3): 「전체」가 아닌 너비는 440px 고정(표 몸통만 스크롤). 「전체」는 보드의 보이는 높이(위아래 여백 24 를 뺀 것)를
 // 채우되 최소 560 — 높이를 바닥값(min-height)으로 주어 차트가 높아 표 몸통이 240 아래로 줄면 카드가 그만큼 커진다(보드가 스크롤).
 test('height is 440 unless full width; full fills the board with a floor of 560', async () => {
+  saveLayout(HALF);
   const first = show();
   await screen.findByRole('table', { name: '마일스톤 표' });
   expect([widget().style.height, widget().style.minHeight]).toEqual(['440px', '']);
@@ -786,9 +821,11 @@ test('no scrolling ancestor of the measured box can change its width with conten
   expect(boardCss).toMatch(/\.pg-scroll\s*\{[^}]*scrollbar-gutter:\s*stable/);
 });
 
-// Task 7(R-22): 가장 좁은 자리 — 1/4 너비가 1/4 로 남는 가장 좁은 보드(1,181)에서 표 자리는 약 209px(막대 자리 15 포함). 마 꼴 2칸 ·
-// 이름 칸 둘째 줄에 두 기준 · 찾기 칸 · 머리의 [내보내기…](머리가 줄을 바꾼다)가 남는다. 잰 폭은 200 아래로 잡지 않는다.
+// Task 7(R-22): 가장 좁은 자리 — 1/4 너비가 1/4 로 남는 가장 좁은 보드(1,181)에서 표 자리는 약 241px(카드 테두리 2 · 몸통 여백 28 ·
+// 막대 자리 15 를 뺀 값, 덮개형 막대면 약 256). 시험은 그보다 좁은 209px 로 본다. 마 꼴 2칸 · 이름 칸 둘째 줄에 두 기준 · 찾기 칸 ·
+// 머리의 [내보내기…](머리가 줄을 바꾼다)가 남는다. 잰 폭은 200 아래로 잡지 않는다.
 test('the narrowest slot draws 마 with both bases, the search box and the export button', async () => {
+  saveLayout([{ id: 'milestone', span: 3, visible: true }]);
   fakeWidth(209);
   show();
   await screen.findByRole('table', { name: '마일스톤 표' });
@@ -800,3 +837,85 @@ test('the narrowest slot draws 마 with both bases, the search box and the expor
   expect(tabCss).toMatch(/\.ms-head\s*\{[^}]*flex-wrap:\s*wrap/);
 });
 
+
+// Task 7 fix round 1(R-24 · 검토 C-1): 「전체」가 아닌 너비(440 카드)는 꼴이 가 · 나여도 차트를 띠로 그린다(시안 B 「1/2: 띠 + 표」).
+// 몸통(.ms-cards)은 스크롤하지 않고 표 카드가 남는 높이를 받아 표 몸통만 스크롤한다 — 표 카드의 240 바닥은 「전체」에만.
+test('at half width a wide shape draws the band and the table sits in the card', async () => {
+  saveLayout(HALF);
+  fakeWidth(1000);
+  show();
+  await screen.findByRole('table', { name: '마일스톤 표' });
+  expect(widget()).not.toHaveClass('is-full');
+  expect(colNames()).toEqual(['상태', '마일스톤', '기한 종류', '실적·예측', '기한', '차이', 'Plan', '차이', '크리티컬']); // 나 꼴 칸
+  expect(document.querySelector('svg.ms-svg')).toHaveAttribute('height', '54');
+  expect(screen.getByRole('heading', { name: '마일스톤 차트' })).toBeVisible();
+  expect(screen.getByText('◆를 누르면 지연 분석')).toBeVisible();
+  expect(screen.queryByRole('group', { name: '차트 기간' })).toBeNull();
+  expect(screen.getByText('◇ 기한 ◆ 예측 ━ 기한 초과 ┅ 여유')).toBeVisible(); // 짧은 범례
+  expect(within(widget()).getByRole('table', { name: '마일스톤 표' })).toBeVisible();
+  expect(tabCss).toMatch(/\.msw-card:not\(\.is-full\) \.ms-cards\s*\{[^}]*overflow-y:\s*hidden/);
+  expect(tabCss).toMatch(/\n\.ms-table-card\s*\{[^}]*flex:\s*1 1 0;[^}]*min-height:\s*0/);
+  expect(tabCss).not.toMatch(/\n\.ms-table-card\s*\{[^}]*240px/);
+});
+
+// Task 7 fix round 1(R-24 · 설계 5-5): 440 카드에서 띠의 ◆ 를 누르면 그 줄을 고르고(접힌 묶음은 펼친다) 표 몸통 상자 안에서만
+// 보이게 옮긴다 — 표 몸통이 카드 안에 있으니 고른 줄이 보인다. scrollIntoView(보드까지 움직임)는 부르지 않는다.
+test('a mark in the band picks the row and scrolls it into view inside the table body', async () => {
+  saveLayout(HALF);
+  stubBoard(MANY);
+  fakeWidth(1000);
+  const keep = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = vi.fn();
+  const rect = (top: number, height: number) => ({ top, bottom: top + height, left: 0, right: 0, width: 0, height, x: 0, y: top, toJSON: () => ({}) });
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    if (this.classList.contains('ms-table-box')) return rect(100, 200);
+    return this.dataset.row === 'K01' ? rect(400, 30) : rect(0, 0);
+  });
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
+    return this.classList.contains('ms-table-box') ? 200 : 0;
+  });
+  try {
+    show();
+    await screen.findByRole('table', { name: '마일스톤 표' });
+    expect(document.querySelector('svg.ms-svg')).toHaveAttribute('height', '54');
+    expect(within(table()).getByRole('button', { name: '토공' })).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(document.querySelector('svg [data-ms="K01"]')!);
+    expect(within(table()).getByRole('button', { name: '토공' })).toHaveAttribute('aria-expanded', 'true');
+    expect(dataRows().find((r) => r.hasAttribute('aria-current'))).toHaveAttribute('data-row', 'K01');
+    expect(table().closest<HTMLElement>('.ms-table-box')!.scrollTop).toBe(430 - 300); // 줄 아랫끝을 표 몸통 아랫끝에
+    expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled();
+  } finally {
+    Element.prototype.scrollIntoView = keep;
+  }
+});
+
+// Task 7 fix round 1(R-24): 「전체」 너비는 옛 창과 같은 화면 — 가 · 나 꼴은 이름표 차트와 기간 전환, 표 카드의 240 바닥이 남는다.
+test('at full width the labelled chart and the 240px table floor remain', async () => {
+  fakeWidth(1000);
+  show();
+  await screen.findByRole('table', { name: '마일스톤 표' });
+  expect(widget()).toHaveClass('is-full');
+  expect(document.querySelector('svg.ms-svg')).toHaveAttribute('height', '290');
+  expect(screen.getByRole('group', { name: '차트 기간' })).toBeVisible();
+  expect(tabCss).toMatch(/\.msw-card\.is-full \.ms-table-card\s*\{[^}]*flex:\s*1 0 240px;[^}]*min-height:\s*240px/);
+  expect(tabCss).not.toMatch(/\.msw-card\.is-full \.ms-cards\s*\{[^}]*overflow-y:\s*hidden/);
+});
+
+// Task 7 fix round 1(R-25): 높이는 고른 너비(span)로 정한다 — 그려진 폭이 아니라. 보드가 좁아(≤760) 어느 너비든 한 줄에 하나씩
+// 놓여 같은 폭으로 그려져도 「전체」를 고른 위젯만 560 바닥(여기서는 보드 800 − 24), 그 밖은 440 · 띠.
+test('the height follows the chosen width even when the board stacks widgets one per row', async () => {
+  const cases = [
+    [3, '440px', '', false],
+    [6, '440px', '', false],
+    [8, '440px', '', false],
+    [12, '', '776px', true],
+  ] as const;
+  for (const [span, height, minHeight, full] of cases) {
+    saveLayout([{ id: 'milestone', span, visible: true }]);
+    fakeWidth(700); // 좁은 보드에서 한 줄 전체로 그려진 폭 — 어느 span 이든 같다
+    const { unmount } = show();
+    await screen.findByRole('table', { name: '마일스톤 표' });
+    expect([span, widget().style.height, widget().style.minHeight, widget().classList.contains('is-full')]).toEqual([span, height, minHeight, full]);
+    unmount();
+  }
+});

@@ -245,9 +245,10 @@ test('a given panel takes the place of the table below the tools', () => {
 
 // Task 6(설계 5-3 · 5-4): 배치는 jsdom 이 하지 않아 규칙을 본다 — 판 옆 표 300px · 판 390px 이상(700 = 300 + 10 + 390) ·
 // 표 자리의 높이 바탕은 판이 열려도 닫혀도 240px(표 카드 최소와 같다 — 여닫아도 출렁이지 않는다) · 판 안쪽만 세로 스크롤.
+// Task 7 fix round 1(R-24): 표 자리 바탕 240 은 「전체」 너비 카드(.msw-card.is-full)에만 — 440 카드는 남는 높이를 받는다.
 test('the panel layout rules keep the sizes of the design', () => {
-  expect(css).toMatch(/\.ms-table-card\s*\{[^}]*flex:\s*1 0 240px;[^}]*min-height:\s*240px/);
-  expect(css).toMatch(/\.ms-split\.is-split, \.ms-split\.is-side\s*\{[^}]*flex:\s*1 0 240px/);
+  expect(css).toMatch(/\.msw-card\.is-full \.ms-table-card\s*\{[^}]*flex:\s*1 0 240px;[^}]*min-height:\s*240px/);
+  expect(css).toMatch(/\.msw-card\.is-full \.ms-split\.is-split, \.msw-card\.is-full \.ms-split\.is-side\s*\{[^}]*flex:\s*1 0 240px/);
   expect(css).toMatch(/\.ms-split\.is-side\s*\{\s*gap:\s*10px/);
   expect(css).toMatch(/\.ms-split\.is-side \.ms-table-card\s*\{[^}]*flex:\s*0 0 300px/);
   expect(css).toMatch(/\.ms-split\.is-side \.ms-why-panel\s*\{[^}]*min-width:\s*390px/);

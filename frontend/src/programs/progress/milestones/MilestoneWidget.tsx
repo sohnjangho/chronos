@@ -2,7 +2,7 @@
 // 모든 값은 마일스톤 읽기 API 한 응답(서버 계산)이다 — 화면은 다시 세지 않는다. 위젯이 스스로 읽는다: 일정 버전이나 지연 기록
 // (delaysToken)이 바뀔 때만(공정률의 단위 · 가중치와 상관없다). 그려지지 않으면(숨김 · 현장 모바일 점검 보기) 읽지 않는다.
 // 미리 보기 중에도 저장된 일정을 보인다. 읽기 전용 — 저장 · 내보내기는 사용자의 [내보내기…] 단추로만.
-// 높이(설계 5-3): 「전체」가 아니면 440px(표 몸통만 스크롤), 「전체」면 보드의 보이는 높이를 채우고(최소 560) 표 몸통이 240 아래로
+// 높이(설계 5-3): 「전체」가 아니면 440px(차트는 띠 · 몸통은 스크롤하지 않고 표 몸통만 — R-24), 「전체」면 보드의 보이는 높이를 채우고(최소 560) 표 몸통이 240 아래로
 // 줄면 카드가 그만큼 커진다 — 그래서 「전체」는 높이가 아니라 바닥값(min-height)이다. 마일스톤이 없으면 높이를 주지 않는 낮은 카드.
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { useCurrentSchedule } from '../../../os/currentSchedule';
@@ -18,7 +18,7 @@ import Button from '../../../shared/ui/Button';
 import { useWidth } from '../useWidth';
 import type { WidgetSpan } from '../widgetLayout';
 import MilestoneTable from './MilestoneTable';
-import { chartOf, PANEL_COLS, panelOf, shapeOf, type Shape } from './shape';
+import { chartOf, PANEL_COLS, panelOf, shapeOf, type ChartMode, type Shape } from './shape';
 import { scrollRowIntoBox } from './tableScroll';
 import WhyPanel from './WhyPanel';
 import { initialTable, reopenRisky, scopedGroups, visibleRows, type TableState } from './tableState';
@@ -32,7 +32,7 @@ const FULL_MIN = 560;
 const BOARD_PAD = 24;
 const PREVIEW = '미리 보기 중입니다 — 이 위젯은 저장된 일정을 보입니다';
 
-/** 카드 크기: 「전체」(span 12)는 보드를 채우는 바닥값, 그 밖은 440 고정. */
+/** 카드 크기: 고른 너비가 「전체」(span 12)면 보드를 채우는 바닥값, 그 밖은 440 고정(그려진 폭과 상관없다 — R-25). */
 const sizeOf = (span: WidgetSpan, boardHeight: number): CSSProperties =>
   span === 12 ? { minHeight: Math.max(FULL_MIN, boardHeight - BOARD_PAD) } : { height: HEIGHT };
 
@@ -66,6 +66,8 @@ interface HeadProps {
  */
 function Head({ data, scheduleId, previewing, note = false }: HeadProps) {
   const none = data?.summary.basis === 'none';
+  // R-26: [내보내기…] 는 자료가 있을 때만(읽는 중 · 오류 · 마일스톤 없음에는 없다).
+  const exportable = data !== null && !none;
   return (
     <div role="group" aria-label="마일스톤 도구" className="ms-head">
       <span className="ms-head-title">{TITLE}</span>
@@ -77,7 +79,7 @@ function Head({ data, scheduleId, previewing, note = false }: HeadProps) {
         </span>
       )}
       <span className="ms-gap" />
-      {!none && (
+      {exportable && (
         <Button
           disabled={previewing}
           title={previewing ? PREVIEW_NO_EXPORT : undefined}
@@ -102,9 +104,8 @@ const PreviewNote = ({ on }: { on: boolean }) =>
  * 한 문장 띠: 서버 headline + detail(가 · 나 한 줄 말줄임, 다~마 줄바꿈 — title 에 전체) + 범례(가 · 나 넷 · 다 · 라 짧은 꼴 · 마 없음).
  * 판이 띠를 접을 때(legend false)는 범례도 접는다. tone 이 색(late 는 detail 만 빨강).
  */
-function Sentence({ data, shape, legend }: { data: MilestonesData; shape: Shape; legend: boolean }) {
+function Sentence({ data, shape, chart, legend }: { data: MilestonesData; shape: Shape; chart: ChartMode; legend: boolean }) {
   const { headline, detail, tone } = data.summary;
-  const chart = chartOf(shape);
   return (
     <div role="status" className={`ms-sum is-${tone}${WRAP.includes(shape) ? ' is-wrap' : ''}`}>
       <span className="ms-sum-head" title={headline}>
@@ -199,7 +200,7 @@ function usePanelFocus(open: boolean, replaced: boolean, splitRef: RefObject<HTM
  * 판의 방식을 고른다 — 「전체」 너비의 위젯(FHD 기본 창)은 가 꼴 · split. 판이 열려도 그 자리의 폭은 그대로라 꼴은 바뀌지 않는다.
  * 판: split 표 7칸(R-19) · side 표 300px = 마 꼴 2칸 · replace 판이 표 자리를 대신. 다 꼴의 side 와 replace 는 띠와 범례를 접는다.
  */
-function Body({ data, scheduleId, previewing }: { data: MilestonesData; scheduleId: number; previewing: boolean }) {
+function Body({ data, scheduleId, previewing, full }: { data: MilestonesData; scheduleId: number; previewing: boolean; full: boolean }) {
   const [table, setTable] = useState<TableState>(() => initialTable(data));
   const [selected, setSelected] = useState<string | null>(null);
   const [seen, setSeen] = useState(data);
@@ -207,7 +208,7 @@ function Body({ data, scheduleId, previewing }: { data: MilestonesData; schedule
   const { ref: splitRef, width } = useWidth<HTMLDivElement>(1500);
   const shape = shapeOf(width);
   const place = panelOf(width);
-  const chart = chartOf(shape);
+  const chart = chartOf(shape, full);
   if (seen !== data) {
     // 다시 읽음: 새로 위험해진 묶음은 펼친다(손으로 접은 것은 그대로).
     setSeen(data);
@@ -239,7 +240,7 @@ function Body({ data, scheduleId, previewing }: { data: MilestonesData; schedule
     <>
       <Head data={data} scheduleId={scheduleId} previewing={previewing} note={shape === 'a'} />
       <PreviewNote on={previewing} />
-      <Sentence data={data} shape={shape} legend={!folded} />
+      <Sentence data={data} shape={shape} chart={chart} legend={!folded} />
       <div className="ms-cards">
         {chart !== 'none' && !folded && (
           <FlowCard data={flowData} rows={rows} focus={selected} onPick={pickInFlow} band={chart === 'band'} mode={mode} onMode={setMode} />
@@ -262,17 +263,18 @@ function Body({ data, scheduleId, previewing }: { data: MilestonesData; schedule
   );
 }
 
-/** 「마일스톤 추적」 위젯 카드(공정률 보드의 위젯 id milestone). span · boardHeight 는 카드 높이에만 쓴다(꼴은 잰 폭으로). */
+/** 「마일스톤 추적」 위젯 카드(위젯 id milestone). 꼴은 잰 폭, 높이 · 차트는 고른 너비(span)로 — 「전체」만 바닥값 · 이름표 차트 · 표 바닥 240(is-full), 그 밖은 440 · 띠(R-24 · R-25). */
 export default function MilestoneWidget({ scheduleId, span, boardHeight }: { scheduleId: number; span: WidgetSpan; boardHeight: number }) {
   const version = useSchedule((s) => s.view?.version);
   const delaysToken = useCurrentSchedule((s) => s.delaysToken);
   const previewing = useSchedulePreview((s) => !!s.previews[scheduleId]);
   const { data, error } = useMilestones(scheduleId, version, delaysToken);
   const none = !error && data?.summary.basis === 'none';
+  const full = span === 12;
   return (
-    <section aria-label={TITLE} className={`pg-card msw-card${none ? ' is-low' : ''}`} style={none ? undefined : sizeOf(span, boardHeight)}>
+    <section aria-label={TITLE} className={`pg-card msw-card${full ? ' is-full' : ''}${none ? ' is-low' : ''}`} style={none ? undefined : sizeOf(span, boardHeight)}>
       {!error && data && !none ? (
-        <Body data={data} scheduleId={scheduleId} previewing={previewing} />
+        <Body data={data} scheduleId={scheduleId} previewing={previewing} full={full} />
       ) : (
         <>
           <Head data={error ? null : data} scheduleId={scheduleId} previewing={previewing} />
