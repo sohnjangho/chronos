@@ -1,6 +1,7 @@
 """보고서 스키마(월간 · 분기별, 일간 제외)."""
 
 import logging
+from datetime import date
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, BeforeValidator, Field, field_validator
@@ -212,6 +213,8 @@ class ReportGenerateIn(BaseModel):
     template_id: int | None = None
     use_builtin: bool = False
     period_label: str | None = Field(default=None, max_length=60)
+    period_start: date | None = None  # 보고 기간 — 빈 쪽은 기준일이 든 달 · 분기(period.resolve)
+    period_end: date | None = None
     title: str | None = Field(default=None, max_length=200)
     extra_note: str = ""
 
@@ -248,6 +251,8 @@ class ReportSummaryOut(BaseModel):
     status: str
     created_by: str
     updated_at: str
+    period_start: str | None = None  # ISO 날짜. 기간 칸 전에 만든 보고서는 None([다시 만들기] 때 채운다)
+    period_end: str | None = None
 
 
 class ReportOut(ReportSummaryOut):

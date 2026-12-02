@@ -1,6 +1,6 @@
 """보고서 및 양식 관리 서비스(프로젝트별 기억 · 타 프로젝트 양식 선택/복사)."""
 
-from datetime import datetime
+from datetime import date, datetime
 from urllib.parse import quote
 
 from fastapi import Response
@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.errors import ApiError
-from app.programs.reports import export, generator, learner
+from app.programs.reports import export, generator, learner, period
 from app.programs.reports.schemas import (
     Cadence,
     ReportGenerateIn,
@@ -40,6 +40,10 @@ from app.store.tables import ReportRow, ReportTemplate, User
 
 def _iso(dt: datetime | None) -> str | None:
     return dt.isoformat() if dt else None
+
+
+def _iso_date(value: str | None) -> date | None:
+    return date.fromisoformat(value) if value else None
 
 
 def _template_out(row: ReportTemplate, project_names: dict[int, str]) -> TemplateOut:
@@ -75,6 +79,8 @@ def _report_summary(row: ReportRow) -> ReportSummaryOut:
         status=row.status,
         created_by=row.created_by,
         updated_at=row.updated_at.isoformat(),
+        period_start=row.period_start,
+        period_end=row.period_end,
     )
 
 
@@ -307,9 +313,10 @@ async def generate_report(session: Session, user: User, schedule_id: int, body: 
     )
 
     prog_date = progress_service.progress(session, schedule_id, "month").data_date
+    span = period.resolve(prog_date, body.cadence, body.period_start, body.period_end)  # 끝 < 시작이면 여기서 멈춘다(만들지 않음)
     period_label = (body.period_label or "").strip() or generator.default_period_label(prog_date, body.cadence)
     project_name, data_date, version, blocks = await generator.generate_report_blocks(
-        session, schedule_id, body.cadence, period_label, sections, style, body.extra_note, user=user
+        session, schedule_id, body.cadence, period_label, sections, style, body.extra_note, user=user, period=span
     )
     title = (body.title or "").strip() or generator.default_title(project_name, body.cadence, period_label)
     row = ReportRow(
@@ -318,6 +325,8 @@ async def generate_report(session: Session, user: User, schedule_id: int, body: 
         template_name=tpl_name,
         cadence=body.cadence,
         period_label=period_label,
+        period_start=span.start.isoformat(),
+        period_end=span.end.isoformat(),
         title=title,
         data_date=generator.format_date(data_date, style.date_format),
         schedule_version=version,
@@ -351,15 +360,23 @@ async def regenerate_report(
     session: Session, schedule_id: int, report_id: int, body: ReportRegenerateIn, user: User | None = None
 ) -> ReportOut:
     """같은 보고서를 지금 자료로 다시 만든다. user = 다시 만드는 사람(조건 읽기 등) — 보고서의 주인(created_by) · 제목 ·
-    기간 · 상태는 바꾸지 않는다."""
+    기간 · 상태는 바꾸지 않는다. 기간 칸이 빈 옛 보고서는 지금 기준일로 기본 기간을 채운다."""
     row = _get_report(session, schedule_id, report_id)
     cadence: Cadence = row.cadence  # type: ignore[assignment]
     tpl_id, tpl_name, sections, style = _resolve_template(
         session, schedule_id, cadence, body.template_id if body.template_id is not None else row.template_id, body.use_builtin
     )
-    _, data_date, version, blocks = await generator.generate_report_blocks(
-        session, schedule_id, cadence, row.period_label, sections, style, body.extra_note, user=user
+    from app.programs.progress import service as progress_service
+
+    span = period.resolve(
+        progress_service.progress(session, schedule_id, "month").data_date, cadence,
+        _iso_date(row.period_start), _iso_date(row.period_end),
     )
+    _, data_date, version, blocks = await generator.generate_report_blocks(
+        session, schedule_id, cadence, row.period_label, sections, style, body.extra_note, user=user, period=span
+    )
+    row.period_start = span.start.isoformat()
+    row.period_end = span.end.isoformat()
     row.template_id = tpl_id
     row.template_name = tpl_name
     row.data_date = generator.format_date(data_date, style.date_format)

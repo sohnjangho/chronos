@@ -21,6 +21,7 @@ from app.programs.milestones.schemas import MilestonesOut
 from app.programs.progress import service as progress_service
 from app.programs.progress.schemas import ProgressOut
 from app.programs.reports.fmt import format_date
+from app.programs.reports.period import Period
 from app.programs.reports.schemas import Cadence, StyleMemory
 from app.store import delays as delays_store
 from app.store.tables import User
@@ -35,6 +36,7 @@ class Ctx:
     cadence: Cadence
     style: StyleMemory
     user: User | None = None
+    period: Period | None = None  # 보고 기간(생성 · 다시 만들기가 넘긴다). 생성기를 직접 부르는 길은 None
     _read: dict[str, tuple[bool, Any]] = field(default_factory=dict, init=False, repr=False)
 
     def _once(self, key: str, read: Callable[[], Any]) -> Any:

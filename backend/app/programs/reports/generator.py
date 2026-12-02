@@ -13,6 +13,7 @@ from app.programs.progress.schemas import ProgressOut
 from app.programs.reports import bindings
 from app.programs.reports.bindings.context import Ctx
 from app.programs.reports.fmt import format_date
+from app.programs.reports.period import Period
 from app.programs.reports.schemas import (
     Cadence,
     ReportBlock,
@@ -252,9 +253,10 @@ async def generate_report_blocks(
     extra_note: str = "",
     *,
     user: User | None = None,
+    period: Period | None = None,
 ) -> tuple[str, date, int, list[ReportBlock]]:
-    """코드 엔진으로 수치·표·차트를 채우고 서술 항목을 작성한다."""
-    ctx = Ctx(session, schedule_id, cadence, style, user)  # 옛 갈래와 새 만들개가 같은 한 번 읽기를 나눠 쓴다
+    """코드 엔진으로 수치·표·차트를 채우고 서술 항목을 작성한다. period = 보고 기간(맥락에 실어 만들개에 준다)."""
+    ctx = Ctx(session, schedule_id, cadence, style, user, period)  # 옛 갈래와 새 만들개가 같은 한 번 읽기를 나눠 쓴다
     rec = get_record(session, schedule_id)
     prog = ctx.progress()
 

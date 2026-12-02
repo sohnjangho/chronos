@@ -697,6 +697,9 @@ class ReportRow(Base):
     template_name: Mapped[str] = mapped_column(String(160))
     cadence: Mapped[str] = mapped_column(String(20))
     period_label: Mapped[str] = mapped_column(String(60))
+    # 보고 기간(ISO 날짜 글). 이 칸들 전에 만든 보고서는 비어 있다 — [다시 만들기] 때 채운다. 기존 DB 에는 add_missing_columns 가 더한다.
+    period_start: Mapped[str | None] = mapped_column(String(10), default=None)
+    period_end: Mapped[str | None] = mapped_column(String(10), default=None)
     title: Mapped[str] = mapped_column(String(200))
     data_date: Mapped[str] = mapped_column(String(20))
     schedule_version: Mapped[int] = mapped_column(default=1)

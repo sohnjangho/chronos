@@ -1,0 +1,50 @@
+"""보고 기간(설계 3.2) — 시작 · 끝 · 기준일. 기본값은 기준일이 든 달력 달 · 분기(이름표 default_period_label 과 같은 규칙).
+
+실적은 기준일까지만 있으므로 자료를 거를 때의 끝은 `cut` = min(끝, 기준일)이다. 날짜는 모두 코드가 정한다.
+"""
+
+import calendar
+from dataclasses import dataclass
+from datetime import date
+
+from app.errors import ApiError
+from app.programs.reports.fmt import format_date
+from app.programs.reports.schemas import Cadence
+
+BACKWARD = "보고 기간의 끝이 시작보다 앞입니다."
+
+
+@dataclass(frozen=True)
+class Period:
+    start: date
+    end: date
+    data_date: date
+
+    @property
+    def cut(self) -> date:
+        """실적은 기준일까지만 있다 — 기간 안의 자료를 거를 때의 끝."""
+        return min(self.end, self.data_date)
+
+
+def default_range(data_date: date, cadence: Cadence) -> tuple[date, date]:
+    """월간 = 기준일이 든 달의 1일~말일, 분기 = 그 분기의 첫날~끝날."""
+    if cadence == "quarterly":
+        first = (data_date.month - 1) // 3 * 3 + 1
+        last = first + 2
+        return date(data_date.year, first, 1), date(data_date.year, last, calendar.monthrange(data_date.year, last)[1])
+    return data_date.replace(day=1), data_date.replace(day=calendar.monthrange(data_date.year, data_date.month)[1])
+
+
+def resolve(data_date: date, cadence: Cadence, start: date | None, end: date | None) -> Period:
+    """빈 쪽은 기본값으로 채운다. 끝이 시작보다 앞이면 만들지 않는다(422)."""
+    first, last = default_range(data_date, cadence)
+    p = Period(start or first, end or last, data_date)
+    if p.end < p.start:
+        raise ApiError(422, "invalid_period", BACKWARD)
+    return p
+
+
+def text(p: Period, fmt: str) -> str:
+    """「2027.03.01~2027.03.31(기준일 2027.03.03 까지)」 — 기준일이 끝보다 앞일 때만 괄호(실적이 끝까지 없다)."""
+    span = f"{format_date(p.start, fmt)}~{format_date(p.end, fmt)}"
+    return f"{span}(기준일 {format_date(p.data_date, fmt)} 까지)" if p.data_date < p.end else span
