@@ -3,7 +3,7 @@
 고르고 자르고 글로 바꾸기만. 값(es · ef · od · tf)은 일정 창 표(shared/schedule/columns.tsx)처럼 그대로 글로.
 """
 
-from app.programs.reports import bindings
+from app.programs.reports import bindings, fmt
 from app.programs.reports.bindings.context import Ctx
 from app.programs.reports.schemas import ReportBlock, TemplateSection
 
@@ -19,7 +19,7 @@ def build(sec: TemplateSection, ctx: Ctx) -> ReportBlock:
                   key=lambda a: a["es"])  # 안정 정렬 — 같은 날은 일정 차례
     if not left:
         return ReportBlock(**head, text=EMPTY)
-    rows = [[a["name"], ctx.day(a["es"]), ctx.day(a["ef"]), str(a["od"]), str(a["tf"])] for a in left]
+    rows = [[a["name"], ctx.day(a["es"]), ctx.day(a["ef"]), fmt.plain_number(a["od"]), fmt.plain_number(a["tf"])] for a in left]
     table = bindings.table(list(COLUMNS), rows, cap=CAP)
     lead = f"남은 주공정 작업 {len(table.rows) + table.more}개 · 여유가 음수인 작업 {view['summary']['negative_float_count']}개"
     return ReportBlock(**head, lead=lead, tables=[table])

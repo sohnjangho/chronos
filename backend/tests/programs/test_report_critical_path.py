@@ -93,7 +93,7 @@ def test_negative_float_count_is_the_view_summary(session, monkeypatch):
         next(a for a in view["activities"] if a["id"] == "C")["tf"] = -2
     _patch_view(monkeypatch, neg)
     blk = critical_path.build(report_kit.sec("critical_path"), report_kit.ctx(session, sid))
-    assert blk.lead == "남은 주공정 작업 3개 · 여유가 음수인 작업 2개" and blk.tables[0].rows[2][4] == "-2"
+    assert blk.lead == "남은 주공정 작업 3개 · 여유가 음수인 작업 2개" and blk.tables[0].rows[2][4] == "−2"
 
 
 def test_cap_keeps_the_first_and_counts_the_rest(session, monkeypatch):
@@ -163,3 +163,22 @@ def test_registry_entry():
 @pytest.mark.parametrize("heading", ["7. 주공정 현황", "크리티컬 패스", "Critical Path", "임계 경로"])
 def test_learning_words(heading):
     assert learn_outline.infer_binding(heading) == ("table", "critical_path")
+
+
+def test_plain_number_uses_the_report_minus():
+    assert [fmt.plain_number(n) for n in (-2, 0, 5)] == ["\u22122", "0", "5"]
+
+
+async def test_negative_float_agrees_with_the_schedule_screen(client, admin, session):
+    """마감 기한이 계산된 준공보다 앞서 여유가 음수인 일정 — 일정 창(GET /api/schedules/{id})과 같은 값(부호만 U+2212 로)."""
+    sid = milestone_kit.store(session, milestone_kit.base(), [milestone_kit.cond("finish_by", "2027-03-24")])
+    win = client.get(f"/api/schedules/{sid}", headers=admin).json()
+    session.expire_all()
+    blk = await report_kit.one(session, sid, "critical_path")
+    want = sorted((a for a in win["activities"] if a["kind"] == "task" and a["critical"] and not a["actual_finish"]),
+                  key=lambda a: a["es"])
+    assert any(a["tf"] < 0 for a in want)
+    assert [r[4] for r in blk.tables[0].rows] == [str(a["tf"]).replace("-", "\u2212") for a in want]
+    assert [r[3] for r in blk.tables[0].rows] == [str(a["od"]) for a in want]
+    assert blk.lead.endswith(f"여유가 음수인 작업 {win['summary']['negative_float_count']}개")
+    assert win["summary"]["negative_float_count"] > 0

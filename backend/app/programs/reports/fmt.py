@@ -22,6 +22,11 @@ def signed_number(n: int) -> str:
     return f"{'+' if n > 0 else MINUS if n < 0 else ''}{abs(n)}"
 
 
+def plain_number(n: int) -> str:
+    """부호 없는 값(여유 · 기간 같은 수) → 「−2」 · 「0」 · 「5」. 양수에 「+」를 붙이지 않고 빼기는 보고서의 U+2212."""
+    return f"{MINUS}{-n}" if n < 0 else str(n)
+
+
 def signed_days(n: int) -> str:
     """근무일 차이 → 「+1일」 · 「−2일」 · 「0일」. 공정률 창의 days() 와 같은 꼴(시험이 같은 고정 자료로 묶는다)."""
     return f"{signed_number(n)}일"
