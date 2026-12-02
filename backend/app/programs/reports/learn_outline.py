@@ -129,6 +129,8 @@ def infer_binding(heading: str) -> tuple[BlockKind, DataBinding]:
             if old != _REPLACED.get(binding) and any(not any(a < e and s < b for a, b in spans) for s, e in _spans(h, words)):
                 return "manual", "manual_input"
         return kind, binding  # type: ignore[return-value]
+    if "요약표" in h:  # 「요약표」(요약 + 표)는 요약 글이 아니다 — 옛 낱말 「요약」으로 글 블록에 잇지 않는다
+        return "manual", "manual_input"
     for words, kind, binding in _OLD_RULES:
         if any(w in h for w in words):
             return kind, binding

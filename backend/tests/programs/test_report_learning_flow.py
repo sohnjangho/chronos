@@ -173,10 +173,10 @@ def test_table_columns_survive_into_the_generated_report(client, session, admin)
     actuals = next(b for b in rep["blocks"] if b["heading"] == "4. 금월 추진 실적")
     assert actuals["data_binding"] == "period_actuals" and not actuals["text"].startswith("자료를 읽지 못했습니다")
     assert actuals["tables"] and actuals["tables"][0]["rows"] and actuals["tables"][0]["columns"] == period_actuals.COLUMNS
-    # 고침 1(M3): 열을 따르지 못한 절은 학습 결과의 알림에 글로 남는다(⑭ 는 뜻이 안 맞아서, ⑨ 는 열을 따르지 않는 자료라서)
+    # 고침 1(M3): 열을 따르지 못한 절은 학습 결과의 알림에 글로 남는다(⑭ 는 뜻이 안 맞아서)
     assert ("「4. 금월 추진 실적」의 원본 표 열(구분 · 작업 · 착수일 · 완료일 · 비고)은 따르지 못해 「기간 안의 실적」의 기본 열로 만듭니다"
             in learned["notes"])
-    assert any(n.startswith("「11. 자원 투입 현황」의 원본 표 열(") and "「자원 부하」의 기본 열" in n for n in learned["notes"])
+    assert not [n for n in learned["notes"] if "11. 자원 투입 현황" in n]  # 고침 2: 열 고정 자료(⑨)는 알리지 않는다
     assert not [n for n in learned["notes"] if "9. 지연 분석 및 만회 대책" in n or "3. 공종별 진도 현황" in n]  # 따른 절은 알리지 않는다
     delays = next(b for b in rep["blocks"] if b["heading"] == "9. 지연 분석 및 만회 대책")
     assert delays["data_binding"] == "delay_analysis" and not delays["text"].startswith("자료를 읽지 못했습니다")

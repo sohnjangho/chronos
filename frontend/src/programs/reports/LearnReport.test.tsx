@@ -312,3 +312,18 @@ test('before the registry is read a new data source is named as unknown, not as 
   render(<LearnReport info={{ ...INFO, outline: [row({ order: 5, heading: '5. 전월 대비 변경 사항', status: 'bound', data_binding: 'changes_since', section_id: 's5' })] }} />);
   expect(within(outlineRows()[0]).getByText('알 수 없는 연결 자료')).toBeVisible();
 });
+
+// 고침 2(R-41): 에이전트가 초안과 다르게 이은 줄은 자료 이름 아래에 그 까닭을 글로 보인다(길면 줄이고 전체는 title).
+test('a bound row the agent decided shows its reason in words under the data name', () => {
+  const why = '에이전트가 연결 자료를 정했습니다 — 기한 대비를 함께 본다';
+  const outline = [
+    row({ order: 8, heading: '6. 마일스톤', status: 'bound', data_binding: 'milestone_table', section_id: 's7', decided_by: 'agent', reason: why }),
+    row({ order: 3, heading: '3. 공종별 진도 현황', status: 'bound', data_binding: 'wbs_table', section_id: 's3' }),
+  ];
+  render(<LearnReport info={{ ...INFO, outline }} />);
+  const rows = outlineRows();
+  expect(within(rows[0]).getByText('마일스톤 달성·예측 표')).toBeVisible();
+  expect(within(rows[0]).getByText(why)).toHaveAttribute('title', why);
+  expect(within(rows[0]).getByText('에이전트 판단')).toBeVisible();
+  expect(within(rows[1]).queryByText(/에이전트/)).toBeNull(); // 규칙의 줄에는 까닭이 없다
+});

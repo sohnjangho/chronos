@@ -66,6 +66,8 @@ function Filters({ outline, filter, setFilter }: { outline: LearnOutlineItem[]; 
 function Row({ it }: { it: LearnOutlineItem }) {
   const st = STATUS[it.status];
   const second = it.status === 'bound' ? bindingLabel(it.data_binding) : it.reason;
+  // 에이전트가 초안과 다르게 이은 줄은 자료 이름 아래에 그 까닭(싣지 않은 줄 · 직접 입력 줄의 까닭은 위 second 가 이미 보인다)
+  const why = it.status === 'bound' && it.decided_by === 'agent' ? it.reason : '';
   const cols = it.table_columns.length > 0 ? `표 열: ${it.table_columns.join(' · ')}` : '';
   const classes = ['rp-sec-card', 'rp-learn-row', it.level > 1 && 'is-sub', it.status === 'dropped' && 'is-dropped'].filter(Boolean).join(' ');
   return (
@@ -78,6 +80,11 @@ function Row({ it }: { it: LearnOutlineItem }) {
         <Badge tone={it.status === 'bound' ? 'success' : 'neutral'} className="rp-learn-status">{`${st.glyph} ${st.text}`}</Badge>
       </div>
       {second && <span className="rp-learn-sub">{second}</span>}
+      {why && (
+        <span className="rp-learn-cols" title={why}>
+          {why}
+        </span>
+      )}
       {cols && (
         <span className="rp-learn-cols" title={cols}>
           {cols}
