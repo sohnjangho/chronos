@@ -23,6 +23,8 @@ _W_BORDERS = (
     + "</w:tblBorders>"
 )
 _W_SHD = '<w:shd w:val="clear" w:color="auto" w:fill="F3F5F8"/>'
+XML_ILLEGAL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")  # XML 1.0 에 없는 글자 · 외톨이 대리 문자(UTF-8 로 못 씀)
+LONE_SURROGATES = re.compile(r"[\ud800-\udfff]")  # HTML 응답의 UTF-8 인코딩을 깨는 글자
 _W_MAR = '<w:tcMar><w:top w:w="70" w:type="dxa"/><w:left w:w="100" w:type="dxa"/><w:bottom w:w="70" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tcMar>'
 
 
@@ -63,7 +65,13 @@ def _groups(tbl: dict, width: int) -> list[tuple[str, int]]:
 
 def _width(tbl: dict) -> int:
     """격자 칸 수 = 열 수와 가장 긴 줄 가운데 큰 것(적어도 1)."""
-    return max([1, len(tbl.get("columns") or []), *(len(r) for r in tbl.get("rows") or [])])
+    return max([1, len(tbl.get("columns") or []), *(len(r or []) for r in tbl.get("rows") or [])])
+
+
+def _more(tbl: dict) -> int:
+    """잘린 줄 수 — 1 이상의 정수일 때만(저장된 true · 글 · 소수는 0)."""
+    n = tbl.get("more")
+    return n if isinstance(n, int) and not isinstance(n, bool) and n > 0 else 0
 
 
 def _link(tbl: dict, i: int) -> str | None:
@@ -94,9 +102,8 @@ def _html_table(tbl: dict) -> str:
     groups = "".join(f'<th class="grp"{f' colspan="{n}"' if n > 1 else ""}>{escape(label)}</th>' for label, n in _groups(tbl, _width(tbl)))
     cols = "".join(f"<th>{escape(str(c))}</th>" for c in tbl.get("columns") or [])
     head = (f"<tr>{groups}</tr>" if groups else "") + (f"<tr>{cols}</tr>" if cols else "")
-    body = "".join("<tr>" + "".join(_html_cell(c, _link(tbl, i) if j == 0 else None) for j, c in enumerate(r)) + "</tr>" for i, r in enumerate(rows))
-    note = f'<p class="note">{escape(str(tbl["note"]))}</p>' if tbl.get("note") else ""
-    return f"<table><thead>{head}</thead><tbody>{body}</tbody></table>{note}"
+    body = "".join("<tr>" + "".join(_html_cell(c, _link(tbl, i) if j == 0 else None) for j, c in enumerate(r or [""])) + "</tr>" for i, r in enumerate(rows))
+    return f"<table><thead>{head}</thead><tbody>{body}</tbody></table>"
 
 
 def html_tables(blk: dict) -> str:
@@ -104,8 +111,9 @@ def html_tables(blk: dict) -> str:
     out = []
     for t in blk.get("tables") or []:
         cap = f'<p class="tcap">{escape(str(t["caption"]))}</p>' if t.get("caption") else ""
-        more = f'<p class="more">{escape(MORE.format(t["more"]))}</p>' if isinstance(t.get("more"), int) and t["more"] > 0 else ""
-        out.append(cap + _html_table(t) + more)
+        more = f'<p class="more">{escape(MORE.format(_more(t)))}</p>' if _more(t) else ""
+        note = f'<p class="note">{escape(str(t["note"]))}</p>' if t.get("rows") and t.get("note") else ""
+        out.append(cap + _html_table(t) + more + note)
     return "".join(out)
 
 
@@ -140,7 +148,7 @@ def html_body(blk: dict) -> str:
 
 
 def _w_text(val: object) -> str:
-    return xml_escape(re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", "" if val is None else str(val)))
+    return xml_escape(XML_ILLEGAL.sub("", "" if val is None else str(val)))
 
 
 def _w_p(text: object, *, size: int = 21, color: str = "182132", after: int = 80, bold: bool = False, keep: bool = False) -> str:
@@ -186,8 +194,8 @@ def docx_tables(blk: dict) -> list[str]:
             out.append(_w_table(t))
         else:
             out.append(_w_p(t.get("note") or EMPTY, color="566175"))
-        if isinstance(t.get("more"), int) and t["more"] > 0:
-            out.append(_w_p(MORE.format(t["more"]), size=19, color="566175"))
+        if _more(t):
+            out.append(_w_p(MORE.format(_more(t)), size=19, color="566175"))
         if t.get("rows") and t.get("note"):
             out.append(_w_p(t["note"], size=19, color="566175"))
     return out

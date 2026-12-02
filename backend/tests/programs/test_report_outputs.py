@@ -5,8 +5,10 @@ Word document.xml 에 모두 보이는가, 그리고 새 칸(lead · tables · �
 """
 
 import html
+import io
 import json
 import xml.etree.ElementTree as ET
+import zipfile
 from xml.sax.saxutils import escape as xml_escape
 
 import pytest
@@ -31,14 +33,15 @@ def w_p(text: str, *, size: int = 21, color: str = "182132", after: int = 80, bo
 
 
 def texts_of(blk: dict) -> list[str]:
-    """그 블록에서 종이에 보여야 하는 글: lead · caption · groups.label · (줄이 있을 때) columns · 첫 줄의 칸(「\\n」 로 나눔) ·
+    """그 블록에서 종이에 보여야 하는 글: lead · caption · (줄이 있을 때) groups.label · columns · 첫 줄의 칸(「\\n」 로 나눔) ·
     MORE.format(more) · note · metrics 의 label · value · (tables · 옛 표의 줄 · kpi 카드가 없을 때) text 의 줄."""
     out = [blk.get("lead") or ""]
     for t in blk.get("tables") or []:
-        out += [t.get("caption") or "", t.get("note") or "", *(str(g.get("label") or "") for g in t.get("groups") or [])]
-        if t.get("rows"):  # 줄이 없으면 표 대신 note(또는 빈 글) — 열 머리는 그리지 않는다
-            out += [*(t.get("columns") or []), *(part for cell in t["rows"][0] for part in str(cell).split("\n"))]
-        if t.get("more"):
+        out += [t.get("caption") or "", t.get("note") or ""]
+        if t.get("rows"):  # 줄이 없으면 표 대신 note(또는 빈 글) — 묶음 머리 · 열 머리는 그리지 않는다
+            out += [*(str(g.get("label") or "") for g in t.get("groups") or []), *(t.get("columns") or [])]
+            out += [part for cell in t["rows"][0] for part in str(cell).split("\n")]
+        if isinstance(t.get("more"), int) and not isinstance(t["more"], bool) and t["more"] > 0:
             out.append(MORE.format(t["more"]))
     metrics = blk.get("metrics") or []
     out += [str(m.get(k, "")) for m in metrics for k in ("label", "value")]
@@ -188,11 +191,49 @@ def test_word_escapes_everything_from_data():
     assert "javascript:" not in word and "<script>" not in word
 
 
+def test_html_escapes_the_empty_table_text_prose_lines_and_cards():
+    """escape 가 빠지면 실패해야 하는 나머지 세 곳: 줄 없는 표의 글 · 새 갈래 글 블록의 줄 · 새 갈래 kpi 카드."""
+    empty = {**NASTY, "lead": "", "tables": [{"caption": "", "columns": ["가"], "rows": [], "note": "<b>안이 없음</b> & \"끝\""}]}
+    assert export_blocks.html_body(empty) == '<div class="keep"><p class="muted">&lt;b&gt;안이 없음&lt;/b&gt; &amp; &quot;끝&quot;</p></div>'
+    prose = {"id": "p", "heading": "요약", "block_kind": "prose", "data_binding": "summary_prose", "lead": "한 줄", "text": "<i>첫 줄</i>\n\n'둘째' & 줄"}
+    assert export_blocks.html_body(prose) == (
+        '<div class="keep"><p class="lead">한 줄</p><p>&lt;i&gt;첫 줄&lt;/i&gt;</p><br /><p>&#x27;둘째&#x27; &amp; 줄</p></div>'
+    )
+    kpi = {"id": "k", "heading": "위험", "block_kind": "kpi", "data_binding": "kpi_summary", "lead": "등급",
+           "metrics": [{"label": "<b>지연</b>", "value": "1 & 2", "sub": '"참고"<br>'}]}
+    assert export_blocks.html_body(kpi) == (
+        '<div class="keep"><p class="lead">등급</p><div class="kpi-grid"><div class="kpi"><div class="kpi-l">&lt;b&gt;지연&lt;/b&gt;</div>'
+        '<div class="kpi-v">1 &amp; 2</div><div class="kpi-s">&quot;참고&quot;&lt;br&gt;</div></div></div></div>'
+    )
+
+
 def test_control_characters_do_not_break_word():
     blk = {**NASTY, "lead": "앞\x01뒤\x0b끝", "tables": [{"columns": ["가"], "rows": [["칸\x02글"]]}]}
     word = report_kit.document_xml([blk])
     ET.fromstring(word)
     assert w_p("앞뒤끝", keep=True) in word and w_p("칸글", size=19, after=0) in word
+
+
+BAD = "a￾b￿c\ud800d\udfffe"  # XML 1.0 에 없는 글자(U+FFFE · U+FFFF)와 외톨이 대리 문자
+
+
+def test_xml_illegal_characters_are_removed_in_new_and_old_word_paths():
+    new = {**NASTY, "heading": f"제목{BAD}", "lead": BAD, "tables": [{"caption": BAD, "columns": [BAD], "rows": [[BAD]], "note": BAD}]}
+    old = {"id": "o", "heading": f"옛{BAD}", "block_kind": "table", "data_binding": "wbs_table", "table": {"columns": [BAD], "rows": [[BAD]]}}
+    docx = export.render_docx(report_kit.row([new, old], title=f"표제{BAD}"), report_kit.PROJECT)  # 인코딩에서 멈추지 않는다
+    word = report_kit.document_xml([new, old])
+    ET.fromstring(word)
+    assert "abcde" in word and w_p("abcde", keep=True) in word and "옛abcde" in word
+    assert "표제abcde".encode() in zipfile.ZipFile(io.BytesIO(docx)).read("word/document.xml")
+    assert export_blocks._w_text(BAD) == "abcde"
+
+
+def test_lone_surrogates_do_not_break_the_html_response():
+    new = {**NASTY, "lead": BAD}
+    old = {"id": "o", "heading": f"옛{BAD}", "block_kind": "prose", "data_binding": "summary_prose", "text": BAD}
+    page = export.render_html(report_kit.row([new, old], title=f"표제{BAD}"), report_kit.PROJECT)
+    page.encode("utf-8")  # 응답 인코딩이 예외를 내지 않는다
+    assert '<p class="lead">a￾b￿cde</p>' in page and "<h2>옛a￾b￿cde</h2>" in page
 
 
 # ── 외 n개 · 빈 표 · 표 아래 한 줄 ──
@@ -221,6 +262,31 @@ def test_note_under_a_table_with_rows():
         '<table><thead><tr><th>가</th></tr></thead><tbody><tr><td>하나</td></tr></tbody></table><p class="note">크리티컬 3 → 4개</p>'
     )
     assert w_p("크리티컬 3 → 4개", size=19, color="566175") in report_kit.document_xml([blk])
+
+
+def test_more_then_note_in_both_outputs():
+    """표 아래 차례는 「외 n개」 → note(지시서 · HTML · Word · 화면 같다)."""
+    blk = {**FRAME, "lead": "", "tables": [{"columns": ["가"], "rows": [["하나"]], "more": 4, "note": "크리티컬 3 → 4개"}]}
+    assert export_blocks.html_tables(blk) == (
+        '<table><thead><tr><th>가</th></tr></thead><tbody><tr><td>하나</td></tr></tbody></table>'
+        '<p class="more">외 4개</p><p class="note">크리티컬 3 → 4개</p>'
+    )
+    parts = export_blocks.docx_tables(blk)
+    assert parts[1:] == [w_p("외 4개", size=19, color="566175"), w_p("크리티컬 3 → 4개", size=19, color="566175")]
+    assert parts[0].startswith("<w:tbl>") and parts[0].endswith("</w:tbl>") and len(parts) == 3
+
+
+@pytest.mark.parametrize("more", [True, False, None, "3", 0, -2, 2.0])
+def test_more_prints_only_for_a_positive_integer(more):
+    blk = {**FRAME, "lead": "", "tables": [{"columns": ["가"], "rows": [["하나"]], "more": more}]}
+    page, word = report_kit.html([blk]), report_kit.document_xml([blk])
+    assert 'class="more"' not in page and "외 " not in page[page.index("<h2>") :] and "외 " not in word
+
+
+def test_none_row_does_not_break_either_output():
+    blk = {**FRAME, "lead": "", "tables": [{"columns": ["가", "나"], "rows": [None, ["둘", None]]}]}
+    assert "<tbody><tr><td></td></tr><tr><td>둘</td><td></td></tr></tbody>" in export_blocks.html_tables(blk)
+    ET.fromstring(report_kit.document_xml([blk]))
 
 
 def test_group_spans_that_do_not_add_up_still_fit_the_columns():

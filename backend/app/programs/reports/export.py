@@ -1,7 +1,6 @@
 """보고서 내보내기(독립 HTML/인쇄용 PDF 및 OpenXML .docx 생성)."""
 
 import io
-import re
 import zipfile
 from html import escape
 from xml.sax.saxutils import escape as xml_escape
@@ -125,7 +124,7 @@ def render_html(report: ReportRow, project_name: str) -> str:
 
     cadence_kr = CADENCE_LABEL.get(report.cadence, report.cadence)
     body_html = "\n".join(parts)
-    return f"""<!doctype html>
+    page = f"""<!doctype html>
 <html lang="ko">
 <head>
 <meta charset="utf-8" />
@@ -171,10 +170,11 @@ def render_html(report: ReportRow, project_name: str) -> str:
 </div>
 </body>
 </html>"""
+    return export_blocks.LONE_SURROGATES.sub("", page)  # 외톨이 대리 문자는 UTF-8 응답을 깨뜨린다
 
 
 def _safe_xml(val: object) -> str:
-    clean = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", _fmt_num(val))
+    clean = export_blocks.XML_ILLEGAL.sub("", _fmt_num(val))
     return xml_escape(clean)
 
 
