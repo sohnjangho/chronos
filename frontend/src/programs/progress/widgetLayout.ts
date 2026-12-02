@@ -11,10 +11,11 @@ export interface WidgetItem {
   visible: boolean;
 }
 
-export const WIDGET_META: Record<WidgetId, { label: string; shortLabel: string }> = {
+/** editHint: 배치 편집 막대에 보이는 안내 한 줄(그 위젯에만). */
+export const WIDGET_META: Record<WidgetId, { label: string; shortLabel: string; editHint?: string }> = {
   kpi: { label: '공정률 요약 (KPI)', shortLabel: '요약 KPI' },
   scurve: { label: '공정률 S-커브', shortLabel: 'S-커브' },
-  milestone: { label: '마일스톤 추적', shortLabel: '마일스톤' },
+  milestone: { label: '마일스톤 추적', shortLabel: '마일스톤', editHint: '차트: 「전체」면 이름표 · 넓으면 띠 · 좁으면 없음' },
   wbs: { label: 'WBS 묶음별 공정률', shortLabel: 'WBS' },
   spi: { label: '일정 수행 지수(SPI) 추이', shortLabel: 'SPI 추이' },
   delay: { label: '지연 상위 액티비티', shortLabel: '지연 상위' },
@@ -29,10 +30,11 @@ export const SPAN_OPTIONS: readonly { span: WidgetSpan; label: string }[] = [
   { span: 12, label: '전체' },
 ];
 
+/** 기본 배치: 요약 KPI 전체 / S-커브 1/2 + 마일스톤 추적 1/2 / 나머지 넷 1/4(마일스톤 위젯 설계 5-1). 저장된 배치가 있으면 그것. */
 export const DEFAULT_WIDGET_LAYOUT: readonly WidgetItem[] = [
   { id: 'kpi', span: 12, visible: true },
-  { id: 'scurve', span: 8, visible: true },
-  { id: 'milestone', span: 4, visible: true },
+  { id: 'scurve', span: 6, visible: true },
+  { id: 'milestone', span: 6, visible: true },
   { id: 'wbs', span: 3, visible: true },
   { id: 'spi', span: 3, visible: true },
   { id: 'delay', span: 3, visible: true },
@@ -128,4 +130,9 @@ export function toggleWidgetVisible(items: WidgetItem[], id: WidgetId): WidgetIt
     return { ...item, visible: !item.visible };
   });
   return changed ? next : items;
+}
+
+/** 숨긴 위젯을 켠 새 목록. 이미 보이면 받은 목록 그대로(같은 참조 — 저장할 것이 없다). 「열어 줘」(show=milestones)가 쓴다. */
+export function showWidget(items: WidgetItem[], id: WidgetId): WidgetItem[] {
+  return items.some((item) => item.id === id && !item.visible) ? toggleWidgetVisible(items, id) : items;
 }

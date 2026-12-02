@@ -138,7 +138,7 @@ def test_unmet_pin_reports_late_days(client, session, admin):
 def test_unmet_start_pin_reports_late_days(client, session, admin):
     body = client.put(url(make_draft(session)), json={"start_pins": {"X": "2027-03-01"}}, headers=admin).json()
     assert rows(body)["X"]["start_late"] == 3 and body["summary"]["unmet"] == 1
-    assert "「작업 X」(X) 시작이 못 박은 날보다 3일 늦습니다." in body["violations"]
+    assert "「작업 X」(X) 시작이 시작 지정일보다 3일 늦습니다." in body["violations"]
 
 
 
@@ -166,7 +166,7 @@ def test_named_keeps_the_numbers_of_a_numeric_id():
     """id 가 숫자(가져온 파일의 10)여도 글 속의 같은 숫자(늦은 일수)는 건드리지 않는다."""
     names = {"10": "기초"}
     assert _named("10 종료가 기한보다 10일 늦습니다.", ("10",), names) == "「기초」(10) 종료가 기한보다 10일 늦습니다."
-    assert _named("10 시작이 못 박은 날보다 10일 늦습니다.", ("10",), names) == "「기초」(10) 시작이 못 박은 날보다 10일 늦습니다."
+    assert _named("10 시작이 시작 지정일보다 10일 늦습니다.", ("10",), names) == "「기초」(10) 시작이 시작 지정일보다 10일 늦습니다."
 
 
 def test_violation_of_a_numeric_id_keeps_its_day_count(client, session, admin):

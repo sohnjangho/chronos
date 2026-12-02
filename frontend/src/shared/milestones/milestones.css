@@ -1,4 +1,4 @@
-/* 마일스톤 흐름 그림 · 「왜」 본문(창과 PDF 가 함께 쓴다). 색은 tokens.css 변수만(두 테마) — 인쇄 쪽(.xp-page)은
+/* 마일스톤 차트 그림 · 지연 분석 본문(창과 PDF 가 함께 쓴다). 색은 tokens.css 변수만(두 테마) — 인쇄 쪽(.xp-page)은
    export.css 가 쪽 안에서 밝은 테마 값을 다시 주므로 그대로 밝다. 상태 색은 늘 모양(▲◐●✓○ · ◇◆)·글과 함께 간다.
    SVG 글 크기는 flow.ts 의 상수를 속성으로 준다(이름표 폭을 그 크기로 쟀다) — 여기서 svg text 의 font-size 를 주지 않는다. */
 
@@ -9,7 +9,7 @@
 .ms-done { --ms-c: var(--fg-muted); --ms-t: var(--fg-muted); }
 .ms-planned { --ms-c: var(--fg-muted); --ms-t: var(--fg-muted); }
 
-/* 흐름 그림 */
+/* 차트 그림 */
 .ms-svg { display: block; overflow: hidden; font-family: var(--font-sans); }
 .ms-svg text { fill: var(--fg-muted); }
 .ms-past { fill: var(--bg-panel-alt); }
@@ -49,7 +49,7 @@
 .ms-legend-item { display: inline-flex; align-items: center; gap: 5px; color: var(--fg-muted); font-size: var(--fs-12); white-space: nowrap; }
 .ms-legend-item svg { flex: none; display: block; }
 
-/* 「왜」 본문 — 세로(창의 판) · 가로 세 칸(compact, PDF 상자) */
+/* 지연 분석 본문 — 세로(창의 판) · 가로 세 칸(compact, PDF 상자) */
 .ms-why { display: flex; flex-direction: column; gap: 14px; min-width: 0; color: var(--fg); font-size: var(--fs-13); line-height: 1.5; }
 .ms-why.is-compact { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.2fr) minmax(0, 1fr); gap: 16px; font-size: 11px; line-height: 16px; }
 .ms-why > section { min-width: 0; }
@@ -60,7 +60,7 @@
 .ms-why-empty { color: var(--fg-muted); }
 .ms-why .ms-why-open { margin-top: 6px; color: var(--fg-muted); }
 
-/* 이르는 작업: 줄마다 이름 · 날짜 · 작은 막대. 덮개(기준일 선 · 약속일 선)와 밑줄(◇·◆)은 같은 칸 나눔으로 막대 칸에 맞춘다. */
+/* 선행 작업 경로: 줄마다 이름 · 날짜 · 작은 막대. 덮개(기준일 선 · 기한 선)와 밑줄(◇·◆)은 같은 칸 나눔으로 막대 칸에 맞춘다. */
 .ms-chain { --ms-chain-cols: minmax(0, 1fr) 76px minmax(0, 1.2fr); --ms-chain-inset: 6px; position: relative; }
 .ms-chain-list { margin: 0; padding: 0; list-style: none; }
 .ms-chain-list li,
@@ -92,10 +92,12 @@
 .ms-chain-marks > span { left: calc(var(--ms-chain-inset) + (100% - 2 * var(--ms-chain-inset)) * var(--at, 0)); }
 .ms-chain-bar { width: calc((100% - 2 * var(--ms-chain-inset)) * var(--len, 0)); }
 
-/* 밀린 까닭(지연 기록) */
+/* 반영된 지연 사건 */
 .ms-delays { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .ms-delays th { padding: 3px 6px; color: var(--fg-muted); font-weight: 500; text-align: left; background: var(--bg-panel-alt); border-bottom: 1px solid var(--border); }
 .ms-delays td { padding: 3px 6px; border-bottom: 1px solid var(--bg-app); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ms-delays .num { width: 52px; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
 .ms-delays th:first-child { width: 34%; }
 .ms-delays th:last-child { width: 52px; }
+/* 짧은 범례(다 · 라 꼴): 같은 모양 글자의 한 줄 — 자리가 모자라면 줄을 바꾼다(전체 범례는 title). */
+.ms-legend.is-short { display: inline; color: var(--fg-muted); font-size: var(--fs-12); white-space: normal; }

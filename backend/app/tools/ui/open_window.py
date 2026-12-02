@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_serializer
 
 from app.agent.events import AgentEvent
 from app.tools.context import ToolContext, ToolError
@@ -15,6 +15,13 @@ Program = Literal[
     "schedule-table", "gantt", "cpm", "progress", "milestones", "compare", "conditions", "delays", "reports", "contacts", "library",
     "projects", "points", "draft-review", "export",
 ]
+# 화면에 창이 없는 이름 — 받은 그대로 화면에 보내고 화면의 resolveProgram 이 푼다(Program 목록에는 남는다).
+# milestones: 마일스톤 추적은 공정률 창의 위젯이다(공정률 창을 연다).
+ALIASES = {"milestones": "progress"}
+# 별칭 milestones 로 열 때 결과에 싣는 글 — 화면(공정률 창의 show=milestones)이 하는 일. 사용자의 위젯 배치를 바꾸는 것은
+# 사용자의 편집과 이 「열어 줘」뿐이라 무엇을 했는지 결과가 말한다.
+MILESTONES_NOTE = ("공정률 창을 열고 마일스톤 추적 위젯이 보이게 스크롤해 잠깐 강조한다. 위젯이 꺼져 있었으면 켜서 "
+                   "사용자의 위젯 배치에 저장한다.")
 
 # 관리자만 여는 프로그램(화면 매니페스트의 adminOnly 와 같게 — 맞춤 시험이 있다).
 ADMIN_ONLY = {"devconsole": "개발 콘솔"}
@@ -25,7 +32,8 @@ DESCRIPTION = (
     "사용자 화면에 프로그램 창을 연다. program: chat(에이전트 대화) · questionnaire(질문지) · workflow(워크플로우) · "
     "approvals(승인함) · explorer(탐색기) · settings(설정) · devconsole(개발 콘솔, 관리자용) · schedule-table(스케줄: 일정 표) · gantt(간트차트) · "
     "cpm(CPM 네트워크) · progress(공정률: 계획·실적 공정률과 S-커브) · "
-    "milestones(마일스톤: 약속한 날을 지키고 있는지 — 한 줄 흐름과 표, 위험한 것의 까닭) · compare(비교판) · conditions(조건·규칙) · "
+    "milestones(마일스톤 추적: 공정률 창 안의 위젯 — 공정률 창을 열고 이 위젯을 보이게 한다. 마일스톤 기한을 지키고 있는지 — "
+    "마일스톤 차트와 표, 위험한 것의 사유) · compare(비교판) · conditions(조건·규칙) · "
     "delays(지연 기록) · reports(보고서) · contacts(연락처: 이 프로젝트의 협력사 주소록과 문자·통화, 현장 관리자 제외) · library(자료함) · "
     "projects(프로젝트 관리: 프로젝트 이름·AI 가 부를 이름·주소·소개, 현장 관리자 제외) · "
     "points(관리 포인트: 앞으로 몇 주 안에 시작하는 크리티컬·크리티컬 직전 작업의 주별 보드와 버전별 바뀜, 당김 효과·담당자 연락) · "
@@ -47,6 +55,14 @@ class OpenWindowIn(BaseModel):
 
 class OpenWindowOut(BaseModel):
     opened: bool
+    note: str | None = None  # 별칭으로 열 때만(MILESTONES_NOTE) — 없으면 결과에 싣지 않는다
+
+    @model_serializer(mode="wrap")
+    def _without_empty_note(self, handler):
+        out = handler(self)
+        if out.get("note") is None:
+            out.pop("note", None)
+        return out
 
 
 @tool("ui.open_window", DESCRIPTION)
@@ -56,4 +72,4 @@ def open_window(args: OpenWindowIn, ctx: ToolContext) -> OpenWindowOut:
     if args.program in NO_FIELD and ctx.user is not None and ctx.user.role == "field":
         raise ToolError(f"현장 관리자는 열 수 없는 프로그램입니다: {NO_FIELD[args.program]}")
     ctx.emit(AgentEvent("open_window", {"program": args.program, "params": dict(args.params), "explicit": True}))
-    return OpenWindowOut(opened=True)
+    return OpenWindowOut(opened=True, note=MILESTONES_NOTE if args.program == "milestones" else None)

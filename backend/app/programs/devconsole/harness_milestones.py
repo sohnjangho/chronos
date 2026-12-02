@@ -1,4 +1,4 @@
-"""개발 콘솔 하네스 H-MS-01: 마일스톤 읽기(milestones.service.read)가 날짜 조건 건 줄만 약속으로 세는지 임시 DB 에서 시험한다."""
+"""개발 콘솔 하네스 H-MS-01: 마일스톤 읽기(milestones.service.read)가 날짜 조건 건 줄만 기한 마일스톤으로 세는지 임시 DB 에서 시험한다."""
 
 from dataclasses import replace
 from datetime import date
@@ -15,12 +15,13 @@ from app.store.versions import save_new_version
 
 RULE: dict[str, Any] = {
     "id": "H-MS-01", "group": "마일스톤", "area": "계산",
-    "title": "약속하지 않은 날짜는 약속으로 세지 않고, 까닭은 자료의 사실만",
-    "description": "마일스톤 창·PDF·엑셀·에이전트 도구는 한 함수(milestones.service.read)의 결과만 쓴다. 날짜 조건(준공 기한·기한 조건·시작 못 박기)이 걸린 "
-                   "마일스톤만 약속으로 세고, 나머지는 「기준 계획」으로 따로 보인다. 까닭은 반영된 지연 기록과 기준 계획 대비 일수뿐 — LLM 을 부르지 않는다.",
+    "title": "기한이 없는 날짜는 기한 마일스톤으로 세지 않고, 사유는 자료의 사실만",
+    "description": "공정률 창의 마일스톤 추적·PDF·엑셀·에이전트 도구는 한 함수(milestones.service.read)의 결과만 쓴다. "
+                   "날짜 조건(준공 기한·마일스톤 기한·시작 지정일)이 걸린 마일스톤만 기한 마일스톤으로 세고, 나머지는 「Plan」과 비교한다. "
+                   "사유는 반영된 지연 사건과 Plan 대비 일수뿐 — LLM 을 부르지 않는다.",
     "code": "app/programs/milestones/service.py · promises.py · why.py",
     "mode": "코드가 계산 — LLM 없음",
-    "feedback_sample": '{"promises": 1, "plan_rows": 2, "headline": "남은 약속 1개 중 0개 지킬 전망", "reason": "골조 공사 종료가 기준 계획보다 3일 늦음"}',
+    "feedback_sample": '{"promises": 1, "plan_rows": 2, "headline": "남은 기한 마일스톤 1개 중 0개 기한 내 전망", "reason": "골조 공사 종료가 Plan 보다 3일 늦음"}',
 }
 
 START = date(2027, 3, 1)
@@ -52,7 +53,7 @@ def run(cfg: dict) -> Run:
     plan = _plan()
     due = WorkCalendar(CAL).shift(cpm_run(plan).rows["M2"].ef, 1).isoformat()  # M2 의 Plan 날짜 + 1근무일
     conditions = [{"id": "in.milestone_by.M2", "layer": "input", "kind": "milestone_by",
-                   "params": {"activity_id": "M2", "date": due}, "text": "기한 조건", "source": "프롬프트", "enabled": True}]
+                   "params": {"activity_id": "M2", "date": due}, "text": "마일스톤 기한", "source": "프롬프트", "enabled": True}]
     with temp_session(cfg) as (s, _admin):
         sid = create_schedule(s, name="하네스 마일스톤", domain="construction", level="L3", schedule=plan,
                               conditions=conditions, by_kind="agent", by_name="하네스", note="하네스 시험")
@@ -63,5 +64,5 @@ def run(cfg: dict) -> Run:
     fb = {"rule_id": RULE["id"], "promises": out.summary.total, "plan_rows": sum(r.kind == "plan" for r in out.rows),
           "headline": out.summary.headline, "reason": reason, "llm_requests": 0}
     held = fb["promises"] == 1 and fb["plan_rows"] == 2 and reason.endswith("늦음")
-    return (f"임시 DB 에 작업 A→B→C·종료 마일스톤 M1~M3 일정을 Plan → 실적(3일 밀림) 두 버전으로 저장하고 M2 에만 기한 조건"
+    return (f"임시 DB 에 작업 A→B→C·종료 마일스톤 M1~M3 일정을 Plan → 실적(3일 밀림) 두 버전으로 저장하고 M2 에만 마일스톤 기한"
             f"({due}) → milestones.service.read 실실행(LLM 없음)"), fb, held

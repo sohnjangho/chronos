@@ -46,6 +46,8 @@ export interface CondView {
   /** 읽을 수 없는 저장 조건(점검하지 않음). */
   invalid: { condition_id: string; message: string }[];
   resources: { id: string; name: string; unit: string; capacity: number }[];
+  /** 분야의 기한 낱말(건설 「준공 기한」 · 생산 「납기」 · 그 밖 「완료 기한」) — finish_by 조건의 이름. */
+  deadline_label: string;
 }
 
 /** 있는 조건 하나 바꾸기(params 는 서버가 지금 params 에 덮어 합친다). 이 화면은 이 꼴만 보낸다. */

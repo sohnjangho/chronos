@@ -174,6 +174,8 @@ def test_static_matrix(client, session, admin, sid):
     assert reasons["progress"] == reasons["compare"] == {"original": NOT_FOR_TARGET, "docx": WORD_REPORT_ONLY}
     assert reasons["gantt"] == {"original": NOT_IMPORTED, "docx": WORD_REPORT_ONLY}
     assert reasons["draft"] == dict.fromkeys(FORMATS, DRAFT_ELSEWHERE)
+    # 마일스톤 위젯 Task 2: 꺼진 까닭의 이름은 「마일스톤 추적」(용어 표 2)
+    assert reasons["milestones"] == dict.fromkeys(("original", "docx"), "마일스톤 추적은 엑셀·PDF 로 냅니다")
     assert (body["schedule_id"], body["draft_id"], body["name"], body["version"], body["activities"]) == (sid, None, "시험 일정", 1, 2)
 
 

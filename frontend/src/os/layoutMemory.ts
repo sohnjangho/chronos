@@ -122,14 +122,20 @@ export function desktopLayout(s: { wins: Win[]; deactivated: boolean }): Desktop
   return savedDesktop({ wins: s.wins.filter((w) => !isClosing(w)).sort((a, b) => a.z - b.z), deactivated: s.deactivated });
 }
 
-/** 저장된 배치 → 되살릴 창. 모양이 틀리면 null. 열 수 없는 프로그램·겹친 프로그램은 뺀다. */
+/**
+ * 저장된 배치 → 되살릴 창. 모양이 틀리면 null. 열 수 없는 프로그램·겹친 프로그램은 뺀다. 옛 id 로 풀린 창(예: 옛 마일스톤 창
+ * milestones → 공정률)은 제 id 로 저장된 창이 있으면 진다(어느 쪽이 앞이든 제 창의 자리 · 크기 · params). 없으면 옛 창의 자리 ·
+ * 크기로 그 프로그램을 연다 — params 는 keptParams 가 거르므로 show(위젯을 켜는 한 번의 동작)는 붙지 않는다.
+ */
 export function readDesktop(raw: unknown, role: Role): { wins: RestoredWin[]; deactivated: boolean } | null {
   if (!isObj(raw) || raw.v !== 1 || !Array.isArray(raw.wins) || raw.wins.length > 40 || typeof raw.deactivated !== 'boolean') return null;
+  const own = new Set(raw.wins.map((e: unknown) => (isObj(e) ? e.program : undefined)));
   const wins: RestoredWin[] = [];
   for (const e of raw.wins) {
     if (!isObj(e) || ![e.x, e.y, e.w, e.h].every(finite) || typeof e.min !== 'boolean' || typeof e.max !== 'boolean') return null;
     const programId = allowedProgram(role, e.program);
     if (!programId || wins.some((w) => w.programId === programId)) continue;
+    if (programId !== e.program && own.has(programId)) continue;
     const params = keptParams(programId, e.params);
     wins.push({ programId, x: e.x as number, y: e.y as number, w: e.w as number, h: e.h as number, minimized: e.min, maximized: e.max, ...withParams(params) });
   }
@@ -165,8 +171,10 @@ export function tabletLayout(active: string, params: Params | undefined): Tablet
 
 export function readTablet(raw: unknown, role: Role): TabletLayout | null {
   if (!isObj(raw) || raw.v !== 1 || typeof raw.active !== 'string') return null;
-  if (!tabletAllowed(role).has(raw.active)) return null;
-  return tabletLayout(raw.active, isObj(raw.params) ? (raw.params as Params) : undefined);
+  // 옛 마일스톤 창(milestones)은 공정률의 위젯이 됐다 — 마지막에 그 창을 본 태블릿은 공정률로 연다(첫 화면으로 떨어지지 않게).
+  const active = raw.active === 'milestones' ? 'progress' : raw.active;
+  if (!tabletAllowed(role).has(active)) return null;
+  return tabletLayout(active, isObj(raw.params) ? (raw.params as Params) : undefined);
 }
 
 /** 다른 기기에서 맨 앞이던 프로그램을 태블릿에서 열 자리. 열 수 없으면 null. */

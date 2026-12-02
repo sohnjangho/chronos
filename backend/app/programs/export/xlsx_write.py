@@ -19,6 +19,8 @@ def _cell(ws, c: Cell):
         out.data_type = "s"  # = + - @ 로 시작해도 수식이 아닌 글로
     elif c.kind == "date":
         out.number_format = DATE_FORMAT
+    if c.fmt:
+        out.number_format = c.fmt
     if c.fill:
         out.fill = PatternFill(fill_type="solid", fgColor=c.fill)
     if c.bold:

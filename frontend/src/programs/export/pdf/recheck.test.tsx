@@ -87,16 +87,20 @@ describe('인쇄 전 다시 확인', () => {
   // 마일스톤 창 Task 10(Review Focus 4): 미리보기 뒤 마일스톤 응답이 달라지면 인쇄하지 않는다
   it('마일스톤: 미리보기 뒤 /milestones 응답이 달라지면 인쇄하지 않고 다시 그린 뒤 안내', async () => {
     setup(undefined, {
-      '/api/schedules/3/milestones': changing(M, () => ({ ...M, summary: { ...M.summary, headline: '남은 약속 2개 모두 지킬 전망' } })),
+      '/api/schedules/3/milestones': changing(M, () => ({ ...M, summary: { ...M.summary, headline: '남은 기한 마일스톤 2개 모두 기한 내 전망' } })),
       'POST /api/schedules/3/export/printed': () => new Response(null, { status: 204 }),
     });
     render(<Export windowId="w1" params={{ id: '3', target: 'milestones', format: 'pdf' }} />);
-    await waitFor(() => expect(document.querySelector('.xp-pv-main .xp-page')).toHaveTextContent('남은 약속 2개 중 1개 지킬 전망'));
+    await waitFor(() => expect(document.querySelector('.xp-pv-main .xp-page')).toHaveTextContent('남은 기한 마일스톤 2개 중 1개 기한 내 전망'));
     await press('인쇄…');
     expect(await screen.findByRole('alert')).toHaveTextContent(STALE_LINE);
     expect(printSpy).not.toHaveBeenCalled();
     expect(printedCalls('/api/schedules/3/export/printed')).toBe(0);
-    await waitFor(() => expect(document.querySelector('.xp-pv-main .xp-page')).toHaveTextContent('남은 약속 2개 모두 지킬 전망'));
+    await waitFor(() => expect(document.querySelector('.xp-pv-main .xp-page')).toHaveTextContent('남은 기한 마일스톤 2개 모두 기한 내 전망'));
+    // Task 9: 다시 그린 쪽도 같은 11칸 표 — 묶음 머리 둘과 서버의 Plan 대비 글
+    const page = document.querySelector<HTMLElement>('.xp-pv-main .xp-page')!;
+    expect([...page.querySelectorAll('.xp-tbl th[scope="colgroup"]')].map((h) => h.textContent)).toEqual(['◇ 기한 대비', '─ Plan 대비']);
+    expect(page.querySelector('tr[data-id="M1"]')).toHaveTextContent('+3일 지연');
     await press('인쇄…');
     await waitFor(() => expect(printSpy).toHaveBeenCalledTimes(1));
     expect(printedCalls('/api/schedules/3/export/printed')).toBe(1);

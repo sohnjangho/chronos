@@ -123,7 +123,7 @@ def _start_on(c: Condition, x: _Ctx) -> Violation | None:
     if row.es <= day:
         return None
     days = _late_by(x, day, row.es)
-    return Violation(c.id, f"{aid} 시작이 못 박은 날보다 {days}일 늦습니다.", (aid,), days)
+    return Violation(c.id, f"{aid} 시작이 시작 지정일보다 {days}일 늦습니다.", (aid,), days)
 
 
 def _start_after(c: Condition, x: _Ctx) -> Violation | None:

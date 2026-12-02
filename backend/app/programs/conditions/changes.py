@@ -48,7 +48,7 @@ def _find(entries: list[object], cid: str) -> tuple[int, Condition]:
     raise _invalid(f"없는 조건입니다: {cid}")
 
 
-def _edited(c: Condition, change: EditChange, user: User, resources: Sequence[Resource]) -> Condition:
+def _edited(c: Condition, change: EditChange, user: User, resources: Sequence[Resource], deadline_label: str) -> Condition:
     if c.layer == "mine":
         raise _invalid(f"내 규칙은 이 화면에서 바꿀 수 없습니다: {c.id}")
     if c.layer == "domain":
@@ -63,7 +63,7 @@ def _edited(c: Condition, change: EditChange, user: User, resources: Sequence[Re
         enabled, winner = c.enabled, c.overridden_by
     else:  # 사용자가 정한 켜짐
         enabled, winner = change.enabled, None
-    text = c.text if params == c.params else (condition_text(c.kind, params, resources) or c.text)
+    text = c.text if params == c.params else (condition_text(c.kind, params, resources, deadline_label) or c.text)
     return Condition(c.id, c.layer, c.kind, params, text, c.source, enabled, winner)
 
 
@@ -90,11 +90,12 @@ def _removed(entries: list[object], cid: str) -> list[object]:
 
 
 def apply_changes(
-    stored: Sequence[object], changes: Sequence[Change], user: User, resources: Sequence[Resource]
+    stored: Sequence[object], changes: Sequence[Change], user: User, resources: Sequence[Resource],
+    deadline_label: str = "완료 기한",
 ) -> list[dict]:
     """차례대로 넣은 새 조건 목록. 할 수 없는 변경이면 ApiError(422 invalid_change, 403 admin_only).
 
-    resources 는 일정의 자원(자원 조건의 글을 다시 만들 때 이름·단위를 쓴다).
+    resources 는 일정의 자원(자원 조건의 글을 다시 만들 때 이름·단위를 쓴다). deadline_label 은 분야의 기한 낱말.
     """
     entries = list(stored)
     for change in changes:
@@ -106,7 +107,7 @@ def apply_changes(
             raise _invalid("기본 규칙은 바꿀 수 없습니다.")
         if isinstance(change, EditChange):
             n, c = _find(entries, cid)
-            entries[n] = _edited(c, change, user, resources).to_dict()
+            entries[n] = _edited(c, change, user, resources, deadline_label).to_dict()
         else:
             entries = _removed(entries, cid)
     return entries

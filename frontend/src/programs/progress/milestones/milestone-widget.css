@@ -1,0 +1,225 @@
+/* 공정률 보드의 「마일스톤 추적」 위젯(시안 B): 카드 머리 → 한 문장 띠 → 차트 카드 → 표 카드. 색·글꼴은 tokens.css 변수만(두 테마).
+   카드 틀만 msw- 접두어, 안쪽은 옛 창의 ms- 그대로(shared/milestones/milestones.css 와 함께 쓴다).
+   카드는 가로로 밀리지 않는다 — 표 몸통 상자만 세로로 스크롤한다(표는 폭의 꼴마다 칸을 줄여 가로로도 밀리지 않는다).
+   높이는 부품이 style 로 준다(「전체」가 아니면 440 · 「전체」면 바닥값). 높이를 받은 카드는 같은 줄 다른 위젯 높이를 따라 늘지 않는다
+   (flex: none). 읽는 중 · 오류 · 마일스톤 없음(is-low)은 높이를 받지 않고 내용 높이 그대로(R-36 — 늘어나지 않는다).
+   상태 색은 늘 모양(▲◐●✓○)·글과 함께 간다. */
+.pg-widget-content > .pg-card.msw-card { flex: none; padding: 0; gap: 0; overflow: hidden; }
+/* 「열어 줘」(show=milestones)로 보일 때 1.6초 강조(useShowWidget 의 data-flash): 테두리를 굵게(카드 안쪽에 그려 보드 끝에서도
+   잘리지 않는다) + 머리 배경 — 색만으로 말하지 않는다. */
+.pg-widget[data-flash] > .pg-widget-content > .msw-card { outline: 3px solid var(--accent); outline-offset: -3px; }
+.pg-widget[data-flash] .ms-head { background: var(--tone-info-bg); }
+.ms-gap { flex: 1; }
+.ms-empty { margin: 0; padding: 16px; color: var(--fg-muted); }
+/* 오류(R-36): 까닭 한 줄(말줄임 — 전체는 title) + [다시 시도]. */
+.ms-state { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 12px 14px; }
+.ms-state-text { flex: 1 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ms-state-text.is-error { color: var(--danger-text); }
+.ms-state .ui-btn { flex: none; }
+
+/* 카드 머리: 좁으면(마 꼴 · 1/4 너비) 줄을 바꾼다 — [내보내기…] 가 늘 남는다(설계 5-6). 조각마다는 한 줄. */
+.ms-head {
+  flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; padding: 10px 14px 8px;
+  background: var(--bg-panel); border-bottom: 1px solid var(--border);
+}
+.ms-head > * { white-space: nowrap; }
+.ms-head-title { font-size: var(--fs-13); font-weight: 700; }
+.ms-head-n, .ms-head-ver { color: var(--fg-muted); font-size: var(--fs-12); }
+.ms-head-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg-muted); font-size: var(--fs-12); }
+.ms-preview { flex: none; margin: 0; padding: 6px 14px; background: var(--tone-info-bg); color: var(--tone-info-fg); font-size: var(--fs-12); }
+
+/* 한 문장 띠 */
+.ms-sum {
+  flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; min-width: 0; padding: 10px 14px;
+  background: var(--bg-panel); border-bottom: 1px solid var(--border); white-space: nowrap;
+}
+.ms-sum-head { flex: none; font-size: calc(var(--fs-16) * 1.125); font-weight: 700; }
+.ms-sum-detail { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-14); }
+.ms-sum.is-late .ms-sum-detail { color: var(--danger-text); }
+.ms-sum.is-tight .ms-sum-detail { color: var(--warning-text); }
+.ms-sum.is-ok .ms-sum-head, .ms-sum.is-done .ms-sum-head,
+.ms-sum.is-ok .ms-sum-detail, .ms-sum.is-done .ms-sum-detail { color: var(--success-text); }
+/* 다~마 꼴(태블릿 세로 · 전화도 이 꼴): 한 문장은 머리(결론) 두 줄까지 + detail 두 줄까지(R-41 · R-21 — 결론을 가운데서 자르지 않게
+   띄어쓰기에서 접고, 그래도 넘치면 줄임 · 전체 글은 title). 머리는 한 줄을 다 차지해 detail 이 그 아래로 온다. 줄 높이는 지연 분석 본문과
+   같은 1.5(사진 r3 — 18/18 이면 두 줄이 닿는다). */
+.ms-sum.is-wrap { white-space: normal; }
+.ms-sum.is-wrap .ms-sum-head {
+  flex: 1 1 100%; min-width: 0; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; line-height: 1.5;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
+}
+/* 머리가 한 줄을 다 차지하므로 사이 띄움은 둘 곳이 없다 — 두면 빈 줄로 밀려 줄 사이(6px)만 먹는다(사진 r3 · quiet 라 +6). */
+.ms-sum.is-wrap .ms-gap { display: none; }
+.ms-sum.is-wrap .ms-sum-detail {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere;
+}
+/* 좁으면 범례가 다음 줄로 내려가고, 그래도 넓으면 범례 안에서 줄을 바꾼다(띠 밖으로 나가지 않게). */
+.ms-sum .ms-legend { flex: 0 1 auto; min-width: 0; }
+.ms-sum-head { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+/* 440 카드의 가 · 나 꼴: 한 문장은 한 줄(R-33 — headline 은 남고 detail 이 말줄임, 전체는 title). */
+.msw-card:not(.is-full) .ms-sum:not(.is-wrap) { flex-wrap: nowrap; }
+.ms-none { margin: 0; padding: 14px; background: var(--bg-panel); color: var(--fg-muted); font-size: var(--fs-14); overflow-wrap: anywhere; }
+
+/* 카드 */
+/* 위젯 몸통의 스크롤 상자. scrollbar-gutter: 세로 막대 자리를 늘 비워 둔다 — 안에서 재는 표 자리(.ms-split) 폭이 막대가 서고 사라지는
+   것과 상관없게(I-1 · R-21: 좁은 꼴일수록 차트가 낮아 막대가 꼴을 바꾸고 꼴이 막대를 바꾸는 되먹임이 생겼다). 바깥 보드(.pg-scroll)도
+   같은 규칙(progress.css — R-22). 440 카드에서 차트 + 표 최소(240)가 넘치면 이 상자가 스크롤한다(보드는 움직이지 않는다). */
+.ms-cards { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; padding: 10px 14px 12px; display: flex; flex-direction: column; gap: 10px; }
+/* 440 카드(「전체」가 아닌 너비 — R-24): 차트는 띠, 몸통은 스크롤하지 않는다 — 표 카드가 남는 높이를 받아 표 몸통만 스크롤한다
+   (보드 → 표 몸통 두 겹까지만). 막대 자리는 그대로 비워 두어 잰 폭이 「전체」와 같은 셈이다.
+   고정 부분은 「전체」보다 16px 덜 쓴다(R-43 — 도구 줄이 두 줄이어도 표가 온전히 3줄): 몸통 여백 · 사이 8 · 도구 줄 위아래 6 · 띠 아래 2. */
+.msw-card:not(.is-full) .ms-cards { overflow-y: hidden; padding-top: 8px; padding-bottom: 8px; gap: 8px; }
+.msw-card:not(.is-full) .ms-tools { padding-top: 6px; padding-bottom: 6px; }
+.ms-card { min-width: 0; display: flex; flex-direction: column; background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--radius-4); overflow: hidden; }
+.ms-card-head { flex: none; display: flex; align-items: center; gap: 12px; min-width: 0; padding: 10px 14px 6px; white-space: nowrap; }
+.ms-card-title { margin: 0; font-size: var(--fs-13); font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
+.ms-flow-card { flex: none; }
+.ms-flow-box { min-width: 0; overflow: hidden; padding: 0 0 6px; }
+/* 다 · 라 꼴의 띠(높이 54): 제목 「마일스톤 차트」 + 안내 「◆를 누르면 지연 분석」(자리가 모자라면 안내만 말줄임). */
+.ms-band-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg-muted); font-size: var(--fs-12); }
+.ms-flow-card.is-band .ms-card-head { padding-bottom: 2px; }
+/* 440 카드의 띠(R-33): 제목 줄 없이 띠와 짧은 범례가 한 줄(범례는 자리가 모자라면 말줄임 — 전체는 title). */
+.ms-flow-card.is-inline { flex-direction: row; align-items: center; gap: 10px; padding: 4px 12px 0 0; }
+.ms-flow-card.is-inline .ms-flow-box { flex: 1 1 0; padding-bottom: 2px; }
+.ms-flow-card.is-inline .ms-legend.is-short { display: block; flex: 0 1 auto; min-width: 0; max-width: 45%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* 둘 가운데 하나(차트 기간 · 기한 종류) */
+.ms-seg { flex: none; display: inline-flex; }
+.ms-seg button {
+  font: inherit; font-size: var(--fs-12); color: var(--fg); background: var(--bg-panel);
+  border: 1px solid var(--border-strong); padding: 3px 12px; cursor: pointer; white-space: nowrap;
+}
+.ms-seg button + button { border-left: 0; }
+.ms-seg button:first-child { border-radius: var(--radius-2) 0 0 var(--radius-2); }
+.ms-seg button:last-child { border-radius: 0 var(--radius-2) var(--radius-2) 0; }
+.ms-seg button[aria-pressed="true"] { background: var(--tone-info-bg); border-color: var(--accent); color: var(--tone-info-fg); font-weight: 700; }
+.ms-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* 표 카드: 440 카드에서는 남는 높이를 받는다(바닥 없음). 「전체」에서만 바닥 240 — 차트가 높아 그 아래로 줄면 카드가 커진다(설계 5-3).
+   (이 규칙은 아래 split · side 의 표 카드 폭 규칙보다 앞에 둔다 — 같은 무게라 뒤의 것이 이긴다.) */
+.ms-table-card { flex: 1 1 0; min-height: 0; }
+.msw-card.is-full .ms-table-card { flex: 1 0 240px; min-height: 240px; }
+
+/* 표 + 지연 분석 판(설계 5-4, 표 자리 폭으로): split(1,400 이상) 표 44% · 판 56% · side(700 ~ 1,399) 표 300px(2칸) + 판(390px 이상) ·
+   replace(700 미만) 판이 표 카드 안에서 도구 줄 아래 표 자리를 대신한다. 판은 안쪽만 세로로 스크롤한다.
+   표 자리의 높이는 판이 열려도 닫혀도 같다(440 카드는 남는 높이 · 「전체」는 바탕 240) — 판을 여닫아도 본문이 출렁이지 않는다. */
+.ms-split { flex: 1 1 0; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+.ms-split.is-split, .ms-split.is-side { flex-direction: row; gap: 12px; }
+.msw-card.is-full .ms-split { flex: 1 0 auto; }
+.msw-card.is-full .ms-split.is-split, .msw-card.is-full .ms-split.is-side { flex: 1 0 240px; }
+.ms-split.is-split .ms-table-card { flex: 0 0 44%; min-width: 0; min-height: 0; }
+.ms-split.is-side { gap: 10px; }  /* 700 에서 300 + 10 + 390 */
+.ms-split.is-side .ms-table-card { flex: 0 0 300px; min-width: 0; min-height: 0; }
+.ms-split.is-side .ms-why-panel { min-width: 390px; }
+.ms-table-card > .ms-why-panel { border: 0; border-radius: 0; }
+.ms-split.has-panel .ms-tools { flex-wrap: wrap; }  /* 좁은 표 카드: 위 줄 도구가 줄을 바꾼다 */
+.ms-table-card.is-compact .ms-tools { flex-wrap: wrap; row-gap: 6px; } /* 다~마 꼴: 자리가 모자라면 도구 줄이 줄을 바꾼다 */
+.ms-why-panel {
+  flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden;
+  background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--radius-4);
+}
+.ms-why-panel:focus { outline: none; }
+.ms-why-panel:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* 판 머리 아래 한 줄(R-18 ②): 기한 종류 · 기한 · 잔여일 · 기한 대비 · Plan 대비 — 좁으면 항목 사이에서 줄을 바꾼다. */
+.ms-why-facts {
+  flex: none; display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 0; padding: 6px 14px; list-style: none;
+  border-bottom: 1px solid var(--border); color: var(--fg-muted); font-size: var(--fs-12);
+}
+.ms-why-facts li { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ms-why-facts b { color: var(--fg); font-weight: 700; }
+.ms-why-head { flex: none; display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+.ms-why-title {
+  margin: 0; min-width: 0; font-size: var(--fs-15); font-weight: 700; overflow: hidden; word-break: keep-all; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal;
+}  /* 판 제목은 두 줄까지(R-35 — 좁은 판에서 어느 마일스톤인지 보이게, 전체는 title) */
+.ms-why-head .ui-btn { flex: none; white-space: nowrap; }
+/* 판이 표 자리를 대신할 때(좁은 꼴 — is-back): 제목이 머리 한 줄을 다 쓰고 [간트에서 보기] · × 는 그 아래 줄(R-35 — 사진 r2 「골조 …」). */
+.ms-why-panel.is-back .ms-why-head { flex-wrap: wrap; row-gap: 6px; }
+.ms-why-panel.is-back .ms-why-title { flex: 1 1 100%; }
+.ms-why-close { font: inherit; font-size: var(--fs-16); line-height: 1; width: 28px; height: 28px; color: var(--fg-muted); background: none; border: 0; border-radius: var(--radius-2); cursor: pointer; }
+.ms-why-close:hover { background: var(--bg-panel-alt); }
+.ms-why-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ms-why-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 12px 14px; display: flex; flex-direction: column; gap: 12px; }
+.ms-why-reason { margin: 0; font-size: var(--fs-13); color: var(--fg); }
+.ms-tools { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; padding: 8px 14px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.ms-chips { flex: none; display: inline-flex; gap: 6px; }
+.ms-chip {
+  font: inherit; font-size: var(--fs-12); height: 28px; padding: 0 11px; color: var(--fg); background: var(--bg-panel);
+  border: 1px solid var(--border-strong); border-radius: 999px; cursor: pointer; white-space: nowrap;
+}
+.ms-chip[aria-pressed="true"] { background: var(--tone-info-bg); border-color: var(--accent); color: var(--tone-info-fg); font-weight: 700; }
+.ms-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* 찾기 칸은 줄어든다(min-width 0 — 카드 밖으로 잘리지 않는다, R-34). 자리가 120 보다 모자라면 다음 줄로. */
+.ms-search {
+  flex: 1 1 120px; min-width: 0; max-width: 220px; height: 28px; box-sizing: border-box; padding: 0 10px; font: inherit; font-size: var(--fs-12);
+  color: var(--fg); background: var(--bg-panel); border: 1px solid var(--border-strong); border-radius: var(--radius-2);
+}
+.ms-search:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+/* 라 · 마 꼴의 「거르기」 고르개 + 찾기 칸 한 줄(R-34). */
+.ms-tools.is-select { flex-wrap: nowrap; }
+.ms-tools.is-select .ms-search { flex-basis: 60px; }
+.ms-filter {
+  flex: 0 1 auto; min-width: 0; max-width: 60%; height: 28px; box-sizing: border-box; padding: 0 6px; font: inherit; font-size: var(--fs-12);
+  color: var(--fg); background: var(--bg-panel); border: 1px solid var(--border-strong); border-radius: var(--radius-2); text-overflow: ellipsis;
+}
+.ms-filter:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ms-table-box { flex: 1; min-height: 0; overflow: auto; }
+
+/* 표는 꼴(shape.ts)마다 칸을 줄여 표 자리 폭 안에 든다 — 최소 폭이 없어 가로로 밀리지 않는다.
+   칸 폭(R-20): 수가 든 칸은 내용 폭(줄바꿈 없음 — 수를 자르지 않는다), 이름 칸이 남는 폭을 받고 줄어든다(말줄임 + title).
+   .ms-fill: 폭 셈(내용 폭)에 끼지 않는 안쪽 상자 — 이름 · 사유 · 묶음 줄 글이 표를 넓히지 않고 칸 폭에서 말줄임한다. */
+.ms-table { table-layout: auto; font-size: var(--fs-13); }
+.ms-table th { height: 30px; font-size: var(--fs-11); z-index: 1; white-space: nowrap; }
+.ms-fill { width: 0; min-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 표의 안내 줄(맞는 줄 없음 · 묶음 모두 접힘): 표 폭에 끼지 않고(폭 0 · 칸 폭까지) 칸 안에서 띄어쓰기로 접는다(사진 r3 — 마 250 에서 표를 넓혔다). */
+.ms-table td.ui-table-empty { height: auto; padding-top: 8px; padding-bottom: 8px; }
+.ms-note { width: 0; min-width: 100%; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }
+/* 사유 칸이 남는 폭을 가질 때(가 꼴 — R-32)의 이름 칸: 내용 폭, 상한 320 넘으면 말줄임(전체는 칸의 title). */
+.ms-capped { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ms-table td { height: 36px; font-variant-numeric: tabular-nums; }
+/* 마지막 줄은 아래 선을 그리지 않는다: border-collapse 의 바깥 선은 반이 표 밖으로 삐져, 줄이 다 드는 표에도 표 상자에 1px 세로 넘침
+   (세로 막대 15px · 칸이 좁아짐)을 만들었다(사진 r4 — 마 250 · 3줄 표 193.5 대 상자 193). */
+.ms-table tbody tr:last-child > * { border-bottom: 0; }
+.ms-table.is-many td { height: 30px; }
+.ms-table .is-right { text-align: right; }
+.ms-table td.ms-name { font-weight: 700; }
+.ms-table tr.is-done td { color: var(--fg-muted); }
+.ms-table td.is-late { color: var(--danger-text); font-weight: 700; }
+.ms-table td.is-early { color: var(--success-text); }
+.ms-table td.is-plan { color: var(--fg-muted); }
+
+/* 묶음 머리 줄(표 머리 위 한 줄): 기한 쪽은 강조색 · Plan 쪽은 회색. 모양 ◇ · ─ 과 글이 함께 간다. 두 줄 머리가 함께 고정된다. */
+.ms-table thead tr.ms-gh-row > * { position: sticky; top: 0; z-index: 1; height: 24px; padding: 0 6px; background: var(--bg-panel-alt); border-bottom: 1px solid var(--border); }
+.ms-table.has-groups thead tr:last-child th { top: 24px; }
+.ms-table th.ms-gh { text-align: center; font-size: var(--fs-12); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ms-table th.ms-gh.is-deadline, .ms-table th.in-deadline { background: var(--tone-info-bg); color: var(--tone-info-fg); }
+.ms-table th.ms-gh.is-plan, .ms-table th.in-plan { background: var(--bg-app); color: var(--fg-muted); }
+.ms-table th.ms-gh + th.ms-gh { border-left: 2px solid var(--bg-panel); }
+
+/* 라 · 마 꼴: 칸 안 여백을 줄이고, 이름 칸은 두 줄(이름 + 날짜 또는 두 기준) — 둘째 줄은 자리가 모자라면 줄을 바꾼다(잘리지 않게).
+   옆 여백만 줄인다 — 위아래까지 0 으로 두면 안내 줄 칸(.ui-table-empty)의 위아래 8px 이 지워져 두 줄 안내가 선에 붙는다(사진 r4). */
+.ms-table:is(.is-d, .is-e) th, .ms-table:is(.is-d, .is-e) td { padding-left: 4px; padding-right: 4px; }
+.ms-table td.ms-name.has-sub { height: auto; padding-top: 4px; padding-bottom: 4px; white-space: normal; line-height: 17px; }
+.ms-name-main { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ms-name-sub { display: block; font-size: var(--fs-11); font-weight: 400; color: var(--fg-muted); white-space: normal; overflow-wrap: break-word; }
+/* 둘째 줄의 값 하나(「+3일 지연」 · 「기한 3/22」)는 줄바꿈 없는 조각 — 줄은 값 사이(「 · 」)에서만 바뀐다(사진 r2 「지 / 연」). */
+.ms-name-part { white-space: nowrap; }
+
+.ms-st { display: inline-block; max-width: 100%; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; padding: 1px 10px 1px 8px; border-radius: 999px; font-weight: 700; font-size: var(--fs-12); line-height: 20px; }
+.ms-st.is-late { background: var(--tone-danger-bg); color: var(--danger-text); }
+.ms-st.is-tight { background: var(--tone-warning-bg); color: var(--warning-text); }
+.ms-st.is-ok { background: var(--tone-success-bg); color: var(--success-text); }
+.ms-st.is-done, .ms-st.is-planned { background: var(--bg-app); color: var(--fg-muted); }
+.ms-kind { display: inline-block; font-size: var(--fs-11); padding: 0 6px; border: 1px solid var(--border-strong); border-radius: 4px; color: var(--fg-muted); line-height: 17px; }
+.ms-kind.is-promise { border-color: var(--accent); color: var(--tone-info-fg); background: var(--tone-info-bg); }
+.ms-crit { display: inline-block; font-size: var(--fs-11); padding: 0 6px; border-radius: 4px; line-height: 17px; color: var(--danger-text); border: 1px solid var(--danger); }
+
+/* 묶음 머리 줄(많을 때) */
+.ms-table tr.ms-group-row th {
+  position: static; height: 30px; padding: 0 8px; text-align: left; background: var(--bg-panel-alt);
+  color: var(--fg); font-size: var(--fs-13); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ms-group-btn { font: inherit; font-weight: 700; color: var(--fg); background: none; border: 0; padding: 0 4px 0 0; cursor: pointer; }
+.ms-group-btn::before { content: "▸ "; color: var(--fg-muted); }
+.ms-group-btn[aria-expanded="true"]::before { content: "▾ "; }
+.ms-group-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ms-group-note { margin-left: 6px; color: var(--fg-muted); font-size: var(--fs-12); font-weight: 400; }

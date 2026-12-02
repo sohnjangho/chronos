@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
-import { flowSpan, labelW, LANE_PX, layoutGroups, layoutOne } from './flow';
+import { BAND_H, flowSpan, labelW, LANE_PX, layoutGroups, layoutOne } from './flow';
 import { FlowSvg, Legend } from './FlowSvg';
 import type { MilestoneRow } from './milestonesApi';
 import { M, MANY, row } from './testKit';
@@ -12,8 +12,10 @@ test('one line: a promise diamond and a forecast diamond per row, joined when th
   const { container } = render(<FlowSvg data={M} rows={M.rows} mode="all" width={1200} />);
   expect(container.querySelectorAll('[data-ms]')).toHaveLength(3);
   expect(container.querySelector('[data-ms="M2"] .ms-link')).toHaveClass('ms-late');
-  expect(screen.getByText('▲ 골조 완료')).toBeInTheDocument(); expect(screen.getByText('◇3/22 → ◆3/24 · 2일 늦음')).toBeInTheDocument();
-  expect(screen.getByText(/오늘\(기준일\) 3\/3/)).toBeInTheDocument();
+  // Task 3: 이름표 끝 조각은 서버 차이 글 · 기준일 선은 「Data Date」(용어 표 54 · 58), 그림 이름은 「마일스톤 차트」(부록 5)
+  expect(screen.getByText('▲ 골조 완료')).toBeInTheDocument(); expect(screen.getByText('◇3/22 → ◆3/24 · +2일 초과')).toBeInTheDocument();
+  expect(screen.getByText('Data Date 3/3')).toBeInTheDocument();
+  expect(container.querySelector('svg')).toHaveAttribute('aria-label', '마일스톤 차트');
   for (const g of marks(container)) {
     expect(g.querySelectorAll('.ms-promise')).toHaveLength(1);
     expect(g.querySelectorAll('.ms-forecast')).toHaveLength(1);
@@ -30,11 +32,12 @@ test('status is said by glyph and title, not colour alone', () => {
     expect(g).toHaveAttribute('data-status', r.status);
     expect(g.querySelector('.ms-name')?.textContent).toMatch(/^[▲◐●✓○] /);
   }
-  expect(container.querySelector('[data-ms="M2"] title')?.textContent).toBe('골조 완료 · 늦을 전망 · 2일');
+  expect(container.querySelector('[data-ms="M2"] title')?.textContent).toBe('골조 완료 · 지연 전망 · 2일');
 });
 
 test('many: one lane per group with risk counts, labels only on risky rows', () => {
   const { container } = render(<FlowSvg data={MANY} rows={MANY.rows} mode="all" width={1500} />);
+  expect(container.querySelector('svg')).toHaveAttribute('aria-label', '마일스톤 차트(묶음마다 한 줄)');
   for (const g of MANY.groups) expect(screen.getByText(g.name)).toBeInTheDocument();
   expect(container.querySelectorAll('.ms-lane')).toHaveLength(5);
   expect(screen.getByText('▲2')).toBeInTheDocument();
@@ -80,7 +83,7 @@ test('focus dims the others', () => {
 });
 
 test('finished rows are faded when nothing is focused', () => {
-  const done: MilestoneRow = { ...row('M1'), status: 'done', done: true, status_text: '끝남 · 3일 늦게', glyph: '✓' };
+  const done: MilestoneRow = { ...row('M1'), status: 'done', done: true, status_text: '완료 · 3일 지연', glyph: '✓' };
   const { container } = render(<FlowSvg data={M} rows={[done, row('M2')]} mode="all" width={1200} />);
   expect(container.querySelector('[data-ms="M1"]')).toHaveAttribute('opacity', '0.55');
   expect(container.querySelector('[data-ms="M2"]')).toHaveAttribute('opacity', '1');
@@ -118,7 +121,7 @@ test('a 80-character name is ellipsised inside the picture', () => {
 });
 
 test('a row with no promise date has no promise diamond and no joining line', () => {
-  const planned: MilestoneRow = { ...row('M1'), promise: null, delta: null, status: 'planned', status_text: '예정', glyph: '○' };
+  const planned: MilestoneRow = { ...row('M1'), promise: null, delta: null, plan_delta_text: null, status: 'planned', status_text: 'Plan 없음', glyph: '○' };
   const { container } = render(<FlowSvg data={M} rows={[planned, row('M2')]} mode="all" width={1200} />);
   const g = container.querySelector('[data-ms="M1"]')!;
   expect(g.querySelector('.ms-promise, [data-cut="promise"]')).toBeNull();
@@ -138,13 +141,13 @@ test('a marker outside the window is drawn as an arrow at the edge, not a diamon
 
 test('the data date line is not drawn outside the window', () => {
   render(<FlowSvg data={{ ...M, data_date: '2028-01-05' }} rows={M.rows} mode="all" width={1200} />);
-  expect(screen.queryByText(/오늘\(기준일\)/)).toBeNull();
+  expect(screen.queryByText(/Data Date/)).toBeNull();
 });
 
-// 최종 검토 F-M: 기준 계획 줄도 같은 ◇ 로 그리므로 범례가 「약속일(없으면 기준 계획)」이라고 밝힌다.
+// 최종 검토 F-M: Plan 줄도 같은 ◇ 로 그리므로 범례가 「기한(없으면 Plan)」이라고 밝힌다(Task 3: 용어 표 55~57).
 test('legend says each mark in words', () => {
   render(<Legend />);
-  for (const t of ['약속일(없으면 기준 계획)', '지금 예상일(끝났으면 실적)', '약속보다 늦음', '약속까지 여유']) expect(screen.getByText(t)).toBeInTheDocument();
+  for (const t of ['기한(없으면 Plan)', '예측(완료는 실적)', '기한 초과', '기한까지 여유']) expect(screen.getByText(t)).toBeInTheDocument();
 });
 
 // Task 8 화면 확인: 묶음 줄 그림에서 「오늘(기준일)」 글이 첫 줄의 ◇ 위에 겹쳤다(MANY — 기준일 3/1, 토공 3/2 표식).
@@ -184,4 +187,115 @@ test('group lanes draw a faint divider between groups where the layout says', ()
   const ys = [...container.querySelectorAll('.ms-lane-divider')].map((l) => Number(l.getAttribute('y1')));
   expect(ys).toEqual(layoutGroups(MANY, MANY.rows, flowSpan(MANY, 'all'), 1500).dividers);
   expect(ys).toHaveLength(4);
+});
+
+// Task 6: 다 · 라 꼴의 띠 — 높이 54(BAND_H) · 이름표 없음 · 「지난 기간」 글 없음 · 많아도 묶음 줄이 아니라 한 줄.
+// 같은 ◇ · ◆ · 모양 글자로 그리고 그림 이름은 「마일스톤 차트」, ◆ 는 눌러 고를 수 있다.
+test('band: 54px, no labels, one line even for many', () => {
+  const onPick = vi.fn();
+  for (const data of [M, MANY]) {
+    const { container, unmount } = render(<FlowSvg data={data} rows={data.rows} mode="all" width={560} band onPick={onPick} />);
+    const svg = container.querySelector('svg')!;
+    expect(svg).toHaveAttribute('height', String(BAND_H));
+    expect(svg).toHaveAttribute('aria-label', '마일스톤 차트');
+    expect(container.querySelector('.ms-label, .ms-name, .ms-sub')).toBeNull();
+    expect(container.querySelector('.ms-lane')).toBeNull();
+    expect(screen.queryByText('지난 기간')).toBeNull();
+    expect(marks(container)).toHaveLength(data.rows.filter((r) => layoutOne([r], flowSpan(data, 'all'), 560).marks.length).length);
+    for (const g of marks(container)) {
+      expect(g).toHaveAttribute('role', 'button');
+      expect(g.querySelector('title')).not.toBeNull(); // 이름 · 상태 글은 표식의 title
+      expect(g.querySelector('.ms-glyph-only') !== null).toBe(risky(row(g.dataset.ms!, data)));
+    }
+    unmount();
+  }
+  const { container } = render(<FlowSvg data={M} rows={M.rows} mode="all" width={560} band onPick={onPick} />);
+  fireEvent.click(container.querySelector('[data-ms="M2"]')!);
+  expect(onPick).toHaveBeenCalledWith('M2');
+});
+
+test('the short legend keeps the glyphs and gives the whole legend as its title', () => {
+  render(<Legend short />);
+  const legend = screen.getByText('◇ 기한 ◆ 예측 ━ 기한 초과 ┅ 여유');
+  expect(legend).toHaveAttribute('title', '◇ 기한(없으면 Plan) · ◆ 예측(완료는 실적) · ━ 기한 초과 · ┅ 기한까지 여유');
+});
+
+// 사진 r2: 띠에서 「Data Date 3/3」 글 위에 ▲ 가 겹쳤다(「3▲3」) — 왼쪽에 자리가 없어도 모양 글자를 덮지 않는다(글을 모양 글자 뒤로 민다).
+test('band: the data date label never covers a glyph, even when it cannot go left', () => {
+  for (let width = 480; width <= 900; width += 12) {
+    const { container, unmount } = render(<FlowSvg data={M} rows={M.rows} mode="all" width={width} band />);
+    const label = container.querySelector('.ms-today-label');
+    if (label) {
+      const x = Number(label.getAttribute('x'));
+      const w = labelW(label.textContent!, Number(label.getAttribute('font-size')));
+      const [l, r] = label.getAttribute('text-anchor') === 'end' ? [x - w, x] : [x, x + w];
+      const glyphs = [...container.querySelectorAll('.ms-glyph-only')].map((g) => Number(g.getAttribute('x')));
+      expect(glyphs.filter((g) => g + 8 > l && g - 8 < r), `width ${width}`).toEqual([]);
+      expect(r, `width ${width}`).toBeLessThanOrEqual(width);
+    }
+    unmount();
+  }
+});
+
+// 사진 r2: 범례의 「기한까지 여유」는 초록 점선인데 차트의 여유 부족 줄은 주황 점선이었다 — 범례 견본은 차트 선과 같은 상태 토큰을
+// 쓴다(여유 선은 기한 내 ms-ok · 여유 부족 ms-tight 두 색, 기한 초과는 ms-late).
+test('the legend samples use the same status classes as the chart lines', () => {
+  const { container } = render(<FlowSvg data={M} rows={M.rows} mode="all" width={1200} />);
+  const drawn = new Set([...container.querySelectorAll('line.ms-link')].map((l) => l.getAttribute('class')));
+  const legend = render(<Legend />).container;
+  const items = [...legend.querySelectorAll('.ms-legend-item')];
+  const sample = (i: number) => [...items[i].querySelectorAll('line')].map((l) => l.getAttribute('class'));
+  expect(sample(2)).toEqual(['ms-link ms-late']);
+  expect(sample(3)).toEqual(['ms-link ms-ok', 'ms-link ms-tight']);
+  for (const c of drawn) expect([...sample(2), ...sample(3)]).toContain(c); // 차트에 그린 선의 색은 모두 범례에 있다
+});
+
+// 검토 m-5: 오른쪽에 들 폭이 없어(기준일이 띠 오른쪽 끝 가까이) 왼쪽에 쓰는 글도 모양 글자를 덮지 않는다 — 기준일을 기간 곳곳에 두고 본다.
+test('band: the data date label covers no glyph wherever the data date falls, on either side', () => {
+  // 끝 가까이 ▲ 하나(4/24 예측)를 두어 기준일이 띠 오른쪽 끝(4/30)에 가까울 때 왼쪽 글이 그 ▲ 에 닿는 자리를 만든다
+  const rows = M.rows.map((r) => (r.id === 'M3' ? { ...r, status: 'late' as const, glyph: '▲', forecast: '2027-04-24' } : r));
+  for (let day = 0; day <= 60; day += 1) {
+    const d = new Date(Date.UTC(2027, 2, 1 + day)).toISOString().slice(0, 10);
+    for (const width of [420, 560, 700]) {
+      const { container, unmount } = render(<FlowSvg data={{ ...M, rows, data_date: d }} rows={rows} mode="all" width={width} band />);
+      const label = container.querySelector('.ms-today-label');
+      if (label) {
+        const x = Number(label.getAttribute('x'));
+        const w = labelW(label.textContent!, Number(label.getAttribute('font-size')));
+        const [l, r] = label.getAttribute('text-anchor') === 'end' ? [x - w, x] : [x, x + w];
+        const glyphs = [...container.querySelectorAll('.ms-glyph-only')].map((g) => Number(g.getAttribute('x')));
+        expect(glyphs.filter((g) => g + 8 > l && g - 8 < r), `${d} width ${width}`).toEqual([]);
+        expect(l >= 0 && r <= width, `${d} width ${width}`).toBe(true);
+      }
+      unmount();
+    }
+  }
+});
+
+// 사진 r3: 민 「Data Date」 글이 ▲ 바로 뒤에 붙어 「▲ Data Date 3/3」 하나로 읽혔다 — 민 글은 모양 글자 상자(±8)에서 10px 더 떨어진다.
+test('band: a label pushed past a glyph keeps a clear gap from it', () => {
+  const rows = M.rows.map((r) => (r.id === 'M3' ? { ...r, status: 'late' as const, glyph: '▲', forecast: '2027-04-24' } : r));
+  let pushed = 0;
+  for (let day = 0; day <= 60; day += 1) {
+    const d = new Date(Date.UTC(2027, 2, 1 + day)).toISOString().slice(0, 10);
+    for (const width of [420, 560, 672, 700]) {
+      const { container, unmount } = render(<FlowSvg data={{ ...M, rows, data_date: d }} rows={rows} mode="all" width={width} band />);
+      const label = container.querySelector('.ms-today-label');
+      const line = Number(container.querySelector('.ms-today')?.getAttribute('x1'));
+      if (label) {
+        const x = Number(label.getAttribute('x'));
+        const glyphs = [...container.querySelectorAll('.ms-glyph-only')].map((g) => Number(g.getAttribute('x')));
+        if (label.getAttribute('text-anchor') === 'start' && x !== line + 5) {
+          pushed += 1;
+          expect(x - Math.max(...glyphs.filter((g) => g < x)), `${d} ${width}`).toBeGreaterThanOrEqual(8 + 10);
+        }
+        if (label.getAttribute('text-anchor') === 'end' && x !== line - 5) {
+          pushed += 1;
+          expect(Math.min(...glyphs.filter((g) => g > x)) - x, `${d} ${width}`).toBeGreaterThanOrEqual(8 + 10);
+        }
+      }
+      unmount();
+    }
+  }
+  expect(pushed).toBeGreaterThan(0);
 });

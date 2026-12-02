@@ -12,6 +12,7 @@ from app.core.model import Relation, Resource
 from app.store.schedules import to_json
 from app.store.tables import ScheduleVersion
 from app.tools.registry import call, list_tools
+from app.tools.ui.open_window import ALIASES, MILESTONES_NOTE
 from tests.schedules import make, store, task
 
 # ── 작업 지시서의 시험 ──────────────────────────────────────────────
@@ -73,7 +74,7 @@ def test_open_window_offers_the_screen_programs_by_id_and_name():
     spec = {t.name: t for t in list_tools()}["ui.open_window"]
     schema = spec.input_model.model_json_schema()
     assert schema["properties"]["program"]["enum"] == OPENABLE
-    for text in ("schedule-table(스케줄", "gantt(간트차트", "cpm(CPM", "progress(공정률", "milestones(마일스톤", "compare(비교판", "delays(지연 기록", "reports(보고서", "library(자료함", "devconsole(개발 콘솔", "contacts(연락처", "projects(프로젝트 관리", "points(관리 포인트", "draft-review(초안 검토", "export(내보내기"):
+    for text in ("schedule-table(스케줄", "gantt(간트차트", "cpm(CPM", "progress(공정률", "milestones(마일스톤 추적: 공정률 창 안의 위젯", "compare(비교판", "delays(지연 기록", "reports(보고서", "library(자료함", "devconsole(개발 콘솔", "contacts(연락처", "projects(프로젝트 관리", "points(관리 포인트", "draft-review(초안 검토", "export(내보내기"):
         assert text in spec.description
     assert "일정판" not in spec.description
 
@@ -91,11 +92,35 @@ def _registered_ids() -> list[str]:
 
 # Task 16b 리뷰 minor 4: 에이전트가 열 수 있는 프로그램 = 화면에 등록한 프로그램. Docker 의 backend 컨테이너에는
 # frontend 가 붙어 있지 않아 건너뛴다(맥에서 직접 돌릴 때 본다).
+# 마일스톤 위젯 Task 7: 마일스톤 창이 공정률 창의 위젯이 되어 `milestones` 는 화면에 창이 없는 별칭이다(화면의 resolveProgram 이 푼다).
 @pytest.mark.skipif(not FRONTEND_PROGRAMS.is_dir(), reason="frontend 폴더가 없다(Docker backend 컨테이너)")
 def test_open_window_lists_exactly_the_registered_screen_programs():
     spec = {t.name: t for t in list_tools()}["ui.open_window"]
     enum = spec.input_model.model_json_schema()["properties"]["program"]["enum"]
-    assert sorted(enum) == sorted(_registered_ids())
+    assert sorted(enum) == sorted([*_registered_ids(), *ALIASES])
+
+
+@pytest.mark.skipif(not FRONTEND_PROGRAMS.is_dir(), reason="frontend 폴더가 없다(Docker backend 컨테이너)")
+def test_aliases_point_at_registered_programs():
+    assert set(ALIASES.values()) <= set(_registered_ids()) and "milestones" in OPENABLE
+    assert not set(ALIASES) & set(_registered_ids())  # 별칭은 화면에 창이 없다
+
+
+# 마일스톤 위젯 Task 8(용어 표 74): 별칭 milestones 는 공정률 창을 열고 그 위젯을 보이게 한다 — 설명이 새 자리를 새 말로 말하고,
+# 결과는 화면이 한 일을 말한다(꺼져 있었으면 켠다 — 사용자의 배치를 바꾸는 것은 이 「열어 줘」뿐). 다른 프로그램의 결과는 그대로.
+def test_open_window_describes_milestones_as_the_progress_widget():
+    spec = {t.name: t for t in list_tools()}["ui.open_window"]
+    assert ("milestones(마일스톤 추적: 공정률 창 안의 위젯 — 공정률 창을 열고 이 위젯을 보이게 한다. 마일스톤 기한을 지키고 있는지 — "
+            "마일스톤 차트와 표, 위험한 것의 사유)") in spec.description
+
+
+async def test_open_window_accepts_the_alias_and_says_what_the_screen_does(ctx, events):
+    r = await call("ui.open_window", {"program": "milestones", "params": {"id": "1"}}, ctx)
+    assert r.ok and r.output == {"opened": True, "note": MILESTONES_NOTE}
+    assert "공정률 창" in MILESTONES_NOTE and "켜" in MILESTONES_NOTE
+    assert events == [AgentEvent("open_window", {"program": "milestones", "params": {"id": "1"}, "explicit": True})]
+    r = await call("ui.open_window", {"program": "progress"}, ctx)
+    assert r.output == {"opened": True}
 
 
 @pytest.mark.parametrize("program", ["schedule", "schedule-board", "x"])

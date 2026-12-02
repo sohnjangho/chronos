@@ -1,6 +1,6 @@
 // 태블릿(iPad 등) 전용 워크스테이션 셸.
 // 스마트폰의 하단 탭바 대신 왼쪽 76px 아이콘 레일 + 상단 명령 바 + 좌우 분할(Split View: 메인 화면 + 보조 AI·승인·현장 패널)을 제공한다.
-import { Suspense, useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import { useAgentView } from './agentView';
 import { useApprovalPolling, useApprovals } from './approvals';
 import { ChronosMark, MoonIcon, PanelIcon, SunIcon } from './icons';
@@ -526,13 +526,18 @@ function primaryParamsFor(activeId: string, params: Record<string, string> | und
       : params;
 }
 
-/** 프로그램 내부에서 open(...) 또는 Computer Use stageFocus(...) 가 호출되면 태블릿 스테이지도 따라간다. */
+/**
+ * 프로그램 내부에서 open(...) 또는 Computer Use stageFocus(...) 가 호출되면 태블릿 스테이지도 따라간다.
+ * 따라갈 창은 그린 때의 wins 가 아니라 지금 저장소에서 본다 — 같은 커밋의 자식 effect(공정률이 「열어 줘」를 쓰고 show 를 뗌)가 먼저
+ * 돌므로, 옛 wins 를 넘기면 쓴 요청의 사본이 새 요청으로 다시 와 강조가 떼였다 다시 붙는다(사진 r4).
+ */
 function useFollowTopWindow(follow: (top: { programId: string; params?: Record<string, string> }) => void) {
   const wins = useWindows((s) => s.wins);
   const lastTopRef = useRef<string | null>(null);
   useEffect(() => {
-    if (wins.length === 0) return;
-    const top = wins.reduce((a, b) => (b.z > a.z ? b : a));
+    const now = useWindows.getState().wins;
+    if (now.length === 0) return;
+    const top = now.reduce((a, b) => (b.z > a.z ? b : a));
     const sig = `${top.id}:${top.z}:${JSON.stringify(top.params ?? {})}`;
     if (sig === lastTopRef.current) return;
     lastTopRef.current = sig;
@@ -646,7 +651,8 @@ export default function TabletShell() {
   const primaryManifest = !showApps ? getProgram(primaryProgramId) : undefined;
   const PrimaryScreen = primaryManifest?.component;
 
-  const primaryParams = primaryParamsFor(activeId, params);
+  // 원본 params 가 바뀔 때만 새 객체 — 그릴 때마다 새 객체면 「params 객체마다 한 번」 동작(액티비티 보이기 · 마일스톤 보이기)이 거듭된다.
+  const primaryParams = useMemo(() => primaryParamsFor(activeId, params), [activeId, params]);
   const title = showApps ? '전체 프로그램' : activeId === 'field' ? '현장 모바일 점검' : (primaryManifest?.name ?? 'ChronOS');
 
   const ChatSideScreen = getProgram('chat')?.component;

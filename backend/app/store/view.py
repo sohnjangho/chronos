@@ -120,6 +120,11 @@ def _display(domain: str) -> dict:
     return spec.model_dump()
 
 
+def deadline_label_of(domain: str) -> str:
+    """그 분야의 기한 낱말(건설 「준공 기한」 · 생산 「납기」 · 묶음이 없으면 「완료 기한」)."""
+    return _display(domain)["deadline_label"]
+
+
 def _activities(
     schedule: Schedule, calendar: CalendarSpec, cpm: CpmResult, plan: CpmResult | Plan | None, mode: str
 ) -> list[dict]:

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { getProgram } from '../../os/registry';
+import { getProgram, resolveProgram } from '../../os/registry';
 import { useSession } from '../../os/session';
 import { useWindows } from '../../os/windowStore';
 import Button from '../../shared/ui/Button';
@@ -60,7 +60,7 @@ function ErrorLine({ part }: { part: Extract<Part, { type: 'error' }> }) {
     <div className={`ch-line-card ${part.code === 'stopped' ? 'is-muted' : 'is-bad'}`}>
       <span className="ch-wrap">{part.message}</span>
       {action && (
-        <Button onClick={() => useWindows.getState().open(action.open, action.params)}>{`${getProgram(action.open)?.name ?? action.open} 열기`}</Button>
+        <Button onClick={() => useWindows.getState().open(action.open, action.params)}>{`${getProgram(action.open)?.name ?? getProgram(resolveProgram(action.open).id)?.name ?? action.open} 열기`}</Button>
       )}
     </div>
   );

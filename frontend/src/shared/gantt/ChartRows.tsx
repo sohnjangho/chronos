@@ -128,7 +128,7 @@ function spots(m: ChartModel, a: Activity, t: Track): Spot[] {
 }
 
 /**
- * 막대 옆 이름: 지연이면 「· 지연 +n일」(서버 status), Plan 이 없으면 「· Plan 없음」. 보이는 칸들(점선 포함)의 오른쪽 끝 뒤에 쓰고,
+ * 막대 옆 이름: 지연이면 「· 지연 n일」(서버 status, 부호 없음), Plan 이 없으면 「· Plan 없음」. 보이는 칸들(점선 포함)의 오른쪽 끝 뒤에 쓰고,
  * 차트 오른쪽 끝을 넘으면 왼쪽 끝 앞에 오른쪽 맞춤으로 쓴다(잘리지 않게).
  */
 function NameLabel({ m, a, y, t }: { m: ChartModel; a: Activity; y: number; t: Track }) {

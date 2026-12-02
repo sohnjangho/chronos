@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { cascadeBoxes, gridBoxes, splitBoxes, type Box } from './arrange';
+import { useCurrentSchedule } from './currentSchedule';
 import { getProgram, resolveProgram } from './registry';
 import { useSession } from './session';
 import { clearMotionTimers, isClosing, motionActions, startMotion, type Motion } from './windowMotion';
@@ -43,7 +44,6 @@ export const SCHEDULE_BOUND_PROGRAMS = new Set([
   'schedule-table',
   'cpm',
   'progress',
-  'milestones',
   'conditions',
   'delays',
   'points',
@@ -203,6 +203,8 @@ interface WindowState {
   syncSchedule(scheduleId: number | null): void;
   /** 새 프로젝트 생성 진입 시 기존 일정 연동 창을 최소화해 가린다. */
   minimizeScheduleWindows(): void;
+  /** 그 프로그램 창의 params 에서 한 번 쓰는 값(공정률의 show)을 뗀다. 뗄 것이 없으면 상태를 바꾸지 않는다. */
+  dropParam(programId: string, key: string): void;
   close(id: string): void;
   focus(id: string): void;
   move(id: string, x: number, y: number): void;
@@ -250,7 +252,24 @@ function stripScheduleParams(params?: Params): Params | undefined {
   delete next.tab;
   delete next.compose;
   delete next.call;
+  // 공정률: 「열어 줘」(show=milestones)는 받은 params 마다 한 번 — 새 params 객체에 남으면 위젯을 다시 켠다.
+  delete next.show;
   return Object.keys(next).length ? next : undefined;
+}
+
+/**
+ * 이미 열린 창의 params 를 새것으로 바꿀 때: 남겨 둔 한 번용 요청(공정률의 show — 「열어 줘」)은 새 params 에 없으면 이어 붙인다
+ * (R-49 — 같은 턴의 다음 도구 cue 가 요청을 지우지 않게). id 없는 요청(기본 「열어 줘」)은 지금 일정의 것이라 지금 일정 id 로 보고,
+ * 요청의 일정과 다른 id 로 열릴 때는 버린다(재검토 N-4 — 다른 일정 판에서 켜지 않는다). 일정을 바꾸면 syncSchedule 이, 쓰면
+ * dropParam 이 뗀다. 「현장 점검」 보기로 열려도 이어 두되 그 보기에서는 쓰지 않는다(ProgressTab).
+ */
+function carryShow(prev: Params | undefined, next: Params): Params {
+  const show = prev?.show;
+  if (show === undefined || next.show !== undefined) return next;
+  const current = useCurrentSchedule.getState().current; // 부를 때 읽는다(currentSchedule 이 이 파일을 가져온다)
+  const reqId = prev?.id ?? (current ? String(current.id) : undefined);
+  if (reqId !== undefined && next.id !== undefined && next.id !== reqId) return next;
+  return { ...next, show };
 }
 
 function nextIdAndZ(s: Pick<WindowState, 'wins' | 'topZ' | 'seq'>): { seq: number; z: number } {
@@ -400,6 +419,21 @@ function bulkActions(set: SetState, get: () => WindowState) {
         }),
       }));
     },
+    dropParam(programId: string, key: string) {
+      const has = (w: Win) => w.programId === programId && w.params?.[key] !== undefined;
+      if (!get().wins.some(has)) return;
+      set((s) => ({
+        wins: s.wins.map((w) => {
+          if (!has(w)) return w;
+          const params = { ...w.params };
+          delete params[key];
+          if (Object.keys(params).length) return { ...w, params };
+          const rest = { ...w };
+          delete rest.params;
+          return rest;
+        }),
+      }));
+    },
     minimizeScheduleWindows() {
       set((s) => ({
         wins: s.wins.map((w) =>
@@ -426,7 +460,7 @@ export const useWindows = create<WindowState>((set, get) => {
       set((s) => {
         const nextZ = s.topZ + 1;
         const prepared = s.wins.map((w) =>
-          w.id === found.id ? { ...w, ...fitRect(w), minimized: false, ...(params ? { params } : {}), z: nextZ } : w,
+          w.id === found.id ? { ...w, ...fitRect(w), minimized: false, ...(params ? { params: carryShow(w.params, params) } : {}), z: nextZ } : w,
         );
         const layout = stageRects(prepared, found.id, s.insetRight, s.insetTop);
         return {
@@ -464,7 +498,7 @@ export const useWindows = create<WindowState>((set, get) => {
       if (getProgram(programId)?.adminOnly && useSession.getState().session?.user.role !== 'admin') return '';
       const found = get().wins.find((w) => w.programId === programId && !isClosing(w));
       if (found) {
-        restore(found.id, params ? { params } : {});
+        restore(found.id, params ? { params: carryShow(found.params, params) } : {});
         return found.id;
       }
       const s = get();

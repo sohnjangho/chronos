@@ -4,12 +4,13 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { useCurrentSchedule } from '../../os/currentSchedule';
 import { useWindows } from '../../os/windowStore';
 import { forgetSchedules, scheduleStore } from '../../shared/schedule/scheduleStore';
-import { setup } from '../../shared/schedule/testKit';
+import { makeView, server, setup } from '../../shared/schedule/testKit';
 import manifest from './index';
 import Progress from './Progress';
 import { json } from '../../test-helpers';
 import { lastUrl, mockProgress, P, progressUrls, stubProgressApi } from '../../shared/progress/testKit';
 import { exportParams } from '../../shared/export/open';
+import { DEFAULT_WIDGET_LAYOUT, WIDGET_META, loadWidgetLayout } from './widgetLayout';
 
 const downloadSvgImage = vi.hoisted(() => vi.fn(async () => 'png' as const));
 vi.mock('../../shared/gantt/exportImage', () => ({ downloadSvgImage }));
@@ -53,16 +54,39 @@ test('late status banner', async () => {
   show();
   expect(await screen.findByText(/계획보다 늦음/)).toBeVisible();
   expect(screen.getByText('준공 +1일')).toBeVisible();
-  expect(screen.queryByText(/준공 여유/)).toBeNull(); // 기한이 없으면 여유도 없다
+  expect(screen.queryByText(/까지 여유/)).toBeNull(); // 기한이 없으면 여유도 없다
 });
+
+const withDeadlineWord = (word: string) => {
+  server.view = makeView({ display: { gantt_group_by: 'wbs', deadline_label: word, extra_columns: [] } });
+};
 
 test('on or ahead of plan the banner says so with the deadline float', async () => {
   mockProgress({ ...P, spi: 1.05, finish: { ...P.finish, delta: 0, deadline: '2027-03-19', deadline_float: 4 } });
+  withDeadlineWord('준공 기한'); // 건설 일정의 기한 낱말(마일스톤 위젯 Task 4 — 용어 표 83)
   show();
   expect(await screen.findByText('계획대로')).toBeVisible();
   expect(screen.queryByText(/계획보다 늦음/)).toBeNull();
   expect(screen.getByText('준공 Plan 대로')).toBeVisible();
-  expect(screen.getByText('· 준공 여유 4일')).toBeVisible();
+  expect(screen.getByText('· 준공 기한까지 여유 4일')).toBeVisible();
+});
+
+test('the float line takes the schedule domain word, and 「완료 기한」 when the view has none', async () => {
+  mockProgress({ ...P, spi: 1.05, finish: { ...P.finish, delta: 0, deadline: '2027-03-19', deadline_float: 4 } });
+  withDeadlineWord('납기');
+  const { unmount } = show();
+  expect(await screen.findByText('· 납기까지 여유 4일')).toBeVisible();
+  unmount();
+  forgetSchedules();
+  server.view = makeView(); // display 가 없는 일정(판정 R-7)
+  show();
+  expect(await screen.findByText('· 완료 기한까지 여유 4일')).toBeVisible();
+});
+
+test('a deadline passed reads 「기한 초과 n일」', async () => {
+  mockProgress({ ...P, finish: { ...P.finish, deadline: '2027-03-19', deadline_float: -2 } });
+  show();
+  expect(await screen.findByText('· 기한 초과 2일')).toBeVisible();
 });
 
 test('a late finish is late even when the spi is on plan', async () => {
@@ -108,12 +132,23 @@ test('a new schedule version or weight mode refetches', async () => {
   await waitFor(() => expect(progressUrls().length).toBe(before + 2));
 });
 
-test('milestone and wbs tables', async () => {
+// 마일스톤 위젯 Task 7(R-23): 옛 Plan 기준 마일스톤 표(「지연 +1일」)는 「마일스톤 추적」 위젯으로 바뀌어 사라졌다 —
+// 그 자리 시험은 아래 「the old Plan table is gone…」. WBS 표 단언은 그대로.
+test('wbs table', async () => {
   show();
-  expect(await screen.findByText('지연 +1일')).toBeVisible();
+  await screen.findByText('20.0%');
   expect(within(wbsTable()).getByText('−20.0')).toBeVisible();
   expect(within(wbsTable()).getByText('1 기초')).toBeVisible();
-  expect(within(screen.getByRole('table', { name: '마일스톤 추적' })).getByText('03.12')).toBeVisible();
+});
+
+test('the old Plan table is gone and the widget takes its place', async () => {
+  const { container } = show();
+  await screen.findByText('20.0%');
+  expect(screen.queryByText('Plan 대비 실적 · 아직 안 온 것은 예측(승인·반영된 지연만)')).toBeNull();
+  expect(screen.queryByText('지연 +1일')).toBeNull();
+  expect(container.querySelector('.pg-ms-card')).toBeNull();
+  const slot = container.querySelector<HTMLElement>('[data-widget-id="milestone"]')!;
+  expect(within(slot).getByRole('region', { name: '마일스톤 추적' })).toBeVisible();
 });
 
 test('lookahead marks blocked starts', async () => {
@@ -232,13 +267,14 @@ const widgetLayout = (container: HTMLElement) =>
     el.dataset.span,
   ]);
 
+// 마일스톤 위젯 Task 7: 기본 배치는 S-커브 1/2 + 마일스톤 추적 1/2(설계 5-1 — 8 · 4 에서 6 · 6).
 test('default widget order and spans match the dashboard layout', async () => {
   const { container } = show();
   await screen.findByText('20.0%');
   expect(widgetLayout(container)).toEqual([
     ['kpi', '12'],
-    ['scurve', '8'],
-    ['milestone', '4'],
+    ['scurve', '6'],
+    ['milestone', '6'],
     ['wbs', '3'],
     ['spi', '3'],
     ['delay', '3'],
@@ -253,12 +289,12 @@ test('edit mode reorders widgets by buttons and drag-and-drop', async () => {
   await userEvent.click(screen.getByRole('button', { name: '배치 편집' }));
   expect(screen.getByRole('region', { name: '위젯 배치 도구' })).toBeVisible();
 
-  // S-커브를 한 칸 앞으로 이동 (kpi 와 자리 바꿈)
+  // S-커브를 한 칸 앞으로 이동 (kpi 와 자리 바꿈). 마일스톤 위젯 Task 7: 기본 너비 S-커브 6 · 마일스톤 6.
   await userEvent.click(screen.getByRole('button', { name: 'S-커브 앞으로 이동' }));
   expect(widgetLayout(container).slice(0, 3)).toEqual([
-    ['scurve', '8'],
+    ['scurve', '6'],
     ['kpi', '12'],
-    ['milestone', '4'],
+    ['milestone', '6'],
   ]);
 
   // WBS 카드를 S-커브 위치로 드래그해 맨 앞으로 이동
@@ -274,9 +310,10 @@ test('widget width, visibility toggle and order persist across remount', async (
   const first = show();
   await screen.findByText('20.0%');
 
+  // 마일스톤 위젯 Task 7: 기본 너비가 1/2 라 바뀌는 것이 보이게 1/3 으로 고른다(S-커브 기본도 6).
   await userEvent.click(screen.getByRole('button', { name: '배치 편집' }));
-  await userEvent.click(within(screen.getByRole('group', { name: '마일스톤 너비' })).getByRole('button', { name: '1/2' }));
-  expect(first.container.querySelector('[data-widget-id="milestone"]')).toHaveAttribute('data-span', '6');
+  await userEvent.click(within(screen.getByRole('group', { name: '마일스톤 너비' })).getByRole('button', { name: '1/3' }));
+  expect(first.container.querySelector('[data-widget-id="milestone"]')).toHaveAttribute('data-span', '4');
 
   await userEvent.click(screen.getByRole('button', { name: '마일스톤 숨기기' }));
   expect(first.container.querySelector('[data-widget-id="milestone"]')).toBeNull();
@@ -291,14 +328,15 @@ test('widget width, visibility toggle and order persist across remount', async (
   await screen.findByText('20.0%');
   expect(second.container.querySelector('[data-widget-id="milestone"]')).toBeNull();
   expect(screen.getByRole('button', { name: '배치 편집 (숨김 1)' })).toBeVisible();
-  expect(widgetLayout(second.container)[0]).toEqual(['scurve', '8']);
+  expect(widgetLayout(second.container)[0]).toEqual(['scurve', '6']);
 
-  // 숨긴 위젯을 배치 도구에서 다시 켠다(바뀐 너비 1/2=6 유지).
+  // 숨긴 위젯을 배치 도구에서 다시 켠다(바뀐 너비 1/3=4 유지).
   await userEvent.click(screen.getByRole('button', { name: '배치 편집 (숨김 1)' }));
   await userEvent.click(screen.getByRole('button', { name: /\+ 마일스톤/ }));
-  expect(second.container.querySelector('[data-widget-id="milestone"]')).toHaveAttribute('data-span', '6');
+  expect(second.container.querySelector('[data-widget-id="milestone"]')).toHaveAttribute('data-span', '4');
 });
 
+// 마일스톤 위젯 Task 7: 기본 배치 값이 S-커브 6 · 마일스톤 6 으로 바뀌었다.
 test('reset restores default order, spans and visibility even when all widgets were hidden', async () => {
   const { container } = show();
   await screen.findByText('20.0%');
@@ -312,8 +350,8 @@ test('reset restores default order, spans and visibility even when all widgets w
   await userEvent.click(screen.getAllByRole('button', { name: '기본 배치 복원' })[0]);
   expect(widgetLayout(container)).toEqual([
     ['kpi', '12'],
-    ['scurve', '8'],
-    ['milestone', '4'],
+    ['scurve', '6'],
+    ['milestone', '6'],
     ['wbs', '3'],
     ['spi', '3'],
     ['delay', '3'],
@@ -332,7 +370,7 @@ test('open delays show as a band, and the dotted line says it holds only approve
   show();
   expect(await screen.findByRole('note', { name: '기록된 지연' })).toHaveTextContent('기록된 지연 1건 · 지연 일수 합 3일 · 승인 전');
   expect(screen.getByText('예측(승인·반영된 지연만)')).toBeVisible();
-  expect(screen.getByText('Plan 대비 실적 · 아직 안 온 것은 예측(승인·반영된 지연만)')).toBeVisible();
+  // 마일스톤 위젯 Task 7: 옛 Plan 기준 마일스톤 표의 밑글(「…예측(승인·반영된 지연만)」)은 표와 함께 사라졌다.
   expect(screen.queryByText(/지연 영향 반영/)).toBeNull();
 });
 
@@ -349,10 +387,12 @@ test('[내보내기…] opens the export window with the unit being viewed, next
   show();
   await screen.findByText('20.0%');
   expect(screen.getByRole('button', { name: '그림 내보내기' })).toBeEnabled();
-  await userEvent.click(screen.getByRole('button', { name: '내보내기…' }));
+  // 마일스톤 위젯 Task 7: 「마일스톤 추적」 위젯 머리에도 [내보내기…](대상 마일스톤)가 있어 도구줄의 것을 집는다.
+  const toolbar = screen.getByRole('group', { name: '공정률 도구' });
+  await userEvent.click(within(toolbar).getByRole('button', { name: '내보내기…' }));
   expect(openSpy).toHaveBeenLastCalledWith('export', exportParams({ scheduleId: 1, target: 'progress', format: 'pdf', unit: 'week', from: '공정률' }));
   await userEvent.click(screen.getByRole('button', { name: '월' }));
-  await userEvent.click(screen.getByRole('button', { name: '내보내기…' }));
+  await userEvent.click(within(toolbar).getByRole('button', { name: '내보내기…' }));
   expect(openSpy).toHaveBeenLastCalledWith('export', exportParams({ scheduleId: 1, target: 'progress', format: 'pdf', unit: 'month', from: '공정률' }));
 });
 
@@ -362,4 +402,154 @@ test('[내보내기…] is off when there is no progress data', async () => {
   show();
   expect(await screen.findByRole('button', { name: '내보내기…' })).toBeDisabled();
   expect(screen.getByRole('button', { name: '그림 내보내기' })).toBeDisabled();
+});
+
+// 마일스톤 위젯 Task 7(Review Focus 1): 위젯 id 는 milestone 그대로라 저장된 배치(차례 · 너비 · 숨김)가 옮김 없이 그대로 읽힌다.
+test('saved_layout_survives', async () => {
+  const saved = [
+    { id: 'kpi', span: 12, visible: true },
+    { id: 'milestone', span: 4, visible: false },
+    { id: 'scurve', span: 8, visible: true },
+    { id: 'wbs', span: 3, visible: true },
+    { id: 'spi', span: 3, visible: true },
+    { id: 'delay', span: 3, visible: true },
+    { id: 'lookahead', span: 3, visible: true },
+  ];
+  localStorage.setItem('chronos.progress.widgets', JSON.stringify(saved));
+  expect(loadWidgetLayout(null)).toEqual(saved);
+  const { container } = show();
+  await screen.findByText('20.0%');
+  expect(container.querySelector('[data-widget-id="milestone"]')).toBeNull();
+  expect(widgetLayout(container).slice(0, 2)).toEqual([['kpi', '12'], ['scurve', '8']]);
+  await userEvent.click(screen.getByRole('button', { name: '배치 편집 (숨김 1)' }));
+  await userEvent.click(screen.getByRole('button', { name: /\+ 마일스톤/ }));
+  expect(container.querySelector('[data-widget-id="milestone"]')).toHaveAttribute('data-span', '4');
+  expect(widgetLayout(container).map(([id]) => id).slice(0, 3)).toEqual(['kpi', 'milestone', 'scurve']);
+});
+
+// 마일스톤 위젯 Task 7(설계 5-1): 기본 배치는 KPI 전체 / S-커브 1/2 + 마일스톤 추적 1/2 / 나머지 넷 1/4 — 그 밖은 그대로.
+test('the default layout puts the S-curve and 마일스톤 추적 side by side at half width', () => {
+  expect(DEFAULT_WIDGET_LAYOUT.map((w) => [w.id, w.span, w.visible])).toEqual([
+    ['kpi', 12, true],
+    ['scurve', 6, true],
+    ['milestone', 6, true],
+    ['wbs', 3, true],
+    ['spi', 3, true],
+    ['delay', 3, true],
+    ['lookahead', 3, true],
+  ]);
+  // Task 7 fix round 3(R-37): 편집 막대 안내를 실제 동작(「전체」 이름표 · 440 카드의 넓은 꼴 띠 · 좁으면 없음)에 맞췄다.
+  expect(WIDGET_META.milestone).toEqual({ label: '마일스톤 추적', shortLabel: '마일스톤', editHint: '차트: 「전체」면 이름표 · 넓으면 띠 · 좁으면 없음' });
+});
+
+// ── 마일스톤 위젯 Task 8: 「열어 줘」(공정률 창의 show=milestones — 옛 마일스톤 창 이름 · 에이전트 ui.open_window(milestones)) ──
+
+const HIDDEN = DEFAULT_WIDGET_LAYOUT.map((w) => (w.id === 'milestone' ? { ...w, visible: false } : { ...w }));
+const savedMilestone = () =>
+  (JSON.parse(localStorage.getItem('chronos.progress.widgets') ?? '[]') as { id: string; visible: boolean }[]).find((w) => w.id === 'milestone');
+const milestoneCalls = () => vi.mocked(fetch).mock.calls.filter(([u]) => String(u).includes('/milestones')).length;
+const showWith = (params: Record<string, string>) => <Progress windowId="w1" params={{ id: '1', ...params }} />;
+const slot = (container: HTMLElement) => container.querySelector<HTMLElement>('[data-widget-id="milestone"]');
+
+test("open('milestones') shows the widget: turns a hidden one on and saves it", async () => {
+  localStorage.setItem('chronos.progress.widgets', JSON.stringify(HIDDEN));
+  const { container } = render(showWith({ show: 'milestones' }));
+  await screen.findByText('20.0%');
+  await waitFor(() => expect(slot(container)).not.toBeNull());
+  expect(within(slot(container)!).getByRole('region', { name: '마일스톤 추적' })).toBeVisible();
+  expect(savedMilestone()?.visible).toBe(true); // 사용자의 배치에 저장된다
+  expect(slot(container)).toHaveAttribute('data-flash');
+  expect(screen.getByRole('button', { name: '배치 편집' })).toBeVisible(); // 숨김 0
+});
+
+// R-49 · 재검토 N-2: 기대값이 바뀜 — 「현장 점검」을 여는 params(view=field)에 남은 요청이 실려 와도 보기를 몰래 대시보드로 바꾸지 않는다
+// (요청은 쓰지 않고 남겨 두고, 대시보드로 열릴 때 쓴다). 「열어 줘」 자체는 view 없이 온다.
+test('in the field view a request waits: the field screen stays and nothing is turned on', async () => {
+  localStorage.setItem('chronos.progress.widgets', JSON.stringify(HIDDEN));
+  const { container } = render(showWith({ view: 'field', show: 'milestones' }));
+  await screen.findByRole('button', { name: '현장 모바일 점검' });
+  await new Promise((r) => setTimeout(r, 200)); // 공정률을 읽고 요청을 쓸 틈
+  expect(screen.getByRole('button', { name: '현장 모바일 점검' })).toHaveAttribute('aria-pressed', 'true');
+  expect(container.querySelector('.pg-tab.is-field-view')).not.toBeNull();
+  expect(slot(container)).toBeNull();
+  expect(savedMilestone()?.visible).toBe(false);
+});
+
+test('a second request shows it again after the user hid it', async () => {
+  const { container, rerender } = render(showWith({ show: 'milestones' }));
+  await screen.findByText('20.0%');
+  await userEvent.click(screen.getByRole('button', { name: '배치 편집' }));
+  await userEvent.click(screen.getByRole('button', { name: '마일스톤 숨기기' }));
+  await userEvent.click(screen.getByRole('button', { name: '편집 완료' }));
+  expect(slot(container)).toBeNull();
+  expect(savedMilestone()?.visible).toBe(false);
+  rerender(showWith({ show: 'milestones' })); // 같은 값의 새 params = 새 요청(「열어 줘」를 다시)
+  await waitFor(() => expect(slot(container)).not.toBeNull());
+  expect(savedMilestone()?.visible).toBe(true);
+});
+
+test('a plain progress window does not touch a hidden widget', async () => {
+  localStorage.setItem('chronos.progress.widgets', JSON.stringify(HIDDEN));
+  const { container } = show();
+  await screen.findByText('20.0%');
+  expect(slot(container)).toBeNull();
+  expect(savedMilestone()?.visible).toBe(false);
+  expect(screen.getByRole('button', { name: '배치 편집 (숨김 1)' })).toBeVisible();
+  expect(milestoneCalls()).toBe(0);
+});
+
+test('the same request object drawn again (window refocused, schedule re-read) does not show it again', async () => {
+  const params = { id: '1', show: 'milestones' };
+  const { container, rerender } = render(<Progress windowId="w1" params={params} />);
+  await screen.findByText('20.0%');
+  await waitFor(() => expect(slot(container)).not.toBeNull());
+  await userEvent.click(screen.getByRole('button', { name: '배치 편집' }));
+  await userEvent.click(screen.getByRole('button', { name: '마일스톤 숨기기' }));
+  rerender(<Progress windowId="w1" params={params} />);
+  expect(slot(container)).toBeNull();
+  expect(savedMilestone()?.visible).toBe(false);
+});
+
+test('the board scrolls the widget into view', async () => {
+  const original = HTMLElement.prototype.getBoundingClientRect;
+  const box = (top: number, bottom: number) => ({ top, bottom, left: 0, right: 900, width: 900, height: bottom - top, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+  const spy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    if (this.dataset.widgetId === 'milestone') return box(1200, 1640);
+    if (this.classList.contains('pg-scroll')) return box(100, 800);
+    return original.call(this);
+  });
+  const { container } = render(showWith({ show: 'milestones' }));
+  await screen.findByText('20.0%');
+  await waitFor(() => expect(slot(container)).toHaveAttribute('data-flash'));
+  expect(container.querySelector<HTMLElement>('.pg-scroll')!.scrollTop).toBe(1200 - 100 - 8);
+  spy.mockRestore();
+});
+
+// 마일스톤 위젯 Task 8 고침 1(C-1): 한 번 쓴 요청은 창 저장소에서 뗀다 — 다시 그리거나 다시 마운트해도(태블릿 · 전화 셸 · 화면 형태 전환)
+// 다시 켜지 않는다. M-5: 공정률을 못 읽으면 요청을 버린다(나중에 읽혀도 늦게 켜지 않는다).
+const progressWin = (params: Record<string, string>) =>
+  useWindows.setState({ wins: [{ id: 'w7', programId: 'progress', title: '공정률', x: 0, y: 48, w: 1400, h: 860, z: 1, minimized: false, maximized: false, params }] } as never);
+const storedParams = () => useWindows.getState().wins.find((w) => w.id === 'w7')?.params;
+
+test('the request is taken off the window once it is acted on', async () => {
+  const params = { id: '1', show: 'milestones' };
+  progressWin(params);
+  const { container } = render(<Progress windowId="w7" params={params} />);
+  await waitFor(() => expect(slot(container)).not.toBeNull());
+  expect(storedParams()).toEqual({ id: '1' });
+});
+
+test('when the progress data cannot be read the request is dropped, not acted on later', async () => {
+  localStorage.setItem('chronos.progress.widgets', JSON.stringify(HIDDEN));
+  mockProgress({ status: 500, body: { code: 'x', message: '읽지 못했습니다' } });
+  const params = { id: '1', show: 'milestones' };
+  progressWin(params);
+  const { container } = render(<Progress windowId="w7" params={params} />);
+  expect(await screen.findByText('읽지 못했습니다')).toBeVisible();
+  expect(storedParams()).toEqual({ id: '1' });
+  mockProgress(P);
+  await userEvent.click(screen.getByRole('button', { name: '월' })); // 다시 읽어 자료가 와도
+  await screen.findByText('20.0%');
+  expect(slot(container)).toBeNull();
+  expect(savedMilestone()?.visible).toBe(false);
 });

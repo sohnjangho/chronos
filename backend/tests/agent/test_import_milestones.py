@@ -141,7 +141,7 @@ async def test_imported_milestones_follow_their_predecessors(ctx, llm, session):
     rows = {r.id: r for r in service.read(session, sid).rows}
     assert rows["14"].forecast == moved.rows["14"].ef and rows["27"].forecast == moved.rows["27"].ef
     assert (rows["27"].kind, rows["27"].status) == ("finish_by", "late")
-    assert rows["27"].status_text.startswith("늦을 전망")
+    assert rows["27"].status_text.startswith("지연 전망")  # 마일스톤 위젯 Task 2: 상태 글 새 말(용어 표 23, preflight 3)
 
 
 async def test_an_end_milestone_drawn_before_the_last_task_moves_after_it_and_says_so(ctx, llm):

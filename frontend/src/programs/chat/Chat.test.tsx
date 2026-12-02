@@ -1,9 +1,10 @@
 import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react';
-import { StrictMode } from 'react';
+import { lazy, StrictMode } from 'react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { useAgentView } from '../../os/agentView';
 import { useAiChat } from '../../os/aiChat';
+import { register } from '../../os/registry';
 import { useCurrentSchedule } from '../../os/currentSchedule';
 import { useUiContext } from '../../os/uiContext';
 import { useWindows } from '../../os/windowStore';
@@ -11,7 +12,7 @@ import { useSession } from '../../os/session';
 import { json, signInAsDemo } from '../../test-helpers';
 import Chat from './Chat';
 import { useChat } from './chatStore';
-import { useEffectiveUi } from './seeing';
+import { useEffectiveUi, useSeeing } from './seeing';
 import {
   callsTo,
   feed,
@@ -33,6 +34,9 @@ import {
 const toolStart = (n: number, tool: string, call = `c${n}`) => ['tool_start', { run_id: 3, n, call_id: call, tool, program: null, arguments: '{}' }] as [string, unknown];
 const toolEnd = (n: number, tool: string, ms: number, call = `c${n}`) =>
   ['tool_end', { run_id: 3, n, call_id: call, tool, ok: true, ms, error: null }] as [string, unknown];
+
+// 엿보기(testKit 의 openSpy) 전의 진짜 창 열기 — 옛 이름이 실제로 어느 창이 되는지 볼 때.
+const realOpen = useWindows.getState().open;
 
 beforeAll(() => registerFakePrograms());
 beforeEach(() => {
@@ -104,6 +108,16 @@ describe('지시서 시험 (실제 사건 모양)', () => {
     expect(openSpy).toHaveBeenCalledWith('schedule', { tab: 'gantt' });
   });
 
+  // 마일스톤 위젯 Task 8: 지난 대화 · 에이전트의 open_window(milestones)는 공정률 창을 show 와 함께 연다(진짜 창 열기로 본다).
+  test('open_window naming the old milestones window opens the progress window with the widget shown', async () => {
+    useWindows.setState({ open: realOpen } as never);
+    feed([['open_window', { program: 'milestones', params: { id: '1' }, explicit: true }], ['done', {}]]);
+    await send('마일스톤 추적 열어 줘');
+    const opened = useWindows.getState().wins.filter((w) => w.programId === 'progress' || w.programId === 'milestones');
+    expect(opened).toEqual([expect.objectContaining({ programId: 'progress', params: { id: '1', show: 'milestones' } })]);
+    useWindows.setState((st) => ({ wins: st.wins.filter((w) => w.programId !== 'progress') })); // 다음 시험에 창을 남기지 않는다
+  });
+
   test('open_window is ignored in workflow-only mode, except the questionnaire', async () => {
     useAgentView.setState({ mode: 'workflow' });
     feed([['open_window', { program: 'delays', params: { id: '1' } }], ['open_window', { program: 'questionnaire', params: { id: '7' } }], ['open_window', { program: 'gantt', params: {}, explicit: true }], ['done', {}]]);
@@ -112,6 +126,16 @@ describe('지시서 시험 (실제 사건 모양)', () => {
     expect(openSpy).not.toHaveBeenCalledWith('delays', expect.anything());
     expect(openSpy).toHaveBeenCalledWith('questionnaire', expect.anything());
     useAgentView.setState({ mode: 'stage' });
+  });
+
+  // 마일스톤 위젯 Task 8 고침 1(M-1): 옛 기록의 오류 카드가 없어진 마일스톤 창을 가리켜도 단추는 그 위젯이 있는 공정률 창 이름으로.
+  test('an error card pointing at the old milestones window names the progress window', async () => {
+    register({ id: 'progress', name: '공정률', icon: null, kind: 'work', defaultSize: { w: 800, h: 600 }, component: lazy(() => import('../../os/Placeholder')) });
+    feed([['error', { code: 'x', message: '마일스톤 추적에서 보세요.', action: { open: 'milestones', params: { id: '1' } } }], ['done', {}]]);
+    await send('q');
+    expect(screen.queryByRole('button', { name: 'milestones 열기' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: '공정률 열기' }));
+    expect(openSpy).toHaveBeenCalledWith('milestones', { id: '1' });
   });
 
   test('llm_not_ready shows a settings button', async () => {
@@ -685,4 +709,11 @@ describe('field role hints', () => {
     const box = await screen.findByRole('textbox', { name: '에이전트에게 요청' });
     expect(box.getAttribute('placeholder')).toMatch(/일정 짜줘/);
   });
+});
+
+// 마일스톤 위젯 Task 8 고침 1(M-1): 마일스톤 창을 연 채 보낸 지난 대화의 「보고 있는 창」 글은 공정률 창 이름으로.
+test('the 「seeing」 line of an old turn names the progress window for the old milestones window', () => {
+  register({ id: 'progress', name: '공정률', icon: null, kind: 'work', defaultSize: { w: 800, h: 600 }, component: lazy(() => import('../../os/Placeholder')) });
+  const { result } = renderHook(() => useSeeing({ program: 'milestones' }));
+  expect(result.current).toBe('공정률');
 });

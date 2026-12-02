@@ -648,13 +648,37 @@ describe('내 규칙 (Task 35)', () => {
   });
 });
 
-describe('시작 못 박기(start_on) 이름표', () => {
+describe('시작 지정일(start_on) 이름표', () => {
   test('the label is the same words the server writes, in the date group, with an editable date', () => {
     const pin = cond({ id: 'in.start_on.D', layer: 'input', kind: 'start_on', text: '', params: { activity_id: 'D', date: '2027-08-09' } });
     // 서버 words.condition_text 가 저장하는 글과 글자까지 같다(backend tests/programs/test_conditions_api.py 의 기대 글)
-    expect(condLabel(pin, [])).toBe('D 시작 못 박기 2027.08.09');
+    expect(condLabel(pin, [])).toBe('D 시작 지정일 2027.08.09');
     expect(groupOf('start_on')).toBe('날짜');
     expect(paramKey('start_on')).toBe('date');
     expect(fieldLabel(pin, condLabel(pin, []))).toBe('D 시작 날짜');
+  });
+});
+
+describe('마일스톤 기한(milestone_by) · 분야의 기한 낱말(finish_by) 이름표', () => {
+  test('milestone_by is 「{id} 마일스톤 기한」, with the same words on its value field', () => {
+    const ms = cond({ id: 'in.milestone_by.M2', layer: 'input', kind: 'milestone_by', text: '', params: { activity_id: 'M2', date: '2027-03-22' } });
+    expect(condLabel(ms, [])).toBe('M2 마일스톤 기한 2027.03.22'); // 서버 words.condition_text 와 글자까지 같다
+    expect(fieldLabel(ms, condLabel(ms, []))).toBe('M2 마일스톤 기한 날짜');
+  });
+
+  test('finish_by takes the domain word and falls back to 「완료 기한」', () => {
+    const fin = cond({ id: 'in.finish_by', layer: 'input', kind: 'finish_by', text: '', params: { date: '2027-09-30' } });
+    expect(condLabel(fin, [])).toBe('완료 기한 2027.09.30');
+    expect(condLabel(fin, [], '납기')).toBe('납기 2027.09.30');
+    expect(fieldLabel(fin, '', '납기')).toBe('납기 날짜');
+    expect(fieldLabel(fin, '')).toBe('완료 기한 날짜');
+  });
+
+  test('the window shows the schedule domain word on the item and on its date field', async () => {
+    setup({ [URL]: makeView(INPUTS, '납기') });
+    await renderC();
+    expect(item('납기 2027.11.30')).toBeVisible();
+    expect(screen.getByRole('textbox', { name: '납기 날짜' })).toBeVisible();
+    expect(screen.queryByText(/완료 기한/)).toBeNull();
   });
 });

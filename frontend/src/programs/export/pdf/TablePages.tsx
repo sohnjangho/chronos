@@ -15,6 +15,8 @@ import type { PageSet } from './PdfPreview';
 
 /** 머리줄·줄 높이(줄이기 전 px). */
 export const TH_H = 28, TR_H = 22;
+/** 묶음 머리 줄 높이(머리줄 위 한 줄 — groups 가 있을 때만). */
+export const TG_H = 18;
 /** 이보다 더 줄여야 하면 아래 줄에 SMALL_TEXT(그래도 맞춘다). */
 const SMALL_K = 0.6;
 export const SMALL_TEXT = '칸이 많아 글이 작습니다 — 칸을 줄이거나 A3 를 쓰세요';
@@ -25,8 +27,14 @@ export const STOP_OTHER = {
   narrow: '종이에 들어가지 않습니다 — 용지를 키우거나 여백을 줄이세요',
 };
 
-/** 표의 칸 하나: 머리 글 · 폭(px) · 오른쪽 맞춤 · 칸 글 · 칸 class(색). */
-export interface Col<T> { key: string; header: string; width: number; right?: boolean; text(row: T): string; tone?(row: T): string }
+/**
+ * 표의 칸 하나: 머리 글 · 폭(px) · 오른쪽 맞춤 · 칸 글 · 칸 class(색). label = 머리의 접근 이름(보이는 글과 다를 때).
+ * wrap = 넘치면 자르지 않고 띄어쓰기에서 접는다(줄이 높아진다 — 그 높이는 쓰는 쪽이 쪽 나눔에 센다).
+ */
+export interface Col<T> { key: string; header: string; width: number; right?: boolean; text(row: T): string; tone?(row: T): string; label?: string; wrap?: boolean }
+
+/** 머리줄 위 묶음 머리 하나: 글 · 첫 칸 번호(0부터) · 칸 수 · class(색). */
+export interface ColGroup { label: string; from: number; span: number; tone?: string }
 
 /** 쪽 머리 부제: 대상마다의 앞 조각 + 용지·방향. */
 export const sheetSub = (o: Options, parts: (string | false | null | undefined)[]) =>
@@ -52,8 +60,27 @@ export function planTable(count: number, tableW: number, box: { innerW: number; 
 
 const widthOf = <T,>(cols: Col<T>[]) => cols.reduce((n, c) => n + c.width, 0);
 
-/** 표 한 장(머리줄 + 그 쪽의 줄)을 k 배로. 줄이 없으면 empty 한 줄. */
-export function TableSheet<T>({ cols, rows, k, idOf, empty }: { cols: Col<T>[]; rows: T[]; k: number; idOf?(row: T): string; empty?: string }) {
+/** 묶음 머리 줄: 묶음마다 th(colSpan · scope="colgroup"), 묶음 밖 칸 위는 빈 th 하나씩. 쪽마다 머리줄과 함께 되풀이된다. */
+function GroupRow({ count, groups }: { count: number; groups: ColGroup[] }) {
+  const cells: ReactNode[] = [];
+  for (let i = 0; i < count; ) {
+    const g = groups.find((x) => x.from === i);
+    cells.push(
+      g ? (
+        <th key={i} colSpan={g.span} scope="colgroup" className={['xp-tg', g.tone].filter(Boolean).join(' ')}>
+          {g.label}
+        </th>
+      ) : (
+        <th key={i} className="xp-tg-gap" />
+      ),
+    );
+    i += g ? g.span : 1;
+  }
+  return <tr style={{ height: TG_H }}>{cells}</tr>;
+}
+
+/** 표 한 장(머리줄 + 그 쪽의 줄)을 k 배로. 줄이 없으면 empty 한 줄. groups 가 있으면 머리줄 위에 묶음 머리 줄. heights 가 있으면 i 번째 줄의 높이(없으면 TR_H). */
+export function TableSheet<T>({ cols, rows, k, idOf, empty, groups, heights }: { cols: Col<T>[]; rows: T[]; k: number; idOf?(row: T): string; empty?: string; groups?: ColGroup[]; heights?: readonly number[] }) {
   const w = widthOf(cols);
   return (
     <div className="xp-fit" style={{ width: w, transform: `scale(${k})` }}>
@@ -64,9 +91,10 @@ export function TableSheet<T>({ cols, rows, k, idOf, empty }: { cols: Col<T>[]; 
           ))}
         </colgroup>
         <thead>
+          {groups && <GroupRow count={cols.length} groups={groups} />}
           <tr style={{ height: TH_H }}>
             {cols.map((c) => (
-              <th key={c.key} className={c.right ? 'is-num' : undefined}>
+              <th key={c.key} className={c.right ? 'is-num' : undefined} aria-label={c.label}>
                 {c.header}
               </th>
             ))}
@@ -74,9 +102,9 @@ export function TableSheet<T>({ cols, rows, k, idOf, empty }: { cols: Col<T>[]; 
         </thead>
         <tbody>
           {rows.map((r, i) => (
-            <tr key={idOf?.(r) ?? i} data-id={idOf?.(r)} style={{ height: TR_H }}>
+            <tr key={idOf?.(r) ?? i} data-id={idOf?.(r)} style={{ height: heights?.[i] ?? TR_H }}>
               {cols.map((c) => (
-                <td key={c.key} className={[c.right && 'is-num', c.tone?.(r)].filter(Boolean).join(' ') || undefined}>
+                <td key={c.key} className={[c.right && 'is-num', c.wrap && 'is-wrap', c.tone?.(r)].filter(Boolean).join(' ') || undefined}>
                   {c.text(r)}
                 </td>
               ))}

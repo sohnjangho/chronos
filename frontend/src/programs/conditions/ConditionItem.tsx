@@ -12,6 +12,8 @@ interface ItemProps {
   saved: Cond;
   change: Change | undefined;
   resources: CondView['resources'];
+  /** 분야의 기한 낱말(finish_by 의 이름). 없으면 「완료 기한」. */
+  deadlineLabel?: string;
   onEdit(id: string, patch: EditPatch): void;
 }
 
@@ -95,9 +97,9 @@ function Sources({ cond }: { cond: Cond }) {
  * 조건 하나: 이름(+값 칸) · 상태 배지 · 켜기/끄기 / 틀린 값의 까닭 / 출처 · 바꾼 값 / 까닭 / 근거 링크 / 걸리는 액티비티(접음).
  * 이름은 보이는 상태(미리 보기면 미리 보기 값)의 종류와 값으로 만든다. 값 칸의 이름은 저장된 조건으로 둔다.
  */
-export default function ConditionItem({ cond, saved, change, resources, onEdit }: ItemProps) {
+export default function ConditionItem({ cond, saved, change, resources, deadlineLabel, onEdit }: ItemProps) {
   const [bad, setBad] = useState(false);
-  const label = condLabel(cond, resources);
+  const label = condLabel(cond, resources, deadlineLabel);
   const key = saved.editable === true ? paramKey(saved.kind) : null;
   const unit = unitOf(saved, resources);
   const enabled = change?.enabled ?? saved.enabled;
@@ -110,7 +112,7 @@ export default function ConditionItem({ cond, saved, change, resources, onEdit }
         <span className={saved.kind === 'resource_cap' ? 'cd-name is-strong' : 'cd-name'}>{label}</span>
         {key && (
           <ValueField
-            label={fieldLabel(saved, condLabel(saved, resources))}
+            label={fieldLabel(saved, condLabel(saved, resources, deadlineLabel), deadlineLabel)}
             initial={saved.params[key]}
             valueKey={key}
             unit={key === 'date' ? '' : unit}

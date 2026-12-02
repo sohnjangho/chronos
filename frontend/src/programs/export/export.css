@@ -479,7 +479,8 @@
 .xp-legend { flex: none; }
 .xp-legend text { font-size: 10px; }
 
-/* 표 쪽(스케줄표 · 공정률 표 · 달라진 작업 표): 줄 높이는 TablePages 의 TH_H·TR_H 그대로, 넘치는 글은 칸 안에서 줄임. 폭을 넘으면 .xp-fit 이 통째로 줄인다. */
+/* 표 쪽(스케줄표 · 공정률 표 · 달라진 작업 표 · 마일스톤 표): 줄 높이는 TablePages 의 TH_H·TR_H(묶음 머리 줄은 TG_H) 그대로, 넘치는 글은 칸 안에서 줄임 —
+   wrap 칸(.is-wrap)만 자르지 않고 띄어쓰기에서 접는다(줄이 높아지고, 그 높이는 쓰는 쪽이 쪽 나눔에 센다). 폭을 넘으면 .xp-fit 이 통째로 줄인다. */
 .xp-fit { transform-origin: 0 0; }
 .xp-tbl { table-layout: fixed; border-collapse: collapse; font-size: 11px; line-height: 14px; }
 .xp-tbl th,
@@ -489,9 +490,16 @@
 .xp-tbl .xp-tbl-empty { color: var(--fg-muted); text-align: center; }
 .xp-tbl .is-good { color: var(--success-text); }
 .xp-tbl .is-bad { color: var(--danger-text); }
+.xp-tbl td.is-wrap { white-space: normal; word-break: keep-all; overflow-wrap: anywhere; text-overflow: clip; }
+/* 묶음 머리(「◇ 기한 대비」 · 「─ Plan 대비」): 모양 글자와 글이 기준을 말한다 — 색은 덧붙임(흑백 인쇄에서도 읽힌다). */
+.xp-tbl th.xp-tg { text-align: center; border-bottom: 1px solid var(--border); }
+.xp-tbl th.xp-tg.is-deadline { background: var(--tone-info-bg); color: var(--tone-info-fg); }
+.xp-tbl th.xp-tg.is-plan { background: var(--bg-app); }
+.xp-tbl th.xp-tg + th.xp-tg { border-left: 2px solid var(--bg-panel); }
+.xp-tbl th.xp-tg-gap { border-bottom: 0; }
 
-/* 마일스톤 쪽(pdf/MilestonePages): 한 문장 → 흐름 → 표 → 「왜」 상자 → 상태 범례(쪽 맨 아래). 높이는 MilestonePages 의 상수(MS_*)를 인라인으로 받는다.
-   「왜」 상자 안의 줄 높이는 --xp-ms-line(MS_WHY_LINE) — 상자 높이 MS_WHY_H 가 이 값으로 셌다.
+/* 마일스톤 쪽(pdf/MilestonePages): 한 문장 → 차트 → 표 → 지연 분석 상자 → 상태 범례(쪽 맨 아래). 높이는 MilestonePages 의 상수(MS_*)를 인라인으로 받는다.
+   지연 분석 상자 안의 줄 높이는 --xp-ms-line(MS_WHY_LINE) — 상자 높이 MS_WHY_H 가 이 값으로 셌다.
    .xp-ms-box 의 16px 은 정의 자리일 뿐 — 그리는 값은 인라인 MS_WHY_LINE 이 덮는다(같은 값). */
 .xp-ms-page { display: flex; flex-direction: column; height: 100%; min-width: 0; }
 .xp-ms-page > * { flex: none; }
@@ -508,6 +516,7 @@
 .xp-tbl td.xp-ms-st.is-planned { color: var(--fg-muted); }
 .xp-tbl td.xp-ms-name { font-weight: 700; }
 .xp-tbl td.xp-ms-crit { color: var(--danger-text); font-weight: 700; }
+.xp-tbl td.xp-ms-plan { color: var(--fg-muted); }
 .xp-ms-box { --xp-ms-line: 16px; box-sizing: border-box; overflow: hidden; padding: 8px 12px; border: 1px solid var(--danger); border-radius: 6px; }
 .xp-ms-box.is-tight { border-color: var(--warning); }
 .xp-ms-box-title { height: 18px; margin: 0 0 6px; overflow: hidden; color: var(--danger-text); font-size: 13px; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }

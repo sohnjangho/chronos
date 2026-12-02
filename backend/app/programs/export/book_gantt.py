@@ -42,7 +42,7 @@ UNKNOWN_COLUMNS = "모르는 칸은 뺐습니다: {}"
 
 KIND_LABEL = {"task": "작업", "start_ms": "시작 마일스톤", "finish_ms": "종료 마일스톤"}
 _STATUS_LABEL = {"on_plan": "계획 내", "done": "완료", "new": "Plan 없음"}
-_LATE_EARLY = {"late": "지연", "early": "선행"}
+_LATE_EARLY = {"late": "지연", "early": "앞섬"}
 _KNOWN_STATUS = re.compile(r"on_plan|done|new|late \+\d+|early -\d+")
 
 GANTT_HEAD = ("WBS", "ID", "작업명", "기간", "시작", "종료", "여유", "크리티컬", "진척(%)", "실적 시작", "실적 종료")
@@ -67,11 +67,11 @@ def _dot(d: date | None) -> str:
 
 
 def status_text(status: str) -> str:
-    """서버 status → 화면 배지 글(format.ts statusBadge: 「지연 +3일」·「선행 -2일」·「계획 내」). 모르는 값은 그대로."""
+    """서버 status → 화면 배지 글(format.ts statusBadge: 「지연 3일」·「앞섬 2일」·「계획 내」, 부호 없음 — 낱말이 방향을 말한다). 모르는 값은 그대로."""
     if not _KNOWN_STATUS.fullmatch(status):
         return status
     key, _, days = status.partition(" ")
-    return f"{_LATE_EARLY[key]} {days}일" if days else _STATUS_LABEL[key]
+    return f"{_LATE_EARLY[key]} {days.lstrip('+-')}일" if days else _STATUS_LABEL[key]
 
 
 def _wbs_label(w: WbsOut) -> str:

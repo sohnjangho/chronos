@@ -493,14 +493,69 @@ describe('프로젝트 격리 · 일정 동기화 · 2단 스테이지 배치', 
     expect(win(chatId).params).toEqual({ session: '9' });
   });
 
-  test('a milestones window follows the current schedule like the other schedule windows', () => {
+  // 마일스톤 위젯 Task 7: 마일스톤 창은 공정률 창의 위젯이 됐다 — 옛 이름 milestones 는 공정률 창 하나를 연다(오류 창 없음).
+  // 공정률 창이 이미 있으면 그 창을 앞으로. 공정률 창은 다른 일정 창처럼 지금 일정을 따른다.
+  test('the old milestones window opens the progress window, or brings the open one forward', () => {
     useCurrentSchedule.setState({ userId: 1, current: { id: 1, name: '5층 사무동' } });
     const id = s().open('milestones', { id: '1' });
+    expect(s().wins.map((w) => w.programId)).toEqual(['progress']);
+    expect(win(id).params).toEqual({ id: '1', show: 'milestones' });
+    s().open('chat');
+    expect(s().open('milestones', { id: '1' })).toBe(id);
+    expect(top().id).toBe(id);
+    expect(s().wins.filter((w) => w.programId === 'progress')).toHaveLength(1);
     useCurrentSchedule.getState().setCurrent({ id: 5, name: '전해질 R&D' });
-    expect(win(id).params).toEqual({ id: '5' });
-    useCurrentSchedule.getState().enterNewProjectMode();
+    expect(win(id).params?.id).toBe('5');
+  });
+
+  // 마일스톤 위젯 Task 8: 지난 대화 기록 · 카드의 open('milestones') 는 공정률 창을 show 와 함께 연다(위젯을 켜고 보이는 것은 공정률 창).
+  test('an old chat record opening milestones opens progress with show', () => {
+    const id = s().open('milestones', { id: '1' });
+    expect(win(id)).toMatchObject({ programId: 'progress', params: { id: '1', show: 'milestones' } });
+    expect(s().open('schedule', { tab: 'milestones', id: '1' })).toBe(id); // 옛 일정판의 마일스톤 탭도 같은 창
+    expect(win(id).params).toEqual({ id: '1', show: 'milestones' });
+  });
+
+  // 마일스톤 위젯 Task 8(preflight 17): 일정을 풀 때(syncSchedule(null)) 새 params 객체가 show 를 들고 가면 위젯이 다시 켜진다 — show 도 뗀다.
+  test('releasing the schedule drops show with the other schedule params', () => {
+    const id = s().open('milestones', { id: '1' });
+    s().syncSchedule(null);
     expect(win(id).params).toBeUndefined();
-    expect(win(id).minimized).toBe(true);
+  });
+
+  // 마일스톤 위젯 Task 8 고침 1(C-1): 한 번 쓰는 값(공정률의 show)은 쓴 뒤 창에서 뗀다 — 셸이 다시 그리거나 다시 마운트해도 다시 하지 않게.
+  test('dropParam takes a one-shot value off that program\'s window and leaves others alone', () => {
+    const id = s().open('milestones', { id: '1' });
+    const chat = s().open('chat', { session: '3' });
+    const before = s().wins;
+    s().dropParam('progress', 'show');
+    expect(win(id).params).toEqual({ id: '1' });
+    expect(win(chat).params).toEqual({ session: '3' });
+    const after = s().wins;
+    s().dropParam('progress', 'show'); // 뗄 것이 없으면 바꾸지 않는다
+    expect(s().wins).toBe(after);
+    expect(before).not.toBe(after);
+    s().open('milestones');
+    s().dropParam('progress', 'show');
+    expect(win(id).params).toBeUndefined();
+  });
+
+  // R-49(task-11 고침 검토 I-1): 남겨 둔 「열어 줘」(show)는 같은 창으로의 다음 focus/open 이 params 를 바꿔도 살아남는다 — 같은 일정이면
+  // 새 params 에 이어 붙인다. 쓰이거나(dropParam) 일정이 바뀔 때만 없어진다.
+  test('a pending show survives a later focus or open of the same window on the same schedule', () => {
+    const id = s().open('milestones', { id: '1' });
+    s().stageFocus('progress', { id: '1' }); // 같은 턴의 milestones.read cue
+    expect(win(id).params).toEqual({ id: '1', show: 'milestones' });
+    s().stageLayout('progress', { id: '1', view: 'dashboard' });
+    expect(win(id).params).toEqual({ id: '1', view: 'dashboard', show: 'milestones' });
+    s().open('progress', { id: '1' });
+    expect(win(id).params).toEqual({ id: '1', show: 'milestones' });
+    s().dropParam('progress', 'show'); // 쓰였다
+    s().stageFocus('progress', { id: '1' });
+    expect(win(id).params).toEqual({ id: '1' }); // 쓴 뒤에는 이어 붙일 것이 없다
+    s().open('milestones', { id: '1' });
+    s().stageFocus('progress', { id: '2' }); // 다른 일정 — 그 일정의 요청이 아니다
+    expect(win(id).params).toEqual({ id: '2' });
   });
 
   test('a contacts window opened with params.id follows the project and drops what pointed into the old one', () => {

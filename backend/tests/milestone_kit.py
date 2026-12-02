@@ -1,4 +1,4 @@
-"""마일스톤 창 시험 자료: 읽기 API·에이전트 도구·내보내기 책·화면 시험이 같이 쓴다.
+"""마일스톤 추적 시험 자료: 읽기 API·에이전트 도구·내보내기 책·화면 시험이 같이 쓴다.
 
 주 5일 달력(공휴일 없음), 2027-03-01(월) 시작. 일정 이름은 늘 「시험 일정」(tests.schedules.store).
 버전 1 = Plan. 밀린 일정은 버전 2(같은 조건, plan_change=False — Plan 은 버전 1 그대로).
@@ -17,7 +17,7 @@ from tests import schedules
 START = date(2027, 3, 1)
 DATA_DATE = date(2027, 3, 3)
 CAL5 = CalendarSpec(days_per_week=5)
-_TEXT = {"finish_by": "준공 기한", "milestone_by": "기한 조건", "start_on": "시작 못 박기"}
+_TEXT = {"finish_by": "준공 기한", "milestone_by": "마일스톤 기한", "start_on": "시작 지정일"}  # 조건 글(용어 표 12·13)
 
 
 def base() -> Schedule:
@@ -74,13 +74,13 @@ def store(session, schedule: Schedule, conditions: list[dict], *, slip: bool = T
 
 
 def late(session) -> int:
-    """M1 기준 계획 +3(늦을 전망) · M2 기한 조건 3/22 → 3/24(+2, 위반) · M3 준공 기한 4/9 → 3/31(빠듯함 · 여유 7일)."""
+    """M1 Plan +3(지연 전망) · M2 마일스톤 기한 3/22 → 3/24(+2, 위반) · M3 준공 기한 4/9 → 3/31(여유 부족 · 7일)."""
     return store(session, base(), [cond("finish_by", "2027-04-09"), cond("milestone_by", "2027-03-22", "M2")])
 
 
 def quiet(session) -> int:
-    """모두 지킬 전망(▲·◐ 없음): M1 기한 3/22(3/10, −8) · M2 기한 4/5(3/24, −8) · M3 준공 기한 4/12(3/31, −8).
-    M1 에도 약속을 둔다 — 기준 계획 줄이면 밀린 +3 이 「늦을 전망」이 된다(preflight 판정 P3)."""
+    """모두 기한 내(▲·◐ 없음): M1 기한 3/22(3/10, −8) · M2 기한 4/5(3/24, −8) · M3 준공 기한 4/12(3/31, −8).
+    M1 에도 기한을 둔다 — Plan 줄이면 밀린 +3 이 「지연 전망」이 된다(preflight 판정 P3)."""
     return store(session, base(), [cond("finish_by", "2027-04-12"), cond("milestone_by", "2027-04-05", "M2"),
                                    cond("milestone_by", "2027-03-22", "M1")])
 
@@ -117,9 +117,9 @@ def many_slipped(s: Schedule) -> Schedule:
 
 
 def many(session) -> int:
-    """마일스톤 19개(MANY 이상). 약속 여섯 = 기한 조건 다섯 + 준공 기한:
-    K13·K14 = Plan 날짜(늦을 전망 +3) · K15 = 지금 예상일 + 근무일 5(빠듯함) · K02·K07 = 지금 예상일 + 근무일 20
-    (지킬 전망) · 준공 기한 = K19 예상일 + 근무일 30. 위험한 묶음은 골조·외장 둘뿐, 토공·기초·지하는 위험 없음."""
+    """마일스톤 19개(MANY 이상). 기한 마일스톤 여섯 = 마일스톤 기한 다섯 + 준공 기한:
+    K13·K14 = Plan 날짜(지연 전망 +3) · K15 = 예측 + 근무일 5(여유 부족) · K02·K07 = 예측 + 근무일 20
+    (기한 내) · 준공 기한 = K19 예측 + 근무일 30. 위험한 묶음은 골조·외장 둘뿐, 토공·기초·지하는 위험 없음."""
     plan = many_base()
     now = many_slipped(plan)
     cal = WorkCalendar(plan.calendar)

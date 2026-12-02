@@ -90,8 +90,8 @@ describe('칸 (R2)', () => {
     expect(cell('A2020', 'Plan 시작')).toHaveTextContent('2027.05.06');
     expect(cell('A2020', 'Actual 종료')).toHaveTextContent('');
     expect(cell('A2020', '진도(%)')).toHaveTextContent('36');
-    expect(cell('A2020', '상태')).toHaveTextContent('지연 +4일');
-    expect(cell('A1040', '상태')).toHaveTextContent('선행 -2일');
+    expect(cell('A2020', '상태')).toHaveTextContent('지연 4일'); // 부호를 뗀다 — 낱말이 방향을 말한다(마일스톤 위젯 Task 4)
+    expect(cell('A1040', '상태')).toHaveTextContent('앞섬 2일');
     expect(cell('A2010', '상태')).toHaveTextContent('완료');
     expect(cell('A3010', '상태')).toHaveTextContent('계획 내');
     expect(cell('A2020', '선행')).toHaveTextContent('A2010, A1040');

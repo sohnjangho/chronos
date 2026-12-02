@@ -1,6 +1,6 @@
 import { lazy } from 'react';
 import { expect, test } from 'vitest';
-import { getProgram, launcherPrograms, programs, register, type ProgramManifest } from './registry';
+import { getProgram, launcherPrograms, programs, register, resolveProgram, SCHEDULE_TOOLS, type ProgramManifest } from './registry';
 
 const m = (id: string, over: Partial<ProgramManifest> = {}): ProgramManifest => ({
   id,
@@ -43,4 +43,15 @@ test('programs marked noLauncher can still be opened but are not offered in the 
   expect(launcherPrograms('user').map((p) => p.id)).not.toContain('side-window');
   expect(launcherPrograms('user').map((p) => p.id)).toContain('field-book');
   expect(launcherPrograms('field').map((p) => p.id)).not.toContain('field-book');
+});
+
+// 마일스톤 위젯 Task 7: 마일스톤 창은 공정률 창의 「마일스톤 추적」 위젯이 됐다. 옛 이름(milestones · 옛 일정판의 tab milestones)은
+// 공정률 창 + show=milestones 로 푼다(위젯을 보이게 하는 것은 Task 8). 일정 도구는 다시 넷.
+test('the old milestones window resolves to the progress window with the widget shown', () => {
+  expect(resolveProgram('milestones', { id: '3' })).toEqual({ id: 'progress', params: { id: '3', show: 'milestones' } });
+  expect(resolveProgram('milestones')).toEqual({ id: 'progress', params: { show: 'milestones' } });
+  expect(resolveProgram('schedule', { tab: 'milestones', id: '3' })).toEqual({ id: 'progress', params: { id: '3', show: 'milestones' } });
+  expect(resolveProgram('schedule', { tab: 'gantt' })).toEqual({ id: 'gantt', params: {} });
+  expect(resolveProgram('gantt', { id: '3' })).toEqual({ id: 'gantt', params: { id: '3' } });
+  expect(SCHEDULE_TOOLS).toEqual(['schedule-table', 'gantt', 'cpm', 'progress']);
 });

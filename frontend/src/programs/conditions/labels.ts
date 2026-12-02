@@ -57,21 +57,22 @@ function holidays(v: unknown): string {
 /**
  * 조건의 이름. 값이 있는 종류는 종류와 지금 값으로 만든다(예 「준공 기한 2027.09.30」 — 서버 words.condition_text 와
  * 같은 꼴, 자원은 자원 이름만: 수량은 칸에 보인다). 기본 규칙과 그 밖 종류는 조건 글(없으면 id).
+ * deadlineLabel 은 분야의 기한 낱말(서버 deadline_label) — finish_by 의 이름이다.
  */
-export function condLabel(c: Cond, resources: Resources): string {
+export function condLabel(c: Cond, resources: Resources, deadlineLabel = '완료 기한'): string {
   const p = c.params;
   if (c.layer === 'base') return c.text || c.id; // 기본 규칙은 값이 없다(base.calendar 도 달력 종류지만 params {})
   switch (c.kind) {
     case 'resource_cap':
       return resourceOf(c, resources)?.name ?? String(p.resource_id ?? c.id);
     case 'finish_by':
-      return `완료 기한 ${dot(p.date)}`;
+      return `${deadlineLabel} ${dot(p.date)}`;
     case 'start_after':
       return `시작 가능일 ${dot(p.date)}`;
     case 'milestone_by':
-      return `${String(p.activity_id ?? '')} 기한 ${dot(p.date)}`;
+      return `${String(p.activity_id ?? '')} 마일스톤 기한 ${dot(p.date)}`;
     case 'start_on':
-      return `${String(p.activity_id ?? '')} 시작 못 박기 ${dot(p.date)}`;
+      return `${String(p.activity_id ?? '')} 시작 지정일 ${dot(p.date)}`;
     case 'min_gap':
       return `'${String(p.after_tag ?? '')}' 뒤 ${p.unit === 'calendar_days' ? '달력일' : '근무일'} ${String(p.days)}일 비우기`;
     case 'max_duration':
@@ -97,11 +98,11 @@ export function paramKey(kind: string): string | null {
 }
 
 /** 값 칸의 접근 이름(예 「타워크레인 수량」·「준공 기한 날짜」). */
-export function fieldLabel(c: Cond, label: string): string {
+export function fieldLabel(c: Cond, label: string, deadlineLabel = '완료 기한'): string {
   if (c.kind === 'resource_cap') return `${label} 수량`;
-  if (c.kind === 'finish_by') return '완료 기한 날짜';
+  if (c.kind === 'finish_by') return `${deadlineLabel} 날짜`;
   if (c.kind === 'start_after') return '시작 가능일 날짜';
-  if (c.kind === 'milestone_by') return `${String(c.params.activity_id ?? '')} 기한 날짜`;
+  if (c.kind === 'milestone_by') return `${String(c.params.activity_id ?? '')} 마일스톤 기한 날짜`;
   if (c.kind === 'start_on') return `${String(c.params.activity_id ?? '')} 시작 날짜`;
   if (c.kind === 'calendar') return '근무 요일';
   return `${label} 일수`;

@@ -107,3 +107,36 @@ test('desktop: a window with a broken (NaN / infinite) place is left out instead
   const l = desktopLayout({ wins: [w('gantt', Number.NaN), w('cpm', 10), w('delays', Number.POSITIVE_INFINITY)], deactivated: false });
   expect(l.wins.map((x) => x.program)).toEqual(['cpm']);
 });
+
+// ── 마일스톤 위젯 Task 8: 옛 마일스톤 창(milestones)은 공정률 창의 위젯이 됐다 ──
+
+test('show is never remembered', () => expect(keptParams('progress', { view: 'dashboard', show: 'milestones' })).toEqual({ view: 'dashboard' }));
+
+test('an old milestones window loses to a saved progress window, whichever is behind', () => {
+  const old = win('milestones', { x: 10, params: { id: '3' } });
+  const real = win('progress', { x: 500, params: { view: 'dashboard' } });
+  for (const order of [[old, real], [real, old]]) {
+    const wins = readDesktop(desktop(order), 'user')!.wins;
+    expect(wins).toEqual([expect.objectContaining({ programId: 'progress', x: 500, params: { view: 'dashboard' } })]);
+  }
+});
+
+test('an old milestones window alone becomes a progress window in its place, without show', () => {
+  const wins = readDesktop(desktop([win('gantt'), win('milestones', { x: 30, y: 90, w: 1200, h: 800, params: { id: '3' } })]), 'user')!.wins;
+  expect(wins.map((w) => w.programId)).toEqual(['gantt', 'progress']);
+  expect(wins[1]).toEqual({ programId: 'progress', x: 30, y: 90, w: 1200, h: 800, minimized: false, maximized: false });
+  expect(focusOf('desktop', desktop([win('milestones')]), 'user')).toEqual({ program: 'progress' });
+});
+
+test('a progress window that carries show saves without it', () => {
+  const l = desktopLayout({ wins: [{ id: 'w1', programId: 'progress', title: '공정률', x: 0, y: 60, w: 900, h: 700, z: 1, minimized: false, maximized: false, params: { id: '3', show: 'milestones' } }], deactivated: false });
+  expect(l.wins[0]).not.toHaveProperty('params');
+  expect(JSON.stringify(l)).not.toContain('show');
+});
+
+// 전체 검토 M-6: 태블릿 배치의 옛 id 는 공정률로 푼다(전에는 못 읽는 배치로 보아 첫 화면으로 갔다 — 기대값을 바꿨다). show 는 붙지 않는다.
+test('a tablet layout naming milestones opens progress; a phone layout naming it falls back to the first screen', () => {
+  expect(readTablet({ v: 1, active: 'milestones' }, 'user')).toEqual({ v: 1, active: 'progress' });
+  expect(readTablet({ v: 1, active: 'milestones', params: { id: '3', show: 'milestones' } }, 'user')).toEqual({ v: 1, active: 'progress' }); // 공정률은 일정 id 를 기억하지 않는다
+  expect(readPhone({ v: 1, tab: 'more', sub: 'gantt', more: 'milestones' }, 'user')).toBeNull();
+});

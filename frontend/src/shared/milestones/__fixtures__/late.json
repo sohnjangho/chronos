@@ -19,8 +19,8 @@
   "done": 0,
   "done_late": 0,
   "tone": "late",
-  "headline": "남은 약속 2개 중 1개 지킬 전망",
-  "detail": "▲ 골조 완료가 약속(3월 22일)보다 2일 늦을 전망 — 기초 공사 3일 지연 — 비로 타설 중지",
+  "headline": "남은 기한 마일스톤 2개 중 1개 기한 내 전망",
+  "detail": "▲ 골조 완료: 기한(3월 22일)보다 2일 지연 전망 — 기초 공사 3일 지연(비로 타설 중지)",
   "focus_id": "M2"
  },
  "counts": {
@@ -59,20 +59,20 @@
    "name": "기초 완료",
    "group": "1",
    "kind": "plan",
-   "kind_label": "기준 계획",
+   "kind_label": "Plan",
    "promise": "2027-03-05",
    "forecast": "2027-03-10",
    "done": false,
    "delta": 3,
-   "days_left": 2,
+   "days_left": null,
    "plan": "2027-03-05",
    "critical": false,
    "status": "late",
-   "status_text": "늦을 전망 · 3일",
+   "status_text": "지연 전망 · 3일",
    "glyph": "▲",
    "violated": false,
-   "reason": "기초 공사 3일 지연 — 비로 타설 중지",
-   "reason_full": "기초 공사 3일 지연 — 비로 타설 중지",
+   "reason": "기초 공사 3일 지연(비로 타설 중지)",
+   "reason_full": "기초 공사 3일 지연(비로 타설 중지)",
    "why": {
     "promise": "2027-03-05",
     "forecast": "2027-03-10",
@@ -101,14 +101,19 @@
     ],
     "open_count": 0,
     "open_names": []
-   }
+   },
+   "deadline": null,
+   "deadline_delta": null,
+   "deadline_delta_text": null,
+   "plan_delta": 3,
+   "plan_delta_text": "+3일 지연"
   },
   {
    "id": "M2",
    "name": "골조 완료",
    "group": "2",
    "kind": "milestone_by",
-   "kind_label": "기한 조건",
+   "kind_label": "마일스톤 기한",
    "promise": "2027-03-22",
    "forecast": "2027-03-24",
    "done": false,
@@ -117,11 +122,11 @@
    "plan": "2027-03-19",
    "critical": false,
    "status": "late",
-   "status_text": "늦을 전망 · 2일",
+   "status_text": "지연 전망 · 2일",
    "glyph": "▲",
    "violated": true,
-   "reason": "기초 공사 3일 지연 — 비로 타설 중지",
-   "reason_full": "기초 공사 3일 지연 — 비로 타설 중지",
+   "reason": "기초 공사 3일 지연(비로 타설 중지)",
+   "reason_full": "기초 공사 3일 지연(비로 타설 중지)",
    "why": {
     "promise": "2027-03-22",
     "forecast": "2027-03-24",
@@ -160,7 +165,12 @@
     "open_names": [
      "골조 공사"
     ]
-   }
+   },
+   "deadline": "2027-03-22",
+   "deadline_delta": 2,
+   "deadline_delta_text": "+2일 초과",
+   "plan_delta": 3,
+   "plan_delta_text": "+3일 지연"
   },
   {
    "id": "M3",
@@ -176,11 +186,11 @@
    "plan": "2027-03-26",
    "critical": true,
    "status": "tight",
-   "status_text": "빠듯함 · 여유 7일",
+   "status_text": "여유 부족 · 7일",
    "glyph": "◐",
    "violated": false,
-   "reason": "기초 공사 3일 지연 — 비로 타설 중지",
-   "reason_full": "기초 공사 3일 지연 — 비로 타설 중지",
+   "reason": "기초 공사 3일 지연(비로 타설 중지)",
+   "reason_full": "기초 공사 3일 지연(비로 타설 중지)",
    "why": {
     "promise": "2027-04-09",
     "forecast": "2027-03-31",
@@ -227,7 +237,13 @@
     "open_names": [
      "골조 공사"
     ]
-   }
+   },
+   "deadline": "2027-04-09",
+   "deadline_delta": -7,
+   "deadline_delta_text": "여유 7일",
+   "plan_delta": 3,
+   "plan_delta_text": "+3일 지연"
   }
- ]
+ ],
+ "deadline_label": "준공 기한"
 }

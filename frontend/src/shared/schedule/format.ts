@@ -15,7 +15,7 @@ export type StatusKey = 'on_plan' | 'late' | 'early' | 'done' | 'new';
 export const STATUS_KEYS: { key: StatusKey; label: string }[] = [
   { key: 'on_plan', label: '계획 내' },
   { key: 'late', label: '지연' },
-  { key: 'early', label: '선행' },
+  { key: 'early', label: '앞섬' },
   { key: 'done', label: '완료' },
   { key: 'new', label: 'Plan 없음' },
 ];
@@ -32,12 +32,12 @@ export const lateDays = (status: string) => (statusKey(status) === 'late' ? Numb
 
 const TONE: Record<StatusKey, Tone> = { on_plan: 'success', late: 'danger', early: 'info', done: 'neutral', new: 'neutral' };
 
-/** 서버 status → 배지 글과 색. 지연·선행은 Plan 종료와 지금 종료의 근무일 차이(서버 계산). */
+/** 서버 status → 배지 글과 색. 지연·앞섬은 Plan 종료와 지금 종료의 근무일 차이(서버 계산) — 부호 없이 낱말이 방향을 말한다. */
 export function statusBadge(status: string): { label: string; tone: Tone } {
   const key = statusKey(status);
   if (key === null) return { label: status, tone: 'neutral' }; // 모르는 상태는 꾸미지 않고 그대로
-  const days = status.split(' ')[1];
+  const days = status.split(' ')[1]?.replace(/^[+-]/, '');
   if (key === 'late') return { label: `지연 ${days}일`, tone: TONE.late };
-  if (key === 'early') return { label: `선행 ${days}일`, tone: TONE.early };
+  if (key === 'early') return { label: `앞섬 ${days}일`, tone: TONE.early };
   return { label: STATUS_KEYS.find((s) => s.key === key)!.label, tone: TONE[key] };
 }

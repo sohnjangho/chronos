@@ -29,7 +29,7 @@ export interface ProgramMenu {
 }
 
 /** 아이콘 타일 색(tokens.css 의 --tile-<tone>-from/to). */
-export type IconTone = 'blue' | 'violet' | 'teal' | 'indigo' | 'amber' | 'sky' | 'green' | 'rose' | 'orange' | 'fuchsia' | 'lime' | 'brown' | 'cyan' | 'emerald' | 'graphite' | 'slate' | 'red' | 'navy' | 'gold' | 'plum';
+export type IconTone = 'blue' | 'violet' | 'teal' | 'indigo' | 'amber' | 'sky' | 'green' | 'rose' | 'orange' | 'fuchsia' | 'lime' | 'brown' | 'cyan' | 'emerald' | 'graphite' | 'slate' | 'red' | 'navy' | 'gold';
 
 export interface ProgramManifest {
   id: string;
@@ -72,14 +72,22 @@ export function getProgram(id: string): ProgramManifest | undefined {
 }
 
 // 옛 일정판(schedule)은 탭마다 프로그램으로 나뉘었다(Task 16b). 옛 대화 기록의 open_window·옛 Dock 설정이 계속 되도록.
-const SCHEDULE_TABS: Record<string, string> = { table: 'schedule-table', gantt: 'gantt', cpm: 'cpm', progress: 'progress', milestones: 'milestones' };
+const SCHEDULE_TABS: Record<string, string> = { table: 'schedule-table', gantt: 'gantt', cpm: 'cpm', progress: 'progress' };
 
 /** 일정판이 나뉜 도구 프로그램, Dock 차례대로. */
 export const SCHEDULE_TOOLS = Object.values(SCHEDULE_TABS);
 
-/** 없어진 프로그램 id 를 지금 프로그램으로. schedule → params.tab 의 프로그램(없으면 스케줄), tab 은 뗀다. */
+/** 옛 마일스톤 창(milestones)은 공정률 창의 「마일스톤 추적」 위젯이 됐다 — 그 이름은 공정률 창을 이 인자와 함께 연다. */
+export const SHOW_MILESTONES = { show: 'milestones' } as const;
+
+/**
+ * 없어진 프로그램 id 를 지금 프로그램으로. schedule → params.tab 의 프로그램(없으면 스케줄), tab 은 뗀다.
+ * milestones(와 schedule 의 tab milestones) → 공정률 창 + show=milestones. 그 밖은 그대로(모르는 id 도 — 창이 「열 수 없음」을 보인다).
+ */
 export function resolveProgram(id: string, params?: Record<string, string>): { id: string; params?: Record<string, string> } {
+  if (id === 'milestones') return { id: 'progress', params: { ...params, ...SHOW_MILESTONES } };
   if (id !== 'schedule') return { id, params };
   const { tab, ...rest } = params ?? {};
+  if (tab === 'milestones') return resolveProgram(tab, rest);
   return { id: SCHEDULE_TABS[tab ?? ''] ?? 'schedule-table', params: params && rest };
 }
