@@ -69,6 +69,8 @@ _SPECS: tuple[BindingSpec, ...] = (
     BindingSpec("delay_analysis", "지연 분석과 만회안 효과", "지연·만회", "table", False,
                 words=("지연분석", "영향분석", "귀책", "만회효과", "만회대책"), window="delays",
                 hint="지연별 흡수·준공 영향·책임별 합과 만회안마다 당김이 준공에 반영되는 정도"),
+    BindingSpec("visual_tables", "요약 표(지연 영향 · 안 비교)", "지연·만회", "table", False,
+                words=("총괄표", "요약표", "종합표"), hint="그림 창의 검증된 표 둘(지연 영향·안 비교)을 그림 없이"),
     BindingSpec("critical_path", "주공정(크리티컬 패스)", "위험·조건", "table", False,
                 words=("주공정", "크리티컬", "criticalpath", "임계경로"), window="gantt",
                 hint="남은 주공정 작업(시작 순)"),

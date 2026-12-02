@@ -21,6 +21,7 @@ from app.programs.reports.bindings import (
     points_table,
     resource_load,
     risk_level,
+    visual_tables,
 )
 from app.programs.reports.bindings.context import Ctx
 from app.programs.reports.schemas import ReportBlock, ReportTable, TemplateSection
@@ -97,3 +98,4 @@ BUILDERS["period_actuals"] = period_actuals.build
 BUILDERS["delay_analysis"] = delay_analysis.build
 BUILDERS["critical_path"] = critical_path.build
 BUILDERS["resource_load"] = resource_load.build
+BUILDERS["visual_tables"] = visual_tables.build
