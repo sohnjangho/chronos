@@ -236,3 +236,16 @@ test('band: the data date label never covers a glyph, even when it cannot go lef
     unmount();
   }
 });
+
+// 사진 r2: 범례의 「기한까지 여유」는 초록 점선인데 차트의 여유 부족 줄은 주황 점선이었다 — 범례 견본은 차트 선과 같은 상태 토큰을
+// 쓴다(여유 선은 기한 내 ms-ok · 여유 부족 ms-tight 두 색, 기한 초과는 ms-late).
+test('the legend samples use the same status classes as the chart lines', () => {
+  const { container } = render(<FlowSvg data={M} rows={M.rows} mode="all" width={1200} />);
+  const drawn = new Set([...container.querySelectorAll('line.ms-link')].map((l) => l.getAttribute('class')));
+  const legend = render(<Legend />).container;
+  const items = [...legend.querySelectorAll('.ms-legend-item')];
+  const sample = (i: number) => [...items[i].querySelectorAll('line')].map((l) => l.getAttribute('class'));
+  expect(sample(2)).toEqual(['ms-link ms-late']);
+  expect(sample(3)).toEqual(['ms-link ms-ok', 'ms-link ms-tight']);
+  for (const c of drawn) expect([...sample(2), ...sample(3)]).toContain(c); // 차트에 그린 선의 색은 모두 범례에 있다
+});

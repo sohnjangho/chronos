@@ -45,7 +45,7 @@ export const FILTER = { label: '거르기', status: '상태', groups: '묶음', 
 /** 기한 종류 거르기: 이름 · 기한 있는 것만 | 모두(좁은 꼴 「기한만」). */
 export const SCOPE = { label: '기한 종류로 거르기', only: '기한 있는 것만', onlyShort: '기한만', all: '모두' } as const;
 
-/** 차트 범례 넷(◇ · ◆ · 빨간 실선 · 초록 점선) — FlowSvg Legend 와 PDF 범례 폭이 쓴다. */
+/** 차트 범례 넷(◇ · ◆ · 빨간 실선 · 초록·주황 점선 — 차트 선과 같은 상태 토큰) — FlowSvg Legend 와 PDF 범례 폭이 쓴다. */
 export const LEGEND = ['기한(없으면 Plan)', '예측(완료는 실적)', '기한 초과', '기한까지 여유'] as const;
 
 /** 좁은 꼴(다 · 라)의 범례 한 줄(용어 표 57). 마우스 풀이는 범례 넷 그대로(LEGEND_TIP). */

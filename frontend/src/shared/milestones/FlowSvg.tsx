@@ -276,7 +276,8 @@ export function Legend({ short = false }: { short?: boolean }): ReactNode {
       <span className="ms-legend-item"><svg width={16} height={16} aria-hidden="true"><path className="ms-promise" d={diamond(8, 8, 7)} /></svg>{LEGEND[0]}</span>
       <span className="ms-legend-item"><svg width={14} height={14} aria-hidden="true"><path className="ms-forecast" d={diamond(7, 7, 6)} /></svg>{LEGEND[1]}</span>
       <span className="ms-legend-item"><svg width={26} height={8} aria-hidden="true"><line className="ms-link ms-late" x1={0} x2={26} y1={4} y2={4} /></svg>{LEGEND[2]}</span>
-      <span className="ms-legend-item"><svg width={26} height={8} aria-hidden="true"><line className="ms-link ms-ok" x1={0} x2={26} y1={4} y2={4} /></svg>{LEGEND[3]}</span>
+      {/* 여유 선은 차트에서 기한 내(ms-ok) · 여유 부족(ms-tight) 두 색 — 견본도 같은 토큰 둘(사진 r2) */}
+      <span className="ms-legend-item"><svg width={26} height={8} aria-hidden="true"><line className="ms-link ms-ok" x1={0} x2={12} y1={4} y2={4} /><line className="ms-link ms-tight" x1={14} x2={26} y1={4} y2={4} /></svg>{LEGEND[3]}</span>
     </span>
   );
 }
