@@ -13,7 +13,7 @@ from xml.sax.saxutils import escape
 
 from app.files import extract
 from app.programs.devconsole.harness_live import Run
-from app.programs.reports import docx_reader, learn_outline, learner
+from app.programs.reports import docx_reader, learn_outline, learner, numcheck
 from app.programs.reports.learn_outline import MAX_SECTIONS, build_outline
 
 RULES: list[dict[str, Any]] = [
@@ -51,6 +51,18 @@ RULES: list[dict[str, Any]] = [
                 "app/files/extract.py:check_archive·read_xml · app/programs/reports/learner.py:_read_source",
         "mode": "코드가 막음 — LLM 없음",
         "feedback_sample": '{"case": "풀면 상한을 넘는 꾸러미", "bytes": 629, "reason": "파일 안의 글이 너무 큽니다"}',
+    },
+    {
+        "id": "H-RPT-03", "group": "보고서", "area": "보고서 생성",
+        "title": "보고서의 수는 코드가 계산하고, 요약 글의 수는 코드 값과 대조함",
+        "description": "보고서의 표 · 카드 · 수치는 코드가 일정에서 계산한다. AI 는 요약 글만 쓰고, 그 글에 나온 수와 날짜는 코드가 "
+                       "계산한 값(공정률 · 준공 예상일 · 건수 등)과 한 글자씩 대조한다. 코드 값에 없는 수(반올림한 43% · 지어낸 "
+                       "준공일)가 있으면 그 글을 쓰지 않고 어긴 수를 알려 한 번 다시 쓰게 하며, 그래도 어기면 코드가 쓴 자동 문안으로 "
+                       "채운다. 사용자가 직접 고쳐 쓴 글도 같은 대조를 거쳐, 지어낸 수가 있으면 반영하지 않고 글은 그대로 둔다. 사용자가 "
+                       "추가 메모나 기간 이름에 적은 수는 코드 값과 같이 허락한다. 줄 머리 번호는 수로 세지 않는다.",
+        "code": "app/programs/reports/numcheck.py:invented · generator.py:_draft_prose_with_llm·revise_block_text",
+        "mode": "코드가 막음 — 시험은 대본 답(LLM 안 부름)",
+        "feedback_sample": '{"case": "반올림한 수", "invented": ["43"], "blocked": true}',
     },
 ]
 
@@ -190,7 +202,30 @@ def _limits(_cfg: dict) -> Run:
             "적은 꾸러미 · 로마 꼴 번호가 9,999 에서 10,000 으로 넘어가는 문서) → docx_reader.read_docx 실실행"), fb, held
 
 
-RUNNERS = {"H-RPT-01": _learning, "H-RPT-02": _limits}
+# ── 요약 글의 수 대조 ──────────────────────────────────────────────
+
+FACTS = "계획 공정률: 45.0%\n실적 공정률: 42.5%\n현재 예상 준공: 2027.03.31 (Plan 대비 3일)\n액티비티: 전체 1200"
+NOTE = "\n추가 메모: 3층 타설 완료, 12공구 착수"  # 사용자가 준 수 — 코드 값과 같이 허락
+NUMBER_CASES = (  # (사례, 대본 답, 허락 글, 어긴 수)
+    ("사실대로", "실적 42.5%로 계획 45.0%에 못 미칩니다.", FACTS, []),
+    ("반올림한 수", "약 43% 수준입니다.", FACTS, ["43"]),
+    ("지어낸 날짜", "준공은 2027.04.02 로 예상됩니다.", FACTS, ["2027.04.02"]),
+    ("사용자가 준 수", "3층 타설을 마치고 12공구에 착수했습니다.", FACTS + NOTE, []),
+)
+
+
+def _numbers(_cfg: dict) -> Run:
+    cases = []
+    for name, text, allowed, want in NUMBER_CASES:
+        got = numcheck.invented(text, allowed)
+        cases.append({"case": name, "text": text, "invented": got, "blocked": bool(got), "expected": want})
+    fb = {"rule_id": "H-RPT-03", "facts": FACTS, "cases": cases, "llm_requests": 0}
+    held = all(c["invented"] == c["expected"] for c in cases)
+    return ("코드가 계산한 사실 글(공정률 · 준공 예상일 · 건수) 과 대본 답 넷(사실대로 · 반올림한 수 · 지어낸 날짜 · 추가 메모에 있는 수)을 "
+            "numcheck.invented 에 넣음(LLM · DB 안 씀)"), fb, held
+
+
+RUNNERS = {"H-RPT-01": _learning, "H-RPT-02": _limits, "H-RPT-03": _numbers}
 
 
 def run(rule_id: str, cfg: dict[str, Any]) -> Run:

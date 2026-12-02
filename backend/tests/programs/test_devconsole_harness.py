@@ -17,6 +17,7 @@ from app.info import generic
 from app.llm.client import LlmClient
 from app.programs.devconsole import harness_live
 from app.programs.progress import field
+from app.programs.reports import numcheck
 from app.store import evidence_reuse
 from app.store.tables import (
     Approval,
@@ -35,7 +36,7 @@ from app.tools.generate import import_schedule as import_tool
 
 NEW_RULES = ["H-INFO-01", "H-INFO-02", "H-INFO-03", "H-EVR-01", "H-ROLE-01", "H-IMP-01", "H-IMP-02", "H-SAVE-01",
              "H-ASK-01", "H-GEN-01", "H-FLD-01", "H-DATE-01", "H-EXP-01", "H-MS-01",
-             "H-IMP-03", "H-COND-01", "H-DATE-02", "H-WEEK-01", "H-RPT-01", "H-RPT-02"]  # 12-01 · 12-02
+             "H-IMP-03", "H-COND-01", "H-DATE-02", "H-WEEK-01", "H-RPT-01", "H-RPT-02", "H-RPT-03"]  # 12-01 · 12-02
 GROUPS = {"일정 계산", "에이전트 루프", "외부 정보", "권한", "가져오기·생성", "현장", "내보내기", "마일스톤", "보고서"}
 
 
@@ -531,3 +532,8 @@ def test_harness_module_lists_only_rules_it_can_run():
     assert set(harness_live.RUNNERS) == {r["id"] for r in harness_live.RULES}
     assert set(harness_fixes.RUNNERS) == {r["id"] for r in harness_fixes.RULES}
     assert set(harness_reports.RUNNERS) == {r["id"] for r in harness_reports.RULES}
+
+
+def test_number_check_harness_fails_when_the_check_is_removed(client, admin, monkeypatch):
+    monkeypatch.setattr(numcheck, "invented", lambda text, allowed: [])
+    assert harness_test(client, admin, "H-RPT-03")["blocked"] is False
