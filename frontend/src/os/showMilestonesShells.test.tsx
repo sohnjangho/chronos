@@ -1,6 +1,6 @@
 // 마일스톤 위젯 Task 8 고침 1(C-1): 태블릿 · 전화 셸에서도 「열어 줘」(show=milestones) 한 번은 위젯을 한 번만 켜고 저장한다 —
 // 셸이 다시 그려지거나(에이전트 사건 · 승인 수) 다시 마운트돼도(화면 형태 전환) 다시 켜지 않는다. 사용자가 끈 위젯은 꺼진 채.
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import { registerPrograms } from '../programs';
@@ -499,4 +499,38 @@ test('desktop: the cue and the event of one 「열어 줘」 on a loaded progres
   await new Promise((r) => setTimeout(r, 200));
   expect([flashes, removals]).toEqual([1, 0]);
   expect(saves).toHaveLength(1);
+});
+
+// 전체 검토 I-1 · R-50: 창 안 토글([현장 모바일 점검] 단추)로 현장 보기를 보는 중에 온 새 「열어 줘」는 대시보드로 돌아와 위젯을 한 번
+// 켠다 — 기다리는 것은 그 open 자체가 현장 보기를 청한 때(view=field)뿐이다(위의 N-2 · 전화 현장 탭 시험).
+const fieldToggle = () => screen.getAllByRole('button', { name: '현장 모바일 점검' }).find((b) => b.hasAttribute('aria-pressed'))!;
+
+async function newRequestLeavesToggledFieldView() {
+  await screen.findByRole('button', { name: '배치 편집 (숨김 1)' }, { timeout: 3000 });
+  await userEvent.click(fieldToggle());
+  await waitFor(() => expect(document.querySelector('.pg-tab.is-field-view')).not.toBeNull(), { timeout: 3000 });
+  openEvent();
+  await waitFor(() => expect(widget()).not.toBeNull(), { timeout: 3000 });
+  expect(document.querySelector('.pg-tab.is-field-view')).toBeNull();
+  expect(visibleSaved()).toBe(true);
+  expect(saves).toHaveLength(1);
+  expect(useWindows.getState().wins.some((w) => w.params?.show !== undefined)).toBe(false);
+  churn();
+  expect(saves).toHaveLength(1);
+}
+
+test('desktop: a new 「열어 줘」 while the in-window toggle shows the field view returns to the dashboard and turns the widget on once', async () => {
+  useCurrentSchedule.setState({ current: { id: 1, name: '일정' } });
+  act(() => void useWindows.getState().open('progress', { id: '1' }));
+  render(<DesktopProgress />);
+  await newRequestLeavesToggledFieldView();
+});
+
+test('tablet: a new 「열어 줘」 while the in-window toggle shows the field view returns to the dashboard and turns the widget on once', async () => {
+  vi.stubGlobal('innerWidth', 1024);
+  vi.stubGlobal('innerHeight', 1366);
+  useCurrentSchedule.setState({ current: { id: 1, name: '일정' } });
+  render(<TabletShell />);
+  await userEvent.click(within(screen.getByRole('navigation', { name: '태블릿 탐색' })).getByRole('button', { name: /공정률/ })); // 레일의 「공정률」
+  await newRequestLeavesToggledFieldView();
 });

@@ -422,7 +422,9 @@ export default function ProgressTab({
   const { data, error } = useProgress(scheduleId, unit, version, weightMode);
   const onImage = () => data && void exportImage(data, name, `${name} v${data.version} 공정률`);
   const reveal = useRevealWidget(board.ref, 'milestone');
-  useShowWidget(view === 'field' ? undefined : showMilestones, data !== null, () => {
+  // 요청이 기다리는 것은 그 open 자체가 현장 보기를 청한 때(initialView 가 field)뿐이다 — 창 안 토글로만 현장 보기면 새 「열어 줘」는
+  // 대시보드로 돌아와 켠다(R-50 · 전체 검토 I-1: 화면은 그대로인데 에이전트는 「열었다」고 답하던 것).
+  useShowWidget(view === 'field' && initialView === 'field' ? undefined : showMilestones, data !== null, () => {
     setView('dashboard');
     updateLayout((prev) => showWidget(prev, 'milestone')); // 꺼져 있으면 켜서 저장(사용자 편집 밖에서 배치를 바꾸는 유일한 길)
     reveal();
