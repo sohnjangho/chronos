@@ -320,3 +320,28 @@ test('desktop: opening the field view keeps a pending request pending and the fi
   await waitFor(() => expect(widget()).not.toBeNull(), { timeout: 3000 });
   expect(saves).toHaveLength(1);
 });
+
+// 재검토 N-4: id 없는 「열어 줘」는 지금 일정의 것이다 — 다른 일정 id 의 cue/open 에는 이어 붙이지 않는다(그 일정 판에서 켜지 않는다).
+// 지금 일정 id 의 cue 에는 그대로 이어 붙는다.
+test('an id-less 「열어 줘」 is not carried onto a cue for another schedule; a cue for the current schedule still carries it', async () => {
+  useCurrentSchedule.setState({ current: { id: 1, name: '일정' } });
+  const params = () => useWindows.getState().wins.find((w) => w.programId === 'progress')?.params;
+  act(() => void useWindows.getState().open('milestones', {}));
+  act(() => void useWindows.getState().open('progress', { id: '2' })); // 다른 일정으로의 open
+  expect(params()).toEqual({ id: '2' });
+  act(() => void useWindows.getState().open('milestones', {}));
+  act(() => void useWindows.getState().stageFocus('progress', { id: '2' })); // 다른 일정의 도구 cue
+  expect(params()).toEqual({ id: '2' });
+  // 일정 2 도 읽히게 해서(일정 1 의 자료로 답한다), 요청이 남았다면 그 판에서 켜졌을 것을 본다
+  const served = globalThis.fetch;
+  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => served(String(input).replace('/api/schedules/2', '/api/schedules/1'), init));
+  render(<DesktopProgress />);
+  await screen.findByRole('button', { name: '배치 편집 (숨김 1)' }, { timeout: 3000 });
+  await new Promise((r) => setTimeout(r, 200));
+  expect(widget()).toBeNull();
+  expect(saves).toHaveLength(0);
+  cleanup();
+  act(() => void useWindows.getState().open('milestones', {}));
+  act(() => void useWindows.getState().stageFocus('progress', { id: '1' })); // 지금 일정의 cue 는 잇는다
+  expect(params()).toEqual({ id: '1', show: 'milestones' });
+});
