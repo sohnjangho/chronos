@@ -1,9 +1,13 @@
 """보고서 수치 집계 및 양식 슬롯 채우기(숫자·표는 코드 계산, 서술만 AI/규칙 작성)."""
 
 import logging
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import date
+from typing import Any
 
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from app.errors import ApiError
 from app.llm import fake
@@ -228,23 +232,28 @@ async def _draft_prose_with_llm(
         return fallback_text, True
 
 
-async def generate_report_blocks(
-    session: Session,
-    schedule_id: int,
-    cadence: Cadence,
-    period_label: str,
-    sections: list[TemplateSection],
-    style: StyleMemory,
-    extra_note: str = "",
-    *,
-    user: User | None = None,
-    period: Period | None = None,
-    report_id: int | None = None,
-) -> tuple[str, date, int, list[ReportBlock]]:
-    """코드 엔진으로 수치·표·차트를 채우고 서술 항목을 작성한다. period = 보고 기간(맥락에 실어 만들개에 준다),
-    report_id = 다시 만드는 보고서(지난 보고서를 고를 때 자기와 나중 것을 뺀다)."""
+@dataclass
+class _Read:
+    """LLM 앞에서 읽어 둔 것(스레드에서 돌아온 값)."""
+    name: str
+    prog: ProgressOut
+    delay_events: list[dict]
+    scen_rows: list
+    delay_lines: list
+    scen_status: Callable[[Any], str]
+    built: dict[int, ReportBlock]
+    extra_facts: list[str]
+    schedule_texts: list[str]
+    promise_line: str
+
+
+def _read_all(
+    session: Session, schedule_id: int, cadence: Cadence, sections: list[TemplateSection], style: StyleMemory,
+    user: User | None, period: Period | None, report_id: int | None,
+) -> _Read:
+    """LLM 앞의 읽기 전부(동기) — 생성기가 스레드 풀에서 부른다. 블록마다의 commit(bindings.build)과 마지막 commit 까지 여기서."""
     ctx = Ctx(session, schedule_id, cadence, style, user, period, report_id)  # 옛 갈래와 새 만들개가 같은 한 번 읽기를 나눠 쓴다
-    rec = get_record(session, schedule_id)
+    name = get_record(session, schedule_id).name  # 글만 — 아래 commit 뒤에 만료된 줄을 다시 읽지 않게
     prog = ctx.progress()
 
     delay_events: list[dict] = []
@@ -285,6 +294,33 @@ async def generate_report_blocks(
     extra_facts, schedule_texts = prose_facts.gather(sections, built, ctx, recorded)
     promise_line = prose_facts.promise_line(sections, built, ctx)
     session.commit()
+
+    return _Read(name, prog, delay_events, scen_rows, delay_lines, scen_status, built, extra_facts, schedule_texts,
+                 promise_line)
+
+
+async def generate_report_blocks(
+    session: Session,
+    schedule_id: int,
+    cadence: Cadence,
+    period_label: str,
+    sections: list[TemplateSection],
+    style: StyleMemory,
+    extra_note: str = "",
+    *,
+    user: User | None = None,
+    period: Period | None = None,
+    report_id: int | None = None,
+) -> tuple[str, date, int, list[ReportBlock]]:
+    """코드 엔진으로 수치·표·차트를 채우고 서술 항목을 작성한다. period = 보고 기간(맥락에 실어 만들개에 준다),
+    report_id = 다시 만드는 보고서(지난 보고서를 고를 때 자기와 나중 것을 뺀다).
+    LLM 앞의 읽기(_read_all — CPM · 자원 맞춤이 여러 번 도는 동기 계산)는 스레드 풀에서 돈다(I-5 · R-42 ⑤): 저장소의 꼴
+    (contacts/router 의 run_in_threadpool(csv_import.run, session, …))대로 세션을 넘기고 이 코루틴은 끝나기를 기다린다 —
+    같은 세션을 두 스레드가 동시에 쓰지 않는다. 그 안에서 읽기 → 블록마다 commit → 마지막 commit 을 마치고, LLM 은 루프에서."""
+    r = await run_in_threadpool(_read_all, session, schedule_id, cadence, sections, style, user, period, report_id)
+    prog, delay_events, scen_rows, delay_lines, scen_status, built = (
+        r.prog, r.delay_events, r.scen_rows, r.delay_lines, r.scen_status, r.built)
+    extra_facts, schedule_texts, promise_line = r.extra_facts, r.schedule_texts, r.promise_line
 
     p = style.number_precision
     dfmt = style.date_format
@@ -467,9 +503,9 @@ async def generate_report_blocks(
                 )
             )
         elif binding == "summary_prose":
-            fb = _deterministic_summary(rec.name, cadence, period_label, prog, delay_events, style, extra_note, promise_line)
+            fb = _deterministic_summary(r.name, cadence, period_label, prog, delay_events, style, extra_note, promise_line)
             prose, auto = await _draft_prose_with_llm(
-                session, fb, rec.name, cadence, period_label, prog, delay_events, sec, style, extra_note,
+                session, fb, r.name, cadence, period_label, prog, delay_events, sec, style, extra_note,
                 extra_facts, schedule_texts,
             )
             blocks.append(
@@ -488,7 +524,7 @@ async def generate_report_blocks(
                 )
             )
 
-    return rec.name, prog.data_date, prog.version, blocks
+    return r.name, prog.data_date, prog.version, blocks
 
 
 async def revise_block_text(

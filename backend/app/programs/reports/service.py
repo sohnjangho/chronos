@@ -6,6 +6,7 @@ from urllib.parse import quote
 from fastapi import Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from app.errors import ApiError
 from app.programs.reports import export, generator, learner, period
@@ -319,7 +320,8 @@ async def generate_report(session: Session, user: User, schedule_id: int, body: 
         service as progress_service,  # circular avoidance check: clean
     )
 
-    prog_date = progress_service.progress(session, schedule_id, "month").data_date
+    # 공정률 읽기(CPM)도 루프 밖에서 — 생성기의 읽기와 같은 꼴(contacts/router 의 run_in_threadpool, I-5)
+    prog_date = (await run_in_threadpool(progress_service.progress, session, schedule_id, "month")).data_date
     period_label = (body.period_label or "").strip() or generator.default_period_label(prog_date, body.cadence)
     # 빈 날짜는 이름표가 기본 꼴이면 그 달 · 분기, 아니면 기준일의 것(R-27). 끝 < 시작이면 여기서 멈춘다(만들지 않음)
     span = period.resolve(prog_date, body.cadence, body.period_start, body.period_end, period.label_range(period_label))
@@ -377,7 +379,7 @@ async def regenerate_report(
     from app.programs.progress import service as progress_service
 
     span = period.resolve(
-        progress_service.progress(session, schedule_id, "month").data_date, cadence,
+        (await run_in_threadpool(progress_service.progress, session, schedule_id, "month")).data_date, cadence,
         _iso_date(row.period_start), _iso_date(row.period_end), _old_range(row, cadence),
     )
     _, data_date, version, blocks = await generator.generate_report_blocks(
