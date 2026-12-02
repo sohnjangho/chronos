@@ -183,10 +183,14 @@ def select_guides(user_text: str, ui: UiContext, has_files: bool) -> list[str]:
     for name, keywords, programs in _GUIDE_RULES:
         if (has_files and name in ("files", "import")) or (prog in programs) or any(k in q for k in keywords):
             picked.append(name)
+    creating = any(k in q for k in _CREATION_CUES)
     if not picked:
-        if any(k in q for k in _CREATION_CUES):
+        if creating:
             return ["evidence", "rules", "files"]
         return [f.stem for f in sorted(GUIDES_DIR.glob("*.md")) if not f.name.startswith("_")]
+    # 마일스톤 낱말(「기한 대비」 · 「약속」 …)이 든 생성 요청은 생성 안내 셋을 잃지 않는다 — 셋 뒤에 고른 안내를 더한다(검토 m-8)
+    if creating and "milestones" in picked:
+        return ["evidence", "rules", "files", *(g for g in picked if g not in ("evidence", "rules", "files"))]
     return picked
 
 

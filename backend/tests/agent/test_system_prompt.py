@@ -165,6 +165,17 @@ def test_a_generation_request_within_the_completion_deadline_gets_the_generation
 
 
 # 사진 r2(R-39): 맨 「기한 내」도 「준공 기한 내로 …」 생성 요청을 잡는다 — 「마일스톤 기한 내」로 좁혔다(물음 「기한 내로 끝나?」 → 「마일스톤 기한 내로 끝나?」)
+# 검토 m-8: 마일스톤 낱말이 든 생성 요청도 생성 안내 셋을 잃지 않는다 — 마일스톤 안내만 걸리고 생성 단서가 있으면 생성 셋에 더한다
+# (「대비」의 「비」는 전부터 날씨 안내 낱말에 걸린다 — 그것은 그대로 더한다)
+@pytest.mark.parametrize(("q", "more"), [
+    ("준공 기한 대비 2주 여유 두고 일정 짜 줘", ["weather", "milestones"]),
+    ("약속한 준공일까지 일정 짜 줘", ["milestones"]),
+    ("마일스톤 기한 지키게 새 일정 만들어 줘", ["milestones"]),
+])
+def test_a_generation_request_with_a_milestone_word_keeps_the_generation_guides(q, more):
+    assert context.select_guides(q, context.UiContext(), has_files=False) == ["evidence", "rules", "files", *more]
+
+
 @pytest.mark.parametrize("q", ["기한 대비 얼마나 늦어?", "마일스톤 기한 괜찮아?", "마일스톤 기한 내로 끝나?", "지연 전망인 거 있어?", "Plan 대비 어때?"])
 def test_milestone_phrases_pick_the_milestones_guide(q):
     assert "milestones" in context.select_guides(q, context.UiContext(), has_files=False)
