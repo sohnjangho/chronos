@@ -73,5 +73,5 @@ def build(sec: TemplateSection, ctx: Ctx) -> ReportBlock:
     columns = column_names()
     kept, more = shown(out)
     table = ReportTable(columns=columns, groups=_groups(), rows=[_row(r, ctx) for r in kept], more=more)
-    lead = " ".join(x for x in (s.headline, s.detail) if x)
+    lead = " · ".join(x for x in (s.headline, s.detail) if x)  # 한 문장 · 자세한 글(전체 검토 M-3)
     return ReportBlock(**head, lead=lead, tables=[table])

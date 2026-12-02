@@ -39,7 +39,8 @@ async def test_block_is_the_milestone_reading(session):
     out = milestones_service.read(session, sid)
     blk = await report_kit.one(session, sid, "promise_table")
     t = blk.tables[0]
-    assert blk.lead == " ".join(x for x in (out.summary.headline, out.summary.detail) if x)
+    # 전체 검토 M-3: 한 문장과 자세한 글을 빈칸만이 아니라 「 · 」로 잇는다(「…기한 내 전망 ▲ 골조 완료」로 붙어 읽히지 않게)
+    assert blk.lead == " · ".join(x for x in (out.summary.headline, out.summary.detail) if x)
     # R-19: 칸은 MILESTONE_HEAD 의 차례(위젯 계획이 화면 차례로 바꿈)가 아니라 이름으로 — 지시서의 번호(0,1,3,4,5,7,8,10)는 옛 차례였다
     assert t.columns == COLUMNS and set(COLUMNS) - {"차이"} <= set(H)
     assert t.groups == GROUPS and [g["span"] for g in t.groups] == [3, 2, 2, 1]
@@ -60,7 +61,7 @@ async def test_block_agrees_with_the_milestones_api(client, admin, session):
     want = [[f"{r['glyph']} {r['status_text']}", f"{r['name']}\n{r['kind_label']}", _day(r["forecast"]), _day(r["deadline"]),
              r["deadline_delta_text"] or "—", _day(r["plan"]), r["plan_delta_text"] or "—", r["reason"]] for r in win["rows"]]
     assert blk.tables[0].rows == want
-    assert blk.lead == " ".join(x for x in (win["summary"]["headline"], win["summary"]["detail"]) if x)
+    assert blk.lead == " · ".join(x for x in (win["summary"]["headline"], win["summary"]["detail"]) if x)
     texts = {r["deadline_delta_text"] for r in win["rows"]} | {r["plan_delta_text"] for r in win["rows"]}
     assert {"+2일 초과", "여유 7일"} <= texts and "+3일 지연" in texts                   # 화면의 말 그대로(다시 꾸미지 않는다)
     assert any(r["status_text"].startswith("지연 전망") and r["glyph"] for r in win["rows"])           # 상태는 글 + 모양 글자
@@ -115,7 +116,7 @@ def test_cap_keeps_the_risky_rows_and_counts_the_rest_but_not_the_lead(session, 
     blk = promise_table.build(report_kit.sec("promise_table"), c)
     t = blk.tables[0]
     assert [r[1].split("\n")[0] for r in t.rows] == [r.name for r in out.rows[1:]] and t.more == 1
-    assert blk.lead == " ".join(x for x in (out.summary.headline, out.summary.detail) if x)   # summary 의 수는 줄이지 않는다
+    assert blk.lead == " · ".join(x for x in (out.summary.headline, out.summary.detail) if x)   # summary 의 수는 줄이지 않는다
 
 
 async def test_no_milestones_is_one_line(session):
