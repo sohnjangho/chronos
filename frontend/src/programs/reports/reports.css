@@ -421,6 +421,7 @@
 .rp-tscroll:focus-visible { outline: 2px solid var(--accent); }
 .rp-tscroll th,
 .rp-tscroll td { min-width: 4em; overflow-wrap: anywhere; vertical-align: top; }
+.rp-tscroll td.is-num { white-space: nowrap; overflow-wrap: normal; } /* 날짜 · 수는 끊지 않는다(인쇄 td.num 과 같다) */
 .rp-tscroll th.rp-grp { text-align: center; }
 .rp-tscroll small { display: block; font-size: var(--fs-11); color: var(--fg-muted); }
 .rp-tnote,

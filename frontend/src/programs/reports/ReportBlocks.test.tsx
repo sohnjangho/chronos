@@ -11,7 +11,7 @@ import type { ReportBlock, TemplateSection } from '../../shared/reports/reportsA
 import { forgetSchedules } from '../../shared/schedule/scheduleStore';
 import { setup } from '../../shared/schedule/testKit';
 import { json } from '../../test-helpers';
-import { BlockBody, Tables, safeHref } from './ReportBlockBody';
+import { BlockBody, Tables, isNumCell, safeHref } from './ReportBlockBody';
 import Reports from './Reports';
 
 /** 서버가 내보내는 모양 — 손으로 적은 고정 자료(_frame.json)에 빠진 칸은 서버 모델의 기본값(ReportBlock.model_validate 와 같다). */
@@ -211,6 +211,22 @@ test('빈 줄 [] 은 인쇄처럼 빈 칸 하나', () => {
   render(<BlockBody blk={blk} />);
   const rows = within(screen.getByRole('table', { name: '표' })).getAllByRole('row');
   expect(rows.map((r) => within(r).queryAllByRole('cell').length)).toEqual([0, 2, 1]);
+});
+
+// 실행 확인 7(abc-fix 8a): 좁은 칸에서 날짜가 「2027.03.2 / 2」로 끊겼다 — 날짜 · 수 칸은 줄바꿈하지 않는다(서버 export_blocks.is_num 과
+// 같은 경우들, 인쇄의 td.num 과 같은 규칙). 낱말이 든 칸은 전처럼 접힌다.
+test.each([
+  ['2027.03.22', true], ['03.22', true], ['2027.03.04~2027.03.31', true], ['34.6%', true], ['−6.9%p', true], ['+2', true],
+  ['1,200', true], ['7일', true], ['−3.2℃', true], ['2027.03.22\n실적', true],
+  ['+2일 초과', false], ['여유 7일', false], ['골조 완료', false], ['—', false], ['', false], ['v3', false],
+])('날짜 · 수 칸은 줄바꿈하지 않는다: %j → %s', (cell, num) => {
+  expect(isNumCell(cell)).toBe(num);
+  const blk = served({
+    id: 'n', heading: '수 칸', block_kind: 'table', data_binding: 'manual_input',
+    tables: [{ caption: '표', columns: ['가'], groups: [], rows: [[cell]], more: 0, note: '', row_links: [] }],
+  });
+  render(<BlockBody blk={blk} />);
+  expect(within(screen.getByRole('table', { name: '표' })).getAllByRole('cell')[0].classList.contains('is-num')).toBe(num);
 });
 
 test('외 n개 옆 [창에서 보기]는 여는 창이 있을 때만', async () => {

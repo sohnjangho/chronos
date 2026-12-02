@@ -152,6 +152,7 @@ def render_html(report: ReportRow, project_name: str) -> str:
   .lead {{ margin: 4px 0 6px; }}
   .keep {{ break-inside: avoid; page-break-inside: avoid; }}
   .keep td, .keep th {{ overflow-wrap: anywhere; }}
+  .keep td.num {{ white-space: nowrap; overflow-wrap: normal; }}
   .tcap {{ margin: 8px 0 2px; font-size: 11px; font-weight: 700; }}
   th.grp {{ text-align: center; }}
   .sub {{ display: block; font-size: 10px; color: #566175; }}

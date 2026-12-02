@@ -82,7 +82,7 @@ async def test_learned_columns_are_followed_only_where_allowed(session):
     assert delay_blk.tables[1] == plain.tables[1]  # 표 2 「만회안 효과」는 열 고정
     # ① 은 양식 열을 줘도 엑셀 책 MILESTONE_HEAD 에서 이름으로 고른 여덟 그대로(R-19 — 번호가 아니라 이름)
     promise_blk = await report_kit.one(session, sid, "promise_table", sec={"table_columns": learned})
-    assert promise_blk.tables[0].columns == list(promise_table.PICKED) and set(promise_table.PICKED) <= set(MILESTONE_HEAD)
+    assert promise_blk.tables[0].columns == promise_table.column_names() and set(promise_table.PICKED) <= set(MILESTONE_HEAD)
     assert len(promise_blk.tables[0].columns) == 8
 
 
@@ -300,7 +300,7 @@ RULE_PICKS = [
 ]
 # 그 연결 자료의 블록인지 — 표가 있는 블록의 첫 표 열(만들개의 상수)
 FIRST_COLUMNS = {
-    "promise_table": list(promise_table.PICKED), "critical_path": critical_path.COLUMNS, "points_table": points_table.COLUMNS,
+    "promise_table": promise_table.column_names(), "critical_path": critical_path.COLUMNS, "points_table": points_table.COLUMNS,
     "condition_check": condition_check.COLUMNS, "delay_analysis": delay_analysis.DELAY_COLUMNS,
     "evidence_list": evidence_list.COLUMNS, "period_actuals": period_actuals.COLUMNS, "weather_notes": weather_notes.COLUMNS,
 }

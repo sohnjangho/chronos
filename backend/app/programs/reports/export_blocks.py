@@ -25,6 +25,8 @@ _W_BORDERS = (
 _W_SHD = '<w:shd w:val="clear" w:color="auto" w:fill="F3F5F8"/>'
 XML_ILLEGAL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")  # XML 1.0 에 없는 글자 · 외톨이 대리 문자(UTF-8 로 못 씀)
 LONE_SURROGATES = re.compile(r"[\ud800-\udfff]")  # HTML 응답의 UTF-8 인코딩을 깨는 글자
+# 날짜 · 수 칸(본 글이 날짜 · 기간 · 부호 붙은 수 · 단위 하나만) — 줄바꿈하지 않는다(실행 확인 7: 「2027.03.2 / 2」). 낱말이 든 칸은 접힌다
+NUM_CELL = re.compile(r"[+\-−]?\d[\d.,:/\-]*(?:~[+\-−]?\d[\d.,:/\-]*)?(?:%p|%|일|개|건|℃)?")
 _W_MAR = '<w:tcMar><w:top w:w="70" w:type="dxa"/><w:left w:w="100" w:type="dxa"/><w:bottom w:w="70" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tcMar>'
 
 
@@ -40,6 +42,11 @@ def is_new(blk: dict) -> bool:
     if kind == "chart":
         return False
     return bool(blk.get("lead") or blk.get("tables")) or (kind == "kpi" and not blk.get("metrics") and bool(str(blk.get("text") or "").strip()))
+
+
+def is_num(cell: object) -> bool:
+    """칸의 본 글(「\\n」 앞)이 날짜 · 수 하나인가 — 그 칸은 줄바꿈하지 않는다(PDF class 「num」 · Word w:noWrap)."""
+    return NUM_CELL.fullmatch(_cells(cell)[0].strip()) is not None
 
 
 def _cells(cell: object) -> list[str]:
@@ -92,7 +99,8 @@ def _html_cell(cell: object, href: str | None) -> str:
     text = escape(main)
     if href:
         text = f'<a href="{escape(href)}">{text}</a>'
-    return "<td>" + text + "".join(f'<span class="sub">{escape(s)}</span>' for s in subs) + "</td>"
+    td = '<td class="num">' if is_num(cell) else "<td>"
+    return td + text + "".join(f'<span class="sub">{escape(s)}</span>' for s in subs) + "</td>"
 
 
 def _html_table(tbl: dict) -> str:
@@ -161,7 +169,8 @@ def _w_cell(cell: object, *, header: bool = False, span: int = 1, href: str | No
     main, *subs = _cells(cell)
     if href:
         main = f"{main} ({href})"
-    pr = (f'<w:gridSpan w:val="{span}"/>' if span > 1 else "") + (_W_SHD if header else "") + _W_MAR
+    nowrap = "<w:noWrap/>" if not header and is_num(cell) else ""  # tcPr 차례(OOXML 스키마): gridSpan · shd · noWrap · tcMar
+    pr = (f'<w:gridSpan w:val="{span}"/>' if span > 1 else "") + (_W_SHD if header else "") + nowrap + _W_MAR
     paras = _w_p(main, size=19, after=0, bold=header) + "".join(_w_p(s, size=16, color="566175", after=0) for s in subs)
     return f"<w:tc><w:tcPr>{pr}</w:tcPr>{paras}</w:tc>"
 

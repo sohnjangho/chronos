@@ -116,8 +116,8 @@ FRAME_HTML = (
     '<p class="tcap">첫 표</p><table><thead>'
     '<tr><th class="grp"></th><th class="grp" colspan="3">기한 기준</th></tr>'
     "<tr><th>상태</th><th>마일스톤</th><th>기한</th><th>예상</th></tr></thead><tbody>"
-    '<tr><td><a href="https://example.com/a">▲ 늦음</a></td><td>골조 완료<span class="sub">기한 조건</span></td><td>2027.03.22</td><td>2027.03.24</td></tr>'
-    "<tr><td>● 지킴</td><td>준공</td><td>2027.04.09</td><td>2027.03.31</td></tr>"
+    '<tr><td><a href="https://example.com/a">▲ 늦음</a></td><td>골조 완료<span class="sub">기한 조건</span></td><td class="num">2027.03.22</td><td class="num">2027.03.24</td></tr>'
+    '<tr><td>● 지킴</td><td>준공</td><td class="num">2027.04.09</td><td class="num">2027.03.31</td></tr>'
     '</tbody></table><p class="more">외 3개</p>'
     '<p class="tcap">둘째 표</p><p class="muted">자료가 없습니다</p></div>'
 )
@@ -332,6 +332,29 @@ def test_blocks_without_new_fields_take_the_old_path():
 
 
 # ── 인쇄 · Word 열기 ──
+
+
+# 실행 확인 7(abc-fix 8a): 좁은 칸에서 날짜가 「2027.03.2 / 2」로 끊겼다 — 날짜 · 수 칸은 줄바꿈하지 않는다(PDF 는 class 「num」,
+# Word 는 그 칸의 w:noWrap). 글 칸(이름 · 상태 · 「+2일 초과」처럼 낱말이 든 칸)은 전처럼 접힌다. 옛 블록의 옛 표는 그대로.
+@pytest.mark.parametrize("cell, num", [
+    ("2027.03.22", True), ("03.22", True), ("2027-03-22", True), ("2027.03.04~2027.03.31", True), ("34.6%", True),
+    ("−6.9%p", True), ("+2", True), ("-11.2", True), ("1,200", True), ("7일", True), ("0", True), ("−3.2℃", True),
+    ("+2일 초과", False), ("여유 7일", False), ("골조 완료", False), ("—", False), ("", False), ("v3", False), ("2027.03.22\n실적", True),
+])
+def test_date_and_number_cells_do_not_wrap(cell, num):
+    assert export_blocks.is_num(cell) is num
+    tbl = {"columns": ["가"], "rows": [[cell]]}
+    assert ('<td class="num">' in export_blocks._html_table(tbl)) is num
+    assert (f"<w:noWrap/>{W_MAR}</w:tcPr>" in export_blocks._w_table(tbl)) is num  # OOXML 의 tcPr 차례: noWrap 은 tcMar 앞
+
+
+def test_number_cells_rule_is_in_the_print_style_and_old_tables_are_untouched():
+    page = report_kit.html([FRAME])
+    style = page[page.index("<style>") : page.index("</style>")]
+    assert ".keep td.num { white-space: nowrap; overflow-wrap: normal; }" in style
+    old = {"id": "o", "heading": "옛 표", "block_kind": "table", "data_binding": "wbs_table", "text": "",
+           "table": {"columns": ["날"], "rows": [["2027.03.22"]]}}
+    assert "<td>2027.03.22</td>" in report_kit.html([old]) and "<w:noWrap/>" not in report_kit.document_xml([old])
 
 
 def test_print_rules_keep_the_chunk_and_wrap_long_cells():

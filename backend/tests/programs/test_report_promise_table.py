@@ -17,8 +17,11 @@ from app.programs.reports.bindings import promise_table
 from app.programs.reports.bindings.context import Ctx
 from tests import milestone_kit, report_kit, schedules
 
-COLUMNS = ["상태", "마일스톤", "기한", "실적·예측", "기한 대비(근무일)", "Plan", "Plan 대비(근무일)", "사유"]
-GROUPS = [{"label": "", "span": 2}, {"label": "기한 대비", "span": 3}, {"label": "Plan 대비", "span": 2}, {"label": "", "span": 1}]
+# 실행 확인 7(abc-fix 8b): 머리 묶음 · 칸 차례 · 칸 이름은 공정률 창의 위젯과 그 PDF 그대로 — 실적·예측은 묶음 밖 앞,
+# 「◇ 기한 대비」 · 「─ Plan 대비」 각 2칸(기한 · 차이 / Plan · 차이). 묶음 이름과 칸 이름이 겹치지 않는다(옛 「기한 대비(근무일)」 칸 이름)
+COLUMNS = ["상태", "마일스톤", "실적·예측", "기한", "차이", "Plan", "차이", "사유"]
+GROUPS = [{"label": "", "span": 3}, {"label": "◇ 기한 대비", "span": 2}, {"label": "─ Plan 대비", "span": 2}, {"label": "", "span": 1}]
+FORMAT_TS = report_kit.ROOT / "frontend/src/shared/milestones/format.ts"
 
 
 @pytest.fixture(autouse=True)
@@ -38,12 +41,12 @@ async def test_block_is_the_milestone_reading(session):
     t = blk.tables[0]
     assert blk.lead == " ".join(x for x in (out.summary.headline, out.summary.detail) if x)
     # R-19: 칸은 MILESTONE_HEAD 의 차례(위젯 계획이 화면 차례로 바꿈)가 아니라 이름으로 — 지시서의 번호(0,1,3,4,5,7,8,10)는 옛 차례였다
-    assert t.columns == COLUMNS and set(COLUMNS) <= set(H)
-    assert t.groups == GROUPS and [g["span"] for g in t.groups] == [2, 3, 2, 1]
+    assert t.columns == COLUMNS and set(COLUMNS) - {"차이"} <= set(H)
+    assert t.groups == GROUPS and [g["span"] for g in t.groups] == [3, 2, 2, 1]
     assert [r[0] for r in t.rows] == [f"{r.glyph} {r.status_text}" for r in out.rows]          # 서버 차례 · 서버 글
     assert [r[1] for r in t.rows] == [f"{r.name}\n{r.kind_label}" for r in out.rows]
     assert [(r[4], r[6], r[7]) for r in t.rows] == [(r.deadline_delta_text or "—", r.plan_delta_text or "—", r.reason) for r in out.rows]
-    assert [(r[2], r[3], r[5]) for r in t.rows] == [(_day(r.deadline), _day(r.forecast), _day(r.plan)) for r in out.rows]
+    assert [(r[2], r[3], r[5]) for r in t.rows] == [(_day(r.forecast), _day(r.deadline), _day(r.plan)) for r in out.rows]
     assert t.more == 0 and len(t.rows) == 3
     report_kit.golden("promise_table", blk)
 
@@ -54,13 +57,23 @@ async def test_block_agrees_with_the_milestones_api(client, admin, session):
     win = client.get(f"/api/schedules/{sid}/milestones", headers=admin).json()
     session.expire_all()
     blk = await report_kit.one(session, sid, "promise_table")
-    want = [[f"{r['glyph']} {r['status_text']}", f"{r['name']}\n{r['kind_label']}", _day(r["deadline"]), _day(r["forecast"]),
+    want = [[f"{r['glyph']} {r['status_text']}", f"{r['name']}\n{r['kind_label']}", _day(r["forecast"]), _day(r["deadline"]),
              r["deadline_delta_text"] or "—", _day(r["plan"]), r["plan_delta_text"] or "—", r["reason"]] for r in win["rows"]]
     assert blk.tables[0].rows == want
     assert blk.lead == " ".join(x for x in (win["summary"]["headline"], win["summary"]["detail"]) if x)
     texts = {r["deadline_delta_text"] for r in win["rows"]} | {r["plan_delta_text"] for r in win["rows"]}
     assert {"+2일 초과", "여유 7일"} <= texts and "+3일 지연" in texts                   # 화면의 말 그대로(다시 꾸미지 않는다)
     assert any(r["status_text"].startswith("지연 전망") and r["glyph"] for r in win["rows"])           # 상태는 글 + 모양 글자
+
+
+def test_head_words_are_the_widget_and_pdf_words():
+    """칸 이름 「차이」와 묶음 머리는 위젯 · PDF 의 상수(frontend shared/milestones/format.ts COL · GROUP_HEAD)와 같은 글."""
+    ts = FORMAT_TS.read_text(encoding="utf-8")
+    col = dict(re.findall(r"(\w+): '([^']*)'", re.search(r"export const COL = \{(.*?)\}", ts, re.DOTALL)[1]))
+    glyph = dict(re.findall(r"(\w+): '([^']*)'", re.search(r"const BASIS_GLYPH = \{(.*?)\}", ts, re.DOTALL)[1]))
+    assert promise_table.DELTA == col["delta"]
+    assert [g["label"] for g in GROUPS[1:3]] == [f"{glyph['deadline']} {col['deadlineDelta']}", f"{glyph['plan']} {col['planDelta']}"]
+    assert [col[k] for k in ("status", "name", "forecast", "deadline", "delta", "plan", "delta", "reason")] == COLUMNS
 
 
 def test_columns_are_picked_by_name_not_by_position(session, monkeypatch):
@@ -115,7 +128,7 @@ async def test_no_deadline_compares_with_plan_and_leaves_deadline_cells_empty(se
     out = milestones_service.read(session, sid)
     blk = await report_kit.one(session, sid, "promise_table")
     assert out.summary.basis == "plan" and blk.lead.startswith(out.summary.headline)
-    assert [(r[2], r[4]) for r in blk.tables[0].rows] == [("—", "—")] * len(out.rows)
+    assert [(r[3], r[4]) for r in blk.tables[0].rows] == [("—", "—")] * len(out.rows)  # 기한 · 차이(칸 차례는 위젯 그대로 — 실행 확인 7)
     assert [r[6] for r in blk.tables[0].rows] == [r.plan_delta_text or "—" for r in out.rows]
 
 
@@ -200,4 +213,5 @@ def test_promise_table_has_no_words_of_its_own():           # 마일스톤 낱�
     tree = ast.parse(Path(promise_table.__file__).read_text(encoding="utf-8"))
     docs = {ast.get_docstring(n) for n in ast.walk(tree) if isinstance(n, (ast.Module, ast.FunctionDef))}
     assert [c.value for c in ast.walk(tree) if isinstance(c, ast.Constant) and isinstance(c.value, str)
-            and c.value not in docs and c.value not in H and re.search("[가-힣]", c.value)] == []
+            and c.value not in docs and c.value not in H and c.value != promise_table.DELTA and re.search("[가-힣]", c.value)] == []
+    # 위 예외 하나(실행 확인 7): 칸 이름 「차이」는 위젯 · PDF 의 글(format.ts COL.delta — test_head_words_are_the_widget_and_pdf_words)

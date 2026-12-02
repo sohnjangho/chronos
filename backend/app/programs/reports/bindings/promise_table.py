@@ -14,7 +14,10 @@ NONE = "—"
 # 엑셀 책의 칸 이름(열쇠) — 표에 싣는 여덟 칸(설계 3.3 ①: 잔여일 · 크리티컬 · 기한 종류 칸은 A4 폭 때문에 뺌, 기한 종류는 이름 아래 작은 글)
 STATUS, NAME, DEADLINE, FORECAST, DEADLINE_DELTA = "상태", "마일스톤", "기한", "실적·예측", "기한 대비(근무일)"
 PLAN, PLAN_DELTA, REASON = "Plan", "Plan 대비(근무일)", "사유"
-PICKED = (STATUS, NAME, DEADLINE, FORECAST, DEADLINE_DELTA, PLAN, PLAN_DELTA, REASON)
+# 칸 차례 · 머리 묶음은 공정률 창의 위젯과 그 PDF 그대로(실행 확인 7): 실적·예측은 묶음 밖 앞, 기한 대비 · Plan 대비 각 2칸
+PICKED = (STATUS, NAME, FORECAST, DEADLINE, DEADLINE_DELTA, PLAN, PLAN_DELTA, REASON)
+DELTA = "차이"  # 두 차이 칸의 이름 — 위젯 · PDF 의 칸 이름(frontend shared/milestones/format.ts COL.delta, 시험이 견준다)
+GLYPH = {DEADLINE_DELTA: "◇", PLAN_DELTA: "─"}  # 묶음 머리의 모양 글자(format.ts BASIS_GLYPH)
 
 
 def cut(rows: list[RowOut], cap: int) -> tuple[list[RowOut], int]:
@@ -43,13 +46,20 @@ def _cell(text: str) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
-def _columns() -> list[str]:
-    """MILESTONE_HEAD 에서 이름으로 고른다 — 이름이 없어지면 ValueError(그 블록만 실패 한 줄)."""
-    return [MILESTONE_HEAD[MILESTONE_HEAD.index(name)] for name in PICKED]
+def column_names() -> list[str]:
+    """MILESTONE_HEAD 에서 이름으로 고른다(없어지면 ValueError — 그 블록만 실패 한 줄). 두 차이 칸의 이름은 위젯의 「차이」."""
+    names = [MILESTONE_HEAD[MILESTONE_HEAD.index(name)] for name in PICKED]
+    return [DELTA if name in GLYPH else name for name in names]
+
+
+def _groups() -> list[dict]:
+    """[묶음 밖 3칸(상태 · 마일스톤 · 실적·예측) · ◇ 기한 대비 2칸 · ─ Plan 대비 2칸 · 묶음 밖 1칸(사유)] — 위젯 · PDF 의 묶음 머리."""
+    return [{"label": "", "span": 3}, *({"label": f"{GLYPH[k]} {k.split('(')[0]}", "span": 2} for k in GLYPH),
+            {"label": "", "span": 1}]
 
 
 def _row(r: RowOut, ctx: Ctx) -> list[str]:
-    cells = [f"{r.glyph} {r.status_text}", f"{r.name}\n{r.kind_label}", ctx.day(r.deadline), ctx.day(r.forecast),
+    cells = [f"{r.glyph} {r.status_text}", f"{r.name}\n{r.kind_label}", ctx.day(r.forecast), ctx.day(r.deadline),
              r.deadline_delta_text or NONE, ctx.day(r.plan), r.plan_delta_text or NONE, r.reason]
     return [_cell(c) for c in cells]
 
@@ -60,10 +70,8 @@ def build(sec: TemplateSection, ctx: Ctx) -> ReportBlock:
     head = {"id": sec.id, "heading": sec.heading, "block_kind": sec.block_kind, "data_binding": sec.data_binding}
     if s.basis == "none":
         return ReportBlock(**head, text=s.headline)
-    columns = _columns()
-    groups = [{"label": "", "span": 2}, {"label": DEADLINE_DELTA.split("(")[0], "span": 3},
-              {"label": PLAN_DELTA.split("(")[0], "span": 2}, {"label": "", "span": 1}]
+    columns = column_names()
     kept, more = shown(out)
-    table = ReportTable(columns=columns, groups=groups, rows=[_row(r, ctx) for r in kept], more=more)
+    table = ReportTable(columns=columns, groups=_groups(), rows=[_row(r, ctx) for r in kept], more=more)
     lead = " ".join(x for x in (s.headline, s.detail) if x)
     return ReportBlock(**head, lead=lead, tables=[table])

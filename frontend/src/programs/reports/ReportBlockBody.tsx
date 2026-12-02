@@ -58,10 +58,18 @@ function fitGroups(t: ReportTable): [string, number][] {
   return out;
 }
 
+// 날짜 · 수 칸(본 글이 날짜 · 기간 · 부호 붙은 수 · 단위 하나만) — 줄바꿈하지 않는다. 서버 export_blocks.NUM_CELL 과 같은 꼴.
+const NUM_CELL = /^[+\-−]?\d[\d.,:/-]*(?:~[+\-−]?\d[\d.,:/-]*)?(?:%p|%|일|개|건|℃)?$/;
+
+/** 칸의 본 글(「\n」 앞)이 날짜 · 수 하나인가(인쇄의 td.num · Word 의 noWrap 과 같은 판단). */
+export function isNumCell(cell: unknown): boolean {
+  return NUM_CELL.test(txt(cell).split('\n')[0].trim());
+}
+
 function Cell({ cell, href }: { cell: unknown; href: string | null }) {
   const [main, ...subs] = txt(cell).split('\n');
   return (
-    <td>
+    <td className={isNumCell(cell) ? 'is-num' : undefined}>
       {href ? (
         <a href={href} target="_blank" rel="noopener noreferrer">
           {main}
