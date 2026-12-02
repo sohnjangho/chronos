@@ -557,6 +557,14 @@
   font-size: var(--fs-12);
 }
 
+/* 칸이 한두 글자로 짓눌리지 않게 — 좁으면 표가 가로로 밀린다(대화의 좁은 꼴과 같은 규칙) */
+.lib-preview-md .ch-md th,
+.lib-preview-md .ch-md td {
+  min-width: 8em;
+  overflow-wrap: normal;
+  word-break: keep-all;
+}
+
 .lib-preview-md .ch-md pre,
 .lib-preview-md .ch-md pre code {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
