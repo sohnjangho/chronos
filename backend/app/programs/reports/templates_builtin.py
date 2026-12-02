@@ -81,6 +81,8 @@ BUILTIN_QUARTERLY = TemplateOut(
         ("scenario_compare", "table", "만회 시나리오 비교 및 차분기 전략",
          {"table_columns": ["시나리오", "예상 준공", "준공 차이", "크리티컬 수", "상태"]}),
         _new("condition_check"),
+        _new("resource_load"),  # 묶음 C(설계 3.5): 분기 끝에 ⑨ 자원 부하 · ⑦ 근거 자료. ③ · ⑩ · ⑯ 은 고르개에만
+        _new("evidence_list"),
     ]),
     style=StyleMemory(tone="~습니다 (경영 보고서 체)", date_format="YYYY.MM.DD", number_precision=1),
     created_by="ChronOS",

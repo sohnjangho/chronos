@@ -15,8 +15,9 @@ from tests import milestone_kit
 # 묶음 B(Task 21): 기간 안의 실적 · 지난 보고 이후 달라진 것 · 지연 분석과 만회안 효과를 더하고, 월간의 delay_table 자리는 ⑥ 이 대신한다
 MONTHLY = ["summary_prose", "kpi_summary", "plan_variance", "risk_level", "promise_table", "wbs_table", "period_actuals",
            "s_curve_month", "changes_since", "delay_analysis", "condition_check", "points_table", "lookahead_3w"]
+# 묶음 C(Task 28): 분기 끝에 ⑨ 자원 부하 · ⑦ 근거 자료(설계 3.5 — 12 · 13번). 월간은 그대로. ③ · ⑩ · ⑯ 은 고르개에만
 QUARTERLY = ["summary_prose", "kpi_summary", "plan_variance", "risk_level", "spi_trend", "promise_table", "wbs_table",
-             "changes_since", "delay_analysis", "scenario_compare", "condition_check"]
+             "changes_since", "delay_analysis", "scenario_compare", "condition_check", "resource_load", "evidence_list"]
 FAILED = "자료를 읽지 못했습니다"
 
 
@@ -42,7 +43,7 @@ def test_new_sections_are_titled_by_the_registry_and_old_ones_keep_their_text():
     q = {s.data_binding: s for s in builtin_template("quarterly").sections}
     for secs in (m, q):
         for b in ("plan_variance", "risk_level", "promise_table", "period_actuals", "changes_since", "delay_analysis",
-                  "condition_check", "points_table"):
+                  "condition_check", "points_table", "resource_load", "evidence_list"):
             if b in secs:
                 assert secs[b].heading.split(". ", 1)[1] == registry.spec_of(b).label
                 assert (secs[b].table_columns, secs[b].section_prompt) == ([], "")
@@ -56,6 +57,10 @@ def test_new_sections_are_titled_by_the_registry_and_old_ones_keep_their_text():
     assert q["spi_trend"].heading == "5. 분기 SPI 추이 및 공정 흐름"
     assert q["promise_table"].heading == "6. 마일스톤 추적"
     assert q["scenario_compare"].table_columns == ["시나리오", "예상 준공", "준공 차이", "크리티컬 수", "상태"]
+    # 묶음 C: 분기의 끝 두 절(설계 3.5) — 월간에는 없다. 기본에 없는 것(고르개에만): ③ 주공정 · ⑩ 요약 표 · ⑯ 날씨
+    assert (q["resource_load"].heading, q["evidence_list"].heading) == ("12. 자원 부하", "13. 근거 자료")
+    assert len(q) == 13 and len(m) == 13 and not {"resource_load", "evidence_list"} & set(m)
+    assert not {"critical_path", "visual_tables", "weather_notes"} & (set(m) | set(q))
     assert q["summary_prose"].section_prompt == "분기 전체 진도 성과, SPI 추세, 마일스톤 준공 리스크와 차분기 전략을 핵심 위주로 정리"
 
 
@@ -78,6 +83,9 @@ def test_builtin_report_generates_every_block(client, session, admin, monkeypatc
         for b in ("period_actuals", "changes_since", "delay_analysis"):
             if b in by:
                 assert by[b]["lead"] or by[b]["tables"] or by[b]["text"], b
+        if cadence == "quarterly":  # 묶음 C: 자원 부하는 그림 창의 표(시험 일정에는 자원이 없어 그 창의 글), 근거는 빈 글 — 실패 줄이 아니다
+            assert by["resource_load"]["tables"] or by["resource_load"]["text"]
+            assert by["evidence_list"]["text"] == "이 일정에 붙은 근거가 없습니다"
         if cadence == "monthly":  # 고침 1(Minor 4): 「자료 없음」 한 줄로는 통과하지 못한다 — 시험 일정에는 포인트 줄이 있다
             assert by["points_table"]["lead"] and by["points_table"]["tables"][0]["rows"]
 
