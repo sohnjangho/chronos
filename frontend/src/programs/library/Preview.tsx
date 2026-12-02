@@ -16,6 +16,17 @@ function formatSheetText(text: string): { lines: string[]; clipped: boolean } {
   return { lines: all.slice(0, MAX_SHEET_ROWS), clipped: true };
 }
 
+// 자료함 파일 중 Markdown 으로 그릴 것: .md · .markdown (agent 가 저장한 문서도 같은 이름 규칙).
+const isMarkdown = (f: FileItem) => /\.(md|markdown)$/i.test(f.name) || ['md', 'markdown'].includes(f.ext.toLowerCase());
+
+function PreviewText({ file, text }: { file: FileItem; text: string }) {
+  return isMarkdown(file) ? (
+    <div className="lib-preview-md"><Markdown text={text} /></div>
+  ) : (
+    <pre className="lib-preview-text">{text}</pre>
+  );
+}
+
 export default function Preview({ file }: Props) {
   const [page, setPage] = useState(1);
   const [data, setData] = useState<PreviewData | null>(null);
@@ -117,7 +128,7 @@ export default function Preview({ file }: Props) {
         </div>
       ) : (
         <>
-          <div className="lib-preview-md"><Markdown text={text} /></div>
+          <PreviewText file={file} text={text} />
           {data?.truncated && <p className="lib-muted">일부만 미리 보입니다.</p>}
         </>
       )}

@@ -2,14 +2,18 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import Preview from './Preview';
-import { mockPreview, SHEET, SPEC, stubLibrary } from './testKit';
+import { file, mockPreview, SHEET, SPEC, stubLibrary } from './testKit';
+
+const MD = file({ name: '회의록.md', ext: 'md', kind: 'text' });
+const TXT = file({ name: '메모.txt', ext: 'txt', kind: 'text' });
+const DOCX = file({ name: '보고.docx', ext: 'docx', kind: 'doc' });
 
 beforeEach(() => stubLibrary());
 afterEach(cleanup);
 
 const show = async (text: string, extra: Record<string, unknown> = {}) => {
   mockPreview(() => ({ text, ...extra }));
-  const view = render(<Preview file={SPEC} />);
+  const view = render(<Preview file={MD} />);
   await screen.findByText((_, el) => el?.classList.contains('lib-preview-md') ?? false);
   return view;
 };
@@ -52,4 +56,51 @@ test('표 파일은 기존 <pre> 그대로', async () => {
   await screen.findByText(/# 가,나/);
   expect(container.querySelector('pre.lib-preview-text')).not.toBeNull();
   expect(container.querySelector('.ch-md')).toBeNull();
+});
+
+const RAWTXT = '# 제목\n- 가\n1. 나\n| a | b |\n   들여씀   두칸  끝';
+
+test('.txt 는 글자와 공백 그대로 <pre>', async () => {
+  mockPreview(() => ({ text: RAWTXT }));
+  const { container } = render(<Preview file={TXT} />);
+  await screen.findByText(/# 제목/);
+  const pre = container.querySelector('pre.lib-preview-text');
+  expect(pre?.textContent).toBe(RAWTXT);
+  expect(container.querySelector('.ch-md, ul, ol, table')).toBeNull();
+});
+
+test('.docx 글도 <pre> 그대로', async () => {
+  mockPreview(() => ({ kind: 'doc', text: '# 개요\n본문' }));
+  const { container } = render(<Preview file={DOCX} />);
+  await screen.findByText(/# 개요/);
+  expect(container.querySelector('pre.lib-preview-text')).not.toBeNull();
+  expect(container.querySelector('.ch-md')).toBeNull();
+});
+
+test('.markdown 확장자와 이름 끝 .md 도 Markdown', async () => {
+  mockPreview(() => ({ text: '- 가' }));
+  const { container, rerender } = render(<Preview file={file({ name: 'a.markdown', ext: 'markdown', kind: 'text' })} />);
+  await screen.findByText('가');
+  expect(container.querySelector('ul')).not.toBeNull();
+  rerender(<Preview file={file({ file_id: 9, name: '노트.MD', ext: '', kind: 'text' })} />);
+  await screen.findByText('가');
+  expect(container.querySelector('ul')).not.toBeNull();
+});
+
+test('빈 글은 안내 문구', async () => {
+  mockPreview(() => ({ text: '  ' }));
+  render(<Preview file={MD} />);
+  expect(await screen.findByText('뽑아낸 글이 없습니다.')).toBeVisible();
+});
+
+test('링크·그림 문법은 글자로만', async () => {
+  const { container } = await show('[글](javascript:alert(1)) ![그림](https://x.test/a.png)');
+  expect(container.querySelector('a, img')).toBeNull();
+  expect(container.textContent).toContain('[글](javascript:alert(1))');
+});
+
+test('제목 단계마다 다른 글자 크기 종류', async () => {
+  const { container } = await show('# 가\n\n## 나\n\n### 다\n\n#### 라');
+  const cls = [...container.querySelectorAll('.ch-md-h')].map((e) => e.className);
+  expect(cls).toEqual(['ch-md-h ch-md-h1', 'ch-md-h ch-md-h2', 'ch-md-h ch-md-h3', 'ch-md-h ch-md-h3']);
 });

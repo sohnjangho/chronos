@@ -535,19 +535,24 @@
   padding: 6px 14px;
 }
 
-/* 쪽 글: Markdown 으로 그린다 — 상자 안에서만 스크롤(넓은 표는 가로로) */
+/* 쪽 글: Markdown 으로 그린다 — 상자는 세로로만, 넓은 표는 표만 가로로 민다 */
 .lib-preview-md {
   max-height: 280px;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   font-size: var(--fs-13);
   line-height: 1.5;
 }
 
 .lib-preview-md .ch-md-h { font-size: var(--fs-14); }
+.lib-preview-md .ch-md-h1 { font-size: var(--fs-16); }
+.lib-preview-md .ch-md-h2 { font-size: var(--fs-15); }
 
 .lib-preview-md .ch-md table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
   width: max-content;
-  min-width: 100%;
   table-layout: auto;
   font-size: var(--fs-12);
 }

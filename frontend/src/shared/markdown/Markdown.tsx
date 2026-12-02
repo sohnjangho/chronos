@@ -12,7 +12,7 @@ interface ListItem {
 
 type Block =
   | { t: 'p'; lines: string[] }
-  | { t: 'h'; text: string }
+  | { t: 'h'; text: string; level: number }
   | { t: 'ul' | 'ol'; items: ListItem[]; start: number }
   | { t: 'code'; text: string }
   | { t: 'table'; head: string[]; rows: string[][] };
@@ -86,7 +86,7 @@ function readBlock(lines: string[], i: number): [Block, number] {
   }
   if (BULLET.test(line)) return readList(lines, i, 'ul');
   if (NUMBER.test(line)) return readList(lines, i, 'ol');
-  if (HEADING.test(line)) return [{ t: 'h', text: line.replace(HEADING, '') }, i + 1];
+  if (HEADING.test(line)) return [{ t: 'h', text: line.replace(HEADING, ''), level: Math.min(/^#+/.exec(line)![0].length, 3) }, i + 1];
   let j = i + 1;
   while (j < lines.length && !blank(lines[j]) && !startsBlock(lines, j)) j += 1;
   return [{ t: 'p', lines: lines.slice(i, j) }, j];
@@ -145,7 +145,7 @@ function renderBlock(b: Block, key: number): ReactNode {
     case 'p':
       return <p key={key}>{joinLines(b.lines)}</p>;
     case 'h':
-      return <p key={key} className="ch-md-h"><strong>{b.text}</strong></p>;
+      return <p key={key} className={`ch-md-h ch-md-h${b.level}`}><strong>{b.text}</strong></p>;
     case 'ul':
     case 'ol':
       return renderList(b, key);
