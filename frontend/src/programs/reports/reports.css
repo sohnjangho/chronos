@@ -372,6 +372,38 @@
   background: var(--bg-panel-alt);
   font-weight: 700;
 }
+/* 새 칸(lead · tables · 외 n개 · note) — PDF 의 .lead · .tcap · .more · .note 와 같은 자리. 넓은 표는 제 상자 안에서만 옆으로 넘긴다
+   (양 끝 그림자 + 늘 보이는 막대가 「더 있다」를 알린다). 긴 칸 글은 접힌다. */
+.rp-lead { margin: 0 0 8px; font-size: var(--fs-13); }
+.rp-tbl + .rp-tbl { margin-top: 10px; }
+.rp-tcap { margin: 0 0 4px; font-size: var(--fs-12); font-weight: 700; }
+.rp-tscroll {
+  overflow-x: auto;
+  max-width: 100%;
+  background:
+    linear-gradient(to right, var(--bg-panel) 30%, transparent) left / 24px 100% no-repeat local,
+    linear-gradient(to left, var(--bg-panel) 30%, transparent) right / 24px 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, color-mix(in srgb, var(--fg) 28%, transparent), transparent) left / 10px 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, color-mix(in srgb, var(--fg) 28%, transparent), transparent) right / 10px 100% no-repeat scroll;
+}
+.rp-tscroll::-webkit-scrollbar { height: 8px; }
+.rp-tscroll::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 4px; }
+.rp-tscroll:focus-visible { outline: 2px solid var(--accent); }
+.rp-tscroll th,
+.rp-tscroll td { min-width: 4em; overflow-wrap: anywhere; vertical-align: top; }
+.rp-tscroll th.rp-grp { text-align: center; }
+.rp-tscroll small { display: block; font-size: var(--fs-11); color: var(--fg-muted); }
+.rp-tnote,
+.rp-more { margin: 4px 0 0; font-size: var(--fs-11); color: var(--fg-muted); }
+.rp-unknown {
+  margin: 0 0 6px;
+  padding: 4px 8px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-2);
+  font-size: var(--fs-11);
+  color: var(--fg-muted);
+  overflow-wrap: anywhere;
+}
 
 .rp-chart-wrap {
   border: 1px solid var(--border);

@@ -1,8 +1,10 @@
 // 「보고서」 오른쪽 양식 패널: 양식 항목(자료 연결) · 말투·표기(기억된 작성 규칙).
 import Badge from '../../shared/ui/Badge';
 import Button from '../../shared/ui/Button';
-import { BINDING_OPTIONS, type DataBinding, type TemplateSection } from '../../shared/reports/reportsApi';
-import { CADENCE_TEXT, bindingKindOf, type DraftTemplateState, type ReportsCtl } from './reportsController';
+import { UNKNOWN_LABEL, bindingGroups, bindingKindOf, isKnownBinding } from '../../shared/reports/bindings';
+import type { TemplateSection } from '../../shared/reports/reportsApi';
+import { UnknownBinding } from './ReportBlockBody';
+import { CADENCE_TEXT, type DraftTemplateState, type ReportsCtl } from './reportsController';
 import LearnReport from './LearnReportPanel';
 
 interface PaneProps {
@@ -72,7 +74,8 @@ function Banners({ c, inspected }: PaneProps) {
 
 function SectionCard({ c, inspected, sec, idx }: PaneProps & { sec: TemplateSection; idx: number }) {
   const readOnlyTpl = c.readOnlyTpl;
-  const isManual = sec.data_binding === 'manual_input';
+  const known = isKnownBinding(sec.data_binding);
+  const isManual = sec.data_binding === 'manual_input' || !known; // 모르는 연결 자료는 직접 입력으로 다룬다
   return (
     <div className="rp-sec-card">
       <div className="rp-sec-top">
@@ -90,17 +93,21 @@ function SectionCard({ c, inspected, sec, idx }: PaneProps & { sec: TemplateSect
         aria-label={`${sec.heading} 연결 자료`}
         disabled={readOnlyTpl}
         value={sec.data_binding}
-        onChange={(e) => {
-          const binding = e.target.value as DataBinding;
-          c.updateSection(idx, { data_binding: binding, block_kind: bindingKindOf(binding) });
-        }}
+        onChange={(e) => c.updateSection(idx, { data_binding: e.target.value, block_kind: bindingKindOf(e.target.value) })}
       >
-        {BINDING_OPTIONS.map((opt) => (
-          <option key={opt.value} value={opt.value}>
-            {opt.label}
-          </option>
+        {/* 모르는 값은 그대로 남겨 둔다 — 저장해도 말없이 다른 값으로 바뀌지 않게 */}
+        {!known && <option value={sec.data_binding}>{`? ${UNKNOWN_LABEL}`}</option>}
+        {bindingGroups().map((g) => (
+          <optgroup key={g.group} label={g.group}>
+            {g.items.map((opt) => (
+              <option key={opt.id} value={opt.id}>
+                {opt.label}
+              </option>
+            ))}
+          </optgroup>
         ))}
       </select>
+      {!known && <UnknownBinding id={sec.data_binding} />}
       {!readOnlyTpl && (
         <div className="rp-sec-ctrls">
           <Button onClick={() => c.moveSection(idx, -1)} disabled={idx === 0}>

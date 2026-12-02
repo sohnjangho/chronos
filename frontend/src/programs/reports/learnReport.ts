@@ -1,5 +1,6 @@
 // 양식 학습 응답의 「원본 읽기 결과」(원본의 절마다 무엇이 됐는지)를 화면 글로 — 순수 함수. 수 · 글은 서버 값 그대로 쓴다.
-import { bindingLabel, type LearnCoverage, type LearnOutlineItem, type TemplateLearnOut } from '../../shared/reports/reportsApi';
+import { bindingLabel } from '../../shared/reports/bindings';
+import type { LearnCoverage, LearnOutlineItem, TemplateLearnOut } from '../../shared/reports/reportsApi';
 
 export interface LearnInfo {
   summary: string;

@@ -2,8 +2,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ApiError } from '../../shared/api';
 import { useSchedule, useScheduleStore } from '../../shared/schedule/scope';
+import { loadBindings } from '../../shared/reports/bindings';
 import {
-  BINDING_OPTIONS,
   adoptTemplate,
   createTemplate,
   deleteTemplate,
@@ -18,7 +18,6 @@ import {
   updateTemplate,
   uploadTemplateFile,
   type Cadence,
-  type DataBinding,
   type ReportBlock,
   type ReportDetail,
   type ReportSummary,
@@ -68,10 +67,6 @@ export function toDraft(tpl: ReportTemplateItem, currentScheduleId: number): Dra
     sections: tpl.sections.map((s) => ({ ...s, table_columns: [...s.table_columns] })),
     style: { ...tpl.style, learned_rules: [...tpl.style.learned_rules] },
   };
-}
-
-export function bindingKindOf(binding: DataBinding) {
-  return BINDING_OPTIONS.find((b) => b.value === binding)?.kind ?? 'manual';
 }
 
 export const CADENCE_TEXT: Record<Cadence, string> = { monthly: '월간', quarterly: '분기' };
@@ -149,7 +144,7 @@ function useRefresh(st: ReportsState): Refresh {
   return useCallback(
     async (selectReportId?: number | null) => {
       try {
-        const [repRes, tplRes] = await Promise.all([listReports(scheduleId), listTemplates(scheduleId)]);
+        const [repRes, tplRes] = await Promise.all([listReports(scheduleId), listTemplates(scheduleId), loadBindings()]); // 등록부도 함께(한 번만 읽는다)
         setTemplates(tplRes);
         setReports(repRes.items);
         setError(null);

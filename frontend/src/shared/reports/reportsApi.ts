@@ -2,30 +2,9 @@ import { api, failure, requestHeaders } from '../api';
 
 export type Cadence = 'monthly' | 'quarterly';
 export type BlockKind = 'prose' | 'kpi' | 'table' | 'chart' | 'manual';
-export type DataBinding =
-  | 'summary_prose'
-  | 'kpi_summary'
-  | 'wbs_table'
-  | 'milestone_table'
-  | 's_curve_month'
-  | 'spi_trend'
-  | 'delay_table'
-  | 'lookahead_3w'
-  | 'scenario_compare'
-  | 'manual_input';
-
-export const BINDING_OPTIONS: readonly { value: DataBinding; kind: BlockKind; label: string }[] = [
-  { value: 'summary_prose', kind: 'prose', label: '에이전트 공정 요약 (문장 작성)' },
-  { value: 'kpi_summary', kind: 'kpi', label: '핵심 공정 지표 (KPI)' },
-  { value: 'wbs_table', kind: 'table', label: 'WBS 공종별 공정률 표' },
-  { value: 's_curve_month', kind: 'chart', label: '월간 공정률 S-커브 차트' },
-  { value: 'spi_trend', kind: 'chart', label: '일정 수행 지수(SPI) 추이 차트' },
-  { value: 'milestone_table', kind: 'table', label: '마일스톤 달성·예측 표' },
-  { value: 'delay_table', kind: 'table', label: '지연 현황 및 만회 대책 표' },
-  { value: 'lookahead_3w', kind: 'table', label: '예정 일정 (Lookahead) 표' },
-  { value: 'scenario_compare', kind: 'table', label: '만약에 시나리오 비교 표' },
-  { value: 'manual_input', kind: 'manual', label: '직접 입력' },
-];
+/** 연결 자료 id — 목록 · 이름표는 서버 등록부(`./bindings`). 등록부가 모르는 값도 그대로 싣는다. */
+export type DataBinding = string;
+export type Width = 'full' | 'half';
 
 export interface TemplateSection {
   id: string;
@@ -34,6 +13,7 @@ export interface TemplateSection {
   data_binding: DataBinding;
   table_columns: string[];
   section_prompt: string;
+  width?: Width;
 }
 
 export interface StyleMemory {
@@ -111,7 +91,20 @@ export interface LearnCoverage {
   llm: 'used' | 'skipped' | 'failed';
 }
 
-export const bindingLabel = (b: DataBinding | null): string => BINDING_OPTIONS.find((o) => o.value === b)?.label ?? '';
+/** 새 연결 자료의 표(한 블록에 여러 개). 칸 글의 「\n」 뒤는 작은 글(둘째 줄). */
+export interface ReportTable {
+  caption: string;
+  columns: string[];
+  /** 표 머리 묶음 — 없으면 빈 목록. */
+  groups: { label: string; span: number }[];
+  rows: string[][];
+  /** 잘린 줄 수 → 「외 n개」. */
+  more: number;
+  /** 표 아래 한 줄. rows 가 비면 표 대신 이 글. */
+  note: string;
+  /** 줄마다 첫 칸의 주소("" = 없음). http(s) 만 링크가 된다. */
+  row_links: string[];
+}
 
 export interface ReportBlock {
   id: string;
@@ -128,6 +121,10 @@ export interface ReportBlock {
     unit?: string;
     points: Record<string, string | number | null>[];
   } | null;
+  /** 아래 셋은 옛 보고서에는 없다. */
+  width?: Width;
+  lead?: string;
+  tables?: ReportTable[];
 }
 
 export interface ReportSummary {

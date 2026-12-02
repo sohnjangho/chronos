@@ -2,7 +2,8 @@
 // 새 모양을 만들지 않는다(preflight-rulings R-S2) — 양식 항목 카드(.rp-sec-card) · 배지 · .rp-seg 를 그대로 쓴다.
 import { useState } from 'react';
 import Badge from '../../shared/ui/Badge';
-import { bindingLabel, type LearnOutlineItem } from '../../shared/reports/reportsApi';
+import { bindingLabel } from '../../shared/reports/bindings';
+import type { LearnOutlineItem } from '../../shared/reports/reportsApi';
 import { LLM_TEXT, STATUS, filterOutline, headline, type LearnInfo, type OutlineFilter } from './learnReport';
 
 const SEARCH_FROM = 10; // 목록이 이 줄 수를 넘으면 찾기 칸

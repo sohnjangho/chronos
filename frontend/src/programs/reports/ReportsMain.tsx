@@ -1,8 +1,11 @@
 // 「보고서」 가운데 칸: 도구 줄 · 알림 · 보고서 본문(항목별 블록) 또는 빈 화면.
+import { useWindows } from '../../os/windowStore';
 import { openExport } from '../../shared/export/open';
+import { isKnownBinding, windowOf } from '../../shared/reports/bindings';
 import { dot } from '../../shared/schedule/format';
 import Badge from '../../shared/ui/Badge';
 import Button from '../../shared/ui/Button';
+import { BlockBody, UnknownBinding } from './ReportBlockBody';
 import { ReportChart } from './ReportCharts';
 import { CADENCE_TEXT, type ReportsCtl } from './reportsController';
 import { exportReportFile, type ReportBlock, type ReportDetail } from '../../shared/reports/reportsApi';
@@ -67,29 +70,10 @@ function Toolbar({ c }: { c: ReportsCtl }) {
   );
 }
 
-function TableBlock({ blk }: { blk: ReportBlock }) {
-  return blk.table && blk.table.rows.length > 0 ? (
-    <table className="rp-table">
-      <thead>
-        <tr>
-          {blk.table.columns.map((col, i) => (
-            <th key={i}>{col}</th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {blk.table.rows.map((row, ri) => (
-          <tr key={ri}>
-            {row.map((cell, ci) => (
-              <td key={ci}>{cell ?? '—'}</td>
-            ))}
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  ) : (
-    <p className="rp-muted">{blk.text || '해당 자료가 없습니다.'}</p>
-  );
+/** 「외 n개」 옆 [창에서 보기] — 등록부가 그 연결 자료의 창을 줄 때만, 같은 일정으로 연다. */
+function openerOf(blk: ReportBlock, scheduleId: number): (() => void) | undefined {
+  const win = windowOf(blk.data_binding);
+  return win ? () => void useWindows.getState().open(win, { id: String(scheduleId) }) : undefined;
 }
 
 function ProseBlock({ c, blk, idx }: { c: ReportsCtl; blk: ReportBlock; idx: number }) {
@@ -156,20 +140,9 @@ function Sheet({ c, report }: { c: ReportsCtl; report: ReportDetail }) {
       {c.draftBlocks.map((blk, idx) => (
         <section key={blk.id} className="rp-block">
           <h2>{blk.heading}</h2>
+          {!isKnownBinding(blk.data_binding) && <UnknownBinding id={blk.data_binding} />}
 
-          {blk.block_kind === 'kpi' && (
-            <div className="rp-kpi-grid">
-              {blk.metrics.map((m, i) => (
-                <div key={i} className="rp-kpi-card">
-                  <div className="rp-kpi-label">{m.label}</div>
-                  <div className="rp-kpi-val">{m.value}</div>
-                  {m.sub && <div className="rp-kpi-sub">{m.sub}</div>}
-                </div>
-              ))}
-            </div>
-          )}
-
-          {blk.block_kind === 'table' && <TableBlock blk={blk} />}
+          <BlockBody blk={blk} onOpen={openerOf(blk, scheduleId)} />
 
           {blk.block_kind === 'chart' && (
             <div className="rp-chart-wrap">
