@@ -259,6 +259,15 @@ def test_child_ends_itself_when_the_parent_never_kills_it():
     assert done.returncode == -signal.SIGALRM and time.monotonic() - begin < 10
 
 
+def test_child_bounds_one_unzip_step_of_whole_member_reads():
+    """자식(통째 열기 — openpyxl 이 drawing · chart 까지 z.read 로 읽는다)도 한 번의 풀기를 4MiB 로 묶는다(새 인터프리터에서 확인)."""
+    script = ("import zipfile\nfrom app.files import sheet_styles as s\n"
+              "s.read = lambda path, sheet: (print(zipfile.ZipExtFile.MAX_N), {})[1]\ns.main(['x', 'p', 's'])")
+    done = subprocess.run([sys.executable, "-c", script], cwd=schedule_import._BACKEND, capture_output=True, timeout=20,
+                          check=False)
+    assert done.returncode == 0 and done.stdout.decode().split("\n")[0] == str(4 << 20)
+
+
 def sheet_xml(rows: bytes, dimension: bytes) -> bytes:
     """「ID·작업명 / A1·가설」 두 줄짜리 xlsx 의 시트 XML 에 dimension 을 바꿔 적고 rows 를 덧붙인 xlsx 바이트."""
     wb = Workbook()

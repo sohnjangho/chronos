@@ -34,8 +34,8 @@ RULES: list[dict[str, Any]] = [
     {
         "id": "H-RPT-02", "group": "보고서", "area": "양식 학습",
         "title": "Word 읽기 한도 — 서버를 지키고 손상은 「손상」으로 알림",
-        "description": "읽개는 꾸러미의 항목이 10,000개를 넘거나 선언된 압축 풀린 크기 합이 1GiB 를 넘으면, 또는 document · styles · "
-                       "numbering 의 압축 풀린 크기 합이 상한(30MB)을 넘으면 풀기 전에 「너무 큼」으로 멈춘다. 항목은 stored · deflate 로 "
+        "description": "읽개는 꾸러미의 항목이 10,000개를 넘거나 document · styles · numbering 의 압축 풀린 크기 합이 "
+                       "상한(30MB)을 넘으면 풀기 전에 「너무 큼」으로 멈춘다(그림처럼 읽지 않는 항목의 크기는 보지 않는다). 항목은 stored · deflate 로 "
                        "압축된 것만 받고(bzip2 · LZMA 등 다른 방식이 하나라도 있으면 풀기 전에 「손상」), 부분 파일은 그 상한까지만 풀어 "
                        "읽는다 — 한 번의 풀기도 상한 + 1 바이트로 묶인다(목록에 적힌 크기를 믿지 않음). DTD(<!DOCTYPE · <!ENTITY)가 있는 부분 "
                        "파일은 파싱 전에 거절한다(엔티티 확장 막기). 자동 번호의 시작 값(start · startOverride)은 0~9,999 로 묶고, "

@@ -14,6 +14,8 @@ import sys
 
 from openpyxl import load_workbook
 
+from app.files.extract import bound_zip_reads
+
 STYLE_ITEMS_LIMIT = 200_000  # 병합 범위 수·색칠 칸 수 상한(넘으면 값만 읽는 길)
 OVER = 3  # 한도를 넘었을 때의 종료 코드
 SELF_LIMIT_SECONDS = 15  # 스스로 끝나는 시간 한도 — 부모의 한도(schedule_import.STYLE_READ_SECONDS 10초)보다 조금 길게
@@ -49,6 +51,7 @@ def read(path: str, sheet: str) -> dict | None:
 def main(argv: list[str]) -> int:
     if hasattr(signal, "alarm"):  # 없는 플랫폼(Windows)이면 건너뛴다 — 부모의 시간 한도만 남는다
         signal.alarm(SELF_LIMIT_SECONDS)  # SIGALRM 의 기본 동작 = 프로세스 종료
+    bound_zip_reads()  # 통째 열기는 drawing · chart 까지 z.read 로 읽는다 — 한 번의 풀기를 4MiB 로
     got = read(argv[1], argv[2])
     if got is None:
         return OVER

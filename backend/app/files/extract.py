@@ -45,7 +45,9 @@ _SHEET_MEMBER = re.compile(r"xl/worksheets/[^/]+\.xml")
 # 받은 zip 꾸러미 공통(항목을 풀기 전에 목록만 본다). 진짜 OOXML · HWPX 는 stored · deflate 만 쓴다 — bzip2 · LZMA 등은 한 번의
 # 풀기가 read(n) 의 n 으로 묶이지 않아(CPython zipfile) 받지 않는다.
 MAX_MEMBERS = 10_000  # 항목 수(시험 파일은 많아야 18개 · 시트 수백 장짜리 통합 문서도 수천 개)
-MAX_ARCHIVE_BYTES = 1024 * 1024 * 1024  # 선언된 압축 풀린 크기의 합(xlsx 는 아래 MAX_SHEET_XML_BYTES 가 더 좁다)
+# 통째 읽기(z.read · openpyxl 의 archive.read)의 한 번의 풀기 상한 — CPython 기본(MAX_N ≈ 2GiB)은 선언 크기를 속인 deflate
+# 항목을 한 번에 다 푼 뒤에야 선언 크기로 자른다. 앱이 뜰 때(app.main)와 sheet_styles 자식에서 bound_zip_reads() 로 건다.
+ZIP_READ_STEP = 4 << 20
 _PLAIN = (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
 # xlsx 의 DTD 검사: 부분 파일마다 머리말(뿌리 원소의 시작까지 — DTD 는 거기에만 올 수 있다)만 이 조각씩 읽고, 꾸러미 전체에서
 # 읽는 바이트는 MAX_XML_BYTES 까지.
@@ -132,10 +134,11 @@ def _check_office_zip(path: Path) -> None:
 
 
 def check_archive(z: zipfile.ZipFile) -> list[zipfile.ZipInfo]:
-    """받은 zip 꾸러미 공통 검사 — 항목을 하나도 풀기 전에 목록만 본다. 항목 수 MAX_MEMBERS · 선언 크기 합
-    MAX_ARCHIVE_BYTES 를 넘으면 ExtractError(TOO_BIG_INSIDE), stored · deflate 밖의 압축 방식이 있으면 ExtractError(BROKEN)."""
+    """받은 zip 꾸러미 공통 검사 — 항목을 하나도 풀기 전에 목록만 본다. 항목 수가 MAX_MEMBERS 를 넘으면
+    ExtractError(TOO_BIG_INSIDE), stored · deflate 밖의 압축 방식이 있으면 ExtractError(BROKEN). 모든 항목의 선언 크기 합은
+    보지 않는다 — 읽지 않는 그림은 막을 것이 없고, 읽는 부분은 부르는 쪽이 선언 · 실제 크기로 묶는다."""
     infos = z.infolist()
-    if len(infos) > MAX_MEMBERS or sum(i.file_size for i in infos) > MAX_ARCHIVE_BYTES:
+    if len(infos) > MAX_MEMBERS:
         raise ExtractError(TOO_BIG_INSIDE)
     if any(i.compress_type not in _PLAIN for i in infos):
         raise ExtractError(BROKEN)
@@ -152,8 +155,9 @@ class _Dtd(Exception):
 
 def _declares_dtd(z: zipfile.ZipFile, info: zipfile.ZipInfo, budget: int) -> tuple[bool, int]:
     """(부분 파일의 머리말에 DTD 가 있나, 읽은 바이트). openpyxl · ElementTree 와 같은 expat(이름공간 구분자 「}」)으로
-    뿌리 원소가 열릴 때까지만 SCAN_CHUNK 씩 읽는다. expat 이 그 전에 문법 오류를 내는 부분(그림 등 XML 이 아닌 것)은 어느
-    파서도 DTD 까지 가지 못하므로 지나간다. budget 을 다 쓰도록 머리말이 끝나지 않으면 ExtractError(BROKEN)."""
+    뿌리 원소가 열릴 때까지만 SCAN_CHUNK 씩 읽는다. expat 이 그 전에 문법 오류를 내는 부분(그림 등 XML 이 아닌 것)과 XML
+    선언의 encoding 을 못 읽는 부분(여러 바이트 코드표 → ValueError, 모르는 이름 → LookupError — DTD 보다 앞에서 정해진다)은
+    어느 파서도 DTD 까지 가지 못하므로 지나간다. budget 을 다 쓰도록 머리말이 끝나지 않으면 ExtractError(BROKEN)."""
     parser = expat.ParserCreate(None, "}")
 
     def dtd(*_: object) -> None:
@@ -176,7 +180,7 @@ def _declares_dtd(z: zipfile.ZipFile, info: zipfile.ZipInfo, budget: int) -> tup
                     return False, used
         except _Dtd:
             return True, used
-        except (_Root, expat.ExpatError):
+        except (_Root, expat.ExpatError, ValueError, LookupError):
             return False, used
     raise ExtractError(BROKEN)
 
@@ -195,6 +199,12 @@ def check_workbook(z: zipfile.ZipFile) -> None:
         if found:
             raise ExtractError(BROKEN)
         left -= used
+
+
+def bound_zip_reads() -> None:
+    """이 프로세스의 통째 읽기(ZipExtFile.read() · read1())가 한 번에 ZIP_READ_STEP 바이트까지만 풀고 이어 붙이게 한다
+    (결과 바이트는 같다). 선언 크기에서 멈추므로 선언 크기를 속인 항목도 한 번에 GiB 를 잡지 못한다."""
+    zipfile.ZipExtFile.MAX_N = ZIP_READ_STEP
 
 
 def _check_workbook(path: Path) -> None:

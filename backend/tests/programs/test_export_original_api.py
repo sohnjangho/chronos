@@ -680,3 +680,15 @@ def test_crafted_original_is_off_with_the_unreadable_reason(client, session, adm
         assert _formats(body, "gantt")["original"] == {"on": False, "reason": xlsx_patch.UNREADABLE}
         assert _unavailable(client.post(url(sid, "original/preview"), json={}, headers=admin), xlsx_patch.UNREADABLE)
         assert _unavailable(client.post(url(sid, "original/file"), json={}, headers=admin), xlsx_patch.UNREADABLE)
+
+
+@pytest.mark.parametrize("encoding", ["euc-kr", "x-nope"])
+def test_linked_original_with_an_odd_encoding_part_stays_on(client, session, admin, tmp_path, encoding):
+    """연결된 원본에 expat 이 못 읽는 encoding 의 곁 부분(customXml)이 있어도 켜짐 — 500 이 아니다."""
+    path = tmp_path / "form.xlsx"
+    path.write_bytes(crafted_zips.rebuilt((EXPORT / "form.xlsx").read_bytes(), extra={
+        "customXml/item1.xml": f'<?xml version="1.0" encoding="{encoding}"?><a/>'.encode()}))
+    sid, _ = _linked_sid(session, name=str(path))
+    with crafted_zips.within():
+        assert _formats(_options(client, admin, sid), "gantt")["original"] == {"on": True, "reason": None}
+        assert _preview(client, admin, sid)["counts"]["changed"] == 0

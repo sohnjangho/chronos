@@ -3,6 +3,7 @@
 
 import io
 import signal
+import struct
 import time
 import zipfile
 from contextlib import contextmanager
@@ -22,6 +23,18 @@ def rebuilt(data: bytes, compress: dict[str, int] | None = None, change: dict[st
         for name, body in (extra or {}).items():
             zout.writestr(name, body, compress_type=zipfile.ZIP_DEFLATED)
     return out.getvalue()
+
+
+def declared(data: bytes, name: str, size: int, crc: int | None = None) -> bytes:
+    """중앙 디렉터리(zipfile 이 믿는 목록)에 적힌 name 의 압축 풀린 크기를 size 로(crc 를 주면 CRC 도) — 내용은 그대로 작다."""
+    out, i = bytearray(data), data.find(b"PK\x01\x02")
+    while i != -1:
+        if out[i + 46:i + 46 + struct.unpack_from("<H", out, i + 28)[0]] == name.encode():
+            struct.pack_into("<I", out, i + 24, size)
+            if crc is not None:
+                struct.pack_into("<I", out, i + 16, crc)
+        i = data.find(b"PK\x01\x02", i + 4)
+    return bytes(out)
 
 
 def with_dtd(xml: bytes, prolog: bytes = b"") -> bytes:

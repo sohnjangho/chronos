@@ -9,7 +9,7 @@ from app import programs
 from app.config import Settings, validate_settings
 from app.db import close_db, get_session, init_db
 from app.errors import install_error_handlers
-from app.files import jobs
+from app.files import extract, jobs
 from app.outreach import redact, worker
 from app.outreach.voice import runner
 from app.points import card as points_card
@@ -66,6 +66,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     close_db()
 
 
+extract.bound_zip_reads()  # 받은 꾸러미의 통째 읽기도 한 번의 풀기를 4MiB 로(웹 서버 · chronos serve · 시험의 앱)
 app = FastAPI(title="ChronOS", lifespan=lifespan)
 install_error_handlers(app)
 app.add_middleware(UploadGuard)  # 파일 받기: 몸을 읽기 전에 로그인·크기를 본다

@@ -240,3 +240,11 @@ def test_crafted_archives_fail_with_the_usual_reason(client, admin, session, mon
         r = upload(client, admin, (name, crafted()))["items"][0]
     assert r["status"] == "failed" and r["reason"] == reason
     assert chunks_text(session, r["file_id"]) == ""
+
+
+def test_part_in_an_encoding_expat_cannot_read_uploads_as_before(client, admin, session):
+    """openpyxl 이 읽지 않는 customXml 의 encoding="euc-kr" 선언 — 예전처럼 받는다(DTD 검사가 날 예외 · 「손상」을 내지 않음)."""
+    data = crafted_zips.rebuilt(fixture("plan.xlsx"), extra={"customXml/item1.xml": b'<?xml version="1.0" encoding="euc-kr"?><a/>'})
+    with crafted_zips.within():
+        r = upload(client, admin, ("공정표.xlsx", data))["items"][0]
+    assert r["status"] == "extracted" and "타워크레인" in chunks_text(session, r["file_id"])

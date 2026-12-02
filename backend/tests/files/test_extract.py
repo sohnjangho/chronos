@@ -350,20 +350,105 @@ def test_too_many_members_are_refused_before_any_is_read(tmp_path, monkeypatch, 
     assert e.value.reason == TOO_BIG_INSIDE and opened == []
 
 
-@pytest.mark.parametrize("kind", ["doc", "sheet"])
-def test_declared_total_over_the_archive_limit_is_refused(tmp_path, monkeypatch, kind):
+@pytest.mark.parametrize("name", ["a.docx", "a.pptx"])
+def test_huge_declared_size_of_an_unread_member_is_accepted(tmp_path, name):
+    """읽지 않는 그림 항목의 선언 크기는 막을 것이 없다 — 3GiB 로 적힌 그림(실제 4바이트)이 든 문서도 그대로 읽힌다."""
+    data = _docx() if name == "a.docx" else _slides()
+    path = tmp_path / name
+    path.write_bytes(crafted_zips.declared(crafted_zips.rebuilt(data, extra={"media/a.png": b"\x89PNG"}), "media/a.png", 3 << 30))
+    with crafted_zips.within():
+        got = extract(path, "doc")
+    assert got.text_parts and "본문" in got.text_parts[0][1]
+
+
+def _slides() -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("ppt/slides/slide1.xml", '<p:sld xmlns:p="p" xmlns:a="a"><a:p><a:r><a:t>본문</a:t></a:r></a:p></p:sld>')
+    return buf.getvalue()
+
+
+@pytest.mark.parametrize("encoding", ["euc-kr", "cp949", "x-nope"])
+def test_part_with_an_encoding_expat_cannot_read_passes(tmp_path, encoding):
+    """expat 이 못 읽는 encoding 선언(여러 바이트 코드표 → ValueError, 모르는 이름 → LookupError)은 DTD 보다 앞에서 정해진다 —
+    openpyxl 이 읽지 않는 부분이면 해가 없고, 읽으면 똑같이 실패한다. 예전처럼 받는다(날 예외도, 「손상」도 아님)."""
     import app.files.extract as ex
 
-    path = tmp_path / ("a.docx" if kind == "doc" else "a.xlsx")
-    path.write_bytes(_docx() if kind == "doc" else _small_book())
-    with zipfile.ZipFile(path) as z:
-        total = sum(i.file_size for i in z.infolist())
-    monkeypatch.setattr(ex, "MAX_ARCHIVE_BYTES", total)
-    extract(path, kind)  # 상한과 같으면 지나간다
-    monkeypatch.setattr(ex, "MAX_ARCHIVE_BYTES", total - 1)
-    with crafted_zips.within(), pytest.raises(ExtractError) as e:
-        extract(path, kind)
-    assert e.value.reason == TOO_BIG_INSIDE
+    data = crafted_zips.rebuilt(_small_book(), extra={"customXml/item1.xml": f'<?xml version="1.0" encoding="{encoding}"?><a/>'.encode()})
+    with zipfile.ZipFile(io.BytesIO(data)) as z, crafted_zips.within():
+        ex.check_workbook(z)
+    path = tmp_path / "custom.xlsx"
+    path.write_bytes(data)
+    assert extract(path, "sheet").text_parts[0][1] == "A1 | 골조"
+
+
+def test_app_bounds_one_unzip_step_of_whole_member_reads():
+    """앱(app.main — 웹 서버 · chronos serve · 시험의 앱)이 뜨면 통째 읽기(z.read · openpyxl)도 한 번의 풀기가 ZIP_READ_STEP 이하."""
+    import app.files.extract as ex
+    import app.main  # noqa: F401 — 불러오는 것이 앱 시작
+
+    assert ex.ZIP_READ_STEP == 4 << 20 and zipfile.ZipExtFile.MAX_N == ex.ZIP_READ_STEP
+
+
+def _decompress_sizes(monkeypatch) -> list[int]:
+    """deflate 한 번의 풀기마다 나온 바이트 수."""
+    sizes: list[int] = []
+    real = zipfile._get_decompressor
+
+    class Recording:
+        def __init__(self, inner):
+            self.inner = inner
+
+        def decompress(self, data, max_length=0):
+            out = self.inner.decompress(data, max_length)
+            sizes.append(len(out))
+            return out
+
+        def __getattr__(self, name):
+            return getattr(self.inner, name)
+
+    monkeypatch.setattr(zipfile, "_get_decompressor", lambda t: Recording(real(t)))
+    return sizes
+
+
+@pytest.mark.parametrize("method", [zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED])
+def test_whole_reads_in_small_steps_give_identical_bytes(monkeypatch, method):
+    """MAX_N 을 몇 바이트로 줄여도 통째 읽기의 결과는 같다(이어 붙이기) — 진짜 시험 파일의 모든 항목도."""
+    body = "".join(f"<r>{i} 공정</r>" for i in range(300)).encode()
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", method) as z:
+        z.writestr("a.xml", body)
+    packages = [buf.getvalue()] + [(FIXTURES / n).read_bytes() for n in ("plan.xlsx", "minutes.docx", "spec.hwpx")]
+    whole = [{i.filename: zipfile.ZipFile(io.BytesIO(p)).read(i) for i in zipfile.ZipFile(io.BytesIO(p)).infolist()}
+             for p in packages]
+    monkeypatch.setattr(zipfile.ZipExtFile, "MAX_N", 7)
+    for p, before in zip(packages, whole, strict=True):
+        with zipfile.ZipFile(io.BytesIO(p)) as z:
+            assert {i.filename: z.read(i) for i in z.infolist()} == before
+    assert whole[0]["a.xml"] == body
+
+
+@pytest.mark.parametrize("forged_crc", [True, False])
+def test_member_longer_than_declared_is_cut_without_unzipping_it_all(monkeypatch, forged_crc):
+    """선언 크기를 작게 속인 항목: 통째 읽기는 MAX_N 단계로 풀다가 선언 크기에서 멈춘다 — CRC 를 맞췄으면 앞부분만, 아니면 BadZipFile.
+    (내용 20KB · 압축 몇 백 바이트 — 작다)"""
+    import zlib
+
+    real = "".join(f"<r n='{i}'>공정</r>" for i in range(1000)).encode()
+    head = real[:983]
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("a.xml", real)
+    data = crafted_zips.declared(buf.getvalue(), "a.xml", len(head), zlib.crc32(head) if forged_crc else None)
+    monkeypatch.setattr(zipfile.ZipExtFile, "MAX_N", 512)
+    sizes = _decompress_sizes(monkeypatch)
+    with zipfile.ZipFile(io.BytesIO(data)) as z, crafted_zips.within():
+        if forged_crc:
+            assert z.read("a.xml") == head
+        else:
+            with pytest.raises(zipfile.BadZipFile):
+                z.read("a.xml")
+    assert sizes and max(sizes) <= max(512, zipfile.ZipExtFile.MIN_READ_SIZE) and sum(sizes) < len(real)
 
 
 def test_every_fixture_package_passes_the_archive_checks():

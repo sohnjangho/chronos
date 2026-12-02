@@ -801,14 +801,21 @@ def test_parts_not_stored_or_deflated_are_refused(tmp_path, part, method):
     assert e.value.reason == docx_reader.BROKEN
 
 
-def test_too_many_members_or_a_huge_declared_total_is_too_big(tmp_path, monkeypatch):
+def test_too_many_members_is_too_big(tmp_path, monkeypatch):
     path = _repack(tmp_path, _p("개요", style="Heading1"))
     with zipfile.ZipFile(path) as z:
-        count, total = len(z.infolist()), sum(i.file_size for i in z.infolist())
+        count = len(z.infolist())
     assert read_docx(path).skeleton == "# 개요"
-    for name, limit in (("MAX_MEMBERS", count - 1), ("MAX_ARCHIVE_BYTES", total - 1)):
-        with monkeypatch.context() as m:
-            m.setattr(extract, name, limit)
-            with crafted_zips.within(), pytest.raises(DocxUnreadable) as e:
-                read_docx(path)
-        assert e.value.reason == docx_reader.TOO_BIG, name
+    monkeypatch.setattr(extract, "MAX_MEMBERS", count - 1)
+    with crafted_zips.within(), pytest.raises(DocxUnreadable) as e:
+        read_docx(path)
+    assert e.value.reason == docx_reader.TOO_BIG
+
+
+def test_huge_declared_size_of_a_picture_is_not_refused(tmp_path):
+    """읽개는 그림을 풀지 않는다 — 선언 크기가 3GiB 로 적힌 그림(실제 4바이트)이 있어도 그대로 읽는다."""
+    path = _repack(tmp_path, _p("개요", style="Heading1"))
+    path.write_bytes(crafted_zips.declared(crafted_zips.rebuilt(path.read_bytes(), extra={"word/media/a.png": b"\x89PNG"}),
+                                           "word/media/a.png", 3 << 30))
+    with crafted_zips.within():
+        assert read_docx(path).skeleton == "# 개요"

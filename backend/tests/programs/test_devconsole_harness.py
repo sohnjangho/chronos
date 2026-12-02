@@ -467,8 +467,9 @@ def test_rule_texts_say_what_the_code_does_now(client, admin):
     assert "예외가 아니라" not in rpt2
     # 업로드 보강(재검토 E): 한 표의 줄은 그 표만 자르고 읽기를 잇는다 · 풀기 상한은 stored · deflate 만 받아서 참 · 항목 수와 선언 합
     assert "한 표의 줄 5,000개 · 뼈대" not in rpt2 and "그 표는 앞 5,000줄만 세고 문서 읽기는 이어 간다" in rpt2
-    for words in ("stored · deflate", "bzip2 · LZMA", "한 번의 풀기도 상한 + 1 바이트로 묶인다", "항목이 10,000개", "1GiB"):
+    for words in ("stored · deflate", "bzip2 · LZMA", "한 번의 풀기도 상한 + 1 바이트로 묶인다", "항목이 10,000개"):
         assert words in rpt2, words
+    assert "1GiB" not in rpt2  # 모든 항목의 선언 합 상한은 뺐다(읽지 않는 그림은 막을 것이 없다)
     assert "build_outline" in rules["H-RPT-01"]["description"]
     imp3 = rules["H-IMP-03"]["description"]
     assert "END_MOVED" in imp3 and "받아들여도 날짜는 그대로다" not in imp3
