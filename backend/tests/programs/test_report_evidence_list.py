@@ -235,10 +235,18 @@ async def test_template_without_the_binding_does_not_build_it(session, monkeypat
 def test_registry_entry():
     s = registry.spec_of("evidence_list")
     assert (s.label, s.group, s.kind, s.half, s.window) == ("근거 자료", "그 밖", "table", False, None)
-    assert s.words == ("근거", "참고자료", "출처", "참고문헌")
-    assert s.hint == "이 일정의 조건·가정에 붙은 근거(제목·출처·날짜·쓰인 곳)"
+    # R-35 ⑤: 「근거」 → 「근거자료 · 참고자료 · 출처」만(「공정률 산정 근거」 · 「지연 사유 및 근거」 · 「근거리」를 가져갔다)
+    assert s.words == ("근거자료", "참고자료", "출처")
+    # Task 28(R-37): 한 줄 설명이 무엇을 보이지 않는지까지 말한다 — 앞머리는 그대로, 전체 글은 test_report_learn_bindings 가 본다
+    assert s.hint.startswith("이 일정의 조건·가정에 붙은 근거(제목·출처·날짜·쓰인 곳)")
 
 
-@pytest.mark.parametrize("heading", ["붙임. 참고 자료", "근거 자료", "출처", "참고문헌"])
+# R-35 ⑤ 의 목록에 없는 「참고문헌」은 초안에서 잇지 않는다(LLM 이 정한다)
+@pytest.mark.parametrize("heading", ["붙임. 참고 자료", "근거 자료", "출처"])
 def test_learning_words(heading):
     assert learn_outline.infer_binding(heading) == ("table", "evidence_list")
+
+
+@pytest.mark.parametrize("heading", ["공정률 산정 근거", "지연 사유 및 근거", "근거리 자재 조달", "참고문헌"])
+def test_bare_evidence_word_does_not_take_other_sections(heading):
+    assert learn_outline.infer_binding(heading)[1] != "evidence_list"

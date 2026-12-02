@@ -305,8 +305,10 @@ async def test_template_without_the_binding_reads_nothing_new(session, monkeypat
 def test_registry_entry():
     s = registry.spec_of("delay_analysis")
     assert (s.label, s.group, s.kind, s.half, s.window) == ("지연 분석과 만회안 효과", "지연·만회", "table", False, "delays")
-    assert s.words == ("지연분석", "영향분석", "귀책", "만회효과", "만회대책")
-    assert s.hint == "지연별 흡수·준공 영향·책임별 합과 만회안마다 당김이 준공에 반영되는 정도"
+    # Task 28(R-37): 「영향분석」 → 「지연영향분석」(「리스크 영향 분석」 · 환경 영향 분석까지 가져갔다)
+    assert s.words == ("지연분석", "지연영향분석", "귀책", "만회효과", "만회대책")
+    # Task 28(R-37): 한 줄 설명이 무엇을 보이지 않는지까지 말한다 — 앞머리는 그대로, 전체 글은 test_report_learn_bindings 가 본다
+    assert s.hint.startswith("지연별 여유 흡수·준공 영향·책임별 합과 만회안마다 당김이 준공에 반영되는 정도")
 
 
 @pytest.mark.parametrize("heading", ["9. 지연 분석 및 만회 대책", "지연 영향 분석", "귀책 현황", "만회 효과", "지연 현황 및 만회 대책"])

@@ -43,8 +43,9 @@ MANUAL_TABLE_NOTE = " — 원본 표 열을 항목 지시에 남겼습니다"
 _MARK_REASONS = {"list": LIST_REASON, "toc": TOC_REASON, "cover": COVER_REASON}
 _MARKS = ((LIST_MARK, "list"), (TOC_MARK, "toc"), (COVER_MARK, "cover"))
 
-# 제목 → 연결 자료. 위에서부터 먼저 맞는 것(제목은 공백을 빼고 소문자로 본다).
-# 등록부(registry)의 새 연결 자료 줄이 앞에 서고, 옛 10가지의 규칙은 아래 표 그대로 뒤에 선다.
+# 제목 → 연결 자료(제목은 공백을 빼고 소문자로 본다). 이 표는 LLM 에 주는 초안이자 LLM 을 못 쓸 때의 대비책이다(판정 R-37).
+# 등록부(registry)의 새 연결 자료 줄이 앞에 서고, 옛 10가지의 규칙은 아래 표 그대로 뒤에 선다(옛 것끼리는 위에서부터 먼저 맞는 것).
+# 새 줄은 우선순위로 고르지 않는다 — 한 제목에 두 자료의 낱말이 함께 걸리면 잇지 않는다(infer_binding).
 _OLD_RULES: tuple[tuple[tuple[str, ...], BlockKind, DataBinding], ...] = (
     (("s-커브", "s커브", "scurve", "누적곡선", "누적그래프"), "chart", "s_curve_month"),
     (("spi", "수행지수", "효율추이"), "chart", "spi_trend"),
@@ -61,6 +62,9 @@ RULES: tuple[tuple[tuple[str, ...], BlockKind, DataBinding], ...] = (
     *registry.learn_rules(),
     *_OLD_RULES,
 )
+# 기본 양식에서 새 연결 자료가 자리를 대신한 옛 연결 자료(설계 3.4) — 같은 자료의 옛 꼴이라 낱말이 함께 걸려도 부딪힘이 아니다
+# (기본 양식의 옛 제목 「지연 현황 및 만회 대책」은 ⑥ 으로 간다)
+_REPLACED: dict[str, str] = {"delay_analysis": "delay_table", "promise_table": "milestone_table"}
 
 _HEADING_RE = re.compile(
     rf"^\s*(?:(?:#{{1,{MAX_HEADING_LEVEL}}})\s+|"
@@ -98,10 +102,34 @@ class _Cand:
     bracket: bool = False  # 「[제목]」 꼴(글 길)
 
 
+def _spans(h: str, words: tuple[str, ...]) -> list[tuple[int, int]]:
+    """h 안에서 낱말이 걸린 자리(시작, 끝) 모두."""
+    out: list[tuple[int, int]] = []
+    for w in words:
+        at = h.find(w)
+        while at >= 0:
+            out.append((at, at + len(w)))
+            at = h.find(w, at + 1)
+    return out
+
+
 def infer_binding(heading: str) -> tuple[BlockKind, DataBinding]:
-    """제목 → (종류, 연결 자료). 못 맞추면 ("manual", "manual_input") — 표가 있어도 WBS 로 보내지 않는다."""
+    """제목 → (종류, 연결 자료)의 초안. 못 맞추면 ("manual", "manual_input") — 표가 있어도 WBS 로 보내지 않는다.
+
+    새 연결 자료(등록부의 낱말): 한 제목에 두 자료의 낱말이 함께 걸리면 한쪽을 고르지 않고 잇지 않는다(R-37 — 틀리게 잇는
+    것보다 비워 두고 LLM 이 정하게 한다). 옛 규칙의 낱말이 함께 걸려도 같다 — 다만 새 낱말과 같은 글자에 걸린 것(위험등급 ⊃ 위험)
+    과, 그 새 자료가 자리를 대신한 옛 자료(_REPLACED)의 낱말은 부딪힘이 아니다. 새 낱말이 없으면 옛 규칙을 위에서부터."""
     h = heading.lower().replace(" ", "")
-    for words, kind, binding in RULES:
+    new = [(kind, binding, spans) for words, kind, binding in registry.learn_rules() if (spans := _spans(h, words))]
+    if len(new) > 1:
+        return "manual", "manual_input"
+    if new:
+        kind, binding, spans = new[0]
+        for words, _kind, old in _OLD_RULES:
+            if old != _REPLACED.get(binding) and any(not any(a < e and s < b for a, b in spans) for s, e in _spans(h, words)):
+                return "manual", "manual_input"
+        return kind, binding  # type: ignore[return-value]
+    for words, kind, binding in _OLD_RULES:
         if any(w in h for w in words):
             return kind, binding
     return "manual", "manual_input"

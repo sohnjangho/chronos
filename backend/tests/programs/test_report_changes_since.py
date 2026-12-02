@@ -56,10 +56,16 @@ async def test_first_report_compares_with_the_plan(session):
     report_kit.golden("changes_since", blk)
 
 
-@pytest.mark.parametrize("heading", ["5. 전월 대비 변경 사항", "전회 대비 현황", "지난 보고 이후", "공정 변동 사항",
-                                     "변경 내역", "무엇이 달라진 점"])
+# Task 28(R-37): 「변경사항 · 변동사항 · 변경내역」을 뺐다(설계 변경 · 계약 변경 · 인력 변동까지 가져갔다) — 견줌을 말하는 꼴만 남는다.
+# 「공정 변동 사항」 · 「변경 내역」은 초안에서 직접 입력이고 LLM 이 정한다
+@pytest.mark.parametrize("heading", ["5. 전월 대비 변경 사항", "전회 대비 현황", "지난 보고 이후", "무엇이 달라진 점"])
 def test_learning_words(heading):
     assert learn_outline.infer_binding(heading) == ("table", "changes_since")
+
+
+@pytest.mark.parametrize("heading", ["공정 변동 사항", "변경 내역", "설계 변경 사항"])
+def test_change_words_without_a_comparison_stay_manual_in_the_draft(heading):
+    assert learn_outline.infer_binding(heading) == ("manual", "manual_input")
 
 
 def _template(client, admin, sid: int) -> int:

@@ -258,7 +258,8 @@ def test_registry_entry():
     s = registry.spec_of("period_actuals")
     assert (s.label, s.group, s.kind, s.half, s.window) == ("기간 안의 실적", "실적·변경", "table", False, "progress")
     assert s.words == ("금월실적", "당월실적", "금회실적", "추진실적", "수행실적", "주요실적", "분기실적")
-    assert s.hint == "보고 기간 안에 착수·완료한 작업과 진도가 바뀐 작업"
+    # Task 28(R-37): 한 줄 설명이 무엇을 보이지 않는지까지 말한다 — 앞머리는 그대로, 전체 글은 test_report_learn_bindings 가 본다
+    assert s.hint.startswith("보고 기간 안에 착수·완료한 작업과 진도가 바뀐 작업")
 
 
 @pytest.mark.parametrize("heading", ["4. 금월 추진 실적", "당월 실적", "금회 실적 현황", "수행 실적", "주요 실적", "분기 실적"])

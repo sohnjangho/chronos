@@ -157,7 +157,8 @@ def test_registry_entry():
     s = registry.spec_of("critical_path")
     assert (s.label, s.group, s.kind, s.half, s.window) == ("주공정(크리티컬 패스)", "위험·조건", "table", False, "gantt")
     assert s.words == ("주공정", "크리티컬", "criticalpath", "임계경로")
-    assert s.hint == "남은 주공정 작업(시작 순)"
+    # Task 28(R-37): 한 줄 설명이 무엇을 보이지 않는지까지 말한다 — 앞머리는 그대로, 전체 글은 test_report_learn_bindings 가 본다
+    assert s.hint.startswith("남은 주공정 작업 전체를 시작 순으로")
 
 
 @pytest.mark.parametrize("heading", ["7. 주공정 현황", "크리티컬 패스", "Critical Path", "임계 경로"])

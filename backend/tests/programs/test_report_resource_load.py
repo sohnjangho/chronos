@@ -162,10 +162,19 @@ async def test_template_without_the_binding_does_not_build_it(session, monkeypat
 def test_registry_entry():
     s = registry.spec_of("resource_load")
     assert (s.label, s.group, s.kind, s.half, s.window) == ("자원 부하", "그 밖", "table", False, None)
-    assert s.words == ("자원", "인력", "장비", "투입현황", "동원현황")
-    assert s.hint == "자원마다 한도·최고 사용·한도 넘은 날"
+    # Task 28(R-37): 「인력 · 장비 · 투입현황 · 동원현황」 → 「인력/장비 투입 · 동원」 꼴만(「기상 장비 반입」 · 「장비 점검 결과」 ·
+    # 「자재 투입 현황」까지 가져갔다)
+    assert s.words == ("자원", "인력투입", "장비투입", "인력동원", "장비동원")
+    # Task 28(R-37): 한 줄 설명이 무엇을 보이지 않는지까지 말한다 — 앞머리는 그대로, 전체 글은 test_report_learn_bindings 가 본다
+    assert "자원" in s.hint and "한도·최고 사용·한도 넘은 날" in s.hint
 
 
-@pytest.mark.parametrize("heading", ["11. 자원 투입 현황", "인력 현황", "장비 투입", "동원현황"])
+# 「인력 현황」 · 「동원현황」은 초안에서 잇지 않는다(LLM 이 정한다)
+@pytest.mark.parametrize("heading", ["11. 자원 투입 현황", "인력 투입 현황", "장비 투입", "장비 동원 현황"])
 def test_learning_words(heading):
     assert learn_outline.infer_binding(heading) == ("table", "resource_load")
+
+
+@pytest.mark.parametrize("heading", ["인력 현황", "동원현황", "장비 점검 결과"])
+def test_bare_people_and_equipment_words_stay_manual_in_the_draft(heading):
+    assert learn_outline.infer_binding(heading) == ("manual", "manual_input")

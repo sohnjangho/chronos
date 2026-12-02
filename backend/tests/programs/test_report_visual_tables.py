@@ -166,7 +166,8 @@ def test_registry_entry():
     s = registry.spec_of("visual_tables")
     assert (s.label, s.group, s.kind, s.half, s.window) == ("요약 표(지연 영향 · 안 비교)", "지연·만회", "table", False, None)
     assert s.words == ("총괄표", "요약표", "종합표")
-    assert s.hint == "그림 창의 검증된 표 둘(지연 영향·안 비교)을 그림 없이"
+    # Task 28(R-37): 한 줄 설명이 무엇을 보이지 않는지까지 말한다 — 앞머리는 그대로, 전체 글은 test_report_learn_bindings 가 본다
+    assert s.hint.startswith("그림 창의 검증된 표 둘(지연 영향·안 비교)을 그림 없이")
 
 
 @pytest.mark.parametrize("heading", ["공정 총괄표", "요약표", "종합표"])

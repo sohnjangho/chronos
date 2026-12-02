@@ -172,7 +172,8 @@ def test_registry_entry():
     assert (s.label, s.group, s.kind, s.half, s.window) == (sentence.TITLE, "기한·마일스톤", "table", False, "progress")
     assert sentence.TITLE == "마일스톤 추적"                     # 화면 위젯 이름(progress/widgetLayout.ts)과 같은 글
     assert s.words == ("약속", "계약마일스톤", "기한준수")
-    assert s.hint == "마일스톤마다 기한 대비·Plan 대비를 한 표에(마일스톤 추적)"
+    # Task 28(R-37): 한 줄 설명이 무엇을 보이지 않는지까지 말한다 — 앞머리는 그대로, 전체 글은 test_report_learn_bindings 가 본다
+    assert s.hint.startswith("마일스톤마다 기한 대비·Plan 대비를 한 표에(마일스톤 추적)")
 
 
 def test_old_milestone_table_stays_for_old_templates():

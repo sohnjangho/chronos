@@ -189,7 +189,8 @@ def test_registry_entry():
     s = registry.spec_of("weather_notes")
     assert (s.label, s.group, s.kind, s.half, s.window) == ("날씨", "그 밖", "table", True, None)
     assert s.words == ("날씨", "기상", "강우", "우천", "작업불능일")
-    assert s.hint == "이 일정에 붙은 날씨(평년 통계) 근거의 글"
+    # Task 28(R-37): 한 줄 설명이 무엇을 보이지 않는지까지 말한다 — 앞머리는 그대로, 전체 글은 test_report_learn_bindings 가 본다
+    assert s.hint.startswith("이 일정에 붙은 날씨(평년 통계) 근거의 글")
 
 
 @pytest.mark.parametrize("heading", ["날씨", "기상 현황", "강우 현황", "우천 일수", "작업불능일"])
