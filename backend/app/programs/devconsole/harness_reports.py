@@ -105,12 +105,12 @@ def _read(data: bytes) -> docx_reader.DocxRead:
 
 HEADINGS = (("요약", "Heading1"), ("공정 현황", "Heading1"), ("세부 공정", "Heading2"), ("지연 현황", "Heading1"),
             ("향후 계획", "Heading1"), ("기타 사항", "Heading1"))  # 후보 c1~c6(원본 차례), c3 은 2단계라 초안이 싣지 않음
-AGENT_ANSWER = {  # 대본 에이전트 답: 차례가 뒤섞임 · 없는 번호 c99 · 같은 번호 둘(c2 · C2) · 등록부에 없는 연결 자료 · 지어낸 제목
+AGENT_ANSWER = {  # 대본 에이전트 답(이은 절은 까닭을 적는다 — R-41): 차례가 뒤섞임 · 없는 번호 c99 · 같은 번호 둘(c2 · C2) · 등록부에 없는 연결 자료 · 지어낸 제목
     "sections": [
         {"candidate": "c5", "block_kind": "table", "data_binding": "lookahead_3w"},
         {"candidate": "c1", "block_kind": "prose", "data_binding": "summary_prose"},
         {"candidate": "c99", "block_kind": "table", "data_binding": "wbs_table"},
-        {"candidate": "c2", "block_kind": "table", "data_binding": "wbs_table"},
+        {"candidate": "c2", "block_kind": "table", "data_binding": "wbs_table", "reason": "공종별 진도를 표로 보고"},
         {"candidate": "C2", "block_kind": "table", "data_binding": "delay_table"},
         {"candidate": "c3", "block_kind": "manual", "data_binding": "manual_input", "reason": "아래 단계지만 따로 보고"},
         {"candidate": "c4", "heading": "에이전트가 지어낸 제목", "block_kind": "table", "data_binding": "risk_matrix"},
