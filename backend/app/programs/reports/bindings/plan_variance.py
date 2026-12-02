@@ -1,7 +1,7 @@
 """② 계획 이행률과 편차 — 진행 화면과 같은 값(ctx.progress().cpm · .finish)을 카드 넷으로. 새 계산 없음."""
 
 from app.programs.reports.bindings.context import Ctx
-from app.programs.reports.fmt import signed_days
+from app.programs.reports.fmt import deadline_margin, signed_days
 from app.programs.reports.schemas import ReportBlock, TemplateSection
 
 EMPTY = "Plan 이 없어 이행률과 편차를 내지 않았습니다"
@@ -33,8 +33,8 @@ def build(sec: TemplateSection, ctx: Ctx) -> ReportBlock:
                  if fv else _card("준공 편차(근무일)", NONE, ""))
     if finish.deadline is not None:
         if finish.deadline_float is None:
-            cards.append(_card("기한 여유(근무일)", NONE, ""))
+            cards.append(_card("준공 여유", NONE, ""))  # _finish 상 닿지 않는 갈래(방어)
         else:
             label = ctx.view()["display"]["deadline_label"]
-            cards.append(_card("기한 여유(근무일)", f"{finish.deadline_float}일", f"{label} {ctx.day(finish.deadline)}"))
+            cards.append(_card(*deadline_margin(finish.deadline_float), f"{label} {ctx.day(finish.deadline)}"))
     return ReportBlock(**head, metrics=cards)
