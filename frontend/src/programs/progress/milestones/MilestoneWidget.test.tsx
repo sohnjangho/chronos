@@ -54,6 +54,8 @@ const names = () => dataRows().map((r) => within(r).getAllByRole('cell')[1].text
 const colNames = () => within([...table().querySelectorAll<HTMLElement>('thead tr')].at(-1)!).getAllByRole('columnheader').map((h) => h.textContent);
 const marks = () => document.querySelectorAll('svg [data-ms]');
 const sentence = () => within(widget()).getByRole('status');
+/** 이름 칸 둘째 줄(값마다 조각으로 나뉜다 — 사진 r2) 가운데 글 전체가 text 인 것. */
+const subLine = (scope: HTMLElement, text: string) => [...scope.querySelectorAll<HTMLElement>('.ms-name-sub')].find((x) => x.textContent === text) ?? null;
 
 /** 일정 저장소의 보기 몇 칸을 바꾼다(다른 창이 고친 것처럼). */
 function setView(over: Record<string, unknown>) {
@@ -494,10 +496,10 @@ test('the widget measures its width and picks one of five shapes', async () => {
   expect(screen.getByRole('button', { name: '▲ 지연 전망 2' })).toHaveTextContent(/^▲ 2$/);
   width.resize(400);
   expect(colNames()).toEqual(['상태', '마일스톤', '차이', '차이']);
-  expect(within(table()).getByText('기한 3/22 · 예측 3/24')).toBeVisible();
+  expect(subLine(table(), '기한 3/22 · 예측 3/24')).toBeVisible();
   width.resize(300);
   expect(colNames()).toEqual(['상태', '마일스톤']);
-  expect(within(table()).getByText('◇ +2일 초과 · ─ +3일 지연')).toBeVisible();
+  expect(subLine(table(), '◇ +2일 초과 · ─ +3일 지연')).toBeVisible();
   expect(screen.getByRole('searchbox', { name: '마일스톤 찾기' })).toBeVisible();
 });
 
@@ -586,7 +588,7 @@ test('side panel at 800 keeps a two-column table and hides the band at 다', asy
   await userEvent.click(screen.getByRole('row', { name: /골조 완료/ }));
   expect(screen.getByRole('complementary', { name: '지연 분석' })).toBeVisible();
   expect(colNames()).toEqual(['상태', '마일스톤']);
-  expect(within(screen.getByRole('row', { name: /골조 완료/ })).getByText('◇ +2일 초과 · ─ +3일 지연')).toBeVisible();
+  expect(subLine(screen.getByRole('row', { name: /골조 완료/ }), '◇ +2일 초과 · ─ +3일 지연')).toBeVisible();
   expect(document.querySelector('svg.ms-svg')).toBeNull();
   expect(document.querySelector('.ms-legend')).toBeNull();
   width.resize(900);
@@ -868,7 +870,7 @@ test('the narrowest slot draws 마 with both bases, the search box and the expor
   show();
   await screen.findByRole('table', { name: '마일스톤 표' });
   expect(colNames()).toEqual(['상태', '마일스톤']);
-  expect(within(table()).getByText('◇ +2일 초과 · ─ +3일 지연')).toBeVisible();
+  expect(subLine(table(), '◇ +2일 초과 · ─ +3일 지연')).toBeVisible();
   expect(screen.getByRole('searchbox', { name: '마일스톤 찾기' })).toBeVisible();
   expect(within(screen.getByRole('group', { name: '마일스톤 도구' })).getByRole('button', { name: '내보내기…' })).toBeEnabled();
   expect(document.querySelector('svg.ms-svg')).toBeNull();
@@ -1126,4 +1128,18 @@ test('a 440 card spends 16px less on padding so the table box keeps three full r
   expect(body('.ms-flow-card.is-inline .ms-flow-box')).toMatch(/padding-bottom:\s*2px/);
   // 「전체」 카드의 여백은 그대로
   expect(body('.ms-cards')).toMatch(/padding:\s*10px 14px 12px/);
+});
+
+// 사진 r2(R-35): 마 꼴의 판 제목이 [간트에서 보기] · × 옆에서 「지연 분석 — 골조 …」로 잘렸다 — 판이 표를 대신할 때는 제목이 머리 한 줄을
+// 다 쓰고(두 줄까지 · 띄어쓰기에서 접음) 단추들은 그 아래 줄로.
+test('a replacing panel gives its title the whole head line, the buttons go below', async () => {
+  saveLayout(HALF);
+  fakeWidth(300);
+  show();
+  await userEvent.click(within(await screen.findByRole('table', { name: '마일스톤 표' })).getByRole('row', { name: /골조 완료/ }));
+  expect(screen.getByRole('complementary', { name: '지연 분석' })).toHaveClass('is-back');
+  const body = (sel: string) => new RegExp(`${sel.replace(/[.]/g, '\\.')}\\s*\\{([^}]*)\\}`).exec(tabCss)?.[1] ?? '';
+  expect(body('.ms-why-panel.is-back .ms-why-head')).toMatch(/flex-wrap:\s*wrap/);
+  expect(body('.ms-why-panel.is-back .ms-why-title')).toMatch(/flex:\s*1 1 100%/);
+  expect(body('.ms-why-title')).toMatch(/word-break:\s*keep-all/);
 });

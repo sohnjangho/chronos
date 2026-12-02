@@ -106,7 +106,8 @@ test('라: four columns and a second line with the dates', () => {
   ]);
   expect(cellsOf(/골조 완료/)).toEqual(['▲ 지연 전망 · 2일', '골조 완료기한 3/22 · 예측 3/24', '+2일 초과', '+3일 지연']);
   expect(cellsOf(/기초 완료/)).toEqual(['▲ 지연 전망 · 3일', '기초 완료Plan 3/5 · 예측 3/10', '—', '+3일 지연']);
-  expect(within(rowOf(/골조 완료/)).getByText('기한 3/22 · 예측 3/24')).toHaveClass('ms-name-sub');
+  // 사진 r2: 둘째 줄은 값마다 조각(값 가운데서 줄을 바꾸지 않는다) — 글은 둘째 줄 전체로 본다
+  expect(rowOf(/골조 완료/).querySelector('.ms-name-sub')).toHaveTextContent('기한 3/22 · 예측 3/24');
 });
 
 test('마: two columns, the second line carries both bases', () => {
@@ -114,9 +115,21 @@ test('마: two columns, the second line carries both bases', () => {
   expect(colNames()).toEqual(['상태', '마일스톤']);
   expect(groupHeads()).toEqual([]);
   expect(headRows()).toHaveLength(1);
-  expect(within(rowOf(/골조 완료/)).getByText('◇ +2일 초과 · ─ +3일 지연')).toHaveClass('ms-name-sub');
+  // 사진 r2: 둘째 줄은 값마다 조각(값 가운데서 줄을 바꾸지 않는다) — 글은 둘째 줄 전체로 본다
+  expect(rowOf(/골조 완료/).querySelector('.ms-name-sub')).toHaveTextContent('◇ +2일 초과 · ─ +3일 지연');
   // Task 6 fix round 1(M-2): 기한 없는 줄도 ◇ 조각을 「—」로 남긴다.
-  expect(within(rowOf(/기초 완료/)).getByText('◇ — · ─ +3일 지연')).toHaveClass('ms-name-sub');
+  expect(rowOf(/기초 완료/).querySelector('.ms-name-sub')).toHaveTextContent('◇ — · ─ +3일 지연');
+});
+
+// 사진 r2: 마 꼴 둘째 줄이 값 가운데서 끊겼다(「+3일 / 지연」 · 「지 / 연」) — 값 하나는 줄바꿈 없는 조각, 줄은 조각 사이에서만 바뀐다.
+test('the second line breaks only between values, never inside one', () => {
+  for (const [shape, parts] of [['e', ['◇ +2일 초과', '─ +3일 지연']], ['d', ['기한 3/22', '예측 3/24']]] as const) {
+    const { unmount } = show(shape);
+    const sub = rowOf(/골조 완료/).querySelector('.ms-name-sub')!;
+    expect([...sub.querySelectorAll('.ms-name-part')].map((p) => p.textContent)).toEqual(parts);
+    unmount();
+  }
+  expect(css).toMatch(/\.ms-name-part\s*\{[^}]*white-space:\s*nowrap/);
 });
 
 test('the caller may hand its own columns (an open panel) and the group heads follow them', () => {

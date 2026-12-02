@@ -125,10 +125,13 @@
 .ms-why-facts b { color: var(--fg); font-weight: 700; }
 .ms-why-head { flex: none; display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px 14px; border-bottom: 1px solid var(--border); }
 .ms-why-title {
-  margin: 0; min-width: 0; font-size: var(--fs-15); font-weight: 700; overflow: hidden; overflow-wrap: anywhere;
+  margin: 0; min-width: 0; font-size: var(--fs-15); font-weight: 700; overflow: hidden; word-break: keep-all; overflow-wrap: anywhere;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal;
 }  /* 판 제목은 두 줄까지(R-35 — 좁은 판에서 어느 마일스톤인지 보이게, 전체는 title) */
 .ms-why-head .ui-btn { flex: none; white-space: nowrap; }
+/* 판이 표 자리를 대신할 때(좁은 꼴 — is-back): 제목이 머리 한 줄을 다 쓰고 [간트에서 보기] · × 는 그 아래 줄(R-35 — 사진 r2 「골조 …」). */
+.ms-why-panel.is-back .ms-why-head { flex-wrap: wrap; row-gap: 6px; }
+.ms-why-panel.is-back .ms-why-title { flex: 1 1 100%; }
 .ms-why-close { font: inherit; font-size: var(--fs-16); line-height: 1; width: 28px; height: 28px; color: var(--fg-muted); background: none; border: 0; border-radius: var(--radius-2); cursor: pointer; }
 .ms-why-close:hover { background: var(--bg-panel-alt); }
 .ms-why-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -188,6 +191,8 @@
 .ms-table td.ms-name.has-sub { height: auto; padding-top: 4px; padding-bottom: 4px; white-space: normal; line-height: 17px; }
 .ms-name-main { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ms-name-sub { display: block; font-size: var(--fs-11); font-weight: 400; color: var(--fg-muted); white-space: normal; overflow-wrap: break-word; }
+/* 둘째 줄의 값 하나(「+3일 지연」 · 「기한 3/22」)는 줄바꿈 없는 조각 — 줄은 값 사이(「 · 」)에서만 바뀐다(사진 r2 「지 / 연」). */
+.ms-name-part { white-space: nowrap; }
 
 .ms-st { display: inline-block; max-width: 100%; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; padding: 1px 10px 1px 8px; border-radius: 999px; font-weight: 700; font-size: var(--fs-12); line-height: 20px; }
 .ms-st.is-late { background: var(--tone-danger-bg); color: var(--danger-text); }

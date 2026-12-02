@@ -34,7 +34,7 @@ export default function WhyPanel(p: Props): ReactNode {
     p.onClose();
   };
   return (
-    <aside ref={p.ref} className="ms-why-panel" aria-label={WHY.panel} aria-describedby={titleId} tabIndex={-1} onKeyDown={key}>
+    <aside ref={p.ref} className={`ms-why-panel${p.back ? ' is-back' : ''}`} aria-label={WHY.panel} aria-describedby={titleId} tabIndex={-1} onKeyDown={key}>
       <div className="ms-why-head">
         <h3 id={titleId} className="ms-why-title" title={whyTitle(row)}>
           {whyTitle(row)}
