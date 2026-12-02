@@ -1,0 +1,66 @@
+"""보고서 하나를 만드는 동안의 맥락 — 자료마다 처음 필요할 때 한 번만 읽고 생성기 · 만들개가 나눠 쓴다.
+
+다른 모듈은 모듈째 들여 `progress_service.progress(...)` 꼴로 부른다(시험이 모듈 속성을 바꿔치기한다).
+생성자에서는 아무것도 읽지 않는다. 읽다가 난 오류도 기억해 다시 던진다 — 실패한 자료도 두 번 읽지 않는다.
+"""
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import date
+from typing import Any
+
+from sqlalchemy.orm import Session
+
+from app.core.calendar import WorkCalendar
+from app.core.model import Schedule
+from app.programs.milestones import service as milestones_service
+from app.programs.milestones.schemas import MilestonesOut
+from app.programs.progress import service as progress_service
+from app.programs.progress.schemas import ProgressOut
+from app.programs.reports.fmt import format_date
+from app.programs.reports.schemas import Cadence, StyleMemory
+from app.store import delays as delays_store
+from app.store.tables import User
+
+
+@dataclass
+class Ctx:
+    session: Session
+    schedule_id: int
+    cadence: Cadence
+    style: StyleMemory
+    user: User | None = None
+    _read: dict[str, tuple[bool, Any]] = field(default_factory=dict, init=False, repr=False)
+
+    def _once(self, key: str, read: Callable[[], Any]) -> Any:
+        if key not in self._read:
+            try:
+                self._read[key] = (True, read())
+            except Exception as exc:  # noqa: BLE001 — 기억했다가 부른 쪽마다 같은 오류로 다시 던진다
+                self._read[key] = (False, exc)
+        ok, value = self._read[key]
+        if not ok:
+            raise value
+        return value
+
+    def progress(self) -> ProgressOut:
+        return self._once("progress", lambda: progress_service.progress(self.session, self.schedule_id, "month"))
+
+    def _schedule(self) -> tuple[dict, Schedule, list[dict]]:
+        return self._once("schedule", lambda: progress_service.read_schedule(self.session, self.schedule_id))
+
+    def view(self) -> dict:
+        return self._schedule()[0]
+
+    def calendar(self) -> WorkCalendar:
+        """view() 와 같은 한 번 읽기의 일정(조건을 넣은 것)의 달력."""
+        return WorkCalendar(self._schedule()[1].calendar)
+
+    def milestones(self) -> MilestonesOut:
+        return self._once("milestones", lambda: milestones_service.read(self.session, self.schedule_id))
+
+    def delays(self) -> dict:
+        return self._once("delays", lambda: delays_store.report(self.session, self.schedule_id))
+
+    def day(self, d: date | str | None) -> str:
+        return format_date(d, self.style.date_format)

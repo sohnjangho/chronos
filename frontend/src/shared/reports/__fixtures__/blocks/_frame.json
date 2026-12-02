@@ -1,0 +1,59 @@
+{
+ "id": "f",
+ "heading": "틀 견본",
+ "block_kind": "table",
+ "data_binding": "manual_input",
+ "lead": "견본 한 문장",
+ "tables": [
+  {
+   "caption": "첫 표",
+   "columns": [
+    "상태",
+    "마일스톤",
+    "기한",
+    "예상"
+   ],
+   "groups": [
+    {
+     "label": "",
+     "span": 1
+    },
+    {
+     "label": "기한 기준",
+     "span": 3
+    }
+   ],
+   "rows": [
+    [
+     "▲ 늦음",
+     "골조 완료\n기한 조건",
+     "2027.03.22",
+     "2027.03.24"
+    ],
+    [
+     "● 지킴",
+     "준공",
+     "2027.04.09",
+     "2027.03.31"
+    ]
+   ],
+   "more": 3,
+   "note": "",
+   "row_links": [
+    "https://example.com/a",
+    "javascript:alert(1)"
+   ]
+  },
+  {
+   "caption": "둘째 표",
+   "columns": [
+    "가"
+   ],
+   "groups": [],
+   "rows": [],
+   "more": 0,
+   "note": "자료가 없습니다",
+   "row_links": []
+  }
+ ]
+}

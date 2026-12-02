@@ -10,6 +10,9 @@ from app.llm import fake
 from app.llm.client import LlmClient, LlmFailed, LlmNotReady
 from app.programs.progress import service as progress_service
 from app.programs.progress.schemas import ProgressOut
+from app.programs.reports import bindings
+from app.programs.reports.bindings.context import Ctx
+from app.programs.reports.fmt import format_date
 from app.programs.reports.schemas import (
     Cadence,
     ReportBlock,
@@ -19,6 +22,7 @@ from app.programs.reports.schemas import (
 from app.store import delays as delays_store
 from app.store import scenarios as scenarios_store
 from app.store.schedules import get_record
+from app.store.tables import User
 
 logger = logging.getLogger(__name__)
 
@@ -29,17 +33,6 @@ OPEN_DELAYS = "기록된 지연 {}건 · 지연 일수 합 {}일"  # 간트 「�
 OPEN_DELAYS_WAITING = "승인 전(일정에 반영되지 않음)"  # 승인함에 낸 안에 든 열린 지연
 OPEN_DELAYS_UNPLANNED = "반영 전(계획에 넣지 않음)"  # 어떤 안에도 넣지 않은 열린 지연
 _SCEN_STATUS = {"open": "검토 중", "submitted": "승인 대기", "applied": "반영 완료", "discarded": "폐기"}
-
-
-def format_date(d: date | str | None, fmt: str) -> str:
-    if d is None:
-        return "—"
-    dt = date.fromisoformat(d) if isinstance(d, str) else d
-    if fmt == "YYYY-MM-DD":
-        return dt.isoformat()
-    if fmt == "MM.DD":
-        return f"{dt.month:02d}.{dt.day:02d}"
-    return f"{dt.year}.{dt.month:02d}.{dt.day:02d}"
 
 
 def default_period_label(data_date: date, cadence: Cadence) -> str:
@@ -257,14 +250,17 @@ async def generate_report_blocks(
     sections: list[TemplateSection],
     style: StyleMemory,
     extra_note: str = "",
+    *,
+    user: User | None = None,
 ) -> tuple[str, date, int, list[ReportBlock]]:
     """코드 엔진으로 수치·표·차트를 채우고 서술 항목을 작성한다."""
+    ctx = Ctx(session, schedule_id, cadence, style, user)  # 옛 갈래와 새 만들개가 같은 한 번 읽기를 나눠 쓴다
     rec = get_record(session, schedule_id)
-    prog = progress_service.progress(session, schedule_id, "month")
+    prog = ctx.progress()
 
     delay_events: list[dict] = []
     try:
-        delay_rep = delays_store.report(session, schedule_id)
+        delay_rep = ctx.delays()
         delay_events = delay_rep.get("events") or []
     except Exception:  # noqa: BLE001
         delay_events = []
@@ -292,6 +288,10 @@ async def generate_report_blocks(
             return _SCEN_STATUS["applied"]
         return _SCEN_STATUS.get(sc.status, sc.status)
     # delays.report() 가 refresh 를 수행했을 수 있으므로 LLM 호출 전에 쓰기를 마친다.
+    session.commit()
+    # 새 연결 자료 블록은 이 commit 뒤 · 절 고리(LLM) 앞에서 미리 만든다 — 만들개 하나가 실패해 되돌려도(rollback) 위의 쓰기는 남는다.
+    # build_all 은 블록마다 commit 하고, 여기서 한 번 더 commit 해 고리(LLM)에 들어갈 때 쓰기를 모두 끝낸다(preflight A8).
+    built = bindings.build_all(sections, ctx)
     session.commit()
 
     p = style.number_precision
@@ -482,6 +482,8 @@ async def generate_report_blocks(
             blocks.append(
                 ReportBlock(id=sec.id, heading=sec.heading, block_kind="prose", data_binding=binding, text=prose, auto_text=auto)
             )
+        elif sec.id in built:
+            blocks.append(built[sec.id])
         else:
             blocks.append(
                 ReportBlock(
