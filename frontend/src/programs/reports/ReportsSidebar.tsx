@@ -39,7 +39,7 @@ function PeriodFields({ c }: { c: ReportsCtl }) {
       <p id={noteId} className="rp-field-note">
         {labelIsDefault && period.hint.start
           ? `비워 두면 ${period.hint.start}~${period.hint.end}`
-          : '비워 두면 보고 기간 이름에 맞춰 서버가 정합니다'}
+          : '비워 두면 보고 기간 이름에 맞춰 정해집니다'}
       </p>
       {message && (
         <p id={errId} className="rp-field-err" role="alert">

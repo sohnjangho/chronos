@@ -674,7 +674,8 @@ test('period fields: typed dates survive a cadence change; the hint follows the 
   expect(within(creator).getByText('비워 두면 2027-04-01~2027-06-30')).toBeVisible();
   await userEvent.clear(within(creator).getByLabelText('보고 기간'));
   await userEvent.type(within(creator).getByLabelText('보고 기간'), '2027년 2월');
-  expect(within(creator).getByText('비워 두면 보고 기간 이름에 맞춰 서버가 정합니다')).toBeVisible();
+  // 전체 검토 M-15: 화면에 개발자 말(「서버가」)을 쓰지 않는다
+  expect(within(creator).getByText('비워 두면 보고 기간 이름에 맞춰 정해집니다')).toBeVisible();
   expect(within(creator).getByLabelText('기간 시작')).toHaveValue('2027-06-03');
 });
 
