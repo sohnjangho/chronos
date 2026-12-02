@@ -108,7 +108,8 @@ def test_column_names_match_ignoring_inner_spaces():
 
 
 def test_follows_says_whether_the_learned_columns_will_be_used():
-    assert columns.follows("delay_analysis", ["작업", "귀책", "준공 영향", "조치"], delay_analysis.DELAY_COLUMNS)
+    # 실행 확인 4(abc-fix 7): 「조치」는 상태(열림/반영됨)가 아니다 — 맞는 열이 셋뿐이라(7 가운데) ⑥ 은 자기 열로 돌아가고 학습이 알린다
+    assert not columns.follows("delay_analysis", ["작업", "귀책", "준공 영향", "조치"], delay_analysis.DELAY_COLUMNS)
     assert not columns.follows("period_actuals", ["구분", "작업", "착수일", "완료일", "비고"], period_actuals.COLUMNS)
     assert columns.follows("period_actuals", list(period_actuals.COLUMNS), period_actuals.COLUMNS)  # 기본 열 그대로
     assert columns.follows("wbs_table", ["공종", "비중", "계획(%) · 금월", "실적(%) · 누계", "편차"])  # 기본 열을 주지 않으면 낱말로만
@@ -121,8 +122,10 @@ async def test_learning_notes_the_sections_whose_columns_cannot_be_followed(sess
     got = await learner.learn_from_file(session, row.id, "monthly")
     column_notes = [n for n in got.notes if "원본 표 열(" in n]
     # 고침 2: 열을 따르는 자료(낱말표가 있는 것)가 못 맞췄을 때만 알린다 — 열 고정 자료(⑨ 「11. 자원 투입 현황」)는 알리지 않는다
+    # 실행 확인 4(abc-fix 7): ⑥ 의 「조치」는 상태가 아니라 맞는 열이 7 가운데 셋 — 기본 열로 만들고 알린다
     assert column_notes == [
-        "「4. 금월 추진 실적」의 원본 표 열(구분 · 작업 · 착수일 · 완료일 · 비고)은 따르지 못해 「기간 안의 실적」의 기본 열로 만듭니다"]
+        "「4. 금월 추진 실적」의 원본 표 열(구분 · 작업 · 착수일 · 완료일 · 비고)은 따르지 못해 「기간 안의 실적」의 기본 열로 만듭니다",
+        "「9. 지연 분석 및 만회 대책」의 원본 표 열(작업 · 귀책 · 준공 영향 · 조치)은 따르지 못해 「지연 분석과 만회안 효과」의 기본 열로 만듭니다"]
     assert got.notes[-1] == "AI 분석을 쓰지 못해 규칙으로만 분석했습니다" or got.coverage.llm == "skipped"
 
 
@@ -572,3 +575,16 @@ def test_reason_is_kept_only_where_the_agent_differs_from_the_draft():
         ("5. 세부 내역", "manual_input", "rule", "맞는 연결 자료가 없습니다"),
         ("6. 요약", "summary_prose", "rule", "")]
     assert got.llm == "used" and not got.notes
+
+
+# 실행 확인 4(abc-fix 7): 배운 열 이름이 그 블록이 가진 칸의 뜻과 맞을 때만 채운다(이름으로). 맞는 칸이 없는 열은 「—」.
+def test_learned_columns_fill_only_cells_of_the_same_meaning():
+    wbs = ["WBS", "가중치", "계획(%)", "실적(%)", "차이(%p)"]
+    learned = ["공종", "비중", "계획(%) · 금월", "계획(%) · 누계", "실적(%) · 금월", "실적(%) · 누계", "편차"]
+    cols, picks = columns.fit_columns("wbs_table", learned, wbs)
+    assert cols == learned and picks == [0, 1, None, 2, None, 3, 4]  # 블록의 계획 · 실적은 누계 — 「금월」 칸에 넣지 않는다
+    std = delay_analysis.DELAY_COLUMNS
+    assert columns.fit_columns("delay_analysis", ["작업", "귀책", "준공 영향", "조치"], std) == (list(std), list(range(len(std))))
+    la = ["일자", "구분", "작업명", "선행·유의사항"]
+    cols, picks = columns.fit_columns("lookahead_3w", ["작업", "착수 예정", "완료 예정", "선행 조건"], la)
+    assert picks == [2, None, None, 3]  # 블록의 일자는 착수일도 완료일도 될 수 있다 — 「착수 예정」 칸에 완료일을 넣지 않는다

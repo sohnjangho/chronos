@@ -9,25 +9,33 @@ COL_WORDS: dict[str, list[tuple[str, ...]]] = {
                         ("차이", "편차"), ("상태", "특기", "비고", "결과")],
     "delay_table": [("사건", "작업", "공종", "원인", "항목"), ("책임", "귀책"), ("영향", "준공"),
                     ("상태", "대책", "조치", "결과")],
-    "lookahead_3w": [("일자", "날짜", "기간", "일정", "예정", "시기"), ("구분", "상태"), ("작업", "공종", "액티비티", "항목"),
+    # 「예정」은 넣지 않는다 — 「착수 예정」 · 「완료 예정」 칸에 어느 쪽이든 그 줄의 일자(완료일일 수 있다)가 들어간다(실행 확인 4)
+    "lookahead_3w": [("일자", "날짜", "기간", "일정", "시기"), ("구분", "상태"), ("작업", "공종", "액티비티", "항목"),
                      ("선행", "유의", "조치", "점검", "비고")],
     "scenario_compare": [("시나리오", "대안", "만회안", "이름"), ("준공", "완료일", "종료"), ("차이", "단축", "효과", "증감"),
                          ("크리티컬 수", "크리티컬 작업", "주공정 수"), ("상태", "승인", "결과")],
     # 새 연결 자료 가운데 이 둘만 열 이름을 따라 한다(설계 4.2 — ① 은 마일스톤 화면의 글 그대로라 바꾸지 않는다)
     "delay_analysis": [("작업", "공종", "사건", "항목"), ("까닭", "원인", "사유"), ("지연일", "지연기간"), ("흡수",),
-                       ("영향", "준공"), ("책임", "귀책"), ("상태", "조치", "결과")],  # 표 1 「지연별 영향」
+                       ("영향", "준공"), ("책임", "귀책"), ("상태", "결과")],  # 표 1 「지연별 영향」 — 「조치」는 상태가 아니다(실행 확인 4)
     "period_actuals": [("구분", "유형"), ("작업", "공종", "항목"), ("실제", "실적일", "수행일"), ("계획", "plan"),
                        ("차이", "편차"), ("진도", "공정률", "진척")],
 }
 
+# 기본 열이 누계(지금까지)의 값인데 양식 열이 한 기간의 값을 말하면(「계획(%) · 금월」) 그 열에 넣지 않는다 — 누계를 금월로 읽힌다
+_PERIOD_WORDS = ("금월", "당월", "전월", "익월", "이번달", "지난달", "월간", "금주", "주간", "당기", "금기", "분기", "기간")
+CUMULATIVE: dict[str, tuple[int, ...]] = {"wbs_table": (2, 3, 4)}  # 계획(%) · 실적(%) · 차이(%p) = 누계
+
 
 def _candidates(binding: str, name: str, std: list[str]) -> set[int]:
     """양식 열 이름이 뜻할 수 있는 기본 열 번호들. 기본 열 이름과 똑같으면 그 열 하나. 낱말은 안쪽 공백을 빼고 맞춘다
-    (「지연 기간」 = 「지연기간」)."""
+    (「지연 기간」 = 「지연기간」). 한 기간을 말하는 이름은 누계 열에 잇지 않는다."""
     if name in std:
         return {std.index(name)}
     low = "".join(name.lower().split())
-    return {i for i, ws in enumerate(COL_WORDS[binding]) if any("".join(w.split()) in low for w in ws)}
+    found = {i for i, ws in enumerate(COL_WORDS[binding]) if any("".join(w.split()) in low for w in ws)}
+    if any(w in low for w in _PERIOD_WORDS) and not any(w in low for w in ("누계", "누적")):
+        found -= set(CUMULATIVE.get(binding, ()))
+    return found
 
 
 def fit_columns(binding: str, custom: list[str], std: list[str]) -> tuple[list[str], list[int | None]]:

@@ -18,7 +18,7 @@ from sqlalchemy import select
 
 from app.llm import fake as llm_fake
 from app.programs.reports import bindings
-from app.programs.reports.bindings import period_actuals
+from app.programs.reports.bindings import delay_analysis, period_actuals
 from app.store.tables import ReportTemplate
 from tests import milestone_kit, report_samples, schedules
 from tests.programs.test_report_learner import (
@@ -167,8 +167,10 @@ def test_table_columns_survive_into_the_generated_report(client, session, admin)
     # 다만 견본 「4. 금월 추진 실적」의 열(구분 · 작업 · 착수일 · 완료일 · 비고)은 ⑭ 의 기본 열 여섯 가운데 둘만 맞아(절반 미만) 기본 열
     # 그대로다 — 틀린 칸보다 낫다(fit_columns 의 규칙). 그래서 ⑭ 는 기대에서 빼고 아래에서 따로 본다
     # ⑨ resource_load(Task 24 가 「11. 자원 투입 현황」에 이음)는 설계상 학습한 열을 따르지 않는다 — 열은 그림 창의 표 그대로
+    # 실행 확인 4(abc-fix 7): ⑥ 「9. 지연 분석 및 만회 대책」의 열(작업 · 귀책 · 준공 영향 · 조치)은 「조치」가 상태가 아니라 셋만 맞아
+    # (7 가운데) 기본 열로 돌아간다 — 기대에서 빼고 아래에서 따로 본다
     want = {x["heading"]: x["columns"] for x in e["sections"]
-            if x["columns"] and x["binding"] not in ("manual_input", "period_actuals", "resource_load")}
+            if x["columns"] and x["binding"] not in ("manual_input", "period_actuals", "resource_load", "delay_analysis")}
     assert want, "정답에 표 열이 있는 이은 절이 있어야 한다"
     actuals = next(b for b in rep["blocks"] if b["heading"] == "4. 금월 추진 실적")
     assert actuals["data_binding"] == "period_actuals" and not actuals["text"].startswith("자료를 읽지 못했습니다")
@@ -177,10 +179,12 @@ def test_table_columns_survive_into_the_generated_report(client, session, admin)
     assert ("「4. 금월 추진 실적」의 원본 표 열(구분 · 작업 · 착수일 · 완료일 · 비고)은 따르지 못해 「기간 안의 실적」의 기본 열로 만듭니다"
             in learned["notes"])
     assert not [n for n in learned["notes"] if "11. 자원 투입 현황" in n]  # 고침 2: 열 고정 자료(⑨)는 알리지 않는다
-    assert not [n for n in learned["notes"] if "9. 지연 분석 및 만회 대책" in n or "3. 공종별 진도 현황" in n]  # 따른 절은 알리지 않는다
+    assert not [n for n in learned["notes"] if "3. 공종별 진도 현황" in n]  # 따른 절은 알리지 않는다
+    assert ("「9. 지연 분석 및 만회 대책」의 원본 표 열(작업 · 귀책 · 준공 영향 · 조치)은 따르지 못해 「지연 분석과 만회안 효과」의 기본 열로 만듭니다"
+            in learned["notes"])
     delays = next(b for b in rep["blocks"] if b["heading"] == "9. 지연 분석 및 만회 대책")
     assert delays["data_binding"] == "delay_analysis" and not delays["text"].startswith("자료를 읽지 못했습니다")
-    assert "9. 지연 분석 및 만회 대책" in want
+    assert delays["tables"][0]["columns"] == delay_analysis.DELAY_COLUMNS
     for h, columns in want.items():
         assert cols[h] == columns, h
 
