@@ -62,8 +62,10 @@
    같은 규칙(progress.css — R-22). 440 카드에서 차트 + 표 최소(240)가 넘치면 이 상자가 스크롤한다(보드는 움직이지 않는다). */
 .ms-cards { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; padding: 10px 14px 12px; display: flex; flex-direction: column; gap: 10px; }
 /* 440 카드(「전체」가 아닌 너비 — R-24): 차트는 띠, 몸통은 스크롤하지 않는다 — 표 카드가 남는 높이를 받아 표 몸통만 스크롤한다
-   (보드 → 표 몸통 두 겹까지만). 막대 자리는 그대로 비워 두어 잰 폭이 「전체」와 같은 셈이다. */
-.msw-card:not(.is-full) .ms-cards { overflow-y: hidden; }
+   (보드 → 표 몸통 두 겹까지만). 막대 자리는 그대로 비워 두어 잰 폭이 「전체」와 같은 셈이다.
+   고정 부분은 「전체」보다 16px 덜 쓴다(R-43 — 도구 줄이 두 줄이어도 표가 온전히 3줄): 몸통 여백 · 사이 8 · 도구 줄 위아래 6 · 띠 아래 2. */
+.msw-card:not(.is-full) .ms-cards { overflow-y: hidden; padding-top: 8px; padding-bottom: 8px; gap: 8px; }
+.msw-card:not(.is-full) .ms-tools { padding-top: 6px; padding-bottom: 6px; }
 .ms-card { min-width: 0; display: flex; flex-direction: column; background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--radius-4); overflow: hidden; }
 .ms-card-head { flex: none; display: flex; align-items: center; gap: 12px; min-width: 0; padding: 10px 14px 6px; white-space: nowrap; }
 .ms-card-title { margin: 0; font-size: var(--fs-13); font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
@@ -74,7 +76,7 @@
 .ms-flow-card.is-band .ms-card-head { padding-bottom: 2px; }
 /* 440 카드의 띠(R-33): 제목 줄 없이 띠와 짧은 범례가 한 줄(범례는 자리가 모자라면 말줄임 — 전체는 title). */
 .ms-flow-card.is-inline { flex-direction: row; align-items: center; gap: 10px; padding: 4px 12px 0 0; }
-.ms-flow-card.is-inline .ms-flow-box { flex: 1 1 0; }
+.ms-flow-card.is-inline .ms-flow-box { flex: 1 1 0; padding-bottom: 2px; }
 .ms-flow-card.is-inline .ms-legend.is-short { display: block; flex: 0 1 auto; min-width: 0; max-width: 45%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* 둘 가운데 하나(차트 기간 · 기한 종류) */

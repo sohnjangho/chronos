@@ -1115,3 +1115,15 @@ test('at 라 and 마 the filters fold into one 거르기 select beside the searc
   expect(within(screen.getByRole('group', { name: '기한 종류로 거르기' })).getAllByRole('button')[0]).toHaveAttribute('aria-pressed', 'true');
   expect(tabCss).toMatch(/\.ms-search\s*\{[^}]*min-width:\s*0/);
 });
+
+// 사진 r2(R-43): 기본 배치(FHD 1/2, 나 꼴 881px)에서 19개 일정도 표가 온전히 3줄 이상 — 도구 줄이 두 줄(79px · 찾기 칸이 둘째 줄)이면
+// 표 상자가 173px 이라 머리 55.5 + 묶음 31 + 줄 31 × 3 = 179.5 에 모자랐다. 440 카드의 고정 부분을 16px 줄인다: 몸통 위아래 여백
+// 10 · 12 → 8 · 8 과 사이 10 → 8(+8) · 도구 줄 위아래 8 → 6(+4) · 띠 아래 여백 6 → 2(+4) → 표 상자 189(도구 한 줄이면 223).
+test('a 440 card spends 16px less on padding so the table box keeps three full rows under a two-line toolbar', () => {
+  const body = (sel: string) => new RegExp(`${sel.replace(/[.():]/g, (c) => `\\${c}`)}\\s*\\{([^}]*)\\}`).exec(tabCss)?.[1] ?? '';
+  expect(body('.msw-card:not(.is-full) .ms-cards')).toMatch(/padding-top:\s*8px;\s*padding-bottom:\s*8px;\s*gap:\s*8px/);
+  expect(body('.msw-card:not(.is-full) .ms-tools')).toMatch(/padding-top:\s*6px;\s*padding-bottom:\s*6px/);
+  expect(body('.ms-flow-card.is-inline .ms-flow-box')).toMatch(/padding-bottom:\s*2px/);
+  // 「전체」 카드의 여백은 그대로
+  expect(body('.ms-cards')).toMatch(/padding:\s*10px 14px 12px/);
+});
