@@ -448,7 +448,7 @@ STD = {
 
 @pytest.mark.parametrize(("binding", "header", "expected"), [
     ("delay_table", "지연 일수", "—"),             # 준공 영향이 아니다
-    ("delay_table", "조치 내용", "상태·대책"),      # 사건 이름이 아니다
+    ("delay_table", "조치 내용", "—"),              # 사건 이름도 상태(「열림 (n일 지연)」)도 아니다 — 재검토 m-1(⑥ 과 같은 뜻 규칙)
     ("lookahead_3w", "선행 작업", "—"),             # 선행·작업 두 뜻 — 그 작업 이름이 아니다
     ("milestone_table", "지연 사유", "—"),          # +8(차이)이 아니다
     ("wbs_table", "실적 비율", "실적(%)"),          # 가중치가 아니다
