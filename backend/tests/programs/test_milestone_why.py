@@ -142,7 +142,7 @@ def test_the_plan_gap_takes_the_largest():
 
 
 def test_the_plan_gap_is_chosen_from_the_whole_chain():
-    """보이는 사슬 밖의(둘째 이후의 끝난) 작업이 가장 크게 늦었으면 그 작업이 까닭에 나온다(fix round 1)."""
+    """보이는 사슬 밖의(둘째 이후의 끝난) 작업이 가장 크게 늦었으면 그 작업이 사유에 나온다(fix round 1)."""
     bars = {**BARS, "A": replace(BARS["A"], finish=D(3, 12), actual_start=D(3, 1), actual_finish=D(3, 12), progress=1.0),
             "B": replace(BARS["B"], actual_start=D(3, 11), actual_finish=D(3, 24), progress=1.0)}
     l3 = line(bars["M3"], Promise("finish_by", D(4, 9), "in.finish_by"), CAL, DATA_DATE)

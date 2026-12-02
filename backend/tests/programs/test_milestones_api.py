@@ -76,7 +76,7 @@ def test_late_schedule(client, session, admin):
 
 
 def test_why_chains_run_through_tasks_and_hide_the_inner_chain(client, session, admin):
-    """「왜」 사슬은 마일스톤이 아닌 작업(A·B·C)을 지난다 — 이름·막대를 모든 활동에서 찾는다(Task 2 걱정).
+    """지연 분석의 사슬은 마일스톤이 아닌 작업(A·B·C)을 지난다 — 이름·막대를 모든 활동에서 찾는다(Task 2 걱정).
     why() 의 안쪽 칸 _chain_ids 는 응답에 나오지 않는다."""
     sid = kit.late(session)
     got = get(client, admin, sid)

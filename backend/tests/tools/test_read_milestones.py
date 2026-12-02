@@ -35,7 +35,7 @@ async def test_tool_returns_the_same_numbers_as_the_api(ctx, session, client, ad
             assert f"기한 대비 {x['deadline_delta']:+d}근무일" in line and f"{x['kind_label']} {x['deadline']}" in line
     assert r.output["rows"][1] == ("M2 골조 완료 | 마일스톤 기한 2027-03-22 | 실적·예측 2027-03-24 | 기한 대비 +2근무일 | 잔여 19일 | "
                                    "지연 전망 · 2일 | 조건 위반 | 사유: 골조 공사 종료가 Plan 보다 3일 늦음")
-    # 최종 검토 B-I1: 「왜」는 focus_id 줄(M2) 먼저, 그다음 줄 차례
+    # 최종 검토 B-I1: 지연 분석은 focus_id 줄(M2) 먼저, 그다음 줄 차례
     assert [w["id"] for w in r.output["why"]] == ["M2", "M1", "M3"] and r.output["note"] == NOTE
     assert r.output["total"] == len(api["rows"])
     assert "_chain_ids" not in str(r.output)
@@ -62,7 +62,7 @@ def test_tool_is_read_only():
 
 
 async def test_many_fits_the_result_limit_and_keeps_why_and_note(ctx, session):
-    """최종 검토 B-I1: 많을 때도 결과 글이 도구 결과 상한 안에 들고, 「왜」(focus_id 줄 먼저)·note 가 남는다."""
+    """최종 검토 B-I1: 많을 때도 결과 글이 도구 결과 상한 안에 들고, 지연 분석(focus_id 줄 먼저)·note 가 남는다."""
     sid = kit.many(session)
     kit.delay(session, sid, "T13", 3, "철근 반입 늦음", date(2027, 3, 1))
     kit.delay(session, sid, "T11", 2, "자재", date(2027, 3, 2), "open")
@@ -79,7 +79,7 @@ async def test_many_fits_the_result_limit_and_keeps_why_and_note(ctx, session):
     assert w["chain"][:2] == ["골조 공사 1 2027-05-27~2027-06-02", "지하 공사 4 2027-05-17~2027-05-21"]
     assert [c.split(" 2027")[0] for c in w["chain"]] == ["골조 공사 1", "지하 공사 4", "지하 공사 3", "지하 공사 2",
                                                         "지하 공사 1", "기초 공사 4"]
-    assert [x["id"] for x in out["why"]] == ["K13", "K14", "K16", "K17", "K18", "K15"]  # 늦는 줄 → 빠듯한 줄
+    assert [x["id"] for x in out["why"]] == ["K13", "K14", "K16", "K17", "K18", "K15"]  # 지연 전망 줄 → 여유 부족 줄
     shown = len(out["rows"])
     assert 6 <= shown < 19  # 위험한 줄(지연 전망 5 · 여유 부족 1)은 모두 담긴다
     assert [x.split(" ")[0] for x in out["rows"][:6]] == ["K13", "K14", "K16", "K17", "K18", "K15"]
