@@ -12,7 +12,7 @@ function PeriodFields({ c }: { c: ReportsCtl }) {
   const errId = `${ids}-err`;
   // 이름표가 기본 꼴일 때만 서버 기본값이 기준일의 달·분기와 같다 — 그때만 범위를 적는다.
   const labelIsDefault = c.createPeriod === defaultPeriod(c.dataDate, c.createCadence);
-  const message = period.isBackward ? '끝이 시작보다 앞입니다' : c.periodError;
+  const message = period.isInvalid ? '날짜를 다시 확인해 주세요' : period.isBackward ? '끝이 시작보다 앞입니다' : c.periodError;
   const describedBy = message ? `${noteId} ${errId}` : noteId;
   const change = (set: (v: string) => void) => (e: ChangeEvent<HTMLInputElement>) => {
     set(e.target.value);
@@ -22,11 +22,19 @@ function PeriodFields({ c }: { c: ReportsCtl }) {
     <div className="rp-period" role="group" aria-label="보고 기간 날짜">
       <label className="rp-field">
         <span>기간 시작</span>
-        <input type="date" value={period.start} onChange={change(period.setStart)} aria-describedby={noteId} />
+        <input
+          type="date"
+          min="1900-01-01"
+          max="2999-12-31"
+          value={period.start}
+          onChange={change(period.setStart)}
+          aria-invalid={message ? true : undefined}
+          aria-describedby={describedBy}
+        />
       </label>
       <label className="rp-field">
         <span>기간 끝</span>
-        <input type="date" value={period.end} onChange={change(period.setEnd)} aria-invalid={message ? true : undefined} aria-describedby={describedBy} />
+        <input type="date" min="1900-01-01" max="2999-12-31" value={period.end} onChange={change(period.setEnd)} aria-invalid={message ? true : undefined} aria-describedby={describedBy} />
       </label>
       <p id={noteId} className="rp-field-note">
         {labelIsDefault && period.hint.start
@@ -34,7 +42,7 @@ function PeriodFields({ c }: { c: ReportsCtl }) {
           : '비워 두면 보고 기간 이름에 맞춰 서버가 정합니다'}
       </p>
       {message && (
-        <p id={errId} className="rp-field-err">
+        <p id={errId} className="rp-field-err" role="alert">
           {message}
         </p>
       )}
@@ -97,10 +105,18 @@ function CreateForm({ c }: { c: ReportsCtl }) {
         <input value={c.createExtra} onChange={(e) => c.setCreateExtra(e.target.value)} placeholder="예: 골조 3층 타설 완료 강조" />
       </label>
       <div className="rp-form-btns">
-        <Button variant="primary" onClick={() => void c.handleGenerate()} disabled={c.busy !== null || c.period.isBackward}>
+        <Button variant="primary" onClick={() => void c.handleGenerate()} disabled={c.busy !== null || c.period.blocked}>
           작성 시작
         </Button>
-        <Button onClick={() => c.setCreateOpen(false)}>취소</Button>
+        <Button
+          onClick={() => {
+            c.setCreateOpen(false);
+            c.period.reset();
+            c.setPeriodError(null);
+          }}
+        >
+          취소
+        </Button>
       </div>
     </div>
   );

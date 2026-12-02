@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import { expect, test } from 'vitest';
-import { backward, defaultRange, usePeriodDraft } from './periodDraft';
+import { backward, defaultRange, outOfRange, usePeriodDraft } from './periodDraft';
 
 test('defaultRange is the calendar month or quarter of the data date', () => {
   expect(defaultRange('2027-03-25', 'monthly')).toEqual({ start: '2027-03-01', end: '2027-03-31' });
@@ -30,4 +30,18 @@ test('usePeriodDraft starts empty, keeps typed dates when the cadence changes, a
   expect(result.current).toMatchObject({ start: '2027-06-05', end: '2027-06-02', hint: { start: '2027-04-01', end: '2027-06-30' } });
   act(() => result.current.reset());
   expect(result.current).toMatchObject({ start: '', end: '', isBackward: false });
+});
+
+test('dates compare as dates; out-of-range or unparsable values are errors', () => {
+  expect(outOfRange('')).toBe(false);
+  expect(outOfRange('2027-06-03')).toBe(false);
+  expect(outOfRange('12345-01-01')).toBe(true);
+  expect(outOfRange('1899-12-31')).toBe(true);
+  expect(outOfRange('3000-01-01')).toBe(true);
+  expect(outOfRange('2027-02-30')).toBe(true);
+  expect(outOfRange('abc')).toBe(true);
+  expect(backward('12345-01-01', '2027-01-01')).toBe(false);
+  const { result } = renderHook(() => usePeriodDraft('2027-06-01', 'monthly'));
+  act(() => result.current.setEnd('12345-01-01'));
+  expect(result.current.blocked).toBe(true);
 });

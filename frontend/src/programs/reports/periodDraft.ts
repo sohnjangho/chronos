@@ -15,8 +15,23 @@ export function defaultRange(dataDate: string | null, cadence: Cadence): { start
   return { start: iso(year, first, 1), end: iso(year, last, new Date(year, last, 0).getDate()) };
 }
 
-/** 둘 다 있고 끝이 시작보다 앞이면 참(ISO 글은 글자 순서가 날짜 순서다). */
-export const backward = (start: string, end: string): boolean => start !== '' && end !== '' && end < start;
+const parseDay = (text: string): number | null => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  if (!m) return null;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const t = new Date(Date.UTC(y, mo - 1, d));
+  const real = t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d;
+  return real && y >= 1900 && y <= 2999 ? t.getTime() : null;
+};
+
+/** 값이 있는데 날짜가 아니거나(다섯 자리 해 · 없는 날) 1900~2999 밖이면 참. */
+export const outOfRange = (text: string): boolean => text !== '' && parseDay(text) === null;
+
+/** 둘 다 있고 끝이 시작보다 앞이면 참 — 날짜로 견준다(셈할 수 없는 값은 앞서지 않는 것으로 본다). */
+export const backward = (start: string, end: string): boolean => {
+  const [a, b] = [parseDay(start), parseDay(end)];
+  return a !== null && b !== null && b < a;
+};
 
 export function usePeriodDraft(dataDate: string | null, cadence: Cadence) {
   const [start, setStart] = useState('');
@@ -31,6 +46,8 @@ export function usePeriodDraft(dataDate: string | null, cadence: Cadence) {
       setEnd('');
     },
     isBackward: backward(start, end),
+    isInvalid: outOfRange(start) || outOfRange(end),
+    blocked: backward(start, end) || outOfRange(start) || outOfRange(end),
     hint: defaultRange(dataDate, cadence),
   };
 }

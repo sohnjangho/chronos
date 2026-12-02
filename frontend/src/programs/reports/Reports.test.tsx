@@ -647,23 +647,95 @@ test('period fields: typed dates survive a cadence change; the hint follows the 
   expect(within(creator).getByLabelText('기간 시작')).toHaveValue('2027-06-03');
 });
 
-test('[월간 보고서 바로 만들기] sends no dates', async () => {
+test('[월간 보고서 바로 만들기] sends no dates when the fields are untouched, and the typed dates when they are not', async () => {
   const fetchMock = stubReportsFetch();
   render(<Reports windowId="w1" params={{ id: '1' }} />);
   await screen.findByText('실적 공정률 28.1%, SPI 0.92입니다.');
-  await userEvent.click(screen.getByRole('button', { name: '+ 보고서 만들기' }));
-  await userEvent.type(screen.getByLabelText('기간 시작'), '2027-06-03');
-  await userEvent.click(screen.getByRole('button', { name: '+ 보고서 만들기' }));
   await userEvent.click(screen.getByRole('button', { name: '월간 공정 보고서 — 5층 사무동 신축 (2027년 6월) 삭제' }));
   await userEvent.click(await screen.findByRole('button', { name: '월간 보고서 바로 만들기' }));
   await waitFor(() => expect(generatePosts(fetchMock)).toHaveLength(1));
   expect(generatePosts(fetchMock)[0]![1]!.body).toBe(
     JSON.stringify({ cadence: 'monthly', template_id: null, use_builtin: false, period_label: '2027년 6월', extra_note: '' }),
   );
+  await userEvent.click(await screen.findByRole('button', { name: '+ 보고서 만들기' }));
+  await userEvent.type(screen.getByLabelText('기간 시작'), '2027-06-03');
+  await userEvent.click(screen.getByRole('button', { name: '작성 시작' }));
+  await waitFor(() => expect(generatePosts(fetchMock)).toHaveLength(2));
+  expect(JSON.parse(String(generatePosts(fetchMock)[1]![1]!.body))).toEqual({
+    cadence: 'monthly', template_id: null, use_builtin: false, period_label: '2027년 6월', extra_note: '', period_start: '2027-06-03',
+  });
+});
+
+test('direct create sends the dates typed in the settings, and the fields clear only after success', async () => {
+  const real = stubReportsFetch();
+  let fail = true;
+  const posts: string[] = [];
+  vi.stubGlobal('fetch', (u: RequestInfo | URL, i?: RequestInit) => {
+    if (String(u) === '/api/schedules/1/reports' && i?.method === 'POST') {
+      posts.push(String(i.body));
+      if (fail) return Promise.resolve(json(500, { code: 'x', message: '실패', detail: null }));
+    }
+    return real(u, i);
+  });
+  render(<Reports windowId="w1" params={{ id: '1' }} />);
+  await screen.findByText('실적 공정률 28.1%, SPI 0.92입니다.');
+  await userEvent.click(screen.getByRole('button', { name: '+ 보고서 만들기' }));
+  await userEvent.type(screen.getByLabelText('기간 끝'), '2027-06-20');
+  await userEvent.click(screen.getByRole('button', { name: '월간 공정 보고서 — 5층 사무동 신축 (2027년 6월) 삭제' }));
+  await userEvent.click(await screen.findByRole('button', { name: '월간 보고서 바로 만들기' }));
+  await waitFor(() => expect(posts).toHaveLength(1));
+  expect(JSON.parse(posts[0]!)).toMatchObject({ period_end: '2027-06-20' });
+  expect(posts[0]).not.toContain('period_start');
+  expect(screen.getByLabelText('기간 끝')).toHaveValue('2027-06-20');
+  fail = false;
+  await userEvent.click(await screen.findByRole('button', { name: '월간 보고서 바로 만들기' }));
+  await waitFor(() => expect(posts).toHaveLength(2));
+  await userEvent.click(await screen.findByRole('button', { name: '+ 보고서 만들기' }));
+  expect(screen.getByLabelText('기간 끝')).toHaveValue('');
+});
+
+test('typing only the start sends only period_start', async () => {
+  const fetchMock = stubReportsFetch();
+  const creator = await openCreator();
+  await userEvent.type(within(creator).getByLabelText('기간 시작'), '2027-06-03');
+  await userEvent.click(within(creator).getByRole('button', { name: '작성 시작' }));
+  await waitFor(() => expect(generatePosts(fetchMock)).toHaveLength(1));
+  const body = JSON.parse(String(generatePosts(fetchMock)[0]![1]!.body));
+  expect(body.period_start).toBe('2027-06-03');
+  expect('period_end' in body).toBe(false);
+});
+
+test('the period error is announced (role=alert) and both date fields carry it', async () => {
+  stubReportsFetch();
+  const creator = await openCreator();
+  await userEvent.type(within(creator).getByLabelText('기간 시작'), '2027-06-20');
+  await userEvent.type(within(creator).getByLabelText('기간 끝'), '2027-06-10');
+  expect(within(creator).getByRole('alert')).toHaveTextContent('끝이 시작보다 앞입니다');
+  for (const n of ['기간 시작', '기간 끝']) {
+    expect(within(creator).getByLabelText(n)).toBeInvalid();
+    expect(within(creator).getByLabelText(n)).toHaveAccessibleDescription(/끝이 시작보다 앞입니다/);
+    expect(within(creator).getByLabelText(n)).toHaveAttribute('min', '1900-01-01');
+    expect(within(creator).getByLabelText(n)).toHaveAttribute('max', '2999-12-31');
+  }
+});
+
+test('[취소] clears the typed dates and the period error', async () => {
+  const creator = await (async () => {
+    stubReportsFetch();
+    return openCreator();
+  })();
+  await userEvent.type(within(creator).getByLabelText('기간 시작'), '2027-06-20');
+  await userEvent.type(within(creator).getByLabelText('기간 끝'), '2027-06-10');
+  await userEvent.click(within(creator).getByRole('button', { name: '취소' }));
+  await userEvent.click(screen.getByRole('button', { name: '+ 보고서 만들기' }));
+  const again = screen.getByRole('region', { name: '새 보고서 설정' });
+  expect(within(again).getByLabelText('기간 시작')).toHaveValue('');
+  expect(within(again).getByLabelText('기간 끝')).toHaveValue('');
+  expect(within(again).queryByRole('alert')).toBeNull();
 });
 
 test('the report head shows the stored period after the label', async () => {
   stubReportsFetch({ ...SAMPLE_REPORT, period_start: '2027-06-01', period_end: '2027-06-30' } as typeof SAMPLE_REPORT);
   render(<Reports windowId="w1" params={{ id: '1' }} />);
-  expect(await screen.findByText(/2027년 6월\(2027-06-01~2027-06-30\)/)).toBeVisible();
+  expect(await screen.findByText(/2027년 6월\(2027\.06\.01~2027\.06\.30\)/)).toBeVisible();
 });

@@ -200,6 +200,7 @@ function reportActions(st: ReportsState, refresh: Refresh) {
 
   const handleGenerate = async (cadenceOverride?: Cadence) => {
     const cad = cadenceOverride ?? st.createCadence;
+    if (st.period.blocked) return void st.setCreateOpen(true); // 설정 칸의 날짜가 틀렸다 — 칸 옆 글을 보인다.
     setBusy('generate');
     setError(null);
     st.setPeriodError(null);
@@ -218,8 +219,9 @@ function reportActions(st: ReportsState, refresh: Refresh) {
         period_label: cadenceOverride ? defaultPeriod(dataDate, cad) : st.createPeriod.trim() || undefined,
         extra_note: cadenceOverride ? '' : st.createExtra.trim(),
         // 비워 둔 칸은 본문에 싣지 않는다 — 서버 기본값.
-        ...(!cadenceOverride && st.period.start ? { period_start: st.period.start } : {}),
-        ...(!cadenceOverride && st.period.end ? { period_end: st.period.end } : {}),
+        // 설정 칸에 쓴 날짜는 [바로 만들기]도 보낸다(명시한 날짜가 이긴다).
+        ...(st.period.start ? { period_start: st.period.start } : {}),
+        ...(st.period.end ? { period_end: st.period.end } : {}),
       });
       st.setCreateOpen(false);
       st.setCreateExtra('');
@@ -498,6 +500,8 @@ export function useReportsController() {
   useEffect(() => {
     setInspected(null);
     setCreateOpen(false);
+    st.period.reset();
+    st.setPeriodError(null);
     setLearnOpen(false);
     setNotice(null);
     void refresh();
