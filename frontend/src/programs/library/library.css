@@ -591,29 +591,35 @@
 }
 
 .lib-sheet-table {
+  width: max-content;
   border-collapse: collapse;
   font-size: var(--fs-12);
 }
 
 .lib-sheet-table th,
 .lib-sheet-table td {
-  max-width: 24em;
   padding: 3px 8px;
   border-bottom: 1px solid var(--border);
   text-align: left;
   vertical-align: top;
   white-space: nowrap;
+}
+
+/* max-width 는 td 에 듣지 않는다 — 안쪽 상자로 폭을 막고 그 안에서 줄을 바꾼다 */
+.lib-sheet-cell {
+  display: block;
+  max-width: 24em;
+  white-space: normal;
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
 
-.lib-sheet-table td {
-  white-space: normal;
-}
-
 .lib-sheet-table th {
   font-weight: 700;
-  white-space: nowrap;
   border-bottom: 2px solid var(--text-secondary);
-  background: var(--bg-elevated);
+  background: var(--bg-panel-alt);
+}
+
+.lib-sheet-section td {
+  font-weight: 700;
 }

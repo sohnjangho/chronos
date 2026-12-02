@@ -28,6 +28,17 @@ function PreviewText({ file, text }: { file: FileItem; text: string }) {
   );
 }
 
+function SheetPreview({ lines, note }: { lines: string[]; note: boolean }) {
+  return (
+    <>
+      <div className="lib-preview-sheet">
+        <SheetTable lines={lines} />
+      </div>
+      {note && <p className="lib-muted">앞 {MAX_SHEET_ROWS}행만 미리 보입니다. 전체 내용은 내려받아 확인하세요.</p>}
+    </>
+  );
+}
+
 export default function Preview({ file }: Props) {
   const [page, setPage] = useState(1);
   const [data, setData] = useState<PreviewData | null>(null);
@@ -121,12 +132,7 @@ export default function Preview({ file }: Props) {
       {!text.trim() ? (
         <p className="lib-muted">{file.reason ?? '뽑아낸 글이 없습니다.'}</p>
       ) : sheet ? (
-        <div className="lib-preview-sheet">
-          <SheetTable lines={sheet.lines} />
-          {(sheet.clipped || data?.truncated) && (
-            <p className="lib-muted">앞 {MAX_SHEET_ROWS}행만 미리 보입니다. 전체 내용은 내려받아 확인하세요.</p>
-          )}
-        </div>
+        <SheetPreview lines={sheet.lines} note={sheet.clipped || !!data?.truncated} />
       ) : (
         <>
           <PreviewText file={file} text={text} />

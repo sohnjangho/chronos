@@ -162,3 +162,35 @@ test('제목 단계마다 다른 글자 크기 종류', async () => {
   const cls = [...container.querySelectorAll('.ch-md-h')].map((e) => e.className);
   expect(cls).toEqual(['ch-md-h ch-md-h1', 'ch-md-h ch-md-h2', 'ch-md-h ch-md-h3', 'ch-md-h ch-md-h3']);
 });
+
+test('칸 글은 너비 제한 안쪽 상자에 담긴다', async () => {
+  mockPreview(() => ({ kind: 'sheet', text: '가 | 나\n' + '긴'.repeat(60) + ' | 2026-05-04' }));
+  const { container } = render(<Preview file={SHEET} />);
+  await screen.findByRole('table');
+  expect(container.querySelectorAll('td > .lib-sheet-cell')).toHaveLength(2);
+  expect(container.querySelectorAll('th > .lib-sheet-cell')).toHaveLength(2);
+});
+
+test('표가 시작된 뒤의 한 칸 줄은 같은 표의 구역 줄', async () => {
+  const text = ['제목', 'No | 작업 | 기간', '1. 비임상 시험', 'a | b | 3', 'c | d | 4'].join('\n');
+  mockPreview(() => ({ kind: 'sheet', text }));
+  const { container } = render(<Preview file={SHEET} />);
+  const table = await screen.findByRole('table');
+  expect(container.querySelectorAll('table')).toHaveLength(1);
+  expect(within(table).getAllByRole('columnheader')).toHaveLength(3);
+  const section = within(table).getByText('1. 비임상 시험').closest('td')!;
+  expect(section).toHaveAttribute('colspan', '3');
+  expect(section.closest('tr')).toHaveClass('lib-sheet-section');
+  expect(within(table).getAllByRole('row')).toHaveLength(4);
+  expect(screen.getByText('제목').closest('table')).toBeNull();
+});
+
+test('안내문은 스크롤 상자 밖, 바로 아래', async () => {
+  const rows = Array.from({ length: 25 }, (_, i) => `행${i + 1} | 값${i + 1}`).join('\n');
+  mockPreview(() => ({ kind: 'sheet', text: rows, truncated: true }));
+  render(<Preview file={SHEET} />);
+  const note = await screen.findByText(/앞 20행만 미리 보입니다/);
+  const scroll = document.querySelector('.lib-preview-sheet')!;
+  expect(scroll.contains(note)).toBe(false);
+  expect(scroll.nextElementSibling).toBe(note);
+});
