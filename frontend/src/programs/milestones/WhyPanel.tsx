@@ -1,7 +1,7 @@
 // 지연 분석 판: 표에서 고른 줄의 서버 사실(WhyBody)과 [간트에서 보기]. 글·수는 만들지 않는다 — 제목의 틀만 상태(late · tight)로 고른다(format.ts).
 // 머리 아래 한 줄(R-18 ②)에 그 줄의 기한 종류 · 기한 · 잔여일 · 기한 대비 · Plan 대비 — 표가 2칸으로 줄거나 판이 표를 대신해도 보이게(서버 글, 없으면 「—」).
 // 판이 표 자리를 대신할 때(back)는 × 의 이름이 「표로 돌아가기」. Escape 로 닫는다.
-import type { KeyboardEvent, ReactNode, Ref } from 'react';
+import { useId, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import { useWindows } from '../../os/windowStore';
 import { COL, CRITICAL_TIP, WHY, whyTitle } from '../../shared/milestones/format';
 import { WhyBody } from '../../shared/milestones/WhyBody';
@@ -27,15 +27,16 @@ interface Props {
 export default function WhyPanel(p: Props): ReactNode {
   const { row } = p;
   const close = p.back ? WHY.back : WHY.close;
+  const titleId = useId(); // 판 이름은 「지연 분석」, 어느 마일스톤인지는 제목이 접근 설명으로(M-3)
   const key = (e: KeyboardEvent) => {
     if (e.key !== 'Escape') return;
     e.stopPropagation();
     p.onClose();
   };
   return (
-    <aside ref={p.ref} className="ms-why-panel" aria-label={WHY.panel} tabIndex={-1} onKeyDown={key}>
+    <aside ref={p.ref} className="ms-why-panel" aria-label={WHY.panel} aria-describedby={titleId} tabIndex={-1} onKeyDown={key}>
       <div className="ms-why-head">
-        <h3 className="ms-why-title" title={whyTitle(row)}>
+        <h3 id={titleId} className="ms-why-title" title={whyTitle(row)}>
           {whyTitle(row)}
         </h3>
         {row.critical && (

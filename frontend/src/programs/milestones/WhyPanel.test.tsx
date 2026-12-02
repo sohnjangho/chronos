@@ -109,3 +109,10 @@ test.each([1568, 900, 640])('the panel head line carries the hidden columns at %
   await userEvent.click(screen.getByRole('row', { name: /기초 완료/ }));
   expect(pairs()).toEqual(['기한 종류: Plan', '기한: —', '잔여일: —', '기한 대비: —', 'Plan 대비: +3일 지연']);
 });
+
+// Task 6 fix round 1(M-3): 판의 이름은 「지연 분석」(용어 41) — 어느 마일스톤인지는 판 제목이 접근 설명으로 함께 읽힌다.
+test('the panel is described by its title', async () => {
+  show();
+  await userEvent.click(await screen.findByRole('row', { name: /골조 완료/ }));
+  expect(panel()).toHaveAccessibleDescription('지연 분석 — 골조 완료');
+});

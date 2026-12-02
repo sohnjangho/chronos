@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { useCurrentSchedule } from '../../os/currentSchedule';
@@ -13,6 +13,7 @@ import { fetchMock, setup } from '../../shared/schedule/testKit';
 import { json } from '../../test-helpers';
 import { fakeWidth } from './fakeWidth';
 import manifest from './index';
+import tabCss from './milestones-tab.css?raw';
 import Milestones from './Milestones';
 
 beforeEach(() => {
@@ -567,4 +568,88 @@ test('head, chips, scope and chart use the practice words', async () => {
   // Task 5: 가 꼴 11칸 · 묶음 머리 둘(용어 표 8 · 9 · 19).
   expect(colNames()).toEqual(['상태', '마일스톤', '기한 종류', '실적·예측', '기한', '차이', 'Plan', '차이', '잔여일', '크리티컬', '사유']);
   expect([...table().querySelectorAll('th[scope="colgroup"]')].map((h) => h.textContent)).toEqual(['◇ 기한 대비', '─ Plan 대비']);
+});
+
+// Task 6 fix round 1(I-1): 좁은 꼴일수록 차트가 낮아(차트 → 띠 → 없음) 꼴 경계에서 「넓은 꼴 → 높아져 스크롤 막대 →
+// 잰 폭 −막대 → 좁은 꼴 → 낮아져 막대 사라짐 → 넓은 꼴 …」로 꼴이 끝없이 오갈 수 있었다. jsdom 은 배치를 하지 않아 그 되먹임을
+// 본뜬다: 스크롤 상자(.ms-cards)가 막대 자리를 늘 비워 두지 않으면(scrollbar-gutter: stable) 내용이 높을 때(이름표 차트) 잰 폭이
+// 막대만큼 준다. 막대 자리를 비워 두면 잰 폭은 내용 높이와 상관없이 늘 같다 — 꼴이 한 번 정해지면 그대로다.
+test('a scrollbar at a shape boundary does not make the shape flip back and forth', async () => {
+  const reserved = /\.ms-cards\s*\{[^}]*scrollbar-gutter:\s*stable/.test(tabCss);
+  const BAR = 15;
+  for (const outer of [870, 370]) {
+    const width = fakeWidth(outer - BAR);
+    const { unmount } = show();
+    await screen.findByRole('table', { name: '마일스톤 표' });
+    const seen: number[] = [];
+    for (let i = 0; i < 6; i++) {
+      const tall = document.querySelector('svg.ms-svg') !== null && document.querySelector('svg.ms-svg')!.getAttribute('height') !== '54';
+      const band = document.querySelector('svg.ms-svg')?.getAttribute('height') === '54';
+      // 860 경계: 이름표 차트면 높다 · 360 경계: 띠가 있으면 높다(마 꼴은 차트가 없다)
+      const high = outer > 600 ? tall : band;
+      width.resize(outer - (reserved || high ? BAR : 0));
+      seen.push(colNames().length);
+    }
+    expect([outer, new Set(seen).size]).toEqual([outer, 1]);
+    // 재는 자리(.ms-split)는 막대 자리를 비워 둔 스크롤 상자 바로 안에 있다
+    expect(document.querySelector('.ms-cards > .ms-split')).not.toBeNull();
+    unmount();
+  }
+});
+
+// Task 6 fix round 1(M-1): 판으로 · 줄로 초점을 옮길 때 바깥 상자(Task 7 뒤 보드)가 움직이지 않게 preventScroll.
+// 줄을 다시 보이게 하는 것은 표 몸통 상자만 옮기는 scrollRowIntoBox 로.
+test('moving focus to the panel and back never scrolls the outer box', async () => {
+  fakeWidth(640);
+  const calls: [string, unknown][] = [];
+  const focus = HTMLElement.prototype.focus;
+  vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (this: HTMLElement, opts?: FocusOptions) {
+    calls.push([this.tagName, opts]);
+    focus.call(this, opts);
+  });
+  const rect = (top: number, height: number) => ({ top, bottom: top + height, left: 0, right: 0, width: 0, height, x: 0, y: top, toJSON: () => ({}) });
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    if (this.classList.contains('ms-table-box')) return rect(100, 200);
+    return this.dataset.row === 'M2' ? rect(400, 36) : rect(0, 0);
+  });
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
+    return this.classList.contains('ms-table-box') ? 200 : 0;
+  });
+  try {
+    show();
+    await screen.findByRole('table', { name: '마일스톤 표' });
+    fireEvent.click(screen.getByRole('row', { name: /골조 완료/ }));
+    fireEvent.click(within(screen.getByRole('complementary', { name: '지연 분석' })).getByRole('button', { name: '표로 돌아가기' }));
+    expect(screen.getByRole('row', { name: /골조 완료/ })).toHaveFocus();
+    expect(calls).toEqual([['ASIDE', { preventScroll: true }], ['TR', { preventScroll: true }]]);
+    expect(table().closest<HTMLElement>('.ms-table-box')!.scrollTop).toBe(436 - 300); // 돌아온 줄이 표 몸통 안에 보인다
+  } finally {
+    vi.restoreAllMocks();
+  }
+});
+
+// Task 6 fix round 1(M-7): 판이 열린 채 표 옆(side)에서 표 자리(replace)로 바뀌면 판이 다른 자리에 다시 그려진다 —
+// 초점이 판에 남아야 한다(usePanelFocus 의 replaced 의존값). 되돌아가도 같다.
+test('focus stays in the panel when it moves between beside the table and in its place', async () => {
+  const width = fakeWidth(900);
+  show();
+  await screen.findByRole('table', { name: '마일스톤 표' });
+  await userEvent.click(screen.getByRole('row', { name: /골조 완료/ }));
+  expect(screen.getByRole('complementary', { name: '지연 분석' })).toHaveFocus();
+  width.resize(640);
+  expect(screen.queryByRole('table', { name: '마일스톤 표' })).toBeNull();
+  expect(screen.getByRole('complementary', { name: '지연 분석' })).toHaveFocus();
+  width.resize(900);
+  expect(screen.getByRole('complementary', { name: '지연 분석' })).toHaveFocus();
+});
+
+// Task 6 fix round 1(M-6): 다~마 꼴의 한 문장은 두 줄까지(설계 5-2) — 넘치면 줄임, 전체 글은 title.
+test('the sentence wraps to two lines at most in narrow shapes, the whole text in title', async () => {
+  fakeWidth(300);
+  show();
+  const status = await screen.findByRole('status');
+  expect(status).toHaveClass('is-wrap');
+  expect(within(status).getByText(M.summary.headline)).toHaveAttribute('title', M.summary.headline);
+  expect(within(status).getByText(M.summary.detail!)).toHaveAttribute('title', M.summary.detail);
+  expect(tabCss).toMatch(/\.ms-sum\.is-wrap \.ms-sum-head, \.ms-sum\.is-wrap \.ms-sum-detail\s*\{[^}]*-webkit-line-clamp:\s*2/);
 });

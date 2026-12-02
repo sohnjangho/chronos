@@ -97,11 +97,12 @@ test('rowSub dates: deadline or Plan, then the forecast', () => {
 });
 
 // Task 5: 마 꼴 둘째 줄(두 기준) — 서버 차이 글에 모양 ◇ · ─ 를 붙이기만 한다. 값이 없는 조각은 뺀다.
-test('rowSub deltas: both bases with their glyphs, missing ones left out', () => {
+// Task 6 fix round 1(M-2 · R-19): 값이 없는 기준도 빼지 않고 「—」로 — 두 기준이 줄마다 늘 남는다(가~라 표의 「—」 칸과 같다).
+test('rowSub deltas: both bases with their glyphs, a missing one as a dash', () => {
   expect(rowSub(row('M2'), 'deltas')).toBe('◇ +2일 초과 · ─ +3일 지연');
-  expect(rowSub(row('M1'), 'deltas')).toBe('─ +3일 지연');
+  expect(rowSub(row('M1'), 'deltas')).toBe('◇ — · ─ +3일 지연');
   expect(rowSub(row('M3'), 'deltas')).toBe('◇ 여유 7일 · ─ +3일 지연');
-  expect(rowSub({ ...row('M1'), plan_delta_text: null }, 'deltas')).toBe('');
+  expect(rowSub({ ...row('M1'), plan_delta_text: null }, 'deltas')).toBe('◇ — · ─ —');
 });
 
 test('a narrow chip keeps the glyph only; 모두 stays a word', () => {

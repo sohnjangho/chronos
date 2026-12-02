@@ -15,6 +15,7 @@ import { useSchedule, useScheduleStore } from '../../shared/schedule/scope';
 import Button from '../../shared/ui/Button';
 import MilestoneTable from './MilestoneTable';
 import { chartOf, PANEL_COLS, panelOf, shapeOf, type Shape } from './shape';
+import { scrollRowIntoBox } from './tableScroll';
 import WhyPanel from './WhyPanel';
 import { initialTable, reopenRisky, scopedGroups, visibleRows, type TableState } from './tableState';
 import './milestones-tab.css';
@@ -95,7 +96,9 @@ function Sentence({ data, shape, legend }: { data: MilestonesData; shape: Shape;
   const chart = chartOf(shape);
   return (
     <div role="status" className={`ms-sum is-${tone}${WRAP.includes(shape) ? ' is-wrap' : ''}`}>
-      <span className="ms-sum-head">{headline}</span>
+      <span className="ms-sum-head" title={headline}>
+        {headline}
+      </span>
       {detail && (
         <span className="ms-sum-detail" title={detail}>
           {detail}
@@ -165,11 +168,15 @@ function usePanelFocus(open: boolean, replaced: boolean, splitRef: RefObject<HTM
   const back = useRef<string | null>(null);
   const was = useRef(open);
   useEffect(() => {
-    if (open && (!was.current || document.activeElement === document.body)) panelRef.current?.focus();
+    // preventScroll: 바깥 상자(창 · Task 7 뒤 보드)가 따라 움직이지 않게(M-1). 돌아온 줄은 표 몸통 상자만 옮겨 보이게 한다.
+    if (open && (!was.current || document.activeElement === document.body)) panelRef.current?.focus({ preventScroll: true });
     if (!open && back.current !== null) {
       const id = back.current;
       back.current = null;
-      [...(splitRef.current?.querySelectorAll<HTMLElement>('tr[data-row]') ?? [])].find((r) => r.dataset.row === id)?.focus();
+      const row = [...(splitRef.current?.querySelectorAll<HTMLElement>('tr[data-row]') ?? [])].find((r) => r.dataset.row === id);
+      const box = row?.closest<HTMLElement>('.ms-table-box');
+      if (row && box) scrollRowIntoBox(box, row, box.querySelector('thead')?.offsetHeight ?? 0);
+      row?.focus({ preventScroll: true });
     }
     was.current = open;
   }, [open, replaced, splitRef]);

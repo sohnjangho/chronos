@@ -126,16 +126,14 @@ export const forecastText = (row: MilestoneRow) => `${mdDot(row.forecast)}${row.
 
 /**
  * 좁은 꼴의 이름 칸 둘째 줄. dates(라): 「기한 3/22 · 예측 3/24」 — 기한이 없으면 「Plan 3/5 · 예측 3/10」.
- * deltas(마): 「◇ +2일 초과 · ─ +3일 지연」 — 서버 차이 글에 모양만 붙인다. 값이 없는 조각은 뺀다(kind 를 보지 않는다).
+ * deltas(마 · 판 옆 2칸 표): 「◇ +2일 초과 · ─ +3일 지연」 — 서버 차이 글에 모양만 붙인다. 값이 없는 기준도 「◇ —」처럼 남겨 두 기준이
+ * 늘 보인다(R-19 — kind 를 보지 않는다, 서버 null → 「—」).
  */
 export function rowSub(row: MilestoneRow, kind: 'dates' | 'deltas'): string {
   const parts =
     kind === 'dates'
       ? [row.deadline ? `${COL.deadline} ${md(row.deadline)}` : row.plan ? `${COL.plan} ${md(row.plan)}` : '', `${forecastWord(row)} ${md(row.forecast)}`]
-      : [
-          row.deadline_delta_text === null ? '' : `${BASIS_GLYPH.deadline} ${row.deadline_delta_text}`,
-          row.plan_delta_text === null ? '' : `${BASIS_GLYPH.plan} ${row.plan_delta_text}`,
-        ];
+      : [`${BASIS_GLYPH.deadline} ${dash(row.deadline_delta_text)}`, `${BASIS_GLYPH.plan} ${dash(row.plan_delta_text)}`];
   return parts.filter(Boolean).join(' · ');
 }
 

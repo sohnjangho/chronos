@@ -115,7 +115,8 @@ test('마: two columns, the second line carries both bases', () => {
   expect(groupHeads()).toEqual([]);
   expect(headRows()).toHaveLength(1);
   expect(within(rowOf(/골조 완료/)).getByText('◇ +2일 초과 · ─ +3일 지연')).toHaveClass('ms-name-sub');
-  expect(within(rowOf(/기초 완료/)).getByText('─ +3일 지연')).toHaveClass('ms-name-sub');
+  // Task 6 fix round 1(M-2): 기한 없는 줄도 ◇ 조각을 「—」로 남긴다.
+  expect(within(rowOf(/기초 완료/)).getByText('◇ — · ─ +3일 지연')).toHaveClass('ms-name-sub');
 });
 
 test('the caller may hand its own columns (an open panel) and the group heads follow them', () => {
