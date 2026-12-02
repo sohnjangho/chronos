@@ -1,5 +1,6 @@
 """④ 관리 포인트 — 관리 포인트 창과 같은 읽기(points.service.view)의 줄 · 기준 · 바뀜 · 위험 줄. 새 계산 없음."""
 
+from app.points import card
 from app.programs.points import service as points_service
 from app.programs.reports import bindings
 from app.programs.reports.bindings.context import Ctx
@@ -25,10 +26,10 @@ def build(sec: TemplateSection, ctx: Ctx) -> ReportBlock:
     head = {"id": sec.id, "heading": sec.heading, "block_kind": sec.block_kind, "data_binding": sec.data_binding}
     if not points:
         return ReportBlock(**head, text=f"앞으로 {basis['window_weeks']}주 안에 관리 포인트가 없습니다")
-    added = {p["activity_id"] for p in diff.get("added", [])} | set(diff.get("became_critical", []))  # 카드의 「새 포인트」
-    shown = {p["activity_id"] for p in points}
-    # 카드의 「여유 줄어듦」: 새 포인트가 된 것(위)과 포인트에서 빠진 것은 세지 않는다
-    tightened = {i: (before, now) for i, before, now in diff.get("tightened", []) if i not in added and i in shown}
+    # 카드와 같은 함수의 「새 포인트」·「여유 줄어듦」 — 수는 카드가 points_max_new 로 자르기 전 전체(화면 카드는 「외 n」)
+    added, tight_ids = card.changed_ids((p["activity_id"] for p in diff.get("added", [])), diff.get("became_critical", []),
+                                        (t[0] for t in diff.get("tightened", [])), {p["activity_id"] for p in points})
+    tightened = {i: (before, now) for i, before, now in diff.get("tightened", []) if i in tight_ids}
     lead = f"앞으로 {basis['window_weeks']}주 안의 주공정·여유 {basis['tf_days']}일 이하 작업 {len(points)}개"
     if added or tightened:
         lead += f" · 새로 생김 {len(added)} · 여유 줄어듦 {len(tightened)}"

@@ -126,3 +126,34 @@ def test_block_agrees_with_the_screen_card_on_a_real_diff(client, admin, session
     assert blk.tables[0].rows == expected
     assert blk.lead.endswith(f" · 새로 생김 {len(card['new'])} · 여유 줄어듦 {len(card['tightened'])}")
     assert len(card["new"]) == len(d["added"]) + len(d["became_critical"]) > len(d["added"])  # added 만 세면 달라진다
+
+
+# ── 「새로 생김」·「여유 줄어듦」은 카드 모듈의 같은 함수(card.changed_ids)에서 ─────────────────────
+def test_card_changed_ids_is_the_card_rule():
+    """새 포인트 = (added ∪ became_critical) 가운데 지금 포인트인 것 · 여유 줄어듦 = 새 포인트가 아니고 지금 포인트인 것(diff 차례)."""
+    from app.points import card
+    assert card.changed_ids(["E"], ["D", "X"], ["C", "D", "Z"], {"C", "D", "E"}) == ({"D", "E"}, ["C"])
+
+
+def test_block_takes_the_sets_from_the_card_module(session, monkeypatch):
+    from app.points import card
+    seen, real = [], card.changed_ids
+    monkeypatch.setattr(card, "changed_ids", lambda *a: seen.append(a) or real(*a))
+    p2 = {"activity_id": "C", "name": "외장 공사", "critical": False, "tf": 2, "es": "2027-03-15", "ef": "2027-03-19"}
+    fake = _fake(diff={"added": [p2], "tightened": [["B", 4, 0]], "became_critical": []})
+    fake["points"].append(p2)
+    monkeypatch.setattr(points_service, "view", lambda *a, **k: fake)
+    blk = points_table.build(report_kit.sec("points_table"), report_kit.ctx(session, 1))
+    assert len(seen) == 1 and blk.lead.endswith(" · 새로 생김 1 · 여유 줄어듦 1")
+
+
+def test_lead_counts_all_new_points_not_only_the_cards_first_max_new(client, admin, session):
+    """카드는 새 포인트를 points_max_new 개까지 싣고 나머지는 「외 n」(more) — 보고서 lead 는 자르기 전 전체 수다."""
+    from app.store.settings import set_points_config
+    set_points_config(session, {"max_new": 1})
+    sid = _real_diff_schedule(session)
+    card = client.get(f"/api/schedules/{sid}/points", headers=admin).json()["card"]
+    assert (len(card["new"]), card["more"]) == (1, 1)
+    blk = points_table.build(report_kit.sec("points_table"), report_kit.ctx(session, sid))
+    assert blk.lead.endswith(f" · 새로 생김 {len(card['new']) + card['more']} · 여유 줄어듦 {len(card['tightened'])}")
+    assert " · 새로 생김 2 · " in blk.lead

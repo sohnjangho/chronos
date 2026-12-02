@@ -22,7 +22,7 @@ import hashlib
 import json
 import logging
 import threading
-from collections.abc import Callable, Coroutine, Mapping, Sequence
+from collections.abc import Callable, Collection, Coroutine, Iterable, Mapping, Sequence
 from dataclasses import asdict
 from datetime import UTC, date, datetime, timedelta
 
@@ -69,9 +69,17 @@ def diff_json(diff: PointsDiff) -> dict:
             "before_tf": dict(diff.before_tf)}
 
 
+def changed_ids(added: Iterable[str], became_critical: Iterable[str], tightened: Iterable[str],
+                point_ids: Collection[str]) -> tuple[set[str], list[str]]:
+    """카드의 두 집합(id): 새 포인트 = added + became_critical 가운데 지금 포인트인 것, 여유 줄어듦 = 새 포인트가 아니고 지금
+    포인트인 것(tightened 차례). 카드와 보고서 ④(points_table)가 같이 쓴다 — 수는 points_max_new 로 자르기 전 전체."""
+    fresh = (set(added) | set(became_critical)) & set(point_ids)
+    return fresh, [i for i in tightened if i not in fresh and i in point_ids]
+
+
 def new_points(diff: PointsDiff, points: Sequence[Point]) -> list[Point]:
     """added + became_critical, ES 순(같으면 포인트 차례)."""
-    ids = {p.activity_id for p in diff.added} | set(diff.became_critical)
+    ids, _ = changed_ids((p.activity_id for p in diff.added), diff.became_critical, (), {p.activity_id for p in points})
     return [p for p in points if p.activity_id in ids]  # points 는 이미 ES 순
 
 
@@ -112,9 +120,8 @@ def _data(session: Session, diff: PointsDiff, points: Sequence[Point], before: M
             item["before_tf"] = diff.before_tf[p.activity_id]
         new.append(item)
     by_id = {p.activity_id: p for p in points}
-    fresh_ids = {p.activity_id for p in fresh}
-    tightened = [{**point_json(by_id[i]), "before_tf": a} for i, a, _ in diff.tightened
-                 if i not in fresh_ids and i in by_id]
+    _, tight_ids = changed_ids((p.activity_id for p in diff.added), diff.became_critical, (t[0] for t in diff.tightened), by_id)
+    tightened = [{**point_json(by_id[i]), "before_tf": a} for i, a, _ in diff.tightened if i in tight_ids]
     return {"basis": {"tf_days": cfg.tf_days, "window_weeks": cfg.window_weeks}, "new": new,
             "more": max(0, len(fresh) - cfg.max_new), "tightened": tightened,
             "removed": _removed(diff.removed, before, ready, cpm, cfg.window_weeks), "diff": diff_json(diff)}
