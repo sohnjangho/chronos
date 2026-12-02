@@ -397,7 +397,7 @@ async def test_sample_binds_its_new_sections(session):
 
 
 async def test_agent_may_differ_from_the_sample_draft_and_it_is_honoured(session, monkeypatch):
-    """LLM 이 초안과 다르게 정한다: 옛 마일스톤 표로 간 절을 ① 로, 초안이 이은 절을 직접 입력으로, 직접 입력이던 절을 ⑦ 로."""
+    """LLM 이 초안과 다르게 정한다: 초안이 옛 마일스톤 표로 보낸 절을 ① 로, 초안이 직접 입력으로 둔 절을 ⑦ 로 — 그대로 반영된다."""
     monkeypatch.delenv("CHRONOS_FAKE_LLM", raising=False)
     e = report_samples.expected("monthly")
     change = {"6. 주요 이정표 및 준공 전망": "promise_table", "붙임 현장 사진 대지": "evidence_list"}
