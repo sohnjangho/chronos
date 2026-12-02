@@ -1,0 +1,266 @@
+{
+  "report": {
+    "title": "가상 현장 2027년 3월 월간 보고서",
+    "cadence": "monthly",
+    "period_label": "2027년 3월",
+    "data_date": "2027-03-15",
+    "schedule_version": 1,
+    "template_name": "기본 월간 공정 보고서",
+    "created_by": "가상 작성자"
+  },
+  "blocks": [
+    {
+      "id": "s1",
+      "heading": "1. 월간 공정 요약",
+      "block_kind": "prose",
+      "data_binding": "summary_prose",
+      "text": "이번 달 실적은 계획 대비 2.0%p 앞섭니다 & 안정적입니다.\n\n다음 달에는 <골조> 공정을 집중 관리합니다.",
+      "auto_text": false,
+      "metrics": [],
+      "table": null,
+      "chart": null
+    },
+    {
+      "id": "s2",
+      "heading": "2. 핵심 공정 지표",
+      "block_kind": "kpi",
+      "data_binding": "kpi_summary",
+      "text": "",
+      "auto_text": false,
+      "metrics": [
+        {
+          "label": "계획 공정률",
+          "value": "40.0%",
+          "sub": "기준일 누적"
+        },
+        {
+          "label": "실적 공정률",
+          "value": "42.0%",
+          "sub": "+2.0%p"
+        },
+        {
+          "label": "SPI",
+          "value": "1.05",
+          "sub": "양호"
+        },
+        {
+          "label": "잔여 일수",
+          "value": "31일",
+          "sub": "준공까지"
+        },
+        {
+          "label": "준공 전망",
+          "value": "2027-04-05",
+          "sub": "차이 0일"
+        }
+      ],
+      "table": null,
+      "chart": null
+    },
+    {
+      "id": "s3",
+      "heading": "3. WBS 공종별 공정률 현황",
+      "block_kind": "table",
+      "data_binding": "wbs_table",
+      "text": "",
+      "auto_text": false,
+      "metrics": [],
+      "table": {
+        "columns": [
+          "WBS",
+          "가중치",
+          "계획(%)",
+          "실적(%)",
+          "차이(%p)"
+        ],
+        "rows": [
+          [
+            "1.1 기초",
+            "40.0",
+            "100.0",
+            "100.0",
+            "0.0"
+          ],
+          [
+            "1.2 골조",
+            "60.0",
+            "20.0",
+            "25.5",
+            5.5
+          ]
+        ]
+      },
+      "chart": null
+    },
+    {
+      "id": "s4",
+      "heading": "4. 지연 현황 및 만회 대책",
+      "block_kind": "table",
+      "data_binding": "delay_table",
+      "text": "기록된 지연 사건이 없습니다.",
+      "auto_text": false,
+      "metrics": [],
+      "table": {
+        "columns": [
+          "사건",
+          "책임",
+          "준공 영향",
+          "상태·대책"
+        ],
+        "rows": []
+      },
+      "chart": null
+    },
+    {
+      "id": "s5",
+      "heading": "5. 월간 공정률 S-커브",
+      "block_kind": "chart",
+      "data_binding": "s_curve_month",
+      "text": "기준일 2027-03-15 현재 실적이 계획보다 앞섭니다.",
+      "auto_text": false,
+      "metrics": [],
+      "table": null,
+      "chart": {
+        "kind": "s_curve",
+        "points": [
+          {
+            "date": "2027-03-01",
+            "plan_cum": 0.0,
+            "actual_cum": 0.0,
+            "forecast_cum": null
+          },
+          {
+            "date": "2027-03-15",
+            "plan_cum": 40.0,
+            "actual_cum": 42.0,
+            "forecast_cum": 42.0
+          },
+          {
+            "date": "2027-04-05",
+            "plan_cum": 100.0,
+            "actual_cum": null,
+            "forecast_cum": 100.0
+          }
+        ]
+      }
+    },
+    {
+      "id": "s6",
+      "heading": "6. SPI 추이",
+      "block_kind": "chart",
+      "data_binding": "spi_trend",
+      "text": "",
+      "auto_text": false,
+      "metrics": [],
+      "table": null,
+      "chart": {
+        "kind": "spi_trend",
+        "points": [
+          {
+            "date": "2027-03-01",
+            "spi": 1.0
+          },
+          {
+            "date": "2027-03-08",
+            "spi": 0.92
+          },
+          {
+            "date": "2027-03-15",
+            "spi": 1.05
+          }
+        ]
+      }
+    },
+    {
+      "id": "s7",
+      "heading": "7. 현장 특기사항",
+      "block_kind": "manual",
+      "data_binding": "manual_input",
+      "text": "안전 점검 결과 양호합니다.\n자재 반입 일정은 별도 협의합니다.",
+      "auto_text": false,
+      "metrics": [],
+      "table": null,
+      "chart": null
+    }
+  ],
+  "sections": [
+    {
+      "id": "s1",
+      "heading": "1. 월간 공정 요약",
+      "block_kind": "prose",
+      "data_binding": "summary_prose",
+      "table_columns": [],
+      "section_prompt": "이번 달 계획 대비 실적 공정률, SPI, 준공 전망과 핵심 조치를 3~4문장으로 요약"
+    },
+    {
+      "id": "s2",
+      "heading": "2. 핵심 공정 지표",
+      "block_kind": "kpi",
+      "data_binding": "kpi_summary",
+      "table_columns": [],
+      "section_prompt": ""
+    },
+    {
+      "id": "s3",
+      "heading": "3. WBS 공종별 공정률 현황",
+      "block_kind": "table",
+      "data_binding": "wbs_table",
+      "table_columns": [
+        "WBS",
+        "가중치",
+        "계획(%)",
+        "실적(%)",
+        "차이(%p)"
+      ],
+      "section_prompt": ""
+    },
+    {
+      "id": "s4",
+      "heading": "4. 월간 공정률 S-커브",
+      "block_kind": "chart",
+      "data_binding": "s_curve_month",
+      "table_columns": [],
+      "section_prompt": ""
+    },
+    {
+      "id": "s5",
+      "heading": "5. 주요 마일스톤 추적",
+      "block_kind": "table",
+      "data_binding": "milestone_table",
+      "table_columns": [
+        "마일스톤",
+        "Plan",
+        "실적·예측",
+        "차이(일)",
+        "상태"
+      ],
+      "section_prompt": ""
+    },
+    {
+      "id": "s6",
+      "heading": "6. 지연 현황 및 만회 대책",
+      "block_kind": "table",
+      "data_binding": "delay_table",
+      "table_columns": [
+        "사건",
+        "책임",
+        "준공 영향",
+        "상태·대책"
+      ],
+      "section_prompt": ""
+    },
+    {
+      "id": "s7",
+      "heading": "7. 익월 중점 추진 일정",
+      "block_kind": "table",
+      "data_binding": "lookahead_3w",
+      "table_columns": [
+        "일자",
+        "구분",
+        "작업명",
+        "선행·유의사항"
+      ],
+      "section_prompt": ""
+    }
+  ]
+}
