@@ -19,7 +19,7 @@ from app.programs.reports.bindings.context import Ctx
 from app.programs.reports.columns import COL_WORDS as _COL_WORDS  # noqa: F401 — 옛 이름 그대로(시험 · 밖에서 쓴다)
 from app.programs.reports.columns import fit_columns as _fit_columns
 from app.programs.reports.columns import pick as _pick
-from app.programs.reports.fmt import format_date
+from app.programs.reports.fmt import MINUS, format_date
 from app.programs.reports.period import Period
 from app.programs.reports.schemas import (
     Cadence,
@@ -62,8 +62,9 @@ def _fmt_pct(val: float, precision: int) -> str:
 
 
 def _fmt_signed(val: float, precision: int) -> str:
+    """「+1.5」 · 「−6.9」 — 빼기는 보고서의 U+2212(R-33, 실행 확인 6)."""
     sign = "+" if val > 0 else ""
-    return f"{sign}{val:.{precision}f}"
+    return f"{sign}{val:.{precision}f}".replace("-", MINUS)
 
 
 def _deterministic_summary(
@@ -335,7 +336,7 @@ async def generate_report_blocks(
         if binding == "kpi_summary":
             spi_val = f"{prog.spi:.2f}" if prog.spi is not None else "—"
             delta = prog.finish.delta
-            delta_txt = "Plan과 동일" if delta == 0 else (f"Plan +{delta}일" if delta and delta > 0 else (f"Plan {delta}일" if delta else "Plan 없음"))
+            delta_txt = "Plan과 동일" if delta == 0 else (f"Plan +{delta}일" if delta and delta > 0 else (f"Plan {MINUS}{abs(delta)}일" if delta else "Plan 없음"))
             metrics = [
                 {"label": "계획 공정률", "value": _fmt_pct(prog.plan_now, p), "sub": format_date(prog.data_date, dfmt)},
                 {"label": "실적 공정률", "value": _fmt_pct(prog.actual_now, p), "sub": f"{_fmt_signed(prog.gap, p)}%p"},
@@ -375,7 +376,7 @@ async def generate_report_blocks(
                     m.name,
                     format_date(m.plan, dfmt),
                     format_date(m.actual_or_forecast, dfmt),
-                    "—" if m.delta is None else f"{m.delta:+d}",
+                    "—" if m.delta is None else f"{m.delta:+d}".replace("-", MINUS),
                     m.status,
                 ]
                 rows.append(_pick(std_row, picks))
@@ -451,7 +452,7 @@ async def generate_report_blocks(
             for sc in scen_rows[:SHOWN_PLANS]:
                 sm = sc.summary_json or {}
                 f_delta = sm.get("finish_delta")
-                delta_str = f"{f_delta:+d}일" if isinstance(f_delta, int) else "—"
+                delta_str = f"{f_delta:+d}일".replace("-", MINUS) if isinstance(f_delta, int) else "—"
                 std_row = [
                     sc.name,
                     format_date(sm.get("finish"), dfmt),

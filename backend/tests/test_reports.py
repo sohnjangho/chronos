@@ -13,7 +13,7 @@ from app.store.schedules import create_schedule
 from app.store.tables import ReportTemplate, User
 from app.tools.context import ToolContext
 from app.tools.registry import call, list_tools, load_all
-from tests import schedules
+from tests import milestone_kit, schedules
 
 
 def _make_sample_pptx(path) -> None:
@@ -419,10 +419,10 @@ async def test_learned_table_columns_get_values_by_meaning(session):
     _, _, _, blocks = await generator.generate_report_blocks(session, sid, "monthly", "2027년 4월", sections, StyleMemory())
     t3 = blocks[0].table
     assert t3["columns"] == cols3
-    assert t3["rows"] == [["만회안 B", "—", "-19일", "—", "—", "—", "반영 완료"]]
+    assert t3["rows"] == [["만회안 B", "—", "−19일", "—", "—", "—", "반영 완료"]]  # 실행 확인 6 · R-33: 빼기는 U+2212
     assert blocks[1].table["columns"] == ms_cols
     assert blocks[2].table["columns"][0] == "시나리오" and len(blocks[2].table["columns"]) == 5
-    assert blocks[2].table["rows"][0][:3] == ["만회안 B", "2027.10.05", "-19일"]
+    assert blocks[2].table["rows"][0][:3] == ["만회안 B", "2027.10.05", "−19일"]
 
     # 4절(룩어헤드) 7열: 날짜는 기간 칸, 작업 이름은 작업 칸
     cols4 = ["작업/공종", "계획 기간", "선행 인계", "자재 조달", "장비 투입", "사전 조치 내역", "담당/상태"]
@@ -812,3 +812,36 @@ async def test_no_plan_on_this_version_says_the_older_ones_are_on_the_board(sess
     assert blocks[0].text == blocks[1].text == "지금 버전(v2)에서 뜬 안이 없습니다 — 이전 버전의 안 2개는 비교판에서"
     assert blocks[0].table["rows"] == [["기록된 지연 1건 · 지연 일수 합 2일", "—", "—", "—", "반영 전(계획에 넣지 않음)"]]
     assert blocks[1].table["rows"] == []  # 이름 칸이 없는 양식 — 「— — — 반영 전」 줄을 그리지 않는다
+
+
+async def test_old_builders_write_negatives_with_the_report_minus(session, monkeypatch):
+    """실행 확인 6 · R-33: 새로 만드는 보고서의 옛 갈래(요약 문안 · KPI · WBS · 마일스톤 · 만회 표)도 음수는 U+2212(−) 하나.
+    저장된 옛 보고서의 그리기는 그대로다(고정 시험 test_report_old_data)."""
+    from app.programs.progress import service as progress_service
+    from app.programs.reports import generator
+    from app.programs.reports.schemas import StyleMemory, TemplateSection
+
+    from app.store.schedules import load
+
+    sid = milestone_kit.late(session)  # 마일스톤이 있는 일정
+    _scenario(session, sid, load(session, sid)[2], "만회안 B", "open", "2027-10-05", -19, 27)
+    real = progress_service.progress
+
+    def behind(*a, **k):
+        prog = real(*a, **k)
+        wbs = [w.model_copy(update={"diff": -11.2}) for w in prog.wbs]
+        ms = [m.model_copy(update={"delta": -3}) for m in prog.milestones]
+        return prog.model_copy(update={"gap": -6.9, "wbs": wbs, "milestones": ms,
+                                       "finish": prog.finish.model_copy(update={"delta": -4})})
+
+    monkeypatch.setattr(progress_service, "progress", behind)
+    secs = [TemplateSection(id=b, heading=b, block_kind=k, data_binding=b) for b, k in (
+        ("summary_prose", "prose"), ("kpi_summary", "kpi"), ("wbs_table", "table"), ("milestone_table", "table"),
+        ("scenario_compare", "table"))]
+    _, _, _, blocks = await generator.generate_report_blocks(session, sid, "monthly", "2027년 4월", secs, StyleMemory())
+    summary, kpi, wbs, ms, scen = blocks
+    assert "(−6.9%p)" in summary.text and "-" not in summary.text.replace("—", "")
+    assert [m["sub"] for m in kpi.metrics][1] == "−6.9%p" and kpi.metrics[3]["sub"] == "Plan −4일"
+    assert all(r[-1] == "−11.2" for r in wbs.table["rows"])
+    assert all(r[3] == "−3" for r in ms.table["rows"]) and ms.table["rows"]
+    assert scen.table["rows"][0][2] == "−19일"
