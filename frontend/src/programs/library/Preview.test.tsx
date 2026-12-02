@@ -50,12 +50,70 @@ test('잘린 글 안내가 보인다', async () => {
   expect(screen.getByText('일부만 미리 보입니다.')).toBeVisible();
 });
 
-test('표 파일은 기존 <pre> 그대로', async () => {
-  mockPreview(() => ({ kind: 'sheet', text: '# 가,나\n| 1 | 2 |' }));
+// 표 파일은 이제 <pre> 가 아니라 표로 그린다(시트 미리 보기 표 전환) — Markdown 으로는 여전히 그리지 않는다.
+test('표 파일은 Markdown 이 아니라 표로', async () => {
+  mockPreview(() => ({ kind: 'sheet', text: '# 가 | 나\n1 | 2' }));
   const { container } = render(<Preview file={SHEET} />);
-  await screen.findByText(/# 가,나/);
-  expect(container.querySelector('pre.lib-preview-text')).not.toBeNull();
+  await screen.findByRole('table');
   expect(container.querySelector('.ch-md')).toBeNull();
+  expect(container.querySelector('pre')).toBeNull();
+  expect(screen.getByText('# 가')).toBeVisible();
+});
+
+const SAMPLE = [
+  '공정표 (A현장)',
+  '작성: 2026-05-01',
+  'No | 세부 과제 | 작업명 | 기간(일) | 시작일 | 종료일 | 선행 No | 담당 | 비고',
+  '1 | 1. 비임상 시험 | 과제 착수 | 0 | 2026-05-04 | 2026-05-04 | | 김 | 시작',
+  '2 | 1. 비임상 시험 | <script>alert(1)</script> | 5',
+].join('\n');
+
+test('시트 줄은 한 표로: 머리 9칸·모자란 줄은 빈 칸으로 채움, 제목 줄은 표 앞 글', async () => {
+  mockPreview(() => ({ kind: 'sheet', text: SAMPLE }));
+  const { container } = render(<Preview file={SHEET} />);
+  const table = await screen.findByRole('table');
+  expect(container.querySelectorAll('table')).toHaveLength(1);
+  expect(within(table).getAllByRole('columnheader')).toHaveLength(9);
+  const rows = within(table).getAllByRole('row');
+  expect(rows).toHaveLength(3);
+  for (const r of rows) expect(r.children).toHaveLength(9);
+  expect(rows[2].children[3].textContent).toBe('5');
+  expect(rows[2].children[8].textContent).toBe('');
+  const title = screen.getByText('공정표 (A현장)');
+  expect(title.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getByText('작성: 2026-05-01')).toBeVisible();
+  const region = screen.getByRole('region', { name: /표 미리 보기/ });
+  expect(region).toHaveAttribute('tabindex', '0');
+});
+
+test('칸 안 <script> 는 글자로만', async () => {
+  mockPreview(() => ({ kind: 'sheet', text: SAMPLE }));
+  const { container } = render(<Preview file={SHEET} />);
+  await screen.findByRole('table');
+  expect(container.querySelector('script')).toBeNull();
+  expect(container.textContent).toContain('<script>alert(1)</script>');
+});
+
+test('표 파일 20행 제한 안내', async () => {
+  const rows = Array.from({ length: 25 }, (_, i) => `행${i + 1} | 값${i + 1}`).join('\n');
+  mockPreview(() => ({ kind: 'sheet', text: rows }));
+  render(<Preview file={SHEET} />);
+  expect(await screen.findByText(/앞 20행만 미리 보입니다/)).toBeVisible();
+  expect(screen.queryByText('행21')).toBeNull();
+  expect(screen.getAllByRole('row')).toHaveLength(20);
+});
+
+test('한 칸 줄만 있으면 표 없음', async () => {
+  mockPreview(() => ({ kind: 'sheet', text: '제목\n메모' }));
+  render(<Preview file={SHEET} />);
+  expect(await screen.findByText('제목')).toBeVisible();
+  expect(screen.queryByRole('table')).toBeNull();
+});
+
+test('table(csv) 종류도 같은 길', async () => {
+  mockPreview(() => ({ kind: 'table', text: 'a | b\n1 | 2' }));
+  render(<Preview file={file({ name: 'x.csv', ext: 'csv', kind: 'table' })} />);
+  expect(within(await screen.findByRole('table')).getAllByRole('columnheader')).toHaveLength(2);
 });
 
 const RAWTXT = '# 제목\n- 가\n1. 나\n| a | b |\n   들여씀   두칸  끝';

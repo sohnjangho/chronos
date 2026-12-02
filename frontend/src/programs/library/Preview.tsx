@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { Markdown } from '../../shared/markdown/Markdown';
 import Button from '../../shared/ui/Button';
+import SheetTable from './SheetTable';
 import { libraryApi, type FileItem, type PreviewData } from './libraryApi';
 
 interface Props {
@@ -121,7 +122,7 @@ export default function Preview({ file }: Props) {
         <p className="lib-muted">{file.reason ?? '뽑아낸 글이 없습니다.'}</p>
       ) : sheet ? (
         <div className="lib-preview-sheet">
-          <pre className="lib-preview-text">{sheet.lines.join('\n')}</pre>
+          <SheetTable lines={sheet.lines} />
           {(sheet.clipped || data?.truncated) && (
             <p className="lib-muted">앞 {MAX_SHEET_ROWS}행만 미리 보입니다. 전체 내용은 내려받아 확인하세요.</p>
           )}

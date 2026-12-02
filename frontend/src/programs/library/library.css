@@ -570,3 +570,50 @@
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: var(--fs-12);
 }
+
+/* 시트·표 미리 보기: 상자는 세로로만, 넓은 표는 표 상자 안에서 가로로 */
+.lib-preview-sheet {
+  max-height: 280px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  font-size: var(--fs-12);
+}
+
+.lib-sheet-line {
+  margin: 0 0 4px;
+  overflow-wrap: anywhere;
+}
+
+.lib-sheet-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  margin-bottom: 8px;
+}
+
+.lib-sheet-table {
+  border-collapse: collapse;
+  font-size: var(--fs-12);
+}
+
+.lib-sheet-table th,
+.lib-sheet-table td {
+  max-width: 24em;
+  padding: 3px 8px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+  white-space: nowrap;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.lib-sheet-table td {
+  white-space: normal;
+}
+
+.lib-sheet-table th {
+  font-weight: 700;
+  white-space: nowrap;
+  border-bottom: 2px solid var(--text-secondary);
+  background: var(--bg-elevated);
+}
