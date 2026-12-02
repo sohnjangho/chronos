@@ -52,7 +52,7 @@ _SPECS: tuple[BindingSpec, ...] = (
                 words=("이행률", "준수율", "계획대비편차", "공정편차"), window="progress",
                 hint="계획 이행률(누계)·주공정 편차·준공 편차·기한 여유 카드"),
     BindingSpec("risk_level", "위험 등급", "위험·조건", "kpi", True,
-                words=("위험등급", "종합판정", "종합평가", "신호등"),
+                words=("위험등급", "종합판정", "신호등"),
                 hint="주의할 일정 위젯의 등급(위험·주의·양호)과 그 수 다섯"),
     BindingSpec("condition_check", "조건 점검", "위험·조건", "table", True,
                 words=("계약조건", "조건점검", "제약조건", "준수여부"), window="conditions",

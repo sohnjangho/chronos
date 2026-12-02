@@ -48,6 +48,25 @@ async def test_quiet_schedule_grade_is_exact(session):
     report_kit.golden("risk_level_quiet", blk)
 
 
+def test_overall_review_heading_stays_the_summary_paragraph():
+    # 「종합평가」는 흔히 총평 문단이다 — ⑧ 의 학습 낱말에서 뺐다(a-fix-1 ②). 「종합판정」은 그대로 ⑧
+    assert learn_outline.infer_binding("종합 평가 및 총평") == ("prose", "summary_prose")
+    assert learn_outline.infer_binding("공정 종합평가") != ("kpi", "risk_level")
+    assert learn_outline.infer_binding("1. 종합 판정") == ("kpi", "risk_level")
+
+
+def test_each_card_takes_its_own_count(session, monkeypatch):
+    """다섯 칸이 모두 다른 값인 일정 — 칸끼리 서로 바뀌면(예: 음수 여유 ↔ 열린 지연) 실패한다."""
+    from app.programs.reports.bindings import risk_level
+    sid = milestone_kit.quiet(session)
+    distinct = attention_service.item_of(session, sid).model_copy(
+        update={"negative_float_count": 1, "violations": 2, "late_count": 3, "open_delays": 4, "points_count": 5})
+    monkeypatch.setattr(attention_service, "item_of", lambda s, i: distinct)
+    blk = risk_level.build(report_kit.sec("risk_level", "kpi"), report_kit.ctx(session, sid))
+    assert [(m["label"], m["value"]) for m in blk.metrics] == [
+        ("여유가 음수인 작업", "1"), ("조건 위반", "2"), ("계획보다 늦은 작업", "3"), ("열린 지연", "4"), ("관리 포인트", "5")]
+
+
 def test_no_finish_says_cannot_compute(session, monkeypatch):
     from app.programs.reports.bindings import risk_level
     sid = milestone_kit.quiet(session)
