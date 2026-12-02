@@ -10,6 +10,15 @@ COLUMNS = ["작업", "시작", "종료", "여유(일)", "구분", "바뀜", "위
 NEW = "새로 생김"
 
 
+def _changed(activity_id: str, added: set[str], tightened: dict[str, tuple[int, int]]) -> str:
+    if activity_id in added:
+        return NEW
+    if activity_id in tightened:
+        before, now = tightened[activity_id]
+        return f"여유 {before}→{now}"
+    return ""
+
+
 def build(sec: TemplateSection, ctx: Ctx) -> ReportBlock:
     v = points_service.view(ctx.session, ctx.schedule_id)
     basis, points, diff = v["basis"], v["points"], v["diff"] or {}
@@ -17,7 +26,9 @@ def build(sec: TemplateSection, ctx: Ctx) -> ReportBlock:
     if not points:
         return ReportBlock(**head, text=f"앞으로 {basis['window_weeks']}주 안에 관리 포인트가 없습니다")
     added = {p["activity_id"] for p in diff.get("added", [])} | set(diff.get("became_critical", []))  # 카드의 「새 포인트」
-    tightened = {i: (before, now) for i, before, now in diff.get("tightened", [])}
+    shown = {p["activity_id"] for p in points}
+    # 카드의 「여유 줄어듦」: 새 포인트가 된 것(위)과 포인트에서 빠진 것은 세지 않는다
+    tightened = {i: (before, now) for i, before, now in diff.get("tightened", []) if i not in added and i in shown}
     lead = f"앞으로 {basis['window_weeks']}주 안의 주공정·여유 {basis['tf_days']}일 이하 작업 {len(points)}개"
     if added or tightened:
         lead += f" · 새로 생김 {len(added)} · 여유 줄어듦 {len(tightened)}"
@@ -25,7 +36,6 @@ def build(sec: TemplateSection, ctx: Ctx) -> ReportBlock:
     for r in v["risks"]:  # 그 작업의 첫 「찾은」 줄만 — 찾지 못함 · 건너뜀 줄(status none · skipped)은 메모가 아니다
         if r.get("status") == "ok" and r.get("line") and r["activity_id"] not in memo:
             memo[r["activity_id"]] = r["line"]
-    rows = [[p["name"], ctx.day(p["es"]), ctx.day(p["ef"]), p["tf"], "주공정" if p["critical"] else "주공정 직전",
-             NEW if p["activity_id"] in added else "여유 {}→{}".format(*tightened[p["activity_id"]]) if p["activity_id"] in tightened else "",
-             memo.get(p["activity_id"], "")] for p in points]
+    rows = [[p["name"], ctx.day(p["es"]), ctx.day(p["ef"]), str(p["tf"]), "주공정" if p["critical"] else "주공정 직전",
+             _changed(p["activity_id"], added, tightened), memo.get(p["activity_id"], "")] for p in points]
     return ReportBlock(**head, lead=lead, tables=[bindings.table(COLUMNS, rows, cap=CAP)])

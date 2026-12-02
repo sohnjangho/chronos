@@ -90,3 +90,39 @@ async def test_template_without_the_binding_reads_no_points(session, monkeypatch
     monkeypatch.setattr(points_service, "view", lambda *a, **k: calls.append(1) or real(*a, **k))
     await report_kit.one(session, milestone_kit.late(session), "plan_variance")
     assert calls == []
+
+
+def _real_diff_schedule(session) -> int:
+    """버전 1: A(3)→B(2) 주공정, C(3)·D(3) 여유 2(포인트), E(1) 여유 4(포인트 아님).
+    버전 2: C 4일(여유 2→1 줄어듦) · D 5일(포인트였다가 주공정이 됨) · E 3일(새 포인트)."""
+
+    from app.core.model import Relation
+    from app.store.versions import save_new_version
+    from tests.schedules import make, store, task
+
+    def sched(**ods):
+        acts = [task("A", 3), task("B", 2), task("C", 3), task("D", 3), task("E", 1)]
+        return make([task(a.id, ods.get(a.id, a.od)) for a in acts], [Relation("A", "B")])
+    sid = store(session, sched())
+    save_new_version(session, sid, sched(C=4, D=5, E=3), [], by_kind="user", by_name="홍길동", note="고침", changes=[],
+                     base_version=1, plan_change=False)
+    return sid
+
+
+def test_block_agrees_with_the_screen_card_on_a_real_diff(client, admin, session):
+    sid = _real_diff_schedule(session)
+    api = client.get(f"/api/schedules/{sid}/points", headers=admin).json()
+    d = api["diff"]
+    assert d["added"] and d["became_critical"] and d["tightened"], "시험 일정은 세 갈래의 바뀜을 모두 가져야 한다"
+    blk = points_table.build(report_kit.sec("points_table"), report_kit.ctx(session, sid))
+    card = api["card"]
+    new_ids = {p["activity_id"] for p in card["new"]}
+    tight = {t["activity_id"]: (t["before_tf"], t["tf"]) for t in card["tightened"]}
+    assert new_ids == {p["activity_id"] for p in d["added"]} | set(d["became_critical"])
+    fmt = lambda s: generator.format_date(s, "YYYY.MM.DD")
+    expected = [[p["name"], fmt(p["es"]), fmt(p["ef"]), str(p["tf"]), "주공정" if p["critical"] else "주공정 직전",
+                 "새로 생김" if p["activity_id"] in new_ids else f"여유 {tight[p['activity_id']][0]}→{tight[p['activity_id']][1]}"
+                 if p["activity_id"] in tight else "", ""] for p in api["points"]]
+    assert blk.tables[0].rows == expected
+    assert blk.lead.endswith(f" · 새로 생김 {len(card['new'])} · 여유 줄어듦 {len(card['tightened'])}")
+    assert len(card["new"]) == len(d["added"]) + len(d["became_critical"]) > len(d["added"])  # added 만 세면 달라진다
