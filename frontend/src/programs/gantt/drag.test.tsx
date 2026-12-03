@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { useSchedulePreview } from '../../os/schedulePreview';
 import { CONFLICT_NOTICE, forgetSchedules } from '../../shared/schedule/scheduleStore';
 import { holdNextWrite, makeView, mockPatch, schedule, writes } from './testKit';
-import { bar, handle, leftRow, pxPerDay, renderGantt, setupGantt, tool } from './testKit';
+import { bar, clashView, ganttGrid, handle, leftRow, pxPerDay, renderGantt, setupGantt, tool } from './testKit';
 
 beforeEach(() => setupGantt());
 afterEach(() => {
@@ -146,6 +146,13 @@ test('double-clicking a bar opens the same OD editor as the table; Enter sends i
   await userEvent.clear(box);
   await userEvent.type(box, '40{Enter}');
   await waitFor(() => expect(writes()).toEqual([['PATCH', '/api/schedules/1/activities/A3010', { od: 40, base_version: 1 }]]));
+});
+
+test('double-clicking the name of activity "1" opens its editor even when a wbs group is also coded "1"', async () => {
+  setupGantt(clashView());
+  await renderGantt();
+  await userEvent.dblClick(within(ganttGrid()).getByText('묶음 1 작업 1'));
+  expect(screen.getByRole('textbox', { name: '1 이름' })).toBeInTheDocument();
 });
 
 test('double-clicking a left grid cell edits that cell; wrong text is not sent', async () => {

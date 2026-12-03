@@ -119,7 +119,7 @@ export function useEditing(rows: GanttRow[], columns: ColumnDef[], locked: boole
   const [editing, setEditing] = useState<Editing | null>(null);
   const focusRow = useFocusRow(vp);
   const onEdit = (key: string, col: ColKey) => {
-    const row = rows.find((r) => r.key === key);
+    const row = rows.find((r) => r.kind !== 'group' && r.key === key);
     if (locked || !row?.activity || !columns.find((c) => c.key === col)?.edit) return;
     select(row.activity.id);
     setEditing({ key, col });
@@ -146,11 +146,11 @@ export function useEditing(rows: GanttRow[], columns: ColumnDef[], locked: boole
     const keys: Record<string, () => void> = {
       ArrowDown: () => go(i + 1),
       ArrowUp: () => go(i - 1),
-      ArrowLeft: () => group && toggle(row.key, false),
-      ArrowRight: () => group && toggle(row.key, true),
-      Enter: () => (group ? toggle(row.key) : onEdit(row.key, 'name')),
+      ArrowLeft: () => group && toggle(row.code!, false),
+      ArrowRight: () => group && toggle(row.code!, true),
+      Enter: () => (group ? toggle(row.code!) : onEdit(row.key, 'name')),
       F2: () => !group && onEdit(row.key, 'name'),
-      ' ': () => group && toggle(row.key),
+      ' ': () => group && toggle(row.code!),
     };
     if (!keys[e.key]) return;
     e.preventDefault();

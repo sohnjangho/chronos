@@ -110,7 +110,7 @@ test('모두 접기 · 모두 펼치기', async () => {
   await renderGantt();
   await userEvent.click(tool('모두 접기'));
   expect(leftRow('A1010')).toBeNull();
-  expect(leftRow('4')).toBeInTheDocument();
+  expect(leftRow('wbs:4')).toBeInTheDocument();
   await userEvent.click(tool('모두 펼치기'));
   expect(leftRow('A4030')).toBeInTheDocument();
 });
