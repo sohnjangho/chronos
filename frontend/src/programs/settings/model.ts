@@ -161,7 +161,7 @@ export const APPROVAL_MODES: { value: ApprovalMode; label: string; desc: string 
   {
     value: 'important',
     label: '중요한 것만',
-    desc: '첫 저장, 준공·마일스톤·주공정·조건·구조가 바뀔 때와 조건 위반이 있을 때만 승인을 받습니다.',
+    desc: '첫 저장, 완료일·마일스톤·크리티컬 패스·조건·구조가 바뀔 때와 조건 위반이 있을 때만 승인을 받습니다.',
   },
   { value: 'auto', label: '자동', desc: '조건 위반이 있을 때만 승인을 받고, 나머지는 바로 반영합니다.' },
 ];

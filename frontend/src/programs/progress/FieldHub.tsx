@@ -1,4 +1,4 @@
-// 현장 모바일 협업 허브: ① 일일 1분 체크인 ② 사진 AI 진도 판독 ③ 만회안 공종 의견 조회 ④ D-3 핸드오프 점검
+// 현장 모바일 협업 허브: ① 일일 1분 체크인 ② 사진 AI 진도 판독 ③ 만회안 작업 의견 조회 ④ D-3 핸드오프 점검
 import { useEffect, useState, type ChangeEvent } from 'react';
 import { useSession } from '../../os/session';
 import { useActiveDevice } from '../../os/useIsMobile';
@@ -280,8 +280,8 @@ function PhotoUploader({
           </select>
         </label>
         <label className="pg-flabel">
-          <span>공종 · 촬영자 (선택)</span>
-          <input value={trade} disabled={busy} placeholder="예: 골조팀 박반장" onChange={(e) => setTrade(e.target.value)} />
+          <span>작업 분류 · 촬영자 (선택)</span>
+          <input value={trade} disabled={busy} placeholder="예: 1팀 박 팀장" onChange={(e) => setTrade(e.target.value)} />
         </label>
         <label className="pg-flabel">
           <span>사진 촬영 / 파일 첨부</span>
@@ -290,7 +290,7 @@ function PhotoUploader({
         </label>
         <label className="pg-flabel">
           <span>현장 소견 · 판독 참고 메모</span>
-          <input value={note} disabled={busy} placeholder="예: 1층 철근 배근 완료, 거푸집 조립 중" onChange={(e) => setNote(e.target.value)} />
+          <input value={note} disabled={busy} placeholder="예: 1단계 작업 완료, 2단계 진행 중" onChange={(e) => setNote(e.target.value)} />
         </label>
       </div>
       <div className="pg-fcard-foot">
@@ -559,7 +559,7 @@ function FieldSummary({ simple, s, humanWait }: { simple: boolean; s: FieldData[
         <b>{`증빙 ${s.photo_total}건${humanWait > 0 ? ` · 사람 판독 대기 ${humanWait}` : ''}`}</b>
       </div>
       <div className="pg-fkpi">
-        <span className="pg-muted">만회안 공종 의견</span>
+        <span className="pg-muted">만회안 작업 의견</span>
         <b>{`가능 ${s.poll_feasible} · 조건부 ${s.poll_conditional} · 불가 ${s.poll_infeasible}`}</b>
       </div>
       <div className="pg-fkpi">
@@ -570,7 +570,7 @@ function FieldSummary({ simple, s, humanWait }: { simple: boolean; s: FieldData[
   );
 }
 
-/** 「+ 공종 담당자 의견 조회 발송」 작성 칸. 작성 중인 글은 허브가 들고 있다(닫았다 열어도 남는다). */
+/** 「+ 작업 담당자 의견 조회 발송」 작성 칸. 작성 중인 글은 허브가 들고 있다(닫았다 열어도 남는다). */
 function PollComposer({
   activities,
   busy,
@@ -605,14 +605,14 @@ function PollComposer({
         </label>
         <label className="pg-flabel">
           <span>검토 중인 만회안 제목</span>
-          <input value={pollTitle} placeholder="예: 공종 주말·병행 단축 2일안" onChange={(e) => setPollTitle(e.target.value)} />
+          <input value={pollTitle} placeholder="예: 작업 주말·병행 단축 2일안" onChange={(e) => setPollTitle(e.target.value)} />
         </label>
       </div>
       <label className="pg-flabel">
         <span>담당자에게 보낼 질문</span>
         <input
           value={pollPrompt}
-          placeholder="예: 일정 만회를 위해 선행 공종 완료 즉시 야간/주말 병행 투입이 가능한지 의견을 주세요."
+          placeholder="예: 일정 만회를 위해 선행 작업 완료 즉시 야간/주말 병행 투입이 가능한지 의견을 주세요."
           onChange={(e) => setPollPrompt(e.target.value)}
         />
       </label>
@@ -622,7 +622,7 @@ function PollComposer({
           disabled={busy || !pollAct || !pollTitle.trim() || !pollPrompt.trim()}
           onClick={onSend}
         >
-          공종 담당자에게 의견 조회 발송
+          작업 담당자에게 의견 조회 발송
         </Button>
       </div>
     </section>
@@ -841,7 +841,7 @@ export default function FieldHub({
         )}
         {!isSimpleField && tab === 'poll' && (
           <Button variant="primary" disabled={busy} onClick={() => setPollOpen((o) => !o)}>
-            {pollOpen ? '작성 닫기' : '+ 공종 담당자 의견 조회 발송'}
+            {pollOpen ? '작성 닫기' : '+ 작업 담당자 의견 조회 발송'}
           </Button>
         )}
       </div>

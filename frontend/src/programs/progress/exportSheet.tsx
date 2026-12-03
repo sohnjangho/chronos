@@ -38,7 +38,7 @@ export async function exportImage(data: ProgressData, name: string, fileBase: st
   host.style.cssText = 'position:fixed;left:-100000px;top:0;';
   document.body.appendChild(host);
   const root = createRoot(host);
-  const title = `${name} — 공정률 S-커브 · Data Date ${dot(data.data_date)}${data.data_date_assumed ? '(오늘로 가정)' : ''}`;
+  const title = `${name} — 진도율 S-커브 · Data Date ${dot(data.data_date)}${data.data_date_assumed ? '(오늘로 가정)' : ''}`;
   try {
     flushSync(() => root.render(<Sheet data={data} title={title} />));
     const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg-panel').trim() || '#ffffff';

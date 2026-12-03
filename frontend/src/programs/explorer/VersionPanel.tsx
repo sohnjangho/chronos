@@ -72,7 +72,7 @@ export default function VersionPanel({ schedule, view, versions, versionsError, 
           <dd>{schedule.version}</dd>
         </div>
         <div>
-          <dt>준공</dt>
+          <dt>완료일</dt>
           <dd>{finishText(schedule, data)}</dd>
         </div>
         <div>

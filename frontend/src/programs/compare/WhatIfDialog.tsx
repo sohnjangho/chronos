@@ -30,7 +30,7 @@ export default function WhatIfDialog({ onClose }: { onClose(): void }) {
           rows={3}
           value={text}
           autoFocus
-          placeholder="예: 타워크레인을 2대로 하면?"
+          placeholder="예: 시험 장비를 2대로 하면?"
           onChange={(e) => setText(e.target.value)}
         />
       </label>

@@ -27,7 +27,7 @@ export function useOtherSet(src: Source, s: State, picks: Picks, name: string, o
   const t = s.target;
   const live = on && src.kind === 'schedule' && OTHER.includes(t);
   const sched = useGanttView(src, live && (t === 'table' || t === 'cpm'));
-  const unit = s.open.unit ?? 'week'; // 공정률 단위는 여는 인자(화면의 것), 없으면 주
+  const unit = s.open.unit ?? 'week'; // 진도율 단위는 여는 인자(화면의 것), 없으면 주
   const prog = useLoad<ProgressData>(live && t === 'progress' ? `${src.id}:${unit}` : null, () => getProgress(src.id, unit));
   const { base, other } = picks; // 비교의 두 안(① 에서 고른 것 — 여는 인자 base·other 가 처음 값)
   const cmp = useLoad<CompareOut>(live && t === 'compare' && other ? `${src.id}:${base}:${other}` : null, () => getCompare(src.id, base, other!));

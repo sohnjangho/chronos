@@ -4,6 +4,8 @@ import { api, failure, networkError, requestHeaders } from '../../shared/api';
 /** 자료 분류 5개 고정 축(화면 표시 차례). */
 export const AXES = ['종류', '공종', '현장', '시기', '출처'] as const;
 export type AxisName = (typeof AXES)[number];
+/** 화면에 보이는 축 이름(열쇠는 저장 자료·도구 인자 값이라 그대로). */
+export const AXIS_LABEL: Record<AxisName, string> = { 종류: '종류', 공종: '작업 분류', 현장: '현장', 시기: '시기', 출처: '출처' };
 
 export interface FileItem {
   file_id: number;

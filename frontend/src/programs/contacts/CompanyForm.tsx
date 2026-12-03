@@ -65,7 +65,7 @@ export default function CompanyForm({ scheduleId, company, onSaved, onCancel }: 
         </div>
         <div className="ct-field">
           <label className="ct-fld-label">
-            <span className="ct-label">공종</span>
+            <span className="ct-label">작업 분류</span>
             <input className="ct-input" value={trade} maxLength={100} placeholder="예: 전기" onChange={(e) => setTrade(e.target.value)} />
           </label>
           {err(errors.trade)}

@@ -20,7 +20,7 @@ test('every program is registered with its id, name, kind and size', () => {
     ['schedule-table', '스케줄', 'work', 1600, 900],
     ['gantt', '간트차트', 'work', 1600, 900],
     ['cpm', 'CPM', 'work', 1600, 900],
-    ['progress', '공정률', 'work', 1400, 860],
+    ['progress', '진도율', 'work', 1400, 860],
     ['compare', '비교판', 'work', 1600, 900],
     ['conditions', '조건·규칙', 'work', 1400, 860],
     ['delays', '지연 기록', 'work', 1400, 860],

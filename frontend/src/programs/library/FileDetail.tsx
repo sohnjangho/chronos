@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import type { User } from '../../os/session';
 import { useWindows } from '../../os/windowStore';
 import Button from '../../shared/ui/Button';
-import { AXES, formatBytes, formatDate, libraryApi, type AxisName, type FileItem } from './libraryApi';
+import { AXES, AXIS_LABEL, formatBytes, formatDate, libraryApi, type AxisName, type FileItem } from './libraryApi';
 import Preview from './Preview';
 
 interface Props {
@@ -89,7 +89,7 @@ function AxesEditor({
         const saving = savingAxis === axis;
         return (
           <div key={axis} className="lib-axis-edit-row">
-            <span className="lib-axis-edit-label">{axis}</span>
+            <span className="lib-axis-edit-label">{AXIS_LABEL[axis]}</span>
             <div className="lib-axis-edit-chips">
               {vals.map((val) => (
                 <span key={val} className="lib-chip lib-chip-edit">
@@ -97,7 +97,7 @@ function AxesEditor({
                   <button
                     type="button"
                     className="lib-chip-x"
-                    aria-label={`${axis} ${val} 지우기`}
+                    aria-label={`${AXIS_LABEL[axis]} ${val} 지우기`}
                     disabled={saving}
                     onClick={() => saveAxis(axis, vals.filter((v) => v !== val))}
                   >
@@ -114,8 +114,8 @@ function AxesEditor({
               >
                 <input
                   type="text"
-                  aria-label={`${axis} 값 추가`}
-                  placeholder={`${axis} 추가`}
+                  aria-label={`${AXIS_LABEL[axis]} 값 추가`}
+                  placeholder={`${AXIS_LABEL[axis]} 추가`}
                   value={draft[axis] ?? ''}
                   disabled={saving}
                   onChange={(e) => setDraft((d) => ({ ...d, [axis]: e.target.value }))}

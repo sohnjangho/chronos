@@ -12,7 +12,7 @@ export default function SCurve({ data }: { data: ProgressData }) {
   return (
     <section className="pg-card pg-curve-card" aria-label="S-커브">
       <div className="pg-card-head">
-        <h3 className="pg-card-title">{`공정률 — 누적(선)과 ${periodWord(data.unit)}(막대)`}</h3>
+        <h3 className="pg-card-title">{`진도율 — 누적(선)과 ${periodWord(data.unit)}(막대)`}</h3>
         <ul className="pg-legend">
           {legend(data.unit).map(([text, cls]) => (
             <li key={cls}><span className={`pg-swatch ${cls}`} />{text}</li>

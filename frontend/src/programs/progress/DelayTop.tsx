@@ -30,7 +30,7 @@ export default function DelayTop({ data, scheduleId }: { data: ProgressData; sch
             { key: 'tf', header: 'TF', width: 36, align: 'right', render: (d) => String(d.tf) },
             {
               key: 'impact',
-              header: '준공 영향',
+              header: '완료일 영향',
               width: 64,
               align: 'right',
               render: (d) => (d.finish_impact > 0 ? <Badge tone="danger">{days(d.finish_impact)}</Badge> : <span className="pg-muted">없음</span>),

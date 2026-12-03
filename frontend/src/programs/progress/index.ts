@@ -2,10 +2,11 @@ import { lazy } from 'react';
 import { glyph } from '../../os/glyph';
 import type { ProgramManifest } from '../../os/registry';
 
-// 「공정률」 계획·실적 공정률과 S-커브(진행 API). params: id(일정, 없으면 OS 의 지금 일정).
+// 「공정률」 계획·실적 진도율과 S-커브(진행 API). params: id(일정, 없으면 OS 의 지금 일정).
 const manifest: ProgramManifest = {
   id: 'progress',
-  name: '공정률',
+  name: '진도율',
+  aliases: ['공정률'],
   tone: 'rose',
   kind: 'work',
   defaultSize: { w: 1400, h: 860 },

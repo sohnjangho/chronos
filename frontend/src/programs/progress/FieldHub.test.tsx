@@ -140,14 +140,14 @@ test('the poll compose fields start empty with the example as a placeholder, so 
   stubFetch({ '/api/schedules/1/field': data([]) });
   render(<FieldHub scheduleId={1} />);
   await userEvent.click(await screen.findByRole('tab', { name: '만회안 의견 조회' }));
-  await userEvent.click(screen.getByRole('button', { name: '+ 공종 담당자 의견 조회 발송' }));
+  await userEvent.click(screen.getByRole('button', { name: '+ 작업 담당자 의견 조회 발송' }));
   const title = screen.getByLabelText('검토 중인 만회안 제목');
   const ask = screen.getByLabelText('담당자에게 보낼 질문');
   expect(title).toHaveValue('');
-  expect(title).toHaveAttribute('placeholder', '예: 공종 주말·병행 단축 2일안');
+  expect(title).toHaveAttribute('placeholder', '예: 작업 주말·병행 단축 2일안');
   expect(ask).toHaveValue('');
   expect(ask.getAttribute('placeholder')).toMatch(/^예: /);
-  expect(screen.getByRole('button', { name: '공종 담당자에게 의견 조회 발송' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: '작업 담당자에게 의견 조회 발송' })).toBeDisabled();
 });
 
 test('a poll card waiting for a reply has no pre-pressed choice either (F7)', async () => {

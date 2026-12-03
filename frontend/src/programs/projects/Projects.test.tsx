@@ -143,7 +143,7 @@ test('inputs carry the server limits', async () => {
   show();
   await rows();
   expect([box('프로젝트 이름').maxLength, box('AI 가 부를 이름').maxLength, box('현장 주소').maxLength, box('한 줄 소개').maxLength,
-    box('발주처·시공사').maxLength]).toEqual([120, 40, 120, 200, 80]);
+    box('발주처·수행사').maxLength]).toEqual([120, 40, 120, 200, 80]);
 });
 
 test('picking another project shows its values', async () => {

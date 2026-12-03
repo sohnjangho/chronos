@@ -79,7 +79,7 @@ export const apvApi = {
 };
 
 const REASONS: Record<string, string> = {
-  finish_changed: '준공일',
+  finish_changed: '완료일',
   critical_path_changed: '크리티컬 패스',
   condition_changed: '조건 변경',
   first_save: '새 일정의 첫 저장',

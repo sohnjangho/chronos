@@ -71,7 +71,7 @@ export function progressPages(data: ProgressData, name: string, s: State): PageS
   const { box } = p;
   const total = 1 + p.bands.length;
   const meta = (n: number, printedAt: string): PageMeta => ({
-    title: `${name} — 공정률${n > 1 ? ' · 기간별 표' : ''}`, sub, n, total, printedAt, legend: n === 1 ? <Legend items={items} /> : undefined,
+    title: `${name} — 진도율${n > 1 ? ' · 기간별 표' : ''}`, sub, n, total, printedAt, legend: n === 1 ? <Legend items={items} /> : undefined,
   });
   return {
     total, box, note: p.note,

@@ -111,7 +111,7 @@ test('phone: one 「열어 줘」 turns the widget on once — re-renders, agent
 // 한 번 켜고 뗀다. 사용자가 숨긴 뒤에는 꺼진 채, 두 번째 「열어 줘」는 다시 켠다.
 async function goToProgress() {
   await userEvent.click(screen.getByRole('button', { name: '일정·현장' }));
-  await userEvent.click(screen.getByRole('tab', { name: '공정률' }));
+  await userEvent.click(screen.getByRole('tab', { name: '진도율' }));
 }
 function openWhileAgentRuns() {
   act(() => useAgentView.setState((s) => ({ focus: { ...s.focus, active: true, programId: 'progress', label: '여는 중', stepN: 1 } })));
@@ -125,7 +125,7 @@ test('phone: 「열어 줘」 from the chat tab while the agent runs is kept and
   useCurrentSchedule.setState({ current: { id: 1, name: '일정' } }); // 메뉴바에서 고른 일정(탭으로 갈 때 params 가 비므로)
   render(<MobileShell />);
   openWhileAgentRuns();
-  expect(screen.queryByRole('tab', { name: '공정률' })).toBeNull(); // 대화 탭에 머문다
+  expect(screen.queryByRole('tab', { name: '진도율' })).toBeNull(); // 대화 탭에 머문다
   expect(saves).toHaveLength(0);
   await goToProgress();
   await waitFor(() => expect(widget()).not.toBeNull(), { timeout: 3000 });
@@ -179,7 +179,7 @@ test('phone: 「열어 줘」 followed by milestones.read in the same turn is st
   openMilestones();
   toolCue();
   act(() => useAgentView.getState().reset());
-  expect(screen.queryByRole('tab', { name: '공정률' })).toBeNull(); // 대화 탭에 머문다
+  expect(screen.queryByRole('tab', { name: '진도율' })).toBeNull(); // 대화 탭에 머문다
   await goToProgress();
   await waitFor(() => expect(widget()).not.toBeNull(), { timeout: 3000 });
   expect(saves).toHaveLength(1);
@@ -226,7 +226,7 @@ test('phone: a kept 「열어 줘」 waits on the 현장 점검 view and is hono
   expect(document.querySelector('.pg-tab.is-field-view')).not.toBeNull(); // 보기를 바꾸지 않았다
   expect(saves).toHaveLength(0);
   expect(useWindows.getState().wins.some((w) => w.params?.show === 'milestones')).toBe(true); // 남아 있다
-  await userEvent.click(screen.getByRole('tab', { name: '공정률' }));
+  await userEvent.click(screen.getByRole('tab', { name: '진도율' }));
   await waitFor(() => expect(widget()).not.toBeNull(), { timeout: 3000 });
   expect(saves).toHaveLength(1);
   expect(useWindows.getState().wins.some((w) => w.params?.show !== undefined)).toBe(false);
@@ -531,7 +531,7 @@ test('tablet: a new 「열어 줘」 while the in-window toggle shows the field 
   vi.stubGlobal('innerHeight', 1366);
   useCurrentSchedule.setState({ current: { id: 1, name: '일정' } });
   render(<TabletShell />);
-  await userEvent.click(within(screen.getByRole('navigation', { name: '태블릿 탐색' })).getByRole('button', { name: /공정률/ })); // 레일의 「공정률」
+  await userEvent.click(within(screen.getByRole('navigation', { name: '태블릿 탐색' })).getByRole('button', { name: /진도율/ })); // 레일의 「공정률」
   await newRequestLeavesToggledFieldView();
 });
 

@@ -26,7 +26,7 @@ type TabId = PhoneTab;
 const SCHEDULE_SUBS = [
   { id: 'schedule-table', label: '스케줄' },
   { id: 'gantt', label: '간트' },
-  { id: 'progress', label: '공정률' },
+  { id: 'progress', label: '진도율' },
   { id: 'delays', label: '지연' },
   { id: 'field', label: '현장 점검' },
 ] as const;

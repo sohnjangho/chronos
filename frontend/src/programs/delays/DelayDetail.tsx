@@ -35,7 +35,7 @@ function ImpactRows({ impact, onGantt, busy }: { impact: Impact | null; onGantt:
   if (!impact.applied) return <p className="dl-note">{impact.note ?? '일정에 넣지 않은 사건입니다.'}</p>;
   return (
     <>
-      <Row label="준공">
+      <Row label="완료일">
         <b className={impact.finish_delta > 0 ? 'is-danger' : undefined}>{`${impactDays(impact.finish_delta)} (여유 흡수 ${impact.absorbed}일)`}</b>
       </Row>
       <Row label="주요 날짜">{milestoneLine(impact)}</Row>

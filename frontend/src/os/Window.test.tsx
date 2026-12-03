@@ -249,13 +249,13 @@ test('Computer Use shows top-bar badge, slim workflow ribbon, and stage window w
   expect(screen.queryByRole('dialog', { name: '워크플로우' })).toBeNull();
   const ribbon = screen.getByRole('region', { name: '워크플로우 진행 상황' });
   expect(ribbon).toHaveTextContent('진행 중');
-  expect(ribbon).toHaveTextContent('1. 주공정(CPM) 계산');
+  expect(ribbon).toHaveTextContent('1. 크리티컬 패스(CPM) 계산');
   expect(screen.getByRole('button', { name: 'Computer-Use 상태' })).toHaveTextContent('Computer-Use');
 
   const cpm = dialog('CPM');
   expect(cpm).toHaveAttribute('data-motion', 'stage');
   expect(cpm).toHaveClass('is-agent-focus');
-  expect(within(cpm).getByRole('status', { name: '에이전트 실시간 작업' })).toHaveTextContent('Computer Use1단계 실행 중 · 주공정(CPM) 계산');
+  expect(within(cpm).getByRole('status', { name: '에이전트 실시간 작업' })).toHaveTextContent('Computer Use1단계 실행 중 · 크리티컬 패스(CPM) 계산');
 
   act(() => {
     useAgentView.getState().onToolEnd({ run_id: 9, n: 1, call_id: 'c1', tool: 'calc.cpm', ok: true, ms: 40 });

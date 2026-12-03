@@ -199,7 +199,7 @@ describe('R5 · approvals and re-plan requests', () => {
     await send('저장해 줘');
     const card = screen.getByRole('region', { name: '승인 요청' });
     expect(card).toHaveTextContent('5층 사무동 신축 일정');
-    expect(within(card).getByText('준공 변경')).toHaveClass('ui-badge');
+    expect(within(card).getByText('완료일 변경')).toHaveClass('ui-badge');
     expect(within(card).getByText('조건 위반')).toHaveClass('ui-badge');
     expect(card).toHaveTextContent('2027.11.24 → 2027.11.28 (+4일)');
     expect(card).toHaveTextContent('7 → 8개 · 경로 바뀜');

@@ -37,7 +37,7 @@ export function LevelField({ value, onChange, isAdmin }: { value: AccessLevel; o
       <p className="ct-hint">
         {value === 'manager'
           ? '원청 현장소장·감리처럼 여러 협력사를 관리하는 사람 — 등록된 프로젝트의 모든 협력사 일정을 전화·문자로 들을 수 있습니다(다른 프로젝트는 아님).'
-          : '자기 협력사·공종의 일정만 전화·문자로 들을 수 있습니다.'}
+          : '자기 협력사·작업 분류의 일정만 전화·문자로 들을 수 있습니다.'}
       </p>
       {!isAdmin && <p className="ct-hint">관리자 등급은 관리자만 바꿀 수 있습니다.</p>}
     </fieldset>

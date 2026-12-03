@@ -69,8 +69,8 @@ test('kpis summarize totals', async () => {
 test('the finish impact kpi says it adds up reflected events too', async () => {
   mockDelays(D);
   show();
-  expect(await screen.findByText('준공 영향 누적(반영 포함)')).toBeVisible();
-  expect(screen.queryByText('준공 영향 합계')).toBeNull();
+  expect(await screen.findByText('완료일 영향 누적(반영 포함)')).toBeVisible();
+  expect(screen.queryByText('완료일 영향 합계')).toBeNull();
 });
 
 test('without a cost the cost kpi is a dash and a late deadline says so', async () => {

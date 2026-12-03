@@ -17,7 +17,7 @@ export const signedDays = (n: number) => (n < 0 ? `−${-n}일` : n > 0 ? `+${n}
 
 function finishText(f: Json): string | null {
   if (f.after === undefined || f.after === null) return null;
-  if (f.before === undefined || f.before === null) return `준공 ${dot(f.after)}`;
+  if (f.before === undefined || f.before === null) return `완료일 ${dot(f.after)}`;
   const d = asNum(f.delta_days);
   const tail = d === null || d === 0 ? '' : ` (${Math.abs(d)}일 ${d < 0 ? '당겨짐' : '늦어짐'})`;
   return `${dot(f.before)} → ${dot(f.after)}${tail}`;
@@ -42,7 +42,7 @@ const violationLines = (summary: Json) => asList(asObj(summary.check).violations
 function reasonText(reason: string, s: Json): string[] {
   switch (reason) {
     case 'finish_changed':
-      return [finishText(asObj(s.finish)) ?? '준공일이 바뀝니다.'];
+      return [finishText(asObj(s.finish)) ?? '완료일이 바뀝니다.'];
     case 'critical_path_changed':
       return [criticalText(asObj(s.critical)) ?? '크리티컬 패스가 바뀝니다.'];
     case 'condition_changed': {
@@ -52,7 +52,7 @@ function reasonText(reason: string, s: Json): string[] {
     case 'first_save': {
       const count = asNum(s.changed_count);
       const finish = dot(asObj(s.finish).after);
-      return [[count === null ? '' : `액티비티 ${count}개`, finish && `준공 ${finish}`].filter(Boolean).join(' · ') || '새 일정을 처음 저장합니다.'];
+      return [[count === null ? '' : `액티비티 ${count}개`, finish && `완료일 ${finish}`].filter(Boolean).join(' · ') || '새 일정을 처음 저장합니다.'];
     }
     case 'milestone_changed':
       return ['마일스톤 날짜가 바뀝니다. 아래 표에서 확인하세요.'];

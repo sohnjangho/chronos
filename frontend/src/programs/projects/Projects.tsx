@@ -183,7 +183,7 @@ function ProjectForm({ project, readOnly, onSaved, onBack }: {
       )}
       {input('site_address', '현장 주소 (선택)')}
       {input('summary', '한 줄 소개 — AI 가 참고', `상대가 물을 때 AI 가 참고합니다. ${draft.summary.length} / ${LIMITS.summary}자`)}
-      {input('client_builder', '발주처·시공사 (선택)')}
+      {input('client_builder', '발주처·수행사 (선택)')}
       <p className="pj-muted">전화번호는 적지 않습니다 — AI 가 통화·문자에서 읽는 글입니다.</p>
       {problem && problem.field === null && (
         <p className="pj-error" role="alert">{problem.message}</p>

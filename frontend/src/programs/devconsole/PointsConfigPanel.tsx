@@ -12,7 +12,7 @@ const FIELDS: { key: NumKey; label: string; unit: string; help: string; step?: n
   { key: 'points_window_weeks', label: '앞으로 볼 기간', unit: '주', help: 'Data Date부터 이 주 안에 시작하는 작업만 봅니다.' },
   { key: 'points_max_new', label: '외부 영향을 찾을 새 포인트 수', unit: '곳', help: '한 번 바뀔 때 새로 들어온 포인트 가운데 앞에서 이만큼만 외부 자료를 찾습니다.' },
   { key: 'points_forecast_reuse_hours', label: '찾은 외부 자료를 다시 쓰는 시간', unit: '시간', help: '같은 질문을 이 시간 안에 했으면 다시 부르지 않고 그 값을 씁니다.' },
-  { key: 'accel_warn_ratio', label: '당김 효과 경고 비율', unit: '', step: 0.05, help: '당긴 일수 가운데 준공에 반영된 비율이 이보다 낮으면 「당겨도 소용이 적다」고 알립니다.' },
+  { key: 'accel_warn_ratio', label: '당김 효과 경고 비율', unit: '', step: 0.05, help: '당긴 일수 가운데 완료일에 반영된 비율이 이보다 낮으면 「당겨도 소용이 적다」고 알립니다.' },
 ];
 
 const KINDS: { id: PointSourceKind; label: string }[] = [

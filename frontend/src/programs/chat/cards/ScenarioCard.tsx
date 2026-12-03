@@ -16,7 +16,7 @@ export default function ScenarioCard({ data }: CardProps) {
   const id = asNum(data.scenario_id);
   const uncheckable = asNum(s.uncheckable) ?? 0;
   const rows: [string, string | null][] = [
-    ['준공', dotDate(s.finish) || null],
+    ['완료일', dotDate(s.finish) || null],
     ['지금 대비', delta(asNum(s.finish_delta))],
     ['Plan 대비', delta(asNum(s.plan_delta))],
     ['조건 점검', Array.isArray(s.violations) ? `위반 ${asList(s.violations).length}${uncheckable ? ` · 자동 점검 안 됨 ${uncheckable}` : ''}` : null],

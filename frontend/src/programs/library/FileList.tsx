@@ -1,7 +1,7 @@
 // 자료함 가운데 파일 목록(50개씩 쪽 나눔, 이름·축 값·요약/상태·올린 날).
 import { useState } from 'react';
 import Button from '../../shared/ui/Button';
-import { AXES, formatBytes, formatDate, isClassified, type FileItem, type FileList as FileListData } from './libraryApi';
+import { AXES, AXIS_LABEL, formatBytes, formatDate, isClassified, type FileItem, type FileList as FileListData } from './libraryApi';
 
 interface Props {
   data: FileListData | null;
@@ -99,7 +99,7 @@ export default function FileList({ data, loading, selectedId, query, onSelect, o
                 {chips.length > 0 && (
                   <div className="lib-row-chips">
                     {chips.map(({ axis, val }) => (
-                      <span key={`${axis}:${val}`} className="lib-chip" title={axis}>
+                      <span key={`${axis}:${val}`} className="lib-chip" title={AXIS_LABEL[axis]}>
                         {val}
                       </span>
                     ))}

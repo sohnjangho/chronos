@@ -77,7 +77,7 @@ test('a repeated-failure stop names the tool by its Korean label', () => {
   ]);
   const agent = t.items.at(-1)!;
   const err = agent.kind === 'agent' ? agent.parts.find((p) => p.type === 'error') : undefined;
-  expect(err?.type === 'error' && err.message).toBe('「공정표 가져오기」 — 같은 요청이 같은 까닭으로 거듭 실패해 멈췄습니다. 까닭: 가져오려면 분야를 정해 주세요.');
+  expect(err?.type === 'error' && err.message).toBe('「일정표 가져오기」 — 같은 요청이 같은 까닭으로 거듭 실패해 멈췄습니다. 까닭: 가져오려면 분야를 정해 주세요.');
 });
 
 // 시나리오 고침 1: 문이 실행하지 않은 호출(tool_end·저장된 tool 메시지의 refused)은 실패가 아닌 「거절」 단계다.

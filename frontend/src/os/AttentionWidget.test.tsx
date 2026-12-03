@@ -29,7 +29,7 @@ test('widget lists schedules needing attention', async () => {
   render(<AttentionWidget />);
   expect(await screen.findByText('주의할 일정 1')).toBeVisible();
   expect(screen.getByText('위험')).toBeVisible();
-  expect(screen.getByText('준공 +4일 · 지연 사건 1건')).toBeVisible();
+  expect(screen.getByText('완료일 +4일 · 지연 사건 1건')).toBeVisible();
   expect(screen.queryByText('브래킷 BR-200')).toBeNull();
 });
 

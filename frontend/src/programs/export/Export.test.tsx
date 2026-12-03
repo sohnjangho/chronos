@@ -224,7 +224,7 @@ describe('고침 1회차', () => {
     const view = await renderExport(params);
     expect(optionCalls()).toBe(1);
     await userEvent.click(chip(1));
-    await userEvent.click(within(targets()).getByRole('button', { name: /공정률/ }));
+    await userEvent.click(within(targets()).getByRole('button', { name: /진도율/ }));
     await userEvent.click(within(targets()).getByRole('button', { name: /CPM 네트워크/ }));
     await userEvent.click(chip(2));
     expect(optionCalls()).toBe(1); // 대상·단계를 바꿔도 다시 묻지 않는다
@@ -257,7 +257,7 @@ describe('대상 「마일스톤」', () => {
     await renderExport({ id: '3', step: '1' });
     expect(within(targets()).getAllByRole('button')).toHaveLength(8);
     const group = within(targets()).getByRole('region', { name: '진행·보고' });
-    expect(within(group).getAllByRole('button').map((b) => b.querySelector('b')?.textContent)).toEqual(['공정률', '보고서', '마일스톤']);
+    expect(within(group).getAllByRole('button').map((b) => b.querySelector('b')?.textContent)).toEqual(['진도율', '보고서', '마일스톤']);
     await userEvent.click(within(group).getByRole('button', { name: /마일스톤/ }));
     expect(formatCard(/^원본 양식/)).toBeDisabled();
     expect(formatCard(/^원본 양식/)).toHaveTextContent(WHY.milestonesOnly);

@@ -33,7 +33,7 @@ const SHORT_LABELS: Record<string, string> = {
   chat: '대화',
   'schedule-table': '스케줄',
   gantt: '간트',
-  progress: '공정률',
+  progress: '진도율',
   field: '현장 점검',
   cpm: 'CPM',
   delays: '지연',

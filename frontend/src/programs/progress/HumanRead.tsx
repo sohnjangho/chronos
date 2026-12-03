@@ -73,7 +73,7 @@ export default function HumanRead({ scheduleId, items, activities, busy, onHuman
             className="pg-finput-text pg-hr-search"
             type="search"
             aria-label="사람 판독 찾기"
-            placeholder="작업·공종·올린 사람으로 찾기"
+            placeholder="작업·작업 분류·올린 사람으로 찾기"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />

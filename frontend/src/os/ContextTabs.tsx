@@ -98,7 +98,7 @@ export function ActivityTab({ scheduleId }: { scheduleId: number | null }) {
       () => {},
     );
   }, [scheduleId]);
-  if (scheduleId === null) return <p className="os-ctx-empty">현장을 고르면 이 일정의 활동이 보입니다.</p>;
+  if (scheduleId === null) return <p className="os-ctx-empty">일정을 고르면 이 일정의 활동이 보입니다.</p>;
   const open = useWindows.getState().open;
   return (
     <div className="os-ctx-activity">

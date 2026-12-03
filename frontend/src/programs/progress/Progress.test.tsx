@@ -36,7 +36,7 @@ const show = () => render(<Progress windowId="w1" params={{ id: '1' }} />);
 const wbsTable = () => screen.getByRole('table', { name: 'WBS 묶음별' });
 
 test('the manifest opens 공정률 at 1400×860 in the work group', () => {
-  expect(manifest).toMatchObject({ id: 'progress', name: '공정률', kind: 'work', tone: 'rose', defaultSize: { w: 1400, h: 860 } });
+  expect(manifest).toMatchObject({ id: 'progress', name: '진도율', kind: 'work', tone: 'rose', defaultSize: { w: 1400, h: 860 } });
 });
 
 test('kpis show plan, actual, gap and spi', async () => {
@@ -53,7 +53,7 @@ test('kpis show plan, actual, gap and spi', async () => {
 test('late status banner', async () => {
   show();
   expect(await screen.findByText(/계획보다 늦음/)).toBeVisible();
-  expect(screen.getByText('준공 +1일')).toBeVisible();
+  expect(screen.getByText('완료일 +1일')).toBeVisible();
   expect(screen.queryByText(/까지 여유/)).toBeNull(); // 기한이 없으면 여유도 없다
 });
 
@@ -67,7 +67,7 @@ test('on or ahead of plan the banner says so with the deadline float', async () 
   show();
   expect(await screen.findByText('계획대로')).toBeVisible();
   expect(screen.queryByText(/계획보다 늦음/)).toBeNull();
-  expect(screen.getByText('준공 Plan 대로')).toBeVisible();
+  expect(screen.getByText('완료일 Plan 대로')).toBeVisible();
   expect(screen.getByText('· 준공 기한까지 여유 4일')).toBeVisible();
 });
 
@@ -94,7 +94,7 @@ test('a late finish is late even when the spi is on plan', async () => {
   show();
   expect(await screen.findByText('계획보다 늦음')).toBeVisible();
   expect(screen.queryByText('계획대로')).toBeNull();
-  expect(screen.getByText('준공 +1일')).toBeVisible();
+  expect(screen.getByText('완료일 +1일')).toBeVisible();
 });
 
 test('the toolbar shows the unit and weight mode but leaves the data date to the window header', async () => {
@@ -102,7 +102,7 @@ test('the toolbar shows the unit and weight mode but leaves the data date to the
   show();
   expect(await screen.findByText('가중치: 직접 입력')).toBeVisible();
   expect(screen.getByRole('button', { name: '주' })).toHaveAttribute('aria-pressed', 'true');
-  const toolbar = screen.getByRole('group', { name: '공정률 도구' });
+  const toolbar = screen.getByRole('group', { name: '진도율 도구' });
   expect(toolbar).not.toHaveTextContent('Data Date');
   expect(toolbar).not.toHaveTextContent('2027.03.03');
   expect(screen.getAllByText('Data Date')).toHaveLength(1); // 창 머리줄의 것 하나
@@ -119,7 +119,7 @@ test('unit switch refetches by month', async () => {
   await userEvent.click(screen.getByRole('button', { name: '월' }));
   expect(lastUrl()).toContain('unit=month');
   expect(screen.getByRole('button', { name: '월' })).toHaveAttribute('aria-pressed', 'true');
-  expect(await screen.findByText('공정률 — 누적(선)과 월간(막대)')).toBeVisible();
+  expect(await screen.findByText('진도율 — 누적(선)과 월간(막대)')).toBeVisible();
 });
 
 test('a new schedule version or weight mode refetches', async () => {
@@ -193,7 +193,7 @@ test('image export draws the S-curve sheet and downloads it', async () => {
   await userEvent.click(screen.getByRole('button', { name: '그림 내보내기' }));
   await waitFor(() => expect(downloadSvgImage).toHaveBeenCalledTimes(1));
   const [svg, name] = downloadSvgImage.mock.calls[0] as unknown as [SVGSVGElement, string];
-  expect(name).toBe('5층 사무동 신축 v1 공정률');
+  expect(name).toBe('5층 사무동 신축 v1 진도율');
   expect(svg.textContent).toContain('Data Date 03.03 · 계획 20.0% · 실적 10.0%');
 });
 
@@ -378,7 +378,7 @@ test('open delays show as a band, and the dotted line says it holds only approve
 test('the count card says it counts tasks without milestones', async () => {
   show();
   expect(await screen.findByText('작업 (마일스톤 제외)')).toBeVisible();
-  expect(within(screen.getByRole('region', { name: '공정률 요약' })).queryByText('액티비티')).toBeNull();
+  expect(within(screen.getByRole('region', { name: '진도율 요약' })).queryByText('액티비티')).toBeNull();
 });
 
 // Task 16: [내보내기…] — 공정률·인쇄용 PDF, 보고 있는 단위. [그림 내보내기]는 그대로.
@@ -388,12 +388,12 @@ test('[내보내기…] opens the export window with the unit being viewed, next
   await screen.findByText('20.0%');
   expect(screen.getByRole('button', { name: '그림 내보내기' })).toBeEnabled();
   // 마일스톤 위젯 Task 7: 「마일스톤 추적」 위젯 머리에도 [내보내기…](대상 마일스톤)가 있어 도구줄의 것을 집는다.
-  const toolbar = screen.getByRole('group', { name: '공정률 도구' });
+  const toolbar = screen.getByRole('group', { name: '진도율 도구' });
   await userEvent.click(within(toolbar).getByRole('button', { name: '내보내기…' }));
-  expect(openSpy).toHaveBeenLastCalledWith('export', exportParams({ scheduleId: 1, target: 'progress', format: 'pdf', unit: 'week', from: '공정률' }));
+  expect(openSpy).toHaveBeenLastCalledWith('export', exportParams({ scheduleId: 1, target: 'progress', format: 'pdf', unit: 'week', from: '진도율' }));
   await userEvent.click(screen.getByRole('button', { name: '월' }));
   await userEvent.click(within(toolbar).getByRole('button', { name: '내보내기…' }));
-  expect(openSpy).toHaveBeenLastCalledWith('export', exportParams({ scheduleId: 1, target: 'progress', format: 'pdf', unit: 'month', from: '공정률' }));
+  expect(openSpy).toHaveBeenLastCalledWith('export', exportParams({ scheduleId: 1, target: 'progress', format: 'pdf', unit: 'month', from: '진도율' }));
 });
 
 // 고침 1회차: 자료가 없으면([그림 내보내기] 처럼) 꺼진다.
@@ -528,7 +528,7 @@ test('the board scrolls the widget into view', async () => {
 // 마일스톤 위젯 Task 8 고침 1(C-1): 한 번 쓴 요청은 창 저장소에서 뗀다 — 다시 그리거나 다시 마운트해도(태블릿 · 전화 셸 · 화면 형태 전환)
 // 다시 켜지 않는다. M-5: 공정률을 못 읽으면 요청을 버린다(나중에 읽혀도 늦게 켜지 않는다).
 const progressWin = (params: Record<string, string>) =>
-  useWindows.setState({ wins: [{ id: 'w7', programId: 'progress', title: '공정률', x: 0, y: 48, w: 1400, h: 860, z: 1, minimized: false, maximized: false, params }] } as never);
+  useWindows.setState({ wins: [{ id: 'w7', programId: 'progress', title: '진도율', x: 0, y: 48, w: 1400, h: 860, z: 1, minimized: false, maximized: false, params }] } as never);
 const storedParams = () => useWindows.getState().wins.find((w) => w.id === 'w7')?.params;
 
 test('the request is taken off the window once it is acted on', async () => {

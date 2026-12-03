@@ -77,7 +77,7 @@ function pointsCard(sid: number, quote: unknown) {
 function accelCard(sid: number) {
   return {
     kind: 'accel_check', schedule_id: sid, activity_id: 'A1320', name: '5층 골조', od_before: 12, od_after: 7, pulled_days: 5, reached_days: 1,
-    ratio: 0.2, warn: true, warn_line: '당긴 5일 중 1일만 준공에 반영됩니다', summary_line: '5층 골조 5일 당김 → 준공 1일 당겨짐',
+    ratio: 0.2, warn: true, warn_line: '당긴 5일 중 1일만 완료일에 반영됩니다', summary_line: '5층 골조 5일 당김 → 완료일 1일 당겨짐',
     finish_before: '2027-10-29', finish_after: '2027-10-28',
     next_chain: [
       { activity_id: 'A1490', name: '커튼월 제작 도면 승인', point: true },
@@ -303,8 +303,8 @@ for (const size of SIZES) {
       // 4. 당김 효과 카드 → [관리 포인트로 보기] 는 대화에 포인트 카드를
       const accel = chat.getByRole('region', { name: '당김 효과' });
       await accel.scrollIntoViewIfNeeded();
-      await expect(accel.getByText('준공 반영 5일 중 1일')).toBeVisible();
-      await expect(accel.getByText('당긴 5일 중 1일만 준공에 반영됩니다')).toBeVisible();
+      await expect(accel.getByText('완료일 반영 5일 중 1일')).toBeVisible();
+      await expect(accel.getByText('당긴 5일 중 1일만 완료일에 반영됩니다')).toBeVisible();
       await fits(page, '.ch-root');
       await shot(page, `05-accel-${tag}`);
       await accel.getByRole('button', { name: '관리 포인트로 보기' }).click();
@@ -321,7 +321,7 @@ for (const size of SIZES) {
       const compare = win(page, '비교판');
       await expect(compare).toBeVisible();
       const table = compare.getByRole('table', { name: '여러 안 요약' });
-      await expect(table.getByRole('columnheader', { name: '준공 반영' })).toBeVisible();
+      await expect(table.getByRole('columnheader', { name: '완료일 반영' })).toBeVisible();
       await expect(table.getByText('5일 중 1일')).toBeVisible();
       await expect(table.getByText('커튼월 제작 도면 승인 → 커튼월 공장 제작 → 커튼월 자재 반입 → 커튼월·외장 패널 1~3층')).toBeAttached();
       await expect(table.getByText('여러 가지를 함께 바꿔 당김 효과를 따로 셀 수 없습니다')).toBeAttached();

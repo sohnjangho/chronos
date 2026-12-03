@@ -55,7 +55,7 @@ function ImpactLines({ i }: { i: Record<string, unknown> }) {
     <dl className="ch-kv">
       {finishDelta !== null && (
         <div>
-          <dt>준공</dt>
+          <dt>완료일</dt>
           <dd className="ch-wrap">
             <b>{finishDelta === 0 ? '변동 없음' : signedDays(finishDelta)}</b>
             {range && <span className="ch-meta">{` ${range}`}</span>}

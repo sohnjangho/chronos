@@ -55,7 +55,7 @@ function paletteGroups({ role, query, currentId, data, done }: GroupArgs): PickG
     {
       title: '프로그램',
       items: launcherPrograms(role)
-        .filter((p) => match(p.name))
+        .filter((p) => match(`${p.name} ${(p.aliases ?? []).join(' ')}`))
         .map((p) => ({ key: `p-${p.id}`, label: p.name, icon: <ProgramIcon program={p} size={20} />, run: done(() => open(p.id)) })),
     },
     {

@@ -112,3 +112,10 @@ test('arrow keys move the highlighted result', async () => {
   await userEvent.keyboard('{Enter}');
   expect(useWindows.getState().activeProgramId()).toBe('questionnaire');
 });
+
+test("typing the old name '공정률' in the palette finds the 「진도율」 program", async () => {
+  render(<Desktop />);
+  act(() => useShell.getState().setPalette(true));
+  await userEvent.type(box(), '공정률');
+  expect(within(group('프로그램')).getByRole('option', { name: /진도율/ })).toBeVisible();
+});

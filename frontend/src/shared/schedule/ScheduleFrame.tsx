@@ -92,7 +92,7 @@ function OpenDelayBand({ programId }: { programId: string }) {
     <div className="sch-notice is-info" role="note" aria-label="기록된 지연">
       <span>
         <b>{`기록된 지연 ${open.count}건 · 지연 일수 합 ${open.days}일 · 승인 전`}</b>
-        {' — 일정·공정률 계산에는 승인해 반영한 지연만 들어갑니다'}
+        {' — 일정·진도율 계산에는 승인해 반영한 지연만 들어갑니다'}
       </span>
     </div>
   );

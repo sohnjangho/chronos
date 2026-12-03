@@ -34,6 +34,8 @@ export type IconTone = 'blue' | 'violet' | 'teal' | 'indigo' | 'amber' | 'sky' |
 export interface ProgramManifest {
   id: string;
   name: string;
+  /** 찾기에서 이 이름으로도 찾는다(옛 이름). 화면에는 나오지 않는다. */
+  aliases?: string[];
   /** 흰 선 그림(24px, glyph). 셸이 tone 색 타일 위에 그린다. */
   icon: ReactNode;
   /** 타일 색. 없으면 slate. */

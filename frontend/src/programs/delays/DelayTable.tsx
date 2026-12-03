@@ -26,7 +26,7 @@ const COLUMNS: Column<DelayEvent>[] = [
   { key: 'absorbed', header: '여유 흡수', width: 76, align: 'right', render: (e) => (e.impact?.applied ? String(e.impact.absorbed) : '—') },
   {
     key: 'impact',
-    header: '준공 영향',
+    header: '완료일 영향',
     width: 76,
     align: 'right',
     render: (e) => <b className={(e.impact?.finish_delta ?? 0) > 0 ? 'is-danger' : undefined}>{share(e, (i) => i.finish_delta)}</b>,

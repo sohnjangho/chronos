@@ -85,8 +85,8 @@ function Accel({ sid, aid }: { sid: number; aid: string }) {
       {error && <p className="pt-error" role="alert">{error}</p>}
       {result && (
         <div className="pt-accel-r" role="status">
-          <p className={`pt-line${result.warn && !over ? ' is-warn' : ''}`}>{result.warn_line ?? `당긴 ${result.pulled_days}일 중 ${result.reached_days}일이 준공에 반영됩니다`}</p>
-          <p className="pt-muted">{`기간 ${result.od_before}일 → ${result.od_after}일 · 준공 ${md(result.finish_before)} → ${md(result.finish_after)}`}</p>
+          <p className={`pt-line${result.warn && !over ? ' is-warn' : ''}`}>{result.warn_line ?? `당긴 ${result.pulled_days}일 중 ${result.reached_days}일이 완료일에 반영됩니다`}</p>
+          <p className="pt-muted">{`기간 ${result.od_before}일 → ${result.od_after}일 · 완료일 ${md(result.finish_before)} → ${md(result.finish_after)}`}</p>
           {result.before_delays_line && <p className="pt-muted">{result.before_delays_line}</p>}
           {result.next_chain.length > 0 && (
             <p className="pt-chain">

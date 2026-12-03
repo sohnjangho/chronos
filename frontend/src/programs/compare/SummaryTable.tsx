@@ -100,13 +100,13 @@ export default function SummaryTable({ sides, base, other, refreshing, onPick }:
         <thead>
           <tr>
             <th className="cmp-sticky">안</th>
-            <th className="cmp-num">준공</th>
+            <th className="cmp-num">완료일</th>
             <th className="cmp-num">Plan 대비</th>
             <th className="cmp-num">기한 여유</th>
             <th className="cmp-num">크리티컬 수</th>
             <th className="cmp-num">조건 위반</th>
             <th className="cmp-num">자원 최고 부하</th>
-            <th className="cmp-num">준공 반영</th>
+            <th className="cmp-num">완료일 반영</th>
             <th>다음 결정 줄</th>
             <th>바꾸는 것</th>
           </tr>

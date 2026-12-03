@@ -82,7 +82,7 @@ export default function BatchSendDialog({ scheduleId, title, preset, onClose }: 
     if (!data.companies || chosen !== null) return;
     const ids = preselect(data.companies, preset.trade);
     setChosen(ids);
-    if (ids.length) setPreNote(`공종 「${preset.trade!.trim()}」 협력사 사람 ${ids.length}명을 미리 골랐습니다.`);
+    if (ids.length) setPreNote(`작업 분류 「${preset.trade!.trim()}」 협력사 사람 ${ids.length}명을 미리 골랐습니다.`);
   }, [data.companies, chosen, preset.trade]);
   const loaded = chosen !== null;
   const { sent, busy } = sender;
@@ -175,7 +175,7 @@ function PickStep({ companies, chosen, setChosen, preNote, onNext, onClose }: Pi
   return (
     <>
       <div className="bs-top">
-        <input type="search" className="bs-search" aria-label="사람 찾기" placeholder="이름·담당·협력사·공종으로 찾기" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <input type="search" className="bs-search" aria-label="사람 찾기" placeholder="이름·담당·협력사·작업 분류로 찾기" value={query} onChange={(e) => setQuery(e.target.value)} />
         <p className="bs-count">{`${chosen.length}명 고름 · 한 번에 ${BATCH_MAX}명까지`}</p>
         {preNote && <p className="bs-note is-info">{preNote}</p>}
       </div>
@@ -185,12 +185,12 @@ function PickStep({ companies, chosen, setChosen, preNote, onNext, onClose }: Pi
           const open = people.filter((p) => !unreachable(p)).map((p) => p.id);
           const all = open.length > 0 && open.every((id) => picked.has(id));
           return (
-            <div key={c.id} role="group" aria-label={`${c.name} · ${c.trade || '공종 없음'} · ${count(people.length, c.people.length)}`} className="bs-co">
+            <div key={c.id} role="group" aria-label={`${c.name} · ${c.trade || '작업 분류 없음'} · ${count(people.length, c.people.length)}`} className="bs-co">
               <label className="bs-co-head bs-co-all">
                 <input type="checkbox" aria-label={`${c.name} 모두 고르기`} checked={all} disabled={open.length === 0 || (!all && full)}
                   onChange={(e) => toggle(open, e.target.checked)} />
                 <span className="bs-co-name">{c.name}</span>
-                <span className="bs-co-meta">{`${c.trade || '공종 없음'} · ${count(people.length, c.people.length)}`}</span>
+                <span className="bs-co-meta">{`${c.trade || '작업 분류 없음'} · ${count(people.length, c.people.length)}`}</span>
               </label>
               {people.map((p) => <PersonRow key={p.id} p={p} on={picked.has(p.id)} full={full} onToggle={(on) => toggle([p.id], on)} />)}
             </div>

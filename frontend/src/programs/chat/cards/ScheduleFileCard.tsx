@@ -136,7 +136,7 @@ export default function ScheduleFileCard({ data, ctx }: CardProps) {
   }
 
   return (
-    <Card title="공정표 파일">
+    <Card title="일정표 파일">
       {asText(data.method) ? (
         <ReadBody data={data} found={found} missing={missing} />
       ) : (

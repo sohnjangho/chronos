@@ -289,7 +289,7 @@ function Form(props: FormProps) {
           <input className="ct-input" value={v.name} maxLength={100} onChange={(e) => set('name', e.target.value)} />
         </Fld>
         <Fld label="담당" error={errors.role_title}>
-          <input className="ct-input" value={v.role_title} maxLength={100} placeholder="예: 골조 팀장" onChange={(e) => set('role_title', e.target.value)} />
+          <input className="ct-input" value={v.role_title} maxLength={100} placeholder="예: 품질 팀장" onChange={(e) => set('role_title', e.target.value)} />
         </Fld>
         <Fld label="협력사" error={errors.company}>
           <select className="ct-input" value={v.company_id} onChange={(e) => set('company_id', e.target.value)}>

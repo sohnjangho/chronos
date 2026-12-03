@@ -33,6 +33,12 @@ SCOPE: list[str] = [  # 파일 통째(폴더는 그 아래 SUFFIXES, 시험 파�
     "backend/app/programs/devconsole/harness_milestones.py", "backend/app/programs/devconsole/harness_live.py",
     "backend/app/programs/devconsole/harness_fixes.py", "backend/app/programs/devconsole/harness_reports.py",
     "backend/app/programs/reports", "frontend/src/programs/reports", "frontend/src/shared/reports",  # Task 4
+    "frontend/src/os", "frontend/src/programs/progress", "frontend/src/programs/chat",  # Task 5
+    "frontend/src/programs/approvals", "frontend/src/programs/compare", "frontend/src/programs/conditions",
+    "frontend/src/programs/cpm", "frontend/src/programs/delays", "frontend/src/programs/explorer",
+    "frontend/src/programs/points", "frontend/src/programs/settings", "frontend/src/programs/devconsole",
+    "frontend/src/programs/contacts", "frontend/src/programs/projects", "frontend/src/programs/library",
+    "frontend/src/programs/export", "frontend/src/shared",
 ]
 ALLOW: dict[str, str | None] = {  # 경로 → 그 파일에서 봐주는 줄의 정규식(None = 파일 통째)
     "backend/app/agent/context.py": r'^\s*\("(actuals|import)", \(|AXIS_ORDER',  # 입력 인식 · 저장 열쇠
@@ -64,7 +70,8 @@ ALLOW: dict[str, str | None] = {  # 경로 → 그 파일에서 봐주는 줄의
     "backend/app/tools/data/search_files.py": r'"공종": \[|종류·공종·현장·시기·출처',  # 저장 열쇠
     "backend/app/agent/prompts/guides/files.md": r"종류·공종·현장·시기·출처",  # 저장 열쇠
     "backend/app/agent/prompts/classify_file.md": r"trade\(공종\)|공정표",  # 저장 열쇠(축 값)
-    "frontend/src/programs/library/libraryApi.ts": r"^export const AXES",  # 저장 열쇠
+    "frontend/src/programs/library/libraryApi.ts": r"^export const (AXES|AXIS_LABEL)",  # 저장 열쇠(AXIS_LABEL 은 열쇠 → 화면 이름 매핑)
+    "frontend/src/programs/progress/index.ts": r"aliases: \['공정률'\]",  # 입력 인식(찾기 옛 이름)
     "frontend/src/shared/files/FileChip.tsx": r"for \(const key of \[",  # 저장 열쇠
 }
 

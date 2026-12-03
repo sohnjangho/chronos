@@ -73,7 +73,7 @@ const TOOL_PROGRAM_FALLBACK: Record<string, string> = {
   'schedule.create_project': 'schedule-table',
   'schedule.list': 'explorer',
   'calc.cpm': 'cpm',
-  'milestones.read': 'progress', // 마일스톤 추적은 공정률 창의 위젯 — 창만 앞으로(show 없음: 꺼진 위젯을 켜지 않는다)
+  'milestones.read': 'progress', // 마일스톤 추적은 진도율 창의 위젯 — 창만 앞으로(show 없음: 꺼진 위젯을 켜지 않는다)
   'harness.check': 'conditions',
   'conditions.list': 'conditions',
   'generate.extract_conditions': 'conditions',

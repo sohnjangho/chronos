@@ -199,7 +199,7 @@ export default function CsvImport({ scheduleId, onClose, onDone }: { scheduleId:
           {im.file && <span className="ct-ellipsis ct-xfer-file" title={im.file.name}>{im.file.name}</span>}
         </div>
         <p className="ct-hint is-warn">{ENCODING}</p>
-        <p className="ct-hint ct-xfer-cols">첫 줄은 열 이름 — 협력사·이름(꼭 있어야 함) · 공종·담당·전화번호·성별·언어·메모. 한 번에 500행·1MB 까지.</p>
+        <p className="ct-hint ct-xfer-cols">첫 줄은 열 이름 — 협력사·이름(꼭 있어야 함) · 작업 분류·담당·전화번호·성별·언어·메모. 한 번에 500행·1MB 까지.</p>
         {im.error && <p className="ct-error" role="alert">{im.error}</p>}
         {im.result && adds(im.result) !== n && <p className="ct-hint is-warn">미리 본 뒤 주소록이 바뀌어 결과가 미리 보기와 다릅니다.</p>}
         {im.preview && !im.result && (

@@ -165,7 +165,7 @@ describe('도구·스킬 — 한글 이름·묶음·쓰기·역할', () => {
     });
     show('registry');
     const r = row(await table(), 'progress.read');
-    expect(within(r).getByText('공정률 조회')).toBeVisible();
+    expect(within(r).getByText('진도율 조회')).toBeVisible();
     expect(within(r).getAllByText('—')).toHaveLength(2);
   });
 });

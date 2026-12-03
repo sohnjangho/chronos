@@ -14,7 +14,7 @@ function previewLine(model: ConditionsModel): string | null {
   if (!p) return null;
   const before = finishText(p.before.finish, p.after.finish, '(지금 저장본은 계산할 수 없음)');
   const after = finishText(p.after.finish, p.before.finish, '(계산할 수 없음)');
-  return `준공 ${before} → ${after} · 위반 ${p.after.violated}`;
+  return `완료일 ${before} → ${after} · 위반 ${p.after.violated}`;
 }
 
 /** 위반 안내(계산만으로는 못 맞춤). 줄마다 「조건 이름: 까닭」. */

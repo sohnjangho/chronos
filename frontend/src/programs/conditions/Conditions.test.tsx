@@ -321,7 +321,7 @@ describe('창', () => {
     view.unmount();
     useCurrentSchedule.setState({ current: null });
     render(<Conditions windowId="w1" />);
-    expect(screen.getByText('일정을 먼저 고르세요. 메뉴바에서 현장을 고르면 그 일정의 조건이 보입니다.')).toBeVisible();
+    expect(screen.getByText('일정을 먼저 고르세요. 메뉴바에서 일정을 고르면 그 일정의 조건이 보입니다.')).toBeVisible();
   });
 
   test('the manifest is a 1400×860 work program with the real screen', () => {
@@ -458,7 +458,7 @@ describe('Fix round 2', () => {
     mockPreviewRoute(mockPreview({ before: { finish: null, critical_count: null, violated: 1 }, moved: [] }));
     await renderC();
     await setCrane('2');
-    expect(await screen.findByText('준공 (지금 저장본은 계산할 수 없음) → 11.12 · 위반 0')).toBeVisible();
+    expect(await screen.findByText('완료일 (지금 저장본은 계산할 수 없음) → 11.12 · 위반 0')).toBeVisible();
     expect(screen.getByRole('button', { name: '확정' })).toBeVisible();
     expect(preview()?.moved).toEqual([]);
   });

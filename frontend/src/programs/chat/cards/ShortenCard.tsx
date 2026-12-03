@@ -23,7 +23,7 @@ function Option({ o, scheduleId, base }: { o: Record<string, unknown>; scheduleI
         <b className="ch-wrap">{[key, name].filter(Boolean).join(' · ')}</b>
       </div>
       <div className="ch-facts">
-        {dotDate(o.finish) && <span>{`준공 ${dotDate(o.finish)}`}</span>}
+        {dotDate(o.finish) && <span>{`완료일 ${dotDate(o.finish)}`}</span>}
         {gain !== null && (
           <span>
             이득 <b>{signedDays(-gain)}</b>
@@ -62,7 +62,7 @@ export default function ShortenCard({ data }: CardProps) {
   const base = asText(data.base) || 'current';
   const target = asNum(data.target);
   const options = asList(data.options).map(asObj);
-  const head = [dotDate(data.base_finish) && `기준 준공 ${dotDate(data.base_finish)}`, target !== null && `목표 ${target}일 당기기`].filter(Boolean).join(' · ');
+  const head = [dotDate(data.base_finish) && `기준 완료일 ${dotDate(data.base_finish)}`, target !== null && `목표 ${target}일 당기기`].filter(Boolean).join(' · ');
   return (
     <Card title="만회안" extra={baseLabel(base)}>
       {head && <p className="ch-wrap">{head}</p>}

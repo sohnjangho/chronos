@@ -82,7 +82,7 @@ async function previewTwoCranes(page: Page, gantt: Locator): Promise<Locator> {
   await expect(crane).toHaveValue('1');
   await crane.fill('2');
   await expect(conds.getByText('1대 → 2대 미리 보기')).toBeVisible();
-  await expect(conds.getByText(/준공 .+ → .+ · 위반 0/)).toBeVisible();
+  await expect(conds.getByText(/완료일 .+ → .+ · 위반 0/)).toBeVisible();
   await shot(page, '04-조건-크레인2-미리보기');
 
   await gantt.locator('.os-win-title').click(); // 간트 창을 앞으로
@@ -96,7 +96,7 @@ async function revert(page: Page, gantt: Locator, conds: Locator) {
   await dock(page, '조건·규칙').click();
   await conds.getByRole('button', { name: '되돌리기' }).click();
   await expect(conds.getByLabel('타워크레인 수량')).toHaveValue('1');
-  await expect(conds.getByText(/준공 .+ → .+ · 위반/)).toHaveCount(0);
+  await expect(conds.getByText(/완료일 .+ → .+ · 위반/)).toHaveCount(0);
   await expect(gantt.locator('.gantt-ghost')).toHaveCount(0);
   await shot(page, '06-되돌리기');
   await conds.getByRole('button', { name: '닫기' }).click();

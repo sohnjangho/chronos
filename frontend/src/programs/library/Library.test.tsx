@@ -100,7 +100,7 @@ test('patches axes when adding or removing a value', async () => {
   const detail = await screen.findByRole('region', { name: '자료 상세' });
   await within(detail).findByText(SPEC.name);
 
-  const input = within(detail).getByLabelText('공종 값 추가');
+  const input = within(detail).getByLabelText('작업 분류 값 추가');
   await userEvent.type(input, '철근{enter}');
 
   await waitFor(() => {

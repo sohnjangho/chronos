@@ -13,7 +13,7 @@ export default function Progress({ windowId, params }: ProgramProps) {
   const pending = useWindows((s) => s.wins.find((w) => w.programId === 'progress' && w.params?.show === 'milestones')?.params);
   const field = params?.view === 'field';
   return (
-    <ScheduleFrame windowId={windowId} params={params} programId="progress" name="공정률">
+    <ScheduleFrame windowId={windowId} params={params} programId="progress" name="진도율">
       <ProgressTab
         initialView={field ? 'field' : 'dashboard'}
         humanRead={params?.tab === 'human-read'}

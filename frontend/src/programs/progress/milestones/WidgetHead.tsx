@@ -42,7 +42,7 @@ export function Head({ data, scheduleId, previewing, note = false }: HeadProps) 
         <Button
           disabled={previewing}
           title={previewing ? PREVIEW_NO_EXPORT : undefined}
-          onClick={() => openExport({ scheduleId, target: 'milestones', format: 'pdf', from: '공정률' })}
+          onClick={() => openExport({ scheduleId, target: 'milestones', format: 'pdf', from: '진도율' })}
         >
           내보내기…
         </Button>

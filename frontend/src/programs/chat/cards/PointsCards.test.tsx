@@ -550,7 +550,7 @@ describe('points_changed card', () => {
 
 const ACCEL = {
   kind: 'accel_check', schedule_id: 1, activity_id: 'A1320', name: '5층 골조', od_before: 12, od_after: 7, pulled_days: 5, reached_days: 1,
-  ratio: 0.2, warn: true, warn_line: '당긴 5일 중 1일만 준공에 반영됩니다', summary_line: '5층 골조 5일 당김 → 준공 1일 당겨짐',
+  ratio: 0.2, warn: true, warn_line: '당긴 5일 중 1일만 완료일에 반영됩니다', summary_line: '5층 골조 5일 당김 → 준공 1일 당겨짐',
   finish_before: '2027-10-29', finish_after: '2027-10-28',
   next_chain: [
     { activity_id: 'A1500', name: '커튼월 공장 제작', point: true },
@@ -563,9 +563,9 @@ describe('accel_check card', () => {
   test('warning line, finish change, chain with point marks', () => {
     renderCard(ACCEL);
     const c = screen.getByRole('region', { name: '당김 효과' });
-    expect(within(c).getByText('준공 반영 5일 중 1일')).toHaveClass('ui-badge-warning');
+    expect(within(c).getByText('완료일 반영 5일 중 1일')).toHaveClass('ui-badge-warning');
     expect(within(c).getByText('「5층 골조」 5일 당기면')).toBeVisible();
-    expect(within(c).getByText('당긴 5일 중 1일만 준공에 반영됩니다')).toBeVisible();
+    expect(within(c).getByText('당긴 5일 중 1일만 완료일에 반영됩니다')).toBeVisible();
     expect(within(c).getByText('−1일')).toBeVisible();
     expect(within(c).getByText(/2027\.10\.29 → 2027\.10\.28/)).toBeVisible();
     expect(within(c).getByText('남은 4일')).toBeVisible();
@@ -579,7 +579,7 @@ describe('accel_check card', () => {
     const line = screen.getByText('열린 지연을 빼고 보면 5일 중 4일');
     expect(line).toHaveClass('ch-meta');
     // 경고 줄 바로 다음
-    expect(screen.getByText('당긴 5일 중 1일만 준공에 반영됩니다').closest('p')!.nextElementSibling).toBe(line);
+    expect(screen.getByText('당긴 5일 중 1일만 완료일에 반영됩니다').closest('p')!.nextElementSibling).toBe(line);
     unmount();
     renderCard({ ...ACCEL, before_delays_line: null });
     expect(screen.queryByText(/열린 지연을 빼고 보면/)).toBeNull();
@@ -588,14 +588,14 @@ describe('accel_check card', () => {
   test('ratio > 1 (resources mixed in) shows the numbers as they are without the warning tone', () => {
     renderCard({ ...ACCEL, pulled_days: 2, reached_days: 3, ratio: 1.5, warn: false, warn_line: null });
     const c = screen.getByRole('region', { name: '당김 효과' });
-    expect(within(c).getByText('준공 반영 2일 중 3일')).not.toHaveClass('ui-badge-warning');
-    expect(within(c).queryByText(/만 준공에 반영됩니다/)).toBeNull();
+    expect(within(c).getByText('완료일 반영 2일 중 3일')).not.toHaveClass('ui-badge-warning');
+    expect(within(c).queryByText(/만 완료일에 반영됩니다/)).toBeNull();
     expect(within(c).queryByText(/^남은/)).toBeNull();
   });
 
   test('same chain says so', () => {
     renderCard({ ...ACCEL, pulled_days: 3, reached_days: 3, ratio: 1, warn: false, warn_line: null, same_chain: true });
-    expect(screen.getByText('당긴 뒤에도 같은 줄이 준공을 정합니다.')).toBeVisible();
+    expect(screen.getByText('당긴 뒤에도 같은 줄이 완료일을 정합니다.')).toBeVisible();
   });
 
   test('[관리 포인트로 보기] shows the next-chain points first (highlighted), then the change card; button comes back', async () => {

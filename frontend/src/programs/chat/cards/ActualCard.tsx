@@ -24,7 +24,7 @@ export default function ActualCard({ data }: CardProps) {
   const what = [aid, name].filter(Boolean).join(' ') || '실적';
   const done = progress === null ? '실적을 넣었습니다' : `진도 ${percent(progress)}로 넣었습니다`;
   const how = ['자동 적용', version !== null && `버전 ${version}`].filter(Boolean).join(' · ');
-  const finish = finishDelta === null ? '' : ` · 준공 ${finishDelta === 0 ? '변동 없음' : signedDays(finishDelta)}`;
+  const finish = finishDelta === null ? '' : ` · 완료일 ${finishDelta === 0 ? '변동 없음' : signedDays(finishDelta)}`;
   const openDelays = () =>
     useWindows.getState().open('delays', {
       id: String(sid),

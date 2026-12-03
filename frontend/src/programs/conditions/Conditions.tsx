@@ -11,7 +11,7 @@ import MyRules from './MyRules';
 import PreviewBar from './PreviewBar';
 import './conditions.css';
 
-const NO_SCHEDULE = '일정을 먼저 고르세요. 메뉴바에서 현장을 고르면 그 일정의 조건이 보입니다.';
+const NO_SCHEDULE = '일정을 먼저 고르세요. 메뉴바에서 일정을 고르면 그 일정의 조건이 보입니다.';
 
 function positiveId(raw: string | undefined): number | null {
   const n = Number(raw);

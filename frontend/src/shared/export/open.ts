@@ -16,7 +16,7 @@ export interface ExportOpen {
   draft?: number;                             // 초안
   report?: number;                            // 보고서
   base?: string; other?: string;              // 비교의 두 안(ref)
-  unit?: 'week' | 'month';                    // 공정률
+  unit?: 'week' | 'month';                    // 진도율
   columns?: string[];                         // 스케줄표·간트 왼쪽 표의 보이는 칸
   groupBy?: 'wbs' | 'resource'; collapsed?: string[];   // 간트
   from?: string;                              // 「간트에서 엶」 표시

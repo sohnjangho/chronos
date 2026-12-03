@@ -8,10 +8,10 @@ import { weekLabel } from '../../shared/progress/scurve';
 import { useSchedule } from '../../shared/schedule/scope';
 
 function finishText(delta: number | null): string {
-  if (delta === null) return 'Plan 준공 없음';
-  if (delta > 0) return `준공 ${days(delta)}`;
-  if (delta < 0) return `준공 ${Math.abs(delta)}일 앞섬`;
-  return '준공 Plan 대로';
+  if (delta === null) return 'Plan 완료일 없음';
+  if (delta > 0) return `완료일 ${days(delta)}`;
+  if (delta < 0) return `완료일 ${Math.abs(delta)}일 앞섬`;
+  return '완료일 Plan 대로';
 }
 
 function floatText(float: number | null, deadlineLabel: string): string | null {
@@ -55,18 +55,18 @@ function Stat({ label, value, extra, sub, danger }: { label: string; value: stri
 export default function KpiRow({ data, planStart }: { data: ProgressData; planStart: string | null }) {
   const { finish: f, counts: c, spi } = data;
   return (
-    <section className="pg-card pg-kpis" aria-label="공정률 요약">
+    <section className="pg-card pg-kpis" aria-label="진도율 요약">
       <Status data={data} planStart={planStart} />
-      <Stat label="계획 공정률" value={`${pct(data.plan_now)}%`} sub="Data Date 기준" />
-      <Stat label="실적 공정률" value={`${pct(data.actual_now)}%`} sub={`${signed(data.gap)}%p`} danger={data.gap < 0 ? 'sub' : undefined} />
+      <Stat label="계획 진도율" value={`${pct(data.plan_now)}%`} sub="Data Date 기준" />
+      <Stat label="실적 진도율" value={`${pct(data.actual_now)}%`} sub={`${signed(data.gap)}%p`} danger={data.gap < 0 ? 'sub' : undefined} />
       <Stat
         label="일정 수행 지수 (실적 ÷ 계획)"
         value={spi === null ? '—' : spi.toFixed(2)}
-        sub={spi === null ? '계획 공정률이 0 이라 계산하지 않습니다' : '1.00 이상이면 계획대로'}
+        sub={spi === null ? '계획 진도율이 0 이라 계산하지 않습니다' : '1.00 이상이면 계획대로'}
         danger={spi !== null && spi < 1 ? 'value' : undefined}
       />
       <Stat
-        label="준공"
+        label="완료일"
         value={md(f.current)}
         extra={f.delta ? <span className={`pg-stat-x${f.delta > 0 ? ' is-danger' : ''}`}>{days(f.delta)}</span> : null}
         sub={`Plan ${md(f.plan)} · ${f.deadline ? `기한 ${md(f.deadline)}` : '기한 없음'}`}

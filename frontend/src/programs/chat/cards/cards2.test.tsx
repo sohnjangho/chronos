@@ -69,7 +69,7 @@ describe('actual recorded', () => {
     renderCard('card', ACTUAL);
     expect(screen.getByText(/진도 60%로 넣었습니다\(자동 적용 · 버전 4\)/)).toBeVisible();
     expect(screen.getByText(/실제 시작일을 2027-05-06로 두었습니다/)).toBeVisible();
-    expect(screen.getByText(/Plan보다 3일 늦어졌습니다 · 준공 \+2일/)).toBeVisible();
+    expect(screen.getByText(/Plan보다 3일 늦어졌습니다 · 완료일 \+2일/)).toBeVisible();
     await userEvent.click(screen.getByRole('button', { name: '지연 기록 열기' }));
     expect(openSpy).toHaveBeenCalledWith('delays', { id: '1', activity: 'A2020', days: '3', before: '3' });
   });
@@ -453,7 +453,7 @@ describe('scenario, rule and additions', () => {
 // 공정표 파일 요약 카드(Task 53 서버 사건). 제대로 된 그림은 Task 55 — 지금은 흐린 줄 대신 제목만 보이는 자리.
 test('schedule file card shows its title instead of the muted unknown line', () => {
   renderCard('card', { kind: 'schedule_file', file_id: 12, sheet: '공정표', rows: 120, columns_found: ['작업명'], missing: ['기간'] });
-  expect(screen.getByRole('region', { name: '공정표 파일' })).toBeVisible();
+  expect(screen.getByRole('region', { name: '일정표 파일' })).toBeVisible();
   expect(screen.queryByText(/보일 수 없는 카드/)).toBeNull();
 });
 
@@ -479,7 +479,7 @@ describe('schedule file card (표·판독)', () => {
     notes: ['사진에서 읽은 날짜입니다 — 가져오기 전에 아래 값을 확인하세요(가져온 뒤 초안 검토에서는 시작을 늦추기만 할 수 있습니다)'], preview: preview(12), reading_id: 4,
     over_limit: false, blank_rows: 0, blank_limit: 150,
   };
-  const card = () => screen.getByRole('region', { name: '공정표 파일' });
+  const card = () => screen.getByRole('region', { name: '일정표 파일' });
   const notes = () => within(card()).getByRole('list', { name: '알림' });
 
   test('표 확인 카드에 읽은 방법·건너뛴 줄이 보인다', () => {

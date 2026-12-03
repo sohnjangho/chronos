@@ -82,7 +82,7 @@ export const ICON_SLOTS: readonly IconSlotSpec[] = [
   },
   {
     id: 'progress',
-    label: '공정률',
+    label: '진도율',
     tone: 'rose',
     englishDescription:
       'Progress & S-Curve Analytics — smooth upward S-curve progress graph with a completion milestone dot tracking planned vs. actual project completion.',

@@ -52,7 +52,7 @@ function cpmStats(x: Loaded<CpmBlock>): Stat[] {
     : { label: labels[1], value: '—', note: 'Plan 있는 크리티컬 작업 없음', tone: 'plain' };
   const finish: Stat = fv
     ? { label: labels[2], value: signed(fv.days)[0], note: `Plan ${md(fv.plan)} → ${md(fv.current)}`, tone: signed(fv.days)[1] }
-    : { label: labels[2], value: '—', note: 'Plan 준공 없음', tone: 'plain' };
+    : { label: labels[2], value: '—', note: 'Plan 완료일 없음', tone: 'plain' };
   return [compliance, variance, finish];
 }
 

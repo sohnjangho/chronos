@@ -25,7 +25,7 @@ const off = (reason: string): FormatState => ({ on: false, reason });
 export const IMPORTED = on;
 export const NOT_IMPORTED = off(WHY.notImported);
 
-const LABEL: Record<Target, string> = { gantt: '간트', table: '스케줄표', cpm: 'CPM 네트워크', progress: '공정률', report: '보고서', compare: '비교', draft: '초안', milestones: '마일스톤' };
+const LABEL: Record<Target, string> = { gantt: '간트', table: '스케줄표', cpm: 'CPM 네트워크', progress: '진도율', report: '보고서', compare: '비교', draft: '초안', milestones: '마일스톤' };
 const GROUP: Record<Target, string> = { gantt: '일정', table: '일정', cpm: '일정', progress: '진행·보고', report: '진행·보고', compare: '검토', draft: '검토', milestones: '진행·보고' };
 
 /** 설계 2절의 표(서버 original._static 과 같은 규칙) — 시험 자료만. */

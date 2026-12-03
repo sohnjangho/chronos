@@ -61,7 +61,7 @@ const FLOAT = [
 
 const ACCEL: AccelResult = {
   activity_id: 'A1510', name: '커튼월 공장 제작', od_before: 9, od_after: 6, pulled_days: 3, reached_days: 0, warn: true,
-  warn_line: '당긴 3일 중 0일만 준공에 반영됩니다', summary_line: '커튼월 공장 제작 3일 당김 → 준공 0일 당겨짐',
+  warn_line: '당긴 3일 중 0일만 완료일에 반영됩니다', summary_line: '커튼월 공장 제작 3일 당김 → 준공 0일 당겨짐',
   finish_before: '2027-11-08', finish_after: '2027-11-08',
   next_chain: [{ activity_id: 'A1320', name: '5층 골조', point: true }, { activity_id: 'A1330', name: '옥탑 골조', point: false }], same_chain: true,
 };
@@ -245,9 +245,9 @@ test('「당겨도 소용 있나」 asks the server and shows the result line an
   await userEvent.type(days, '3');
   await userEvent.click(within(d).getByRole('button', { name: '계산' }));
   const result = await within(d).findByRole('status');
-  expect(result).toHaveTextContent('당긴 3일 중 0일만 준공에 반영됩니다');
-  expect(result).toHaveTextContent('기간 9일 → 6일 · 준공 11.08 → 11.08');
-  expect(result).not.toHaveTextContent('준공 반영');
+  expect(result).toHaveTextContent('당긴 3일 중 0일만 완료일에 반영됩니다');
+  expect(result).toHaveTextContent('기간 9일 → 6일 · 완료일 11.08 → 11.08');
+  expect(result).not.toHaveTextContent('완료일 반영');
   expect(result).not.toHaveTextContent('열린 지연을 빼고'); // 없으면 줄도 없다
   expect(result).toHaveTextContent('당긴 뒤에도 같은 줄이 일정을 정합니다: 5층 골조관리 포인트 → 옥탑 골조');
   expect(result.querySelector('.pt-line')).toHaveClass('is-warn');

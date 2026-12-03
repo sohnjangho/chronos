@@ -13,7 +13,7 @@ export const STAGES: [string, string][] = [
 
 const REASONS: Record<string, string> = {
   first_save: '첫 저장',
-  finish_changed: '준공 변경',
+  finish_changed: '완료일 변경',
   milestone_changed: '마일스톤 변경',
   critical_path_changed: '크리티컬 경로 변경',
   condition_violated: '조건 위반',

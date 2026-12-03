@@ -83,11 +83,11 @@ async function sayDelay(page: Page): Promise<Locator> {
 
 /** 지연을 기록한 직후(승인 전) 공정률: S-커브와 「지연 영향 반영」 선. 본 뒤 그 창만 닫는다. */
 async function progressAfterDelay(page: Page) {
-  await dock(page, '공정률').click();
-  const progress = win(page, '공정률');
-  await expect(progress).toHaveAttribute('aria-label', `공정률 — ${OFFICE}`);
+  await dock(page, '진도율').click();
+  const progress = win(page, '진도율');
+  await expect(progress).toHaveAttribute('aria-label', `진도율 — ${OFFICE}`);
   await expect(progress.getByRole('region', { name: 'S-커브' })).toBeVisible();
-  await shot(page, '04-공정률-지연뒤');
+  await shot(page, '04-진도율-지연뒤');
   await progress.getByRole('button', { name: '닫기', exact: true }).click();
   await expect(progress).toHaveCount(0);
 }

@@ -27,7 +27,7 @@ export interface AttentionItem {
 export function reasonText(i: AttentionItem): string {
   if (i.finish === null) return '일정을 계산할 수 없음';
   const parts: string[] = [];
-  if (i.finish_delta !== null && i.finish_delta > 0) parts.push(`준공 +${i.finish_delta}일`);
+  if (i.finish_delta !== null && i.finish_delta > 0) parts.push(`완료일 +${i.finish_delta}일`);
   if (i.violations > 0) parts.push(`조건 위반 ${i.violations}건`);
   if (i.negative_float_count > 0) parts.push(`여유 부족 ${i.negative_float_count}건`);
   if (i.late_count > 0) parts.push(`늦은 작업 ${i.late_count}개`);

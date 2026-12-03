@@ -59,7 +59,7 @@ function useProgress(id: number, unit: Unit, version: number | undefined, weight
     let live = true;
     getProgress(id, unit).then(
       (data) => live && setState({ data, error: null }),
-      (e: unknown) => live && setState({ data: null, error: e instanceof ApiError ? e.message : '공정률을 읽을 수 없습니다.' }),
+      (e: unknown) => live && setState({ data: null, error: e instanceof ApiError ? e.message : '진도율을 읽을 수 없습니다.' }),
     );
     return () => {
       live = false;
@@ -96,7 +96,7 @@ function Toolbar({
   onOpenExport: () => void;
 }) {
   return (
-    <div role="group" aria-label="공정률 도구" className="sch-toolbar pg-toolbar">
+    <div role="group" aria-label="진도율 도구" className="sch-toolbar pg-toolbar">
       {data?.data_date_assumed && (
         <>
           <span className="pg-assumed">{`오늘로 가정 ${dot(data.data_date)}`}</span>
@@ -204,7 +204,7 @@ function renderWidget(item: WidgetItem, { data, scheduleId, planStart, boardHeig
 function AddedNote({ added }: { added: ProgressData['added_after_plan'] }) {
   return (
     <p className="pg-note" role="note">
-      {`Plan 이 없는 액티비티 ${added.count}개는 계획 공정률·S-커브·일정 수행 지수에서 뺐습니다 · 그것들의 실적 ${pct(added.actual_pct)}%`}
+      {`Plan 이 없는 액티비티 ${added.count}개는 계획 진도율·S-커브·일정 수행 지수에서 뺐습니다 · 그것들의 실적 ${pct(added.actual_pct)}%`}
     </p>
   );
 }
@@ -316,7 +316,7 @@ function Body({
       {visibleItems.length === 0 ? (
         <NoWidgets onReset={onReset} />
       ) : (
-        <div className={editMode ? 'pg-widget-grid is-editing' : 'pg-widget-grid'} aria-label="공정률 위젯 보드">
+        <div className={editMode ? 'pg-widget-grid is-editing' : 'pg-widget-grid'} aria-label="진도율 위젯 보드">
           {visibleItems.map((item, visibleIdx) => {
             const { shortLabel } = WIDGET_META[item.id];
             const widgetClass = [
@@ -420,7 +420,7 @@ export default function ProgressTab({
 
   const hiddenCount = layout.filter((w) => !w.visible).length;
   const { data, error } = useProgress(scheduleId, unit, version, weightMode);
-  const onImage = () => data && void exportImage(data, name, `${name} v${data.version} 공정률`);
+  const onImage = () => data && void exportImage(data, name, `${name} v${data.version} 진도율`);
   const reveal = useRevealWidget(board.ref, 'milestone');
   // 요청이 기다리는 것은 그 open 자체가 현장 보기를 청한 때(initialView 가 field)뿐이다 — 창 안 토글로만 현장 보기면 새 「열어 줘」는
   // 대시보드로 돌아와 켠다(R-50 · 전체 검토 I-1: 화면은 그대로인데 에이전트는 「열었다」고 답하던 것).
@@ -450,7 +450,7 @@ export default function ProgressTab({
         onToggleEdit={() => setEditMode((e) => !e)}
         onUnit={setUnit}
         onImage={onImage}
-        onOpenExport={() => openExport({ scheduleId, target: 'progress', format: 'pdf', unit, from: '공정률' })}
+        onOpenExport={() => openExport({ scheduleId, target: 'progress', format: 'pdf', unit, from: '진도율' })}
       />
       <div ref={board.ref} className="pg-scroll">
         {view === 'dashboard' && editMode && (
@@ -479,7 +479,7 @@ export default function ProgressTab({
             onReset={() => updateLayout(() => resetWidgetLayout())}
           />
         ) : (
-          <p className="pg-empty">공정률을 읽는 중…</p>
+          <p className="pg-empty">진도율을 읽는 중…</p>
         )}
       </div>
     </div>

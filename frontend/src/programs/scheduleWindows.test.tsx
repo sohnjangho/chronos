@@ -192,7 +192,7 @@ test('the gantt shows a band with the count and days of open delays, not the ref
   stubDelays();
   render(<Gantt windowId="w2" params={{ id: '1' }} />);
   await waitFor(() => expect(band()).toHaveTextContent('기록된 지연 2건 · 지연 일수 합 5일 · 승인 전'));
-  expect(band()).toHaveTextContent('일정·공정률 계산에는 승인해 반영한 지연만 들어갑니다');
+  expect(band()).toHaveTextContent('일정·진도율 계산에는 승인해 반영한 지연만 들어갑니다');
 });
 
 test('no band without open delays, and none in the schedule table', async () => {

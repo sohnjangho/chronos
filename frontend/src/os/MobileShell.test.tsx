@@ -58,8 +58,8 @@ test('renders MobileShell on <=768px and switches tabs, schedule sub-tabs, and m
   await userEvent.click(within(nav).getByRole('button', { name: /일정/ }));
   const sub = screen.getByRole('tablist', { name: '일정 보기 전환' });
   expect(within(sub).getByRole('tab', { name: '스케줄' })).toHaveAttribute('aria-selected', 'true');
-  await userEvent.click(within(sub).getByRole('tab', { name: '공정률' }));
-  expect(within(sub).getByRole('tab', { name: '공정률' })).toHaveAttribute('aria-selected', 'true');
+  await userEvent.click(within(sub).getByRole('tab', { name: '진도율' }));
+  expect(within(sub).getByRole('tab', { name: '진도율' })).toHaveAttribute('aria-selected', 'true');
   expect(within(sub).getByRole('tab', { name: '현장 점검' })).toBeVisible();
 
   // 전체 탭 → 일반 사용자는 개발 콘솔이 보이지 않는다

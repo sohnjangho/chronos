@@ -267,7 +267,7 @@ test('error_stays_inside_the_card', async () => {
   const alert = await within(await screen.findByRole('region', { name: '마일스톤 추적' })).findByRole('alert');
   expect(alert).toHaveTextContent('마일스톤 서버 오류(시험)');
   expect(screen.getAllByRole('alert')).toEqual([alert]);
-  expect(screen.getByRole('region', { name: '공정률 요약' })).toBeVisible();
+  expect(screen.getByRole('region', { name: '진도율 요약' })).toBeVisible();
   expect(screen.getByRole('img', { name: /Data Date 2027\.03\.03, 계획 20\.0%, 실적 10\.0%/ })).toBeInTheDocument();
   // Task 7 fix round 3(R-36): 오류 · 읽는 중 · 없음은 낮은 카드(높이를 주지 않는다) — 440 에 글 한 줄은 빈 카드였다(실측).
   expect([widget().style.height, widget().style.minHeight]).toEqual(['', '']);
@@ -373,7 +373,7 @@ test('rereads_on_version_and_delays_not_on_unit', async () => {
   expect(milestoneUrls()).toHaveLength(1);
   await userEvent.click(screen.getByRole('button', { name: '월' }));
   await waitFor(() => expect(lastUrl()).toContain('unit=month'));
-  await screen.findByText('공정률 — 누적(선)과 월간(막대)');
+  await screen.findByText('진도율 — 누적(선)과 월간(막대)');
   expect(milestoneUrls()).toHaveLength(1);
   act(() => setView({ version: 3 }));
   await waitFor(() => expect(milestoneUrls()).toHaveLength(2));
@@ -469,7 +469,7 @@ test('in the promised-only scope the group headers and the flow group names coun
 
 // Task 10: 머리 오른쪽 [내보내기…] — 대상 「마일스톤」 · 인쇄용 PDF 로(③ 미리보기에서 열림). 미리 보기 중에는 꺼짐(다른 일정 창처럼).
 // Task 7: 위젯 머리 오른쪽 끝 — 연 곳은 「공정률」(설계 5-6). 누를 때만 연다(저장 · 내보내기는 사용자의 단추로만).
-test('[내보내기…] opens the export window on 마일스톤 · PDF from 공정률, off during a preview', async () => {
+test('[내보내기…] opens the export window on 마일스톤 · PDF from 진도율, off during a preview', async () => {
   const keep = useWindows.getState().open;
   const open = vi.fn(() => 'w9');
   useWindows.setState({ open } as never);
@@ -480,7 +480,7 @@ test('[내보내기…] opens the export window on 마일스톤 · PDF from 공�
     const head = screen.getByRole('group', { name: '마일스톤 도구' });
     expect(within(head).getAllByRole('button').at(-1)).toHaveTextContent('내보내기…');
     await userEvent.click(within(head).getByRole('button', { name: '내보내기…' }));
-    expect(open).toHaveBeenCalledExactlyOnceWith('export', exportParams({ scheduleId: 1, target: 'milestones', format: 'pdf', from: '공정률' }));
+    expect(open).toHaveBeenCalledExactlyOnceWith('export', exportParams({ scheduleId: 1, target: 'milestones', format: 'pdf', from: '진도율' }));
     act(() => useSchedulePreview.getState().set({ scheduleId: 1, view: {} as never, moved: [], source: 'conditions' }));
     expect(within(head).getByRole('button', { name: '내보내기…' })).toBeDisabled();
     expect(within(head).getByRole('button', { name: '내보내기…' })).toHaveAttribute('title', PREVIEW_NO_EXPORT);

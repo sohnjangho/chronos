@@ -1,5 +1,5 @@
 // 자료함 왼쪽 다섯 축 체크 필터 레일(시안 A).
-import { AXES, type AxesData, type AxisFilters, type AxisName } from './libraryApi';
+import { AXES, AXIS_LABEL, type AxesData, type AxisFilters, type AxisName } from './libraryApi';
 
 interface Props {
   axes: AxesData;
@@ -27,7 +27,7 @@ export default function FacetBar({ axes, filters, onToggle, onClear }: Props) {
           const picked = filters[axis] ?? [];
           return (
             <fieldset key={axis} className="lib-axis-group">
-              <legend>{axis}</legend>
+              <legend>{AXIS_LABEL[axis]}</legend>
               {items.length === 0 ? (
                 <p className="lib-muted">값 없음</p>
               ) : (

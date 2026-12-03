@@ -21,10 +21,10 @@ test('mobile viewport renders MobileShell with 5 bottom tabs and full-screen pro
   // 대화 탭(기본)
   await expect(page.getByLabel('에이전트에게 요청')).toBeVisible();
 
-  // 일정 탭 → 공정률 전환
+  // 일정 탭 → 진도율 전환
   await nav.getByRole('button', { name: /일정/ }).click();
   await expect(page.getByRole('tablist', { name: '일정 보기 전환' })).toBeVisible();
-  await page.getByRole('tab', { name: '공정률' }).click();
+  await page.getByRole('tab', { name: '진도율' }).click();
 
   // 승인 탭
   await nav.getByRole('button', { name: /승인/ }).click();

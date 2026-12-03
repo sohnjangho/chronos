@@ -60,7 +60,7 @@ export function CurveSvg({ data, width, height, y = 0 }: { data: ProgressData; w
   const xOf = xScale(dates, box);
   const right = s.dataDateX > box.w * 0.6;
   const label = `Data Date ${md(data.data_date)} · 계획 ${pct(data.plan_now)}% · 실적 ${pct(data.actual_now)}%`;
-  const spoken = `누적 공정률 곡선(계획, 실적, 예측) — Data Date ${dot(data.data_date)}, 계획 ${pct(data.plan_now)}%, 실적 ${pct(data.actual_now)}%`;
+  const spoken = `누적 진도율 곡선(계획, 실적, 예측) — Data Date ${dot(data.data_date)}, 계획 ${pct(data.plan_now)}%, 실적 ${pct(data.actual_now)}%`;
   return (
     <svg className="pg-curve" y={y} width={width} height={height} role="img" aria-label={spoken}>
       <g transform={`translate(${LEFT - PAD} 0)`}>

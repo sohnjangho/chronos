@@ -49,7 +49,7 @@ export default function AccelCheckCard({ data, ctx }: CardProps) {
 
   return (
     <>
-      <Card title="당김 효과" extra={<Badge tone={warn ? 'warning' : 'info'}>{`준공 반영 ${pulled}일 중 ${reached}일`}</Badge>}>
+      <Card title="당김 효과" extra={<Badge tone={warn ? 'warning' : 'info'}>{`완료일 반영 ${pulled}일 중 ${reached}일`}</Badge>}>
         <p className="ch-card-title ch-wrap">{`「${name}」 ${pulled}일 당기면`}</p>
         {warn && asText(data.warn_line) && (
           <p className="pc-warnline">
@@ -59,7 +59,7 @@ export default function AccelCheckCard({ data, ctx }: CardProps) {
         {asText(data.before_delays_line) && <p className="ch-meta ch-wrap pc-before">{asText(data.before_delays_line)}</p>}
         <dl className="ch-kv">
           <div>
-            <dt>준공</dt>
+            <dt>완료일</dt>
             <dd className="ch-wrap">
               <b>{reached === 0 ? '변동 없음' : signedDays(-reached)}</b>
               {range && <span className="ch-meta">{range}</span>}
@@ -75,7 +75,7 @@ export default function AccelCheckCard({ data, ctx }: CardProps) {
           {left > 0 && (
             <div>
               <dt>{`남은 ${left}일`}</dt>
-              <dd className="ch-wrap">다음 줄이 막아서 준공까지 가지 못합니다</dd>
+              <dd className="ch-wrap">다음 줄이 막아서 완료일까지 가지 못합니다</dd>
             </div>
           )}
           {chain.length > 0 && (
@@ -100,9 +100,9 @@ export default function AccelCheckCard({ data, ctx }: CardProps) {
           )}
         </dl>
         {data.same_chain === true ? (
-          <p className="ch-note ch-wrap">당긴 뒤에도 같은 줄이 준공을 정합니다.</p>
+          <p className="ch-note ch-wrap">당긴 뒤에도 같은 줄이 완료일을 정합니다.</p>
         ) : (
-          warn && <p className="ch-note ch-wrap">더 당겨도 이 줄이 늦으면 준공은 그대로입니다. 이 줄의 포인트부터 보세요.</p>
+          warn && <p className="ch-note ch-wrap">더 당겨도 이 줄이 늦으면 완료일은 그대로입니다. 이 줄의 포인트부터 보세요.</p>
         )}
         {error && <p className="ch-error ch-wrap" role="alert">{error}</p>}
         <div className="ch-actions">

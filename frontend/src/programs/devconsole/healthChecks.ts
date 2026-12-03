@@ -45,7 +45,7 @@ function llm(h: HealthOut, at: Check['checkedAt']): Check {
       ? `기본 「${l.default_name}」 · 키 ${l.key_ready ? '준비됨' : '읽지 못함'} · 연결 ${l.connections_count} · 배정 ${l.assignments_count}`
       : l.message,
     todo: state === 'ok' ? null : '설정 → AI 모델 연결에서 기본 연결과 키 확인',
-    impact: '대화 · 공정표 · 보고서 등 AI 가 답하는 모든 일이 이 연결을 씁니다.',
+    impact: '대화 · 일정표 · 보고서 등 AI 가 답하는 모든 일이 이 연결을 씁니다.',
     fields: [{ title: '지금 상태', rows: [
       ['서버 말', l.message], ['기본 연결', l.default_name ?? '—'], ['제공자', l.default_provider ?? '—'], ['주소', l.default_base_url ?? '—'],
       ['키', l.key_ready ? '준비됨' : '읽지 못함'], ['등록 연결 / 배정', `${l.connections_count}개 / ${l.assignments_count}개`],
@@ -152,7 +152,7 @@ function holidays(h: HealthOut, at: Check['checkedAt']): Check | null {
     id: 'holidays', source: 'holidays', area: 'data', name: '공휴일 표', state,
     summary: `${d.years.join(' · ')}년 있음${both ? '(올해 · 내년 모두)' : ''}`,
     todo: state === 'ok' ? null : '올해 · 내년 공휴일 표를 채움',
-    impact: '공정표의 쉬는 날 계산에 씁니다. 표가 없는 해는 주말만 쉽니다.',
+    impact: '일정표의 쉬는 날 계산에 씁니다. 표가 없는 해는 주말만 쉽니다.',
     fields: [{ title: '지금 상태', rows: [['서버 말', d.message], ['있는 해', d.years.join(' · ')], ...d.years.map((y) => [`${y}년`, `${d.counts[String(y)] ?? 0}일`] as [string, string])] }],
     raw: d, checkedAt: at,
   };

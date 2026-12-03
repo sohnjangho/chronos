@@ -109,7 +109,7 @@ describe('받는 사람 고르기', () => {
     expect(box('이설비')).toBeChecked();
     expect(box('정배선')).not.toBeChecked();
     expect(box('박전기')).not.toBeChecked();
-    expect(screen.getByText('공종 「철근」 협력사 사람 2명을 미리 골랐습니다.')).toBeInTheDocument();
+    expect(screen.getByText('작업 분류 「철근」 협력사 사람 2명을 미리 골랐습니다.')).toBeInTheDocument();
     expect(screen.getByText('2명 고름 · 한 번에 20명까지')).toBeInTheDocument();
   });
 
