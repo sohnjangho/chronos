@@ -40,7 +40,7 @@ USED_DRAFT_MESSAGE = "이미 저장한 초안입니다."
 SCENARIO_STALE_MESSAGE = "기준 일정이 바뀌었습니다. 복사본을 다시 만들어 주세요."
 SCENARIO_LOCKED_MESSAGE = "승인을 기다리거나 반영되었거나 버린 복사본은 낼 수 없습니다."
 # 실적 날짜 규칙(재확인 2): 실제 시작·종료는 Data Date 뒤일 수 없고, 실제 시작은 착공일 앞일 수 없다.
-ACTUALS_INVALID = "실제 날짜가 Data Date({})·착공일({})과 맞지 않아 넣을 수 없습니다: {}"
+ACTUALS_INVALID = "실제 날짜가 Data Date({})·시작일({})과 맞지 않아 넣을 수 없습니다: {}"
 ACTUALS_BLOCKED = "실제 날짜가 Data Date({})와 맞지 않아 반영할 수 없습니다 — 현장에서 다시 올려 주세요. ({})"
 DATA_DATE_BLOCKED = "Data Date 를 {}로 옮길 수 없습니다 — 그 뒤의 실적이 있습니다: {}"
 
@@ -112,7 +112,7 @@ def actual_dates_problem(before: Schedule | None, after: Schedule) -> str | None
             if day > limit:
                 bad.append(f"{a.id} {label} {day.isoformat()} — {where or f'오늘({limit.isoformat()})'} 뒤")
             elif day < after.start:
-                bad.append(f"{a.id} {label} {day.isoformat()} — 착공일 {after.start.isoformat()} 앞")
+                bad.append(f"{a.id} {label} {day.isoformat()} — 시작일 {after.start.isoformat()} 앞")
     if not bad:
         return None
     return ", ".join(bad[:3]) + (f" 외 {len(bad) - 3}건" if len(bad) > 3 else "")

@@ -104,7 +104,7 @@ class InvalidOut(BaseModel):
 class RunOut(BaseModel):
     ok: bool
     draft_id: int | None
-    finish: date | None  # 화면과 같은 계산(조건·자원 맞춤 포함)의 준공일
+    finish: date | None  # 화면과 같은 계산(조건·자원 맞춤 포함)의 완료일
     activity_count: int
     critical_count: int
     rounds: list[RoundOut]

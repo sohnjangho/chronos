@@ -87,7 +87,7 @@ async def test_many_fits_the_result_limit_and_keeps_why_and_note(ctx, session):
     assert 6 <= shown < 19  # 위험한 줄(지연 전망 5 · 여유 부족 1)은 모두 담긴다
     assert [x.split(" ")[0] for x in out["rows"][:6]] == ["K13", "K14", "K16", "K17", "K18", "K15"]
     # 마일스톤 위젯 Task 2: 잘림 note 는 공정률 창의 위젯을 가리킨다(용어 표 72)
-    assert out["note"].startswith(NOTE) and f"외 {19 - shown}줄은 공정률 창의 마일스톤 추적에서." in out["note"]
+    assert out["note"].startswith(NOTE) and f"외 {19 - shown}줄은 진도율 창의 마일스톤 추적에서." in out["note"]
 
 
 async def test_assumed_data_date_is_said(ctx, session):
@@ -103,7 +103,7 @@ async def test_result_follows_the_configured_limit(ctx, session):
     set_agent_config(session, {"tool_output_limit": 2000})
     r = await call("milestones.read", {}, replace(ctx, schedule_id=kit.many(session)))
     assert r.ok and len(json.dumps(r.output, ensure_ascii=False)) <= 2000
-    assert r.output["why"][0]["id"] == "K13" and "줄은 공정률 창의 마일스톤 추적에서." in r.output["note"]  # Task 2: 용어 표 72
+    assert r.output["why"][0]["id"] == "K13" and "줄은 진도율 창의 마일스톤 추적에서." in r.output["note"]  # Task 2: 용어 표 72
 
 
 async def test_row_lines(ctx, session):
@@ -144,6 +144,6 @@ def test_cut_notes_point_at_the_widget():
     why = [{"id": "W1", "pad": "가" * 300}, {"id": "W2", "pad": "나" * 300}]
     rows = ["r1", "r2", "r3", "r4", "r5"]
     want = head.model_copy(update={"why": why[:1], "rows": rows[:2], "note": NOTE
-                                   + " 지연 분석 외 1개는 공정률 창의 마일스톤 추적에서. 외 3줄은 공정률 창의 마일스톤 추적에서."})
+                                   + " 지연 분석 외 1개는 진도율 창의 마일스톤 추적에서. 외 3줄은 진도율 창의 마일스톤 추적에서."})
     got = mod._fit(head, why, rows, mod._size(want))
     assert got == want

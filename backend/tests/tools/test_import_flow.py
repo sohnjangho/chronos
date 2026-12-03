@@ -754,7 +754,7 @@ async def test_unsupported_kind_is_refused(ctx, llm, session):
     fid = put_kind(session, (FILES / "minutes.docx").read_bytes(), "minutes.docx", "doc")
     for args in ({"file_id": fid}, importing(fid)):
         r = await call("schedule.import", args, ctx)
-        assert not r.ok and r.error == "표 파일(csv·tsv·xlsx)·그림(png·jpg·webp)·PDF 만 공정표로 가져올 수 있습니다."
+        assert not r.ok and r.error == "표 파일(csv·tsv·xlsx)·그림(png·jpg·webp)·PDF 만 일정표로 가져올 수 있습니다."
     assert llm.bodies == []
 
 
@@ -788,7 +788,7 @@ async def test_gantt_without_a_year_asks_the_start_month(ctx, events, llm, sessi
     fid, out = await asked_start(ctx, llm, session)
     assert (out["step"], out["reading_id"] is not None) == ("asked", True)
     [card] = cards(events, "mini_questions")
-    assert card["title"] == "공정표 가져오기 — 시작 연·월 확인"
+    assert card["title"] == "일정표 가져오기 — 시작 연·월 확인"
     assert [{k: v for k, v in q.items() if k != "prefill"} for q in card["questions"]] == [{
         "id": "timeline_start", "group": "날짜", "question": "이 일정의 시작 연·월은 언제인가요? (예: 2027년 3월)",
         "why": "눈금에 연도가 없어 날짜를 정할 수 없습니다", "options": [], "allow_free": True,

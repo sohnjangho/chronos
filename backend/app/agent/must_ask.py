@@ -29,7 +29,7 @@ MUST_QUESTIONS: tuple[Question, Question] = (
              why="빠지면 안 되는 작업을 초안에 반드시 넣습니다", options=[], allow_free=True,
              assumption="없음 — 분야 기준으로 구성합니다"),
     Question(id=MUST_DATES, group="꼭 지킬 것",
-             question="꼭 지켜야 하는 날짜가 있나요? (예: 심의 3월 15일 시작, 준공 11월 30일까지)",
+             question="꼭 지켜야 하는 날짜가 있나요? (예: 심의 3월 15일 시작, 완료일 11월 30일까지)",
              why="그 날짜를 못 박고 일정을 계산합니다", options=[], allow_free=True, assumption="없음"),
 )
 _MUST_IDS = frozenset({MUST_ACTIVITIES, MUST_DATES})  # asked 가 보는 두 질문(주 근무일은 보지 않는다 — 예전 대화도 물은 것으로)

@@ -27,7 +27,7 @@ def _now() -> datetime:
 class ListContactsIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    query: str | None = Field(default=None, max_length=100, description="이름·담당·협력사·공종에 든 말(없으면 모두)")
+    query: str | None = Field(default=None, max_length=100, description="이름·담당·협력사·작업 분류에 든 말(없으면 모두)")
     limit: int = Field(default=10, ge=1, le=20, description="돌려줄 사람 수(1~20)")
 
 
@@ -36,7 +36,7 @@ class ContactItem(BaseModel):
     name: str
     role_title: str
     company: str
-    trade: str  # 공종
+    trade: str  # 작업 분류
     channels: list[str]  # sms | kakao | call 가운데 받을 수 있는 것
     has_phone: bool
     working_now: bool
@@ -55,7 +55,7 @@ def _fold(text: str) -> str:
 
 @tool(
     "contacts.list",
-    "지금 일정의 주소록에서 사람을 찾는다: {query?(이름·담당·협력사·공종), limit?}. contact_id 와 받을 수 있는 채널·"
+    "지금 일정의 주소록에서 사람을 찾는다: {query?(이름·담당·협력사·작업 분류), limit?}. contact_id 와 받을 수 있는 채널·"
     "근무 중인지·언어·수신 거부를 준다. 전화번호는 주지 않는다.",
     program="contacts",
 )

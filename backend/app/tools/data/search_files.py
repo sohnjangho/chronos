@@ -30,7 +30,7 @@ class SearchIn(BaseModel):
 class HitOut(BaseModel):
     file_id: int
     name: str
-    locator: str  # 출처 위치: 「3쪽」·「공정표 행 1–20」·「본문」
+    locator: str  # 출처 위치: 「3쪽」·「일정 행 1–20」·「본문」
     text: str  # TEXT_LIMIT 자까지
     axes: dict[str, list[str]]  # 그 파일의 분류 값
 

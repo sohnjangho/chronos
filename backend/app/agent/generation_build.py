@@ -32,7 +32,7 @@ MAX_LAG = 365
 MAX_ACTIVITIES = 400
 NOT_JSON = "답이 JSON 객체가 아닙니다."
 CUT_BY_LENGTH = "답이 길이 제한에 걸려 잘렸습니다. 액티비티를 묶어 더 짧게 다시 내 주세요."
-START_LABEL = "착공일"
+START_LABEL = "시작일"
 # 착공/시작일로 읽는 사실(fact)의 label.
 START_LABELS = frozenset(
     {"착공", "착공일", "착수", "착수일", "시작", "시작일", "개시일", "프로젝트 시작", "프로젝트 착수", "발주일", "접수일"}
@@ -259,7 +259,7 @@ def _fact_date(fact: dict) -> date | None:
 
 
 def start_date(
-    conditions: Sequence[Condition], facts: Sequence[dict], today: date, start_term: str = "착공"
+    conditions: Sequence[Condition], facts: Sequence[dict], today: date, start_term: str = "시작"
 ) -> tuple[date, list[dict]]:
     """(사업 시작일, 더할 가정). 조립된 목록의 켜진 start_after 조건 → 알고 있는 시작/착공일 → 오늘 다음 월요일(가정)."""
     for c in reversed(conditions):

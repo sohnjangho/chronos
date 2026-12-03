@@ -564,7 +564,7 @@ def test_guide_rules_for_the_two_questionnaires_do_not_overlap():
     start = next(x for x in lines if "timeline_start" in x)
     blanks = next(x for x in lines if "generate__extract_conditions" in x)
     assert "시작 연·월 질문지가 제출되면" in start and "confirmed false" in start and "answers" in start
-    assert "빈 칸 질문지(「공정표 가져오기 — 빈 칸 확인」)가 제출되면" in blanks and "시작 연·월 질문지" in blanks
+    assert "빈 칸 질문지(「일정표 가져오기 — 빈 칸 확인」)가 제출되면" in blanks and "시작 연·월 질문지" in blanks
 
 
 def test_guide_tells_the_model_to_summarise_not_to_recite():

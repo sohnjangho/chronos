@@ -70,8 +70,8 @@ async def test_blocked_pull_warns_and_names_next_chain(ctx, session, events):
     assert (o["kind"], o["activity_id"], o["name"], o["od_before"], o["od_after"]) == ("accel_check", "B", "B 작업", 4, 1)
     assert (o["pulled_days"], o["reached_days"], o["warn"]) == (3, 1, True)
     assert (o["finish_before"], o["finish_after"]) == ("2027-03-16", "2027-03-15")
-    assert o["warn_line"] == "당긴 3일 중 1일만 준공에 반영됩니다"
-    assert o["summary_line"] == "B 작업 3일 당김 → 준공 1일 당겨짐"
+    assert o["warn_line"] == "당긴 3일 중 1일만 완료일에 반영됩니다"
+    assert o["summary_line"] == "B 작업 3일 당김 → 완료일 1일 당겨짐"
     assert o["next_chain"] == [{"activity_id": "X", "name": "X 작업", "point": True},
                                {"activity_id": "D", "name": "D 작업", "point": True}]
     assert o["same_chain"] is False
@@ -96,7 +96,7 @@ async def test_warn_ratio_setting(ctx, session):
     assert (r.output["reached_days"], r.output["warn"]) == (1, False)
     put(session, "accel_warn_ratio", "0.6")
     r = await check(ctx, session, side(), activity_id="B", days=2)
-    assert r.output["warn"] is True and r.output["warn_line"] == "당긴 2일 중 1일만 준공에 반영됩니다"
+    assert r.output["warn"] is True and r.output["warn_line"] == "당긴 2일 중 1일만 완료일에 반영됩니다"
 
 
 @pytest.mark.parametrize("value, expected", [("0.3", 0.3), ("1.0", 1.0), ("0.05", 0.5), ("1.5", 0.5), ("많이", 0.5)])

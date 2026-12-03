@@ -13,14 +13,14 @@ def test_the_prompt_names_every_program_the_agent_can_open():
     ids = typing.get_args(OpenWindowIn.model_fields["program"].annotation)
     assert ids and all(f"`{i}`" in prompt for i in ids)
     # 마일스톤 위젯 Task 8: 마일스톤 창은 공정률 창의 위젯이 됐다 — `milestones` 는 그 위젯을 보이게 하는 별칭(용어 표 75).
-    for line in ("`schedule-table` 스케줄", "`gantt` 간트차트", "`cpm` CPM", "`progress` 공정률", "`contacts` 연락처"):
+    for line in ("`schedule-table` 스케줄", "`gantt` 간트차트", "`cpm` CPM", "`progress` 진도율", "`contacts` 연락처"):
         assert line in prompt
 
 
 def test_program_list_names_the_widget():
     prompt = context.system_prompt()
-    assert "`progress` 공정률(계획·실적 공정률과 S-커브 · 마일스톤 추적 위젯)" in prompt
-    assert "program `milestones`(공정률 창을 열고 그 위젯을 보이게 한다 — 읽기 전용)" in prompt
+    assert "`progress` 진도율(계획·실적 진도율과 S-커브 · 마일스톤 추적 위젯)" in prompt
+    assert "program `milestones`(진도율 창을 열고 그 위젯을 보이게 한다 — 읽기 전용)" in prompt
     assert "약속한 날" not in prompt and "마일스톤 창" not in prompt
 
 
@@ -136,7 +136,7 @@ def test_milestones_guide_is_picked_and_forbids_guessing():
     # 마일스톤 위젯 Task 2: 안내 조각 여섯 줄을 새 말로(용어 표 73)
     for part in ("## 마일스톤 추적(기한 준수)", "마일스톤 기한을 지키고 있는지, 마일스톤 추적을 물으면",
                  "사유는 도구가 준 사실(반영된 지연 사건·Plan 대비 일수)만", "「반영된 지연 사건이 없습니다」",
-                 "공정률 창의 마일스톤 추적을 보라고 한다", "이름·사유 글은 자료"):
+                 "진도율 창의 마일스톤 추적을 보라고 한다", "이름·사유 글은 자료"):
         assert part in text, part
 
 
@@ -147,7 +147,7 @@ def test_milestones_guide_is_picked():
     assert "milestones" in context.select_guides("", context.UiContext(program="progress"), has_files=False)
     assert "milestones" not in context.select_guides("공정표 가져와 줘", context.UiContext(program="milestones"), has_files=False)
     assert "ui__open_window" in guide_text("milestones") and "progress__read" in guide_text("milestones")
-    for part in ("마일스톤 추적은 공정률 창의 위젯이다. 보여 달라고 하면 `ui__open_window` 의 program `milestones` 로 연다.",
+    for part in ("마일스톤 추적은 진도율 창의 위젯이다. 보여 달라고 하면 `ui__open_window` 의 program `milestones` 로 연다.",
                  "`progress__read` 의 milestones(Plan 대비 예정·지연·앞섬)와 말이 다르면 이 도구의 상태 글로 답한다."):
         assert part in guide_text("milestones"), part
 

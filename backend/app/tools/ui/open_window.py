@@ -20,7 +20,7 @@ Program = Literal[
 ALIASES = {"milestones": "progress"}
 # 별칭 milestones 로 열 때 결과에 싣는 글 — 화면(공정률 창의 show=milestones)이 하는 일. 사용자의 위젯 배치를 바꾸는 것은
 # 사용자의 편집과 이 「열어 줘」뿐이라 무엇을 했는지 결과가 말한다.
-MILESTONES_NOTE = ("공정률 창을 열고 마일스톤 추적 위젯이 보이게 스크롤해 잠깐 강조한다. 위젯이 꺼져 있었으면 켜서 "
+MILESTONES_NOTE = ("진도율 창을 열고 마일스톤 추적 위젯이 보이게 스크롤해 잠깐 강조한다. 위젯이 꺼져 있었으면 켜서 "
                    "사용자의 위젯 배치에 저장한다.")
 
 # 관리자만 여는 프로그램(화면 매니페스트의 adminOnly 와 같게 — 맞춤 시험이 있다).
@@ -31,8 +31,8 @@ NO_FIELD = {"contacts": "연락처", "projects": "프로젝트 관리"}
 DESCRIPTION = (
     "사용자 화면에 프로그램 창을 연다. program: chat(에이전트 대화) · questionnaire(질문지) · workflow(워크플로우) · "
     "approvals(승인함) · explorer(탐색기) · settings(설정) · devconsole(개발 콘솔, 관리자용) · schedule-table(스케줄: 일정 표) · gantt(간트차트) · "
-    "cpm(CPM 네트워크) · progress(공정률: 계획·실적 공정률과 S-커브) · "
-    "milestones(마일스톤 추적: 공정률 창 안의 위젯 — 공정률 창을 열고 이 위젯을 보이게 한다. 마일스톤 기한을 지키고 있는지 — "
+    "cpm(CPM 네트워크) · progress(진도율 — 옛 이름 공정률: 계획·실적 진도율과 S-커브) · "
+    "milestones(마일스톤 추적: 진도율 창 안의 위젯 — 진도율 창을 열고 이 위젯을 보이게 한다. 마일스톤 기한을 지키고 있는지 — "
     "마일스톤 차트와 표, 위험한 것의 사유) · compare(비교판) · conditions(조건·규칙) · "
     "delays(지연 기록) · reports(보고서) · contacts(연락처: 이 프로젝트의 협력사 주소록과 문자·통화, 현장 관리자 제외) · library(자료함) · "
     "projects(프로젝트 관리: 프로젝트 이름·AI 가 부를 이름·주소·소개, 현장 관리자 제외) · "

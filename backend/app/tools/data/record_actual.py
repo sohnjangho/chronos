@@ -70,7 +70,7 @@ class ActivityOut(BaseModel):
 class DelayOut(BaseModel):
     activity_id: str
     late_days: int  # Plan 대비 늦음이 는 근무일 수
-    finish_delta: int  # 전 준공 → 뒤 준공, 근무일
+    finish_delta: int  # 전 완료일 → 뒤 완료일, 근무일
 
 
 class FinishOut(BaseModel):

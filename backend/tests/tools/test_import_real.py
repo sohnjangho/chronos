@@ -266,7 +266,7 @@ def test_start_date_fact_says_when_the_earliest_start_was_interpreted(mine, sour
                     interpreted=("start",) if i == mine else ())
         for k, (i, d) in enumerate((("A", 2), ("B", 8)), start=2)), ({"code": "0", "name": "공정.csv", "parent": None},))
     facts = import_tool._facts(rows, import_tool.ImportIn(file_id=1))
-    assert facts[1] == {"label": "착공일", "value": "2027-03-02", "source": source}
+    assert facts[1] == {"label": "시작일", "value": "2027-03-02", "source": source}
 
 
 async def test_reading_without_cells_imports_as_before(ctx, llm, session):

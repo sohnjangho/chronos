@@ -38,7 +38,7 @@ class ReadIn(BaseModel):
 
 
 class PartOut(BaseModel):
-    locator: str  # 출처 위치: 「3쪽」·「공정표 행 1–20」·「본문」
+    locator: str  # 출처 위치: 「3쪽」·「일정 행 1–20」·「본문」
     text: str  # PART_LIMIT 자까지
 
 
@@ -104,7 +104,7 @@ async def _parts(ctx: ToolContext, row: FileRow, args: ReadIn) -> list[tuple[str
 @tool(
     "files.read",
     "파일 하나를 읽는다(「이 대화에 붙인 파일」의 #id 나 files__search 결과의 file_id). query 를 주면 그 파일 안에서 "
-    "관련 조각 5개, page 를 주면 그 쪽(PDF)·시트(엑셀), 둘 다 없으면 앞 5조각. 조각마다 locator(「3쪽」·「공정표 행 1–20」)가 "
+    "관련 조각 5개, page 를 주면 그 쪽(PDF)·시트(엑셀), 둘 다 없으면 앞 5조각. 조각마다 locator(「3쪽」·「일정 행 1–20」)가 "
     "있다 — 답에 쓸 때 「파일 이름 · locator」로 출처를 붙인다. 그림 파일의 조각은 그림 설명 글이다. 그림 자체를 다시 봐야 "
     "할 때만 image true(이 단계부터 그림 읽기 모델). 지운 파일은 읽을 수 없다.",
 )

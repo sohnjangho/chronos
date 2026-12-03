@@ -89,7 +89,7 @@ from app.tools.registry import call, tool
 logger = logging.getLogger(__name__)
 
 NEED_LEVEL = "가져오려면 분야(domain)와 정밀도(level)를 정해 주세요. 정밀도는 액티비티 수(rows)에 맞게 고릅니다."
-ASK_TITLE = "공정표 가져오기 — 빈 칸 확인"
+ASK_TITLE = "일정표 가져오기 — 빈 칸 확인"
 LAYOUT_FALLBACK = "표 읽는 법을 판단하지 못해 첫 줄을 머리줄로 읽었습니다."
 NEXT_AFTER_CHECK = (  # 확인 결과에 붙는 다음 할 일(I1: 모델이 확인만 되풀이하지 않게)
     "요약 카드를 띄웠다. 카드 내용을 한두 문장으로 말하고 턴을 끝낸다 — 같은 인자로 다시 부르지 않는다. "
@@ -101,10 +101,10 @@ NEXT_AFTER_CHECK = (  # 확인 결과에 붙는 다음 할 일(I1: 모델이 확
 NEXT_AFTER_ASK = "질문지가 제출되면 confirmed=true 와 같은 domain·level, 이 reading_id, answers·assumed 를 넣어 다시 부른다."
 RECHECKED = "앞서 확인한 읽기를 쓸 수 없어 다시 읽었습니다. 아래 내용을 확인해 주세요."
 BAD_START = "시작 연·월을 읽지 못했습니다 — 2027-03 꼴로 알려 주세요."
-NOT_IMPORTABLE = "표 파일(csv·tsv·xlsx)·그림(png·jpg·webp)·PDF 만 공정표로 가져올 수 있습니다."
+NOT_IMPORTABLE = "표 파일(csv·tsv·xlsx)·그림(png·jpg·webp)·PDF 만 일정표로 가져올 수 있습니다."
 PATHS = {"table": "table", "sheet": "table", "image": "picture", "pdf": "pdf"}  # 파일 종류(kind) → 읽는 길(읽기의 kind)
 READ_WORD = {"picture": "사진", "pdf": "PDF"}
-ANCHOR_TITLE = "공정표 가져오기 — 시작 연·월 확인"
+ANCHOR_TITLE = "일정표 가져오기 — 시작 연·월 확인"
 ANCHOR_QUESTION = {
     "id": "timeline_start", "group": "날짜", "question": "이 일정의 시작 연·월은 언제인가요? (예: 2027년 3월)",
     "why": "눈금에 연도가 없어 날짜를 정할 수 없습니다", "options": [], "allow_free": True,
@@ -112,7 +112,7 @@ ANCHOR_QUESTION = {
 }
 NEXT_AFTER_ANCHOR = ("답을 받으면 confirmed=false 와 이 reading_id, `timeline_start`(답한 달의 1일, YYYY-MM-DD)를 넣어 다시 부른다. "
                      "답하지 않았으면 `timeline_unknown=true` 로 다시 부른다.")
-WEEK_TITLE = "공정표 가져오기 — 주 근무일 확인"
+WEEK_TITLE = "일정표 가져오기 — 주 근무일 확인"
 WEEK_ID = "import_week_{}"  # 파일 id — 카드의 질문 id(사용자에게 보이지 않는다). 답 읽기가 이 카드 뒤의 답만 본다
 WEEK_QUESTION = "「{}」 파일의 일정은 한 주에 며칠 일하나요?"  # 파일 이름(60자) — 답 글의 줄을 코드가 이 글로 찾는다
 WEEK_UNANSWERED = "달력: 주 {}일(추천값 — 답하지 않음)"
@@ -155,7 +155,7 @@ JUDGE_MAX_TOKENS = 12000  # 판단 답의 한도. normal 기본(4000)이면 열 
 ESTIMATE_RULES = (
     "- 파일 값은 그대로 쓴다: id·이름·WBS 와 파일에 있는 기간·선행은 코드가 파일 값으로 덮어쓴다.",
     "- '?' 인 칸만 정한다: 기간이 '?' 면 kind 와 od(근무일), 선행이 '?' 면 predecessors(이 표의 id 만).",
-    "- '?' 칸이 있는 행만 activities 에 내면 된다(id 그대로). 새 액티비티(착공·준공 마일스톤 포함)는 더하지 않는다 — 더해도 버린다.",
+    "- '?' 칸이 있는 행만 activities 에 내면 된다(id 그대로). 새 액티비티(시작·완료 마일스톤 포함)는 더하지 않는다 — 더해도 버린다.",
     "- 날짜는 내지 않는다. 파일의 날짜도 코드가 다룬다.",
 )
 _NULLABLE = {"type": ["string", "null"]}
@@ -258,11 +258,11 @@ class ImportOut(BaseModel):
     columns_found: list[str]
     missing: list[str]
     columns: dict | None = None  # 표 파일: 열 대응·날짜 판단(카드와 같다)
-    reading_id: int | None = None  # 확인한 읽기 — 가져올 때 그대로 넘긴다(공정표가 아니면 None)
+    reading_id: int | None = None  # 확인한 읽기 — 가져올 때 그대로 넘긴다(일정표가 아니면 None)
     read_by: Literal["file", "llm"] | None = None  # 누가 읽었나: 코드가 파일에서 · 판독(행이 하나라도 판독이면 llm)
-    domain: str | None = None  # checked(공정표): 카드에 보인 가져오기 기본 분야(files.schedule_import.defaults)
-    level: str | None = None  # checked(공정표): 카드에 보인 가져오기 기본 정밀도
-    next: str | None = None  # checked(공정표)·asked: 다음에 할 일(같은 인자로 다시 부르지 않는다)
+    domain: str | None = None  # checked(일정표): 카드에 보인 가져오기 기본 분야(files.schedule_import.defaults)
+    level: str | None = None  # checked(일정표): 카드에 보인 가져오기 기본 정밀도
+    next: str | None = None  # checked(일정표)·asked: 다음에 할 일(같은 인자로 다시 부르지 않는다)
     questionnaire: dict | None = None  # asked: ask.questionnaire 의 결과
     draft: RunOut | None = None  # drafted: generate.run 과 같은 모양(가정의 source "추정" = 추정한 칸)
     # drafted: 원본 대조 {compared: 대조한 파일 날짜 수, differ: 날짜가 다른 작업 수, items: 다른 날짜 앞 10개,
@@ -401,7 +401,7 @@ def _request(rows: ImportedRows) -> str:
 
     def resources(r: ImportedRow) -> str:
         return f" | {', '.join(r.resources or ()) or '미지정'}" if has_resources else ""
-    head = [f"파일에서 가져온 공정표다. 아래 자료의 액티비티 {len(rows.rows)}개가 전부다.", *ESTIMATE_RULES]
+    head = [f"파일에서 가져온 일정표다. 아래 자료의 액티비티 {len(rows.rows)}개가 전부다.", *ESTIMATE_RULES]
     lines = [f"{r.id} | {r.name} | {r.wbs} | {'?' if r.od is None else r.od} | {preds(r)}{resources(r)}" for r in rows.rows]
     table = [f"파일: {rows.title}", "id | 이름 | WBS | 기간 | 선행" + (" | 자원" if has_resources else ""), *lines]
     return "\n".join(head) + "\n" + _data("\n".join(table))
@@ -415,7 +415,7 @@ def _facts(rows: ImportedRows, args: ImportIn) -> list[dict]:
     if starts := [r.start for r in rows.rows if r.start]:
         first = min(starts)
         mixed = source == "파일" and any(r.start == first and "start" in r.interpreted for r in rows.rows)
-        out.append({"label": "착공일", "value": first.isoformat(), "source": "파일(LLM 해석 포함)" if mixed else source})
+        out.append({"label": "시작일", "value": first.isoformat(), "source": "파일(LLM 해석 포함)" if mixed else source})
     return out + [{"label": a.question, "value": a.answer, "source": "질문지"} for a in args.answers]
 
 
@@ -958,8 +958,8 @@ async def _run(ctx: ToolContext, llm: LlmClient, row: FileRow, args: ImportIn, c
 
 @tool(
     "schedule.import",
-    "공정표 파일을 일정 초안으로 가져온다 — 표 파일(csv·tsv·xlsx)은 코드가 읽고, 그림(png·jpg·webp)·PDF 는 판독한다. 먼저 "
-    "confirmed=false 로 부르면 공정표인지 판단해, 공정표면 요약 카드(작업 수·찾은 칸·빠진 칸·[일정 초안으로 가져오기])를 "
+    "일정표 파일을 일정 초안으로 가져온다 — 표 파일(csv·tsv·xlsx)은 코드가 읽고, 그림(png·jpg·webp)·PDF 는 판독한다. 먼저 "
+    "confirmed=false 로 부르면 일정표인지 판단해, 일정표면 요약 카드(작업 수·찾은 칸·빠진 칸·[일정 초안으로 가져오기])를 "
     "대화에 띄우고 reading_id(확인한 읽기)를 준다 — 가져오지는 않는다. 눈금에 연도가 없는 간트는 카드 대신 시작 연·월을 묻는다"
     "(step asked, 결과의 next 대로 다시 부른다). 사용자가 가져오기를 고르거나 가져오라고 하면 confirmed=true 와 domain·level, "
     "확인 결과의 reading_id 그대로 다시 부른다 — 카드에 보인 읽기 그대로 가져온다(그 읽기를 쓸 수 없으면 가져오지 않고 다시 확인해 새 카드를 띄운다 — step checked). "

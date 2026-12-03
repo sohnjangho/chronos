@@ -41,7 +41,7 @@ class ProgressReadOut(BaseModel):
 
 @tool(
     "progress.read",
-    "지금 일정의 공정률(계획·실적·차이·SPI), 준공 예측, WBS별 진도, 주요 마일스톤, 지연 Top 5, "
+    "지금 일정의 진도율(계획·실적·차이·SPI), 완료일 예측, WBS별 진도, 주요 마일스톤, 지연 Top 5, "
     "향후 3주 예정 작업(Lookahead)을 읽는다.",
     program="progress",
 )

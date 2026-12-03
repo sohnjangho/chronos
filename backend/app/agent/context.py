@@ -61,7 +61,7 @@ RULE_TITLE_PREFIX = "내 규칙 저장 — "  # rules.propose 가 만드는 승�
 # 현장 관리자(field)의 지금 상황 줄(F4): 새 일정을 만드는 길은 도구에서도 막혀 있다(ctx.require_editor).
 FIELD_ROLE_LINE = (
     "- 이 계정(현장 관리자)은 새 일정을 만들 수 없고 일정을 고치거나 승인함에 낼 수도 없다(읽기·현장 회신·지연 기록은 된다). "
-    "새 프로젝트·새 일정·공정표 가져오기를 청하면 도구를 부르지 말고 「이 계정으로는 새 일정을 만들 수 없습니다」라고 분명히 답한다."
+    "새 프로젝트·새 일정·일정표 가져오기를 청하면 도구를 부르지 말고 「이 계정으로는 새 일정을 만들 수 없습니다」라고 분명히 답한다."
 )
 SEOUL = ZoneInfo("Asia/Seoul")
 _WEEKDAYS = "월화수목금토일"
@@ -148,14 +148,14 @@ def date_helper(rows: list[ChatMessage], base: date) -> list[str]:
 _GUIDE_RULES: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = (
     ("delay", ("지연", "늦어", "밀렸", "밀림", "늦음"), ("delays",)),
     ("shorten", ("만회", "단축", "앞당", "압축", "병행", "복구"), ("compare",)),
-    ("actuals", ("실적", "진도", "공정률", "착수", "완료", "data date", "시작했", "끝났"), ("progress", "schedule-table")),
+    ("actuals", ("실적", "진도", "진도율", "공정률", "착수", "완료", "data date", "시작했", "끝났"), ("progress", "schedule-table")),
     ("scenario", ("복사본", "만약에", "시나리오", "비교"), ("compare",)),
     ("rules", ("규칙", "조건", "제약", "크레인", "금지"), ("conditions",)),
     ("evidence", ("근거", "기준", "법규", "법령", "인허가", "검색", "다시 찾", "납기", "출처", "리드타임", "조달", "통관", "인증", "시험", "r&d", "연구", "공급"), ()),
     ("weather", ("날씨", "비", "우천", "동절기", "기온", "장마", "한중", "기상", "예보"), ()),
     ("info", ("공휴일", "공공데이터", "정보 api", "특보", "대기오염", "미세먼지", "입찰", "나라장터", "인허가 현황", "건축허가"), ()),
     ("files", ("파일", "자료", "시방서", "사진", "도면", "첨부", "문서"), ("library",)),
-    ("import", ("가져오", "엑셀", "xlsx", "csv", "초안", "공정표"), ("library",)),
+    ("import", ("가져오", "엑셀", "xlsx", "csv", "초안", "공정표", "일정표 파일"), ("library",)),
     ("visual", ("그림", "차트", "보고서", "시각화", "그래프"), ("progress", "compare", "delays")),
     ("notify", ("문자", "카카오", "알림톡", "전화", "통화", "연락", "담당자에게"), ("contacts",)),
     # 맨 「기한」 · 「기한 내」는 넣지 않는다(R-29 · R-39 — 「준공 기한은 …」 · 「준공 기한 내로 …」가 든 생성 요청이 생성 안내를 잃는다).
@@ -350,7 +350,7 @@ def _schedule_line(view: dict) -> str:
     s = view["summary"]
     return (
         f"- 대상 일정: #{view['id']} {view['name']} · 분야 {view['domain']} · 정밀도 {view['level']}"
-        f" · 버전 {view['version']} · 준공 {view['finish']} · 액티비티 {len(view['activities'])}개"
+        f" · 버전 {view['version']} · 완료일 {view['finish']} · 액티비티 {len(view['activities'])}개"
         f" · 크리티컬 {s['critical_count']}개 · 음수 여유 {s['negative_float_count']}개 · 늦음 {s['warning_count']}개"
     )
 

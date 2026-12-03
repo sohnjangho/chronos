@@ -19,8 +19,8 @@ from app.tools.registry import tool
 
 ROWS_LIMIT = 40
 NOTE = "사유는 이 결과의 사실(반영된 지연 사건 · Plan 대비 일수)만 말한다. 원인을 짐작하지 않는다."
-WHY_CUT = " 지연 분석 외 {}개는 공정률 창의 마일스톤 추적에서."
-ROWS_CUT = " 외 {}줄은 공정률 창의 마일스톤 추적에서."
+WHY_CUT = " 지연 분석 외 {}개는 진도율 창의 마일스톤 추적에서."
+ROWS_CUT = " 외 {}줄은 진도율 창의 마일스톤 추적에서."
 BASIS_TEXT = {"promise": "기한 마일스톤", "plan": "Plan(기한 없음)", "none": "마일스톤 없음"}
 
 

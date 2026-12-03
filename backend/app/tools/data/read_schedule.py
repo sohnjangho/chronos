@@ -23,14 +23,14 @@ class ReadScheduleOut(BaseModel):
     version: int
     finish: date
     activity_count: int
-    critical: list[str]  # 주공정 액티비티 id (일정 순서대로)
+    critical: list[str]  # 크리티컬 패스 액티비티 id (일정 순서대로)
     condition_count: int
     summary: SummaryOut
 
 
 @tool(
     "schedule.read",
-    "지금 일정의 요약을 읽는다: 이름·수준·버전·준공일·액티비티 수·주공정 액티비티·조건 수.",
+    "지금 일정의 요약을 읽는다: 이름·수준·버전·완료일·액티비티 수·크리티컬 패스 액티비티·조건 수.",
     program="schedule-table",  # 화면 프로그램 id(일정판이 나뉜 뒤 — Task 16b)
 )
 def read_schedule(args: NoArgs, ctx: ToolContext) -> ReadScheduleOut:

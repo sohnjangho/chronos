@@ -42,7 +42,7 @@ def test_the_two_questions_are_fixed():
         "꼭 지킬 것", "꼭 들어가야 하는 작업이 있나요?", "빠지면 안 되는 작업을 초안에 반드시 넣습니다",
         "없음 — 분야 기준으로 구성합니다")
     assert (dates.group, dates.question, dates.why, dates.assumption) == (
-        "꼭 지킬 것", "꼭 지켜야 하는 날짜가 있나요? (예: 심의 3월 15일 시작, 준공 11월 30일까지)",
+        "꼭 지킬 것", "꼭 지켜야 하는 날짜가 있나요? (예: 심의 3월 15일 시작, 완료일 11월 30일까지)",
         "그 날짜를 못 박고 일정을 계산합니다", "없음")
     assert all(q.options == [] and q.allow_free and q.prefill is None for q in MUST_QUESTIONS)
 

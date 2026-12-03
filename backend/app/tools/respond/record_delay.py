@@ -47,7 +47,7 @@ class RecordDelayOut(BaseModel):
     "delay.record",
     "사용자가 말한 지연을 기록하고 영향을 계산한다: {activity_id, days, cause, responsibility?, daily_cost?, "
     "start_date?, source?, before_version?}. 원인·책임·하루 금액은 사용자가 말한 것만 넣는다. "
-    "결과의 준공 영향·흡수된 일수·크리티컬 변화·비용은 코드가 계산한 값이다. 일정은 바뀌지 않는다.",
+    "결과의 완료일 영향·흡수된 일수·크리티컬 변화·비용은 코드가 계산한 값이다. 일정은 바뀌지 않는다.",
     program="delays",
     mutates=True,
 )

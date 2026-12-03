@@ -87,10 +87,10 @@ class OptionOut(BaseModel):
     scenario_id: int
     key: str  # A | B | C
     name: str
-    finish: str  # 복사본 준공(YYYY-MM-DD)
-    gain: int  # 기준 준공에서 당긴 근무일(= 준공 반영 일수)
+    finish: str  # 복사본 완료일(YYYY-MM-DD)
+    gain: int  # 기준 완료일에서 당긴 근무일(= 완료일 반영 일수)
     reached: bool  # 목표만큼 당겼는가
-    pulled_days: int  # 묶음이 당긴 일수(압축 od 차 + 병행 선행 od − lag, 자원 추가 0) — 「준공 반영」 gain/pulled_days
+    pulled_days: int  # 묶음이 당긴 일수(압축 od 차 + 병행 선행 od − lag, 자원 추가 0) — 「완료일 반영」 gain/pulled_days
     accel_warn: bool  # 반영 비율이 accel_warn_ratio 보다 낮음
     next_chain: list[ChainItem]  # 넣은 뒤 약속을 정하는 줄 가운데 묶음이 건드리지 않은 작업(「다음 결정 줄」)
     moves: list[str]  # 바꾸는 것(이동 글)
@@ -274,8 +274,8 @@ async def _recommend(ctx: ToolContext, made: list[tuple[Package, Scenario]], opt
 @tool(
     "shorten.make",
     "만회·단축안을 만든다: {target_days?(당길 근무일, 사용자가 말했을 때만), include_open_delays(기본 true)}. "
-    "목표를 주지 않으면 가장 이른 준공 기한, 없으면 Plan 준공까지 당긴다. 병행·압축·자원 추가 묶음마다 복사본을 만들고 "
-    "준공·이득·위반은 코드가 계산한다. 비교판이 열린다. 일정은 바뀌지 않는다(반영은 scenario__submit).",
+    "목표를 주지 않으면 가장 이른 완료 기한, 없으면 Plan 완료일까지 당긴다. 병행·압축·자원 추가 묶음마다 복사본을 만들고 "
+    "완료일·이득·위반은 코드가 계산한다. 비교판이 열린다. 일정은 바뀌지 않는다(반영은 scenario__submit).",
     program="compare",
     mutates=True,
 )

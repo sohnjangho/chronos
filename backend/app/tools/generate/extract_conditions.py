@@ -383,7 +383,7 @@ async def _ask(args: ExtractIn, pack: DomainPack, ctx: ToolContext) -> _Reply:
 
 @tool(
     "generate.extract_conditions",
-    "일정 요청·질문지 답·가정으로 넘긴 질문에서 입력 조건(준공 기한·착공·달력·금지 기간·자원 대수·최대 기간·글 조건)과 "
+    "일정 요청·질문지 답·가정으로 넘긴 질문에서 입력 조건(완료 기한·시작·달력·금지 기간·자원 대수·최대 기간·글 조건)과 "
     "사실(facts)·가정(assumptions)·꼭 넣을 작업(required)·특정 작업에 못 박을 날짜(pending_pins)를 뽑는다. "
     "형식이 틀린 조건, 원문에 연도가 없는 날짜, 개략 일정(L1·L2)의 자원 조건은 버리고 dropped 에 까닭을 남긴다"
     "(연도가 없는 못 박을 날짜는 unknown 에 남긴다). "

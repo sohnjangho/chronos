@@ -19,11 +19,19 @@ FRONTEND = ROOT / "frontend"
 RETIRED = r"준공|공정률|공정표|주공정|공종|착공|시공사|공정 (?:보고서|요약|지표|성과|흐름|수치|계획가|차이|효율)|공기 준수|건설·플랜트|건설·제조|건설 현장"
 SCOPE: list[str] = [  # 파일 통째(폴더는 그 아래 SUFFIXES, 시험 파일 · __fixtures__ · testKit 은 뺀다) — 뒤 Task 가 더한다
     "backend/app/domains/loader.py", "backend/app/programs/conditions/words.py",  # Task 1
+    "backend/app/agent/prompts", "backend/app/tools", "backend/app/agent/context.py", "backend/app/agent/must_ask.py",  # Task 2
+    "backend/app/agent/ops.py", "backend/app/agent/loop.py", "backend/app/agent/proposals.py",
+    "backend/app/agent/generation_build.py", "backend/app/llm/fake.py",
 ]
 ALLOW: dict[str, str | None] = {  # 경로 → 그 파일에서 봐주는 줄의 정규식(None = 파일 통째)
     "backend/app/agent/context.py": r'^\s*\("(actuals|import)", \(|AXIS_ORDER',  # 입력 인식 · 저장 열쇠
     "backend/app/agent/generation_build.py": r'"착공", "착공일"',  # 입력 인식(START_LABELS)
     "backend/app/agent/prompts/extract.md": r"착공|준공",  # 입력 인식(조건 뽑기)
+    "backend/app/agent/prompts/import_detect.md": None,  # 입력 인식(올린 파일 판정)
+    "backend/app/agent/prompts/import_read.md": None,  # 입력 인식(올린 파일 판정)
+    "backend/app/agent/prompts/import_cells.md": None,  # 입력 인식(올린 파일 판정)
+    "backend/app/tools/ui/open_window.py": r"옛 이름 공정률",  # 입력 인식(창 이름 옛 별칭)
+    "backend/app/agent/prompts/system.md": r"사용자가 「준공」",  # 입력 인식(새 줄: 옛 말도 알아듣는다)
     "backend/app/agent/prompts/outreach_draft.md": r"상대\(이름·담당·협력사·공종·언어\)",  # 저장 열쇠(drafting.py 의 자료 열쇠 「공종」, 판정 G-2)
     "backend/app/programs/reports/learn_outline.py": r'^\s*\(\("',  # 입력 인식(RULES)
     "backend/app/programs/reports/registry.py": r"words=\(",  # 입력 인식
@@ -121,3 +129,24 @@ def test_condition_words_for_construction_say_완료_기한():
     changed = words.agent_request("시험 일정", [{"id": "in.crane", "name": "타워크레인", "before": "1대", "after": "2대"}], finish, [])
     assert "지금 완료일 " in now and "계산하면 완료일 " in changed
     assert "준공" not in now and "준공" not in changed
+
+
+def test_guide_rules_still_hear_construction_words():
+    from app.agent import context, generation_build
+    from app.agent.context import UiContext
+
+    rules = {name: words for name, words, _ in context._GUIDE_RULES}
+    assert {"공정률", "진도율"} <= set(rules["actuals"]) and {"공정표", "일정표 파일"} <= set(rules["import"])
+    assert {"착공", "착공일", "시작일"} <= generation_build.START_LABELS and generation_build.START_LABEL == "시작일"
+    ui = UiContext(None, None, None)
+    for old, new, guide in (("공정률 몇 %야?", "진도율 몇 %야?", "actuals"), ("공정표 파일 가져와", "일정표 파일 가져와", "import"),
+                            ("준공이 늦어졌어", "완료일이 늦어졌어", "delay")):
+        assert guide in context.select_guides(old, ui, False) and guide in context.select_guides(new, ui, False)
+
+
+def test_system_prompt_tells_general_words():
+    from app.agent import context
+
+    prompt = context.system_prompt()
+    assert "일정 말은 분야와 상관없이 일반 말로 한다: 완료일(프로젝트 끝 날짜) · 완료 기한 · 진도율 · 일정표" in prompt
+    assert "사용자가 「준공」 · 「공정률」 · 「공정표」 · 「주공정」 · 「공종」 · 「착공」이라고 써도 알아듣고, 답은 일반 말로 한다" in prompt

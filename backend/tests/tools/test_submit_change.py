@@ -256,7 +256,7 @@ async def test_a_finish_by_with_an_activity_is_refused_and_points_to_milestone_b
     frame = {**finish_by("2027-03-09"), "id": "in.frame_done_by", "params": {"date": "2027-03-09", "activity_id": "B"}}
     r = await call("out.submit_change", change(net_id, conditions=[finish_by("2027-03-19"), frame]), cx)
     assert r.ok is False
-    assert r.error == ("조건을 받을 수 없습니다: in.frame_done_by: finish_by 는 일정 전체의 준공 기한이라 activity_id 를 "
+    assert r.error == ("조건을 받을 수 없습니다: in.frame_done_by: finish_by 는 일정 전체의 완료 기한이라 activity_id 를 "
                        "받지 않습니다 — 특정 작업·마일스톤의 기한은 milestone_by {activity_id, date} 로 보내세요")
     odd = {**milestone_by("B", "2027-03-09"), "params": {"activity_id": "B", "date": "2027-03-09", "note": "골조"}}
     r = await call("out.submit_change", change(net_id, conditions=[odd]), cx)

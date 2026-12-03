@@ -119,7 +119,7 @@ def apply_ops(schedule: Schedule, ops: list[UpdateOp | AddOp | DeleteOp]) -> Sch
 
 # 일정 전체 날짜 조건에 activity_id 를 붙였을 때 고칠 길
 _WHOLE = {
-    "finish_by": "finish_by 는 일정 전체의 준공 기한이라 activity_id 를 받지 않습니다 — 특정 작업·마일스톤의 기한은 "
+    "finish_by": "finish_by 는 일정 전체의 완료 기한이라 activity_id 를 받지 않습니다 — 특정 작업·마일스톤의 기한은 "
                  "milestone_by {activity_id, date} 로 보내세요",
     "start_after": "start_after 는 일정 전체의 시작 하한이라 activity_id 를 받지 않습니다 — 특정 작업의 시작일은 "
                    "start_on {activity_id, date} 로 보내세요",

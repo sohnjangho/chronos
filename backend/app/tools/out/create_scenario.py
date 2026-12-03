@@ -37,7 +37,7 @@ class CreateScenarioOut(BaseModel):
 @tool(
     "scenario.create",
     "'만약에 …면?' 을 일정을 바꾸지 않고 복사본으로 계산한다: {name, base_version(읽은 지금 버전), changes, conditions?}. "
-    "changes 와 conditions 는 out__submit_change 와 같은 모양이다. 준공·차이·위반은 코드가 계산해 summary 로 준다. "
+    "changes 와 conditions 는 out__submit_change 와 같은 모양이다. 완료일·차이·위반은 코드가 계산해 summary 로 준다. "
     "비교판이 열린다. 반영은 사람이 비교판에서 하거나 사용자가 반영하라고 할 때 scenario__submit 으로.",
     program="compare",
     mutates=True,

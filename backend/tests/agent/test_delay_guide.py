@@ -11,4 +11,4 @@ def test_the_guide_does_not_promise_a_late_mark_that_no_screen_shows():
 
 def test_the_guide_points_at_the_open_delay_band_on_the_gantt_and_progress_windows():
     assert "기록된 지연" in DELAY_GUIDE and "승인 전" in DELAY_GUIDE
-    assert "간트차트" in DELAY_GUIDE and "공정률" in DELAY_GUIDE
+    assert "간트차트" in DELAY_GUIDE and "진도율" in DELAY_GUIDE

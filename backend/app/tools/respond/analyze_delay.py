@@ -28,8 +28,8 @@ class AnalyzeDelayOut(BaseModel):
 
 @tool(
     "delay.analyze",
-    "기록한 지연 전체의 영향을 읽는다: 준공(Plan·지금·열린 지연 포함·기한 여유), 책임별 준공 영향, 흡수된 일수, 비용, "
-    "사건마다 준공 영향과 흡수 일수. 모두 코드가 계산한 값이다.",
+    "기록한 지연 전체의 영향을 읽는다: 완료일(Plan·지금·열린 지연 포함·기한 여유), 책임별 완료일 영향, 흡수된 일수, 비용, "
+    "사건마다 완료일 영향과 흡수 일수. 모두 코드가 계산한 값이다.",
     program="delays",
 )
 def analyze_delay(args: NoArgs, ctx: ToolContext) -> AnalyzeDelayOut:

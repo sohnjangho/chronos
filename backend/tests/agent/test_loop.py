@@ -368,7 +368,7 @@ def test_context_has_rules_levels_domain_schedule_and_condition_counts(
     for name in ("generate__extract_conditions", "ask__questionnaire", "ask__fill_answers", "generate__run"):
         assert name in text
     assert "generate.run" not in text and "ask.questionnaire" not in text
-    assert "열린 프로그램: schedule" in text and "#1 시험 일정" in text and "준공 2027-03-05" in text
+    assert "열린 프로그램: schedule" in text and "#1 시험 일정" in text and "완료일 2027-03-05" in text
     assert "액티비티 2개" in text and "조건 0개" in text
     assert "고른 액티비티: A 작업 A" in text and "시작 2027-03-01" in text
 

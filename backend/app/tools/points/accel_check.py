@@ -27,9 +27,9 @@ from app.store.settings import accel_warn_ratio, points_config
 from app.tools.context import ToolContext, ToolError, explained_schedule_errors
 from app.tools.registry import tool
 
-WARN_LINE = "당긴 {n}일 중 {m}일만 준공에 반영됩니다"
+WARN_LINE = "당긴 {n}일 중 {m}일만 완료일에 반영됩니다"
 BEFORE_DELAYS_LINE = "열린 지연을 빼고 보면 {n}일 중 {m}일"
-SUMMARY_LINE = "{name} {n}일 당김 → 준공 {m}일 당겨짐"
+SUMMARY_LINE = "{name} {n}일 당김 → 완료일 {m}일 당겨짐"
 
 
 class ChainItem(BaseModel):
@@ -53,11 +53,11 @@ class AccelCheckOut(BaseModel):
     od_before: int
     od_after: int
     pulled_days: int  # 당긴 일수
-    reached_days: int  # 그 가운데 준공에 반영된 근무일
+    reached_days: int  # 그 가운데 완료일에 반영된 근무일
     ratio: float
     warn: bool  # 반영 비율이 accel_warn_ratio 보다 낮음
-    warn_line: str | None  # 「당긴 n일 중 m일만 준공에 반영됩니다」(경고일 때만)
-    summary_line: str  # 「〔작업〕 n일 당김 → 준공 m일 당겨짐」
+    warn_line: str | None  # 「당긴 n일 중 m일만 완료일에 반영됩니다」(경고일 때만)
+    summary_line: str  # 「〔작업〕 n일 당김 → 완료일 m일 당겨짐」
     finish_before: str
     finish_after: str
     next_chain: list[ChainItem]  # 다음에 약속을 정하는 줄(위상 순)
@@ -102,8 +102,8 @@ def check(session: Session, schedule_id: int, activity_id: str, days: int) -> Ac
 
 @tool(
     "points.accel_check",
-    "작업을 당기면 준공이 실제로 당겨지는지 본다: {activity_id, days}. 그 작업 기간을 days 만큼 줄여(최소 1일, 실적 있는 "
-    "작업은 안 됨) 당긴 일수 가운데 준공에 반영되는 일수와, 당긴 뒤 약속을 정하는 다음 줄(관리 포인트 표시)을 코드가 "
+    "작업을 당기면 완료일이 실제로 당겨지는지 본다: {activity_id, days}. 그 작업 기간을 days 만큼 줄여(최소 1일, 실적 있는 "
+    "작업은 안 됨) 당긴 일수 가운데 완료일에 반영되는 일수와, 당긴 뒤 약속을 정하는 다음 줄(관리 포인트 표시)을 코드가 "
     "계산한다. 일정은 바뀌지 않는다.",
 )
 def accel_check(args: AccelCheckIn, ctx: ToolContext) -> AccelCheckOut:

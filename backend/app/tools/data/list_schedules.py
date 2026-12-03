@@ -43,7 +43,7 @@ class ListSchedulesOut(BaseModel):
 
 @tool(
     "schedule.list",
-    "전체 프로젝트 일정 목록과 각 일정의 위험도(danger·warning·ok), 준공일, Plan 대비 차이, 지연·위반 건수를 읽는다.",
+    "전체 프로젝트 일정 목록과 각 일정의 위험도(danger·warning·ok), 완료일, Plan 대비 차이, 지연·위반 건수를 읽는다.",
     program="explorer",
 )
 def list_schedules(args: ListSchedulesIn, ctx: ToolContext) -> ListSchedulesOut:
