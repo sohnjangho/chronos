@@ -155,7 +155,7 @@
 }
 
 /* 분류 겹침판(좁은 창) */
-.lib-body { position: relative; }
+.lib-body { position: relative; isolation: isolate; } /* 겹침판의 z-index 가 창 가장자리 크기 조절 손잡이를 덮지 않게 */
 .lib-facets-backdrop {
   position: absolute;
   inset: 0;
@@ -184,6 +184,14 @@
   width: auto;
   flex: 1 1 auto;
   border-right: 0;
+}
+
+/* 폰 셸의 분류 목록 높이 제한(220px)은 나란히 칸용 — 겹침판 안에서는 판 전체 높이를 쓴다 */
+.mob-root[data-device="phone"] .lib-facets-overlay .lib-facets {
+  max-height: none;
+  flex: 1 1 auto;
+  min-height: 0;
+  border-bottom: 0;
 }
 
 /* 가운데 목록 */

@@ -1,4 +1,5 @@
 // 자료함 가운데 파일 목록(50개씩 쪽 나눔, 이름·축 값·요약/상태·올린 날).
+import { useState } from 'react';
 import Button from '../../shared/ui/Button';
 import { AXES, formatBytes, formatDate, isClassified, type FileItem, type FileList as FileListData } from './libraryApi';
 
@@ -44,6 +45,9 @@ export default function FileList({ data, loading, selectedId, query, onSelect, o
   const total = data?.total ?? 0;
   const page = data?.page ?? 1;
   const pageSize = data?.page_size ?? 50;
+  const [rove, setRove] = useState<number | null>(null);
+  const ids = items.map((i) => i.file_id);
+  const tabbable = [rove, selectedId].find((id) => id !== null && ids.includes(id)) ?? ids[0];
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
   if (loading && !data) {
@@ -77,7 +81,8 @@ export default function FileList({ data, loading, selectedId, query, onSelect, o
                 aria-selected={active}
                 className={`lib-row ${active ? 'is-selected' : ''}`}
                 data-file-id={f.file_id}
-                tabIndex={0}
+                tabIndex={f.file_id === tabbable ? 0 : -1}
+                onFocus={() => setRove(f.file_id)}
                 onClick={() => onSelect(f)}
                 onKeyDown={(e) => rowKeys(e, f, onSelect)}
               >

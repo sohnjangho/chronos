@@ -144,3 +144,52 @@ test('dragging while clamped saves at most the width that is shown', async () =>
   fireEvent.pointerUp(window, { clientX: 200 });
   expect(localStorage.getItem('chronos.library.detailWidth.1')).toBe('345');
 });
+
+test('overlay is a modal dialog: Tab cycles inside, Escape closes from anywhere', async () => {
+  mockWidth = 700;
+  stubLibrary();
+  render(<Library />);
+  await screen.findByRole('option', { name: new RegExp(SPEC.name) });
+  await userEvent.click(toggle('분류 보기'));
+  const dlg = screen.getByRole('dialog', { name: '분류' });
+  expect(dlg).toHaveAttribute('aria-modal', 'true');
+  for (let i = 0; i < 40; i++) {
+    await userEvent.tab();
+    expect(dlg.contains(document.activeElement)).toBe(true);
+  }
+  for (let i = 0; i < 40; i++) {
+    await userEvent.tab({ shift: true });
+    expect(dlg.contains(document.activeElement)).toBe(true);
+  }
+  (document.activeElement as HTMLElement).blur();
+  await userEvent.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog', { name: '분류' })).toBeNull();
+});
+
+test('초기화 keeps focus inside the overlay and Escape still works', async () => {
+  mockWidth = 700;
+  stubLibrary();
+  render(<Library />);
+  await screen.findByRole('option', { name: new RegExp(SPEC.name) });
+  await userEvent.click(toggle('분류 보기'));
+  const dlg = screen.getByRole('dialog', { name: '분류' });
+  await userEvent.click(within(dlg).getByLabelText(/시방서/));
+  await userEvent.click(within(dlg).getByRole('button', { name: /초기화/ }));
+  expect(dlg.contains(document.activeElement)).toBe(true);
+  await userEvent.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog', { name: '분류' })).toBeNull();
+});
+
+test('list uses a roving tabindex', async () => {
+  stubLibrary();
+  render(<Library />);
+  await screen.findByRole('option', { name: new RegExp(SPEC.name) });
+  const rows = screen.getAllByRole('option');
+  expect(rows.filter((r) => r.getAttribute('tabindex') === '0')).toHaveLength(1);
+  expect(rows.length).toBeGreaterThan(1);
+  rows.find((r) => r.getAttribute('tabindex') === '0')!.focus();
+  await userEvent.keyboard('{ArrowDown}');
+  const now = screen.getAllByRole('option');
+  expect(now.filter((r) => r.getAttribute('tabindex') === '0')).toHaveLength(1);
+  expect(now.find((r) => r.getAttribute('tabindex') === '0')).toHaveFocus();
+});
