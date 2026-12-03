@@ -150,8 +150,7 @@ export default function Library() {
     setListData((prev) => {
       if (!prev) return prev;
       const items = prev.items.filter((f) => f.file_id !== fileId);
-      setSelectedId(items[0]?.file_id ?? null);
-      setDetailOpen(false);
+      setSelectedId(items[0]?.file_id ?? null); setDetailOpen(false);
       return { ...prev, items, total: Math.max(0, prev.total - 1) };
     });
     refreshAll();
