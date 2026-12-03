@@ -28,18 +28,19 @@ PLANS_BROKEN = "안을 계산할 수 없어 싣지 못했습니다"
 TOO_MANY = "열린 안이 {}개라 이 보고서에서는 견주지 않았습니다 — 비교판에서 보십시오"
 NOT_ANALYZED = "분석 전"
 # 지연 기록 창(frontend programs/delays/format.ts RESPONSIBILITIES)의 차례와 글 — 시험이 그 파일과 견준다. 하나만 다르다:
-# 창의 「우리」는 시공사 자기 도구의 화면 글이라, 발주처가 읽는 보고서에서는 「시공사」(옛 delay_table 은 「시공사/우리」)
-RESP = {"owner": "발주처", "force": "불가항력", "ours": "시공사", "undecided": "미정"}
+# 창의 「우리」는 수행사 자기 도구의 화면 글이라, 발주처가 읽는 보고서에서는 「수행사」(옛 delay_table 은 「수행사/우리」 —
+# 프로젝트 칸 「발주처·수행사」와 같은 말, 일반 일정 용어 12-03)
+RESP = {"owner": "발주처", "force": "불가항력", "ours": "수행사", "undecided": "미정"}
 PLAN_STATUS = {"open": "검토 중", "submitted": "승인 대기"}  # 비교판 요약 표 「승인 대기」
 STALE = " · 기준 일정이 바뀌었습니다"  # 비교판 요약 표의 낡음 배지(열린 복사본에만)
 # 안이 뜬 일정(R-29): 만회안(make_shortening)은 기본으로 열린 지연을 넣은 일정에서 뜨고 그 사건을 delay_event_ids 에 적는다
 BASE_PLAIN = "v{}에서 뜬 안"
 BASE_DELAYED = "v{}에 열린 지연 {}건을 넣고 뜬 안"
-DELAY_COLUMNS = ["작업", "사건(원인)", "지연(근무일)", "여유 흡수(근무일)", "준공 영향(근무일)", "책임", "상태"]
-PLAN_COLUMNS = ["안", "당긴 일수(근무일)", "준공 반영(근무일)", "예상 준공", "다음 결정 줄", "상태"]
+DELAY_COLUMNS = ["작업", "사건(원인)", "지연(근무일)", "여유 흡수(근무일)", "완료일 영향(근무일)", "책임", "상태"]
+PLAN_COLUMNS = ["안", "당긴 일수(근무일)", "완료일 반영(근무일)", "예상 완료일", "다음 결정 줄", "상태"]
 OPEN_BASIS = "열린 지연의 몫은 지금 일정(v{})에 넣어 본 값"
 REFLECTED_BASIS = "반영된 지연의 몫은 반영 전 마지막 분석 값"
-OPEN_LEAD = "열린 지연 {}건을 지금 일정(v{})에 넣으면 준공이 {}일 밀립니다"
+OPEN_LEAD = "열린 지연 {}건을 지금 일정(v{})에 넣으면 완료일이 {}일 밀립니다"
 NO_OPEN = "열린 지연은 없습니다"
 REFLECTED_LEAD = "반영됨 {}건은 지금 일정에 들어 있습니다"
 
@@ -99,7 +100,7 @@ def _lead(rep: dict, ctx: Ctx) -> str:
     parts = []
     if opened:
         m, y, by = _share([e for e in opened if e["impact"]])
-        parts.append(OPEN_LEAD.format(len(opened), rep["version"], m) + f"(아직 반영 전 · 준공 {ctx.day(rep['finish']['with_open'])}"
+        parts.append(OPEN_LEAD.format(len(opened), rep["version"], m) + f"(아직 반영 전 · 완료일 {ctx.day(rep['finish']['with_open'])}"
                      f" · 여유 흡수 {y}일 · {by})")
     else:
         parts.append(NO_OPEN)
@@ -108,7 +109,7 @@ def _lead(rep: dict, ctx: Ctx) -> str:
         if known:
             x, _, by = _share(known)
             rest = len(reflected) - len(known)
-            tail = f"반영 전 분석의 준공 영향 {x}일 · {by}" + (f" · 분석 없음 {rest}건" if rest else "")
+            tail = f"반영 전 분석의 완료일 영향 {x}일 · {by}" + (f" · 분석 없음 {rest}건" if rest else "")
         else:
             tail = "분석 없음"
         parts.append(REFLECTED_LEAD.format(len(reflected)) + f"({tail})")

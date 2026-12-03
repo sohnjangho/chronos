@@ -17,9 +17,9 @@ async def test_cards_are_the_progress_values(session):
     blk = await report_kit.one(session, sid, "plan_variance", "kpi")
     # R-24: 기한 여유 카드는 공정률 창의 말을 이름 · 값으로 나눈다 — 위젯 병합 뒤 창의 말은 「{기한 낱말}까지 여유 n일」 · 「기한 초과 n일」
     word = view["display"]["deadline_label"]
-    assert [m["label"] for m in blk.metrics] == ["계획 이행률(누계)", "주공정 편차(근무일)", "준공 편차(근무일)", f"{word}까지 여유"]
+    assert [m["label"] for m in blk.metrics] == ["계획 이행률(누계)", "크리티컬 패스 편차(근무일)", "완료일 편차(근무일)", f"{word}까지 여유"]
     assert prog.cpm.plan_compliance is None and blk.metrics[0]["value"] == "—"       # 기준일 전에 끝났어야 할 작업이 없다
-    assert blk.metrics[1] == {"label": "주공정 편차(근무일)", "value": f"{prog.cpm.critical_variance.days:+d}일", "sub": "가장 큰 작업: 기초 공사"}
+    assert blk.metrics[1] == {"label": "크리티컬 패스 편차(근무일)", "value": f"{prog.cpm.critical_variance.days:+d}일", "sub": "가장 큰 작업: 기초 공사"}
     assert blk.metrics[2]["value"] == f"{prog.finish.delta:+d}일" == "+3일" and blk.metrics[2]["sub"] == "Plan 2027.03.26 → 지금 2027.03.31"
     assert blk.metrics[3] == {"label": f"{word}까지 여유", "value": f"{prog.finish.deadline_float}일", "sub": f"{word} 2027.04.09"}
     assert blk.metrics[3]["value"] == "7일"

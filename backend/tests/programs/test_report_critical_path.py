@@ -41,7 +41,7 @@ async def test_rows_are_the_view_critical_tasks(session):
     assert all((r[3], r[4]) == (str(by[r[0]]["od"]), str(by[r[0]]["tf"])) for r in rows)
     assert rows[0][1:3] == ["2027.03.01", "2027.03.10"]
     assert blk.tables[0].columns == ["작업", "시작", "종료", "기간(일)", "여유(일)"]
-    assert blk.lead == f"남은 주공정 작업 3개 · 여유가 음수인 작업 {view['summary']['negative_float_count']}개"
+    assert blk.lead == f"남은 크리티컬 작업 3개 · 여유가 음수인 작업 {view['summary']['negative_float_count']}개"
     report_kit.golden("critical_path", blk)
 
 
@@ -55,7 +55,7 @@ async def test_values_are_the_schedule_screens(client, admin, session):
                   key=lambda a: a["es"])
     assert blk.tables[0].rows == [[a["name"], fmt.format_date(a["es"], "YYYY.MM.DD"), fmt.format_date(a["ef"], "YYYY.MM.DD"),
                                    str(a["od"]), str(a["tf"])] for a in want]
-    assert want and f"남은 주공정 작업 {len(want)}개 · 여유가 음수인 작업 {win['summary']['negative_float_count']}개" == blk.lead
+    assert want and f"남은 크리티컬 작업 {len(want)}개 · 여유가 음수인 작업 {win['summary']['negative_float_count']}개" == blk.lead
 
 
 def test_finished_tasks_are_left_out(session, monkeypatch):
@@ -65,7 +65,7 @@ def test_finished_tasks_are_left_out(session, monkeypatch):
         next(a for a in view["activities"] if a["id"] == "A")["actual_finish"] = "2027-03-05"
     _patch_view(monkeypatch, finish_a)
     blk = critical_path.build(report_kit.sec("critical_path"), report_kit.ctx(session, sid))
-    assert [r[0] for r in blk.tables[0].rows] == ["골조 공사", "마감 공사"] and blk.lead.startswith("남은 주공정 작업 2개")
+    assert [r[0] for r in blk.tables[0].rows] == ["골조 공사", "마감 공사"] and blk.lead.startswith("남은 크리티컬 작업 2개")
 
 
 def test_rows_follow_start_order_not_schedule_order(session, monkeypatch):
@@ -93,7 +93,7 @@ def test_negative_float_count_is_the_view_summary(session, monkeypatch):
         next(a for a in view["activities"] if a["id"] == "C")["tf"] = -2
     _patch_view(monkeypatch, neg)
     blk = critical_path.build(report_kit.sec("critical_path"), report_kit.ctx(session, sid))
-    assert blk.lead == "남은 주공정 작업 3개 · 여유가 음수인 작업 2개" and blk.tables[0].rows[2][4] == "−2"
+    assert blk.lead == "남은 크리티컬 작업 3개 · 여유가 음수인 작업 2개" and blk.tables[0].rows[2][4] == "−2"
 
 
 def test_cap_keeps_the_first_and_counts_the_rest(session, monkeypatch):
@@ -102,7 +102,7 @@ def test_cap_keeps_the_first_and_counts_the_rest(session, monkeypatch):
     blk = critical_path.build(report_kit.sec("critical_path"), report_kit.ctx(session, sid))
     t = blk.tables[0]
     assert [r[0] for r in t.rows] == ["기초 공사", "골조 공사"] and t.more == 1
-    assert blk.lead.startswith("남은 주공정 작업 3개")  # 자르기 전 전체
+    assert blk.lead.startswith("남은 크리티컬 작업 3개")  # 자르기 전 전체
     # Task 28(묶음 C 고침): 상한에서 잘랐을 때 lead 가 무엇을 남겼는지 말한다 — 시작이 빠른 순으로 앞의 것
     assert blk.lead.endswith(" — 표는 시작이 빠른 순 2개")
 
@@ -121,7 +121,7 @@ def test_no_remaining_critical_task_is_one_line(session, monkeypatch):
             a["critical"] = False
     _patch_view(monkeypatch, none)
     blk = critical_path.build(report_kit.sec("critical_path"), report_kit.ctx(session, sid))
-    assert (blk.text, blk.tables, blk.lead) == ("남은 주공정 작업이 없습니다", [], "")
+    assert (blk.text, blk.tables, blk.lead) == ("남은 크리티컬 작업이 없습니다", [], "")
 
 
 def test_two_sections_read_the_view_once(session, monkeypatch):
@@ -163,10 +163,10 @@ async def test_template_without_the_binding_does_not_build_it(session, monkeypat
 
 def test_registry_entry():
     s = registry.spec_of("critical_path")
-    assert (s.label, s.group, s.kind, s.half, s.window) == ("주공정(크리티컬 패스)", "위험·조건", "table", False, "gantt")
+    assert (s.label, s.group, s.kind, s.half, s.window) == ("크리티컬 패스", "위험·조건", "table", False, "gantt")
     assert s.words == ("주공정", "크리티컬", "criticalpath", "임계경로")
     # Task 28(R-37): 한 줄 설명이 무엇을 보이지 않는지까지 말한다 — 앞머리는 그대로, 전체 글은 test_report_learn_bindings 가 본다
-    assert s.hint.startswith("남은 주공정 작업 전체를 시작 순으로")
+    assert s.hint.startswith("남은 크리티컬 작업 전체를 시작 순으로")
 
 
 @pytest.mark.parametrize("heading", ["7. 주공정 현황", "크리티컬 패스", "Critical Path", "임계 경로"])

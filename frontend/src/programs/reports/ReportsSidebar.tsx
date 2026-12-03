@@ -102,7 +102,7 @@ function CreateForm({ c }: { c: ReportsCtl }) {
       </label>
       <label className="rp-field">
         <span>특기사항 (선택)</span>
-        <input value={c.createExtra} onChange={(e) => c.setCreateExtra(e.target.value)} placeholder="예: 골조 3층 타설 완료 강조" />
+        <input value={c.createExtra} onChange={(e) => c.setCreateExtra(e.target.value)} placeholder="예: 1차 시험 완료 강조" />
       </label>
       <div className="rp-form-btns">
         <Button variant="primary" onClick={() => void c.handleGenerate()} disabled={c.busy !== null || c.period.blocked}>

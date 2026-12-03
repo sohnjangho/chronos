@@ -271,7 +271,7 @@ test('loadBindings 는 여러 곳이 불러도 요청 한 번, 이름표는 서�
 
 test('불러오기 전에도 고르개가 비지 않는다(옛 열 가지)', () => {
   expect(bindingGroups().flatMap((g) => g.items)).toHaveLength(10);
-  expect(bindingLabel('kpi_summary')).toBe('핵심 공정 지표 (KPI)');
+  expect(bindingLabel('kpi_summary')).toBe('핵심 일정 지표 (KPI)');
   expect(bindingLabel(null)).toBe('');
 });
 

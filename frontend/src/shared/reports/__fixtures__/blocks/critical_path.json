@@ -9,7 +9,7 @@
  "table": null,
  "chart": null,
  "width": "full",
- "lead": "남은 주공정 작업 3개 · 여유가 음수인 작업 0개",
+ "lead": "남은 크리티컬 작업 3개 · 여유가 음수인 작업 0개",
  "tables": [
   {
    "caption": "",

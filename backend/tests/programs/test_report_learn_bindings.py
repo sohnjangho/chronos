@@ -265,7 +265,7 @@ def test_hints_tell_the_confusable_pairs_apart():
     assert "설계·계약·인력의 변경 내역이 아니다" in hint["changes_since"]
     assert "wbs_table" in hint["period_actuals"] and "lookahead_3w" in hint["period_actuals"]
     assert "통과·위반·자동 점검 안 됨" in hint["condition_check"] and "안전·품질 수칙" in hint["condition_check"]
-    assert "critical_path" in hint["points_table"] and "남은 주공정" in hint["critical_path"]
+    assert "critical_path" in hint["points_table"] and "남은 크리티컬" in hint["critical_path"]
     assert "한도" in hint["resource_load"] and "아니다" in hint["resource_load"]
     assert "평년 통계" in hint["weather_notes"] and "관측값" in hint["weather_notes"]
     assert "산정 근거" in hint["evidence_list"]

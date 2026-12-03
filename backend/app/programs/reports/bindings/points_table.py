@@ -30,13 +30,13 @@ def build(sec: TemplateSection, ctx: Ctx) -> ReportBlock:
     added, tight_ids = card.changed_ids((p["activity_id"] for p in diff.get("added", [])), diff.get("became_critical", []),
                                         (t[0] for t in diff.get("tightened", [])), {p["activity_id"] for p in points})
     tightened = {i: (before, now) for i, before, now in diff.get("tightened", []) if i in tight_ids}
-    lead = f"앞으로 {basis['window_weeks']}주 안의 주공정·여유 {basis['tf_days']}일 이하 작업 {len(points)}개"
+    lead = f"앞으로 {basis['window_weeks']}주 안의 크리티컬·여유 {basis['tf_days']}일 이하 작업 {len(points)}개"
     if added or tightened:
         lead += f" · 새로 생김 {len(added)} · 여유 줄어듦 {len(tightened)}"
     memo: dict[str, str] = {}
     for r in v["risks"]:  # 그 작업의 첫 「찾은」 줄만 — 찾지 못함 · 건너뜀 줄(status none · skipped)은 메모가 아니다
         if r.get("status") == "ok" and r.get("line") and r["activity_id"] not in memo:
             memo[r["activity_id"]] = r["line"]
-    rows = [[p["name"], ctx.day(p["es"]), ctx.day(p["ef"]), str(p["tf"]), "주공정" if p["critical"] else "주공정 직전",
+    rows = [[p["name"], ctx.day(p["es"]), ctx.day(p["ef"]), str(p["tf"]), "크리티컬" if p["critical"] else "크리티컬 직전",
              _changed(p["activity_id"], added, tightened), memo.get(p["activity_id"], "")] for p in points]
     return ReportBlock(**head, lead=lead, tables=[bindings.table(COLUMNS, rows, cap=CAP)])

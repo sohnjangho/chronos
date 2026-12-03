@@ -48,7 +48,7 @@ def build(sec: TemplateSection, ctx: Ctx) -> ReportBlock:
         return ReportBlock(**head, text=OLD_BROKEN.format(prev.schedule_version) if prev else NO_PLAN)
     base, other = cmp["base"], cmp["other"]
     lead = (f"{since}{WHAT} {cmp['changed_count']}개가 달라졌습니다 — "
-            f"준공 {ctx.day(base['finish'])} → {ctx.day(other['finish'])}({delta_text(cmp['finish_delta'])})")
+            f"완료일 {ctx.day(base['finish'])} → {ctx.day(other['finish'])}({delta_text(cmp['finish_delta'])})")
     changed = sorted((r for r in cmp["rows"] if r["change"] != "same"), key=lambda r: abs(r["finish_delta"] or 0), reverse=True)
     rows = [[r["name"], _finish(r["base"], ctx), _finish(r["other"], ctx), delta_text(r["finish_delta"]), CHANGE[r["change"]]]
             for r in changed]

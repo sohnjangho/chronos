@@ -50,13 +50,13 @@ _OLD_RULES: tuple[tuple[tuple[str, ...], BlockKind, DataBinding], ...] = (
     (("s-커브", "s커브", "scurve", "누적곡선", "누적그래프"), "chart", "s_curve_month"),
     (("spi", "수행지수", "효율추이"), "chart", "spi_trend"),
     (("요약", "총평", "개요", "경영요약", "종합의견", "summary", "executive"), "prose", "summary_prose"),
-    (("핵심지표", "핵심성과", "kpi", "주요지표", "공정지표"), "kpi", "kpi_summary"),
+    (("핵심지표", "핵심성과", "kpi", "주요지표", "공정지표", "일정지표"), "kpi", "kpi_summary"),
     (("시나리오", "만약에", "단축안", "비교안", "대안"), "table", "scenario_compare"),
     (("지연", "리스크", "위험", "만회", "이슈", "문제점", "delay", "risk"), "table", "delay_table"),
-    (("마일스톤", "주요이정표", "준공전망", "milestone"), "table", "milestone_table"),
+    (("마일스톤", "주요이정표", "준공전망", "완료전망", "milestone"), "table", "milestone_table"),
     (("익월", "차월", "차분기", "다음", "추진계획", "주요예정", "예정작업", "lookahead", "룩어헤드", "3주", "향후", "착수예정"),
      "table", "lookahead_3w"),
-    (("wbs", "공종", "공정률", "진도", "진척", "실적현황", "세부일정"), "table", "wbs_table"),
+    (("wbs", "공종", "작업분류", "공정률", "진도", "진척", "실적현황", "세부일정"), "table", "wbs_table"),
 )
 RULES: tuple[tuple[tuple[str, ...], BlockKind, DataBinding], ...] = (
     *registry.learn_rules(),

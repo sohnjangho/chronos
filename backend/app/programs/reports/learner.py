@@ -104,7 +104,7 @@ LLM_TEXT_MAX = 10_000  # AI 에 보내는 글(docx 는 뼈대 글)의 길이 상
 _HEADING_LINE_MAX = 70  # 글 길의 제목 줄 길이(learn_outline._text_candidate 와 같음)
 
 SYSTEM_PROMPT = (
-    "너는 건설·플랜트 공정 보고서 양식 분석기다. 사용자가 올린 기존 월간/분기별 보고서에서 "
+    "너는 프로젝트 진행 보고서 양식 분석기다(건설 공정 보고서 양식도 읽는다). 사용자가 올린 기존 월간/분기별 보고서에서 "
     "목차(sections), 각 항목의 형태(block_kind)와 ChronOS 자료 슬롯(data_binding), 표 열 이름(table_columns), "
     "문체(tone), 날짜 표기(date_format), 작성 규칙(learned_rules)을 정확히 추출해 JSON으로 답한다.\n\n"
     "[data_binding 슬롯 매핑 기준 — 해당하는 슬롯이 있으면 반드시 연결하고 manual_input을 남발하지 마라]\n"

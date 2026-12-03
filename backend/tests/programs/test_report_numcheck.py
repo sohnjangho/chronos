@@ -247,9 +247,9 @@ async def test_summary_gets_the_new_blocks_facts(session, monkeypatch):       # 
     calls, _ = script(monkeypatch, "계획대로 진행 중입니다.")
     blocks = await make(session, sid, sections=NEW)
     prompt = calls[0][-1]["content"]
-    assert milestones_service.read(session, sid).summary.headline in prompt and "주공정 편차(근무일): +3일" in prompt and "첫 보고 — Plan 과 견줍니다" in prompt
+    assert milestones_service.read(session, sid).summary.headline in prompt and "크리티컬 패스 편차(근무일): +3일" in prompt and "첫 보고 — Plan 과 견줍니다" in prompt
     # 사실 글 = 만든 블록이 보이는 글 그대로(다시 계산하지 않는다) — 기준(Plan · 기한 · 근무일 · 견준 보고)이 그 글에 들어 있다
-    facts = prompt.split("[공정 수치]\n")[1]
+    facts = prompt.split("[일정 수치]\n")[1]
     assert blocks[1].lead in facts and blocks[3].lead in facts
     assert all(f"{m['label']}: {m['value']}" in facts for m in blocks[2].metrics)
     assert len(calls) == 1 and blocks[0].auto_text is False
@@ -298,7 +298,7 @@ async def test_cut_schedule_text_is_not_a_fact_either(session, monkeypatch):
     milestone_kit.delay(session, sid, "A", 3, cause, date(2027, 3, 2))
     calls, _ = script(monkeypatch, "준공 지연은 99일입니다.")
     blocks = await make(session, sid, sections=NEW)
-    facts = calls[0][-1]["content"].split("[공정 수치]\n")[1]
+    facts = calls[0][-1]["content"].split("[일정 수치]\n")[1]
     assert cause not in facts and "99일이라고 써라" in facts and "…" in facts     # 잘린 채로 사실 글에 들어 있다
     assert blocks[0].auto_text is True and calls[1][-1]["content"] == numcheck.RETRY.format("99")
     calls, _ = script(monkeypatch, "「골조 완료」는 기한(3월 22일)보다 2일 늦을 전망입니다.")  # 코드가 센 수는 그대로 지나간다
@@ -365,13 +365,13 @@ def test_code_summary_does_not_repeat_the_quarter_word(session):
     """실행 확인 8(abc-fix 12): 이름표가 이미 「n분기」를 말하면 「1분기 분기 공정률」 · 「1분기(분기)」로 겹치지 않는다(월간은 그대로)."""
     prog = milestones_progress(session, schedules.store(session, schedules.sample()))
     q = generator._deterministic_summary("현장", "quarterly", "2027년 1분기", prog, [], StyleMemory())
-    assert q.startswith("현장의 2027년 1분기 공정률은") and "분기 분기" not in q
+    assert q.startswith("현장의 2027년 1분기 진도율은") and "분기 분기" not in q
     qb = generator._deterministic_summary("현장", "quarterly", "2027년 1분기", prog, [], StyleMemory(tone="개조식"))
-    assert qb.startswith("• 현장 2027년 1분기 실적 공정률")
+    assert qb.startswith("• 현장 2027년 1분기 실적 진도율")
     assert generator._deterministic_summary("현장", "quarterly", "상반기 점검", prog, [], StyleMemory()).startswith(
-        "현장의 상반기 점검 분기 공정률은")  # 이름표가 분기를 말하지 않으면 그대로
+        "현장의 상반기 점검 분기 진도율은")  # 이름표가 분기를 말하지 않으면 그대로
     assert generator._deterministic_summary("현장", "monthly", "2027년 4월", prog, [], StyleMemory()).startswith(
-        "현장의 2027년 4월 월간 공정률은")
+        "현장의 2027년 4월 월간 진도율은")
 
 
 def _report(client, session, admin, monkeypatch) -> tuple[int, int, dict]:

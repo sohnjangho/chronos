@@ -226,7 +226,7 @@ function StylePane({ c, inspected }: PaneProps) {
         </select>
       </label>
       <label className="rp-field">
-        <span>공정률 소수점 자리</span>
+        <span>진도율 소수점 자리</span>
         <select
           disabled={readOnlyTpl}
           value={inspected.style.number_precision}

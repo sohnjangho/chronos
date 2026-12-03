@@ -26,11 +26,11 @@ def build(sec: TemplateSection, ctx: Ctx) -> ReportBlock:
     ]
     if cv:
         names = {a["id"]: a["name"] for a in ctx.view()["activities"]}
-        cards.append(_card("주공정 편차(근무일)", signed_days(cv.days), f"가장 큰 작업: {names.get(cv.max_id, cv.max_id)}"))
+        cards.append(_card("크리티컬 패스 편차(근무일)", signed_days(cv.days), f"가장 큰 작업: {names.get(cv.max_id, cv.max_id)}"))
     else:
-        cards.append(_card("주공정 편차(근무일)", NONE, ""))
-    cards.append(_card("준공 편차(근무일)", signed_days(fv.days), f"Plan {ctx.day(fv.plan)} → 지금 {ctx.day(fv.current)}")
-                 if fv else _card("준공 편차(근무일)", NONE, ""))
+        cards.append(_card("크리티컬 패스 편차(근무일)", NONE, ""))
+    cards.append(_card("완료일 편차(근무일)", signed_days(fv.days), f"Plan {ctx.day(fv.plan)} → 지금 {ctx.day(fv.current)}")
+                 if fv else _card("완료일 편차(근무일)", NONE, ""))
     if finish.deadline is not None:
         label = ctx.view()["display"]["deadline_label"]
         if finish.deadline_float is None:

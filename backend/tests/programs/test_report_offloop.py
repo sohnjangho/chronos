@@ -74,7 +74,7 @@ async def test_reading_runs_off_the_loop_on_the_http_paths_and_inline_on_the_too
             monkeypatch.setattr(mod, "run_in_threadpool", counted)
         done = await _run(path, session, sid)
         title = done.output["title"] if path == "tool" else done.title
-        assert title == "월간 공정 보고서 — 시험 일정 (2027년 3월)", path   # 읽어 온 일정 이름(표의 줄 이름이 아니다)
+        assert title == "월간 진행 보고서 — 시험 일정 (2027년 3월)", path   # 읽어 온 일정 이름(표의 줄 이름이 아니다)
         if path == "tool":
             assert pooled == [] and threads["build_all"] == threads["progress"] == {loop_thread}, path
         else:

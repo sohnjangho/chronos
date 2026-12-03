@@ -47,7 +47,7 @@ async def test_first_report_compares_with_the_plan(session):
     # 지시서의 「({finish_delta:+d}일)」 — 양수는 비교판 글(deltaText)과 같다(+3일)
     # R-30: 수에 마일스톤이 들어가므로 「작업·마일스톤」(다른 블록의 「작업」은 마일스톤을 뺀다)
     assert blk.lead == (f"첫 보고 — Plan 과 견줍니다 · 작업·마일스톤 {cmp['changed_count']}개가 달라졌습니다 — "
-                        f"준공 2027.03.26 → 2027.03.31({cmp['finish_delta']:+d}일)")
+                        f"완료일 2027.03.26 → 2027.03.31({cmp['finish_delta']:+d}일)")
     assert len(t.rows) + t.more == cmp["changed_count"] and t.columns[1] == "Plan 종료"
     assert t.columns == ["작업·마일스톤", "Plan 종료", "지금 종료", "차이(근무일)", "구분"]
     # 표 칸은 글이라 지시서의 abs(r[3]) 대신 비교판 줄에서 기대 줄 전체를 만들어 견준다(크기 순 · 같은 크기는 받은 차례)
@@ -124,7 +124,7 @@ def test_second_report_compares_with_the_first_and_same_version_is_one_line(clie
     c = _make(client, admin, sid, tid, "2027년 4월")
     cmp = compare.compare(session, sid, "v:2", "current")
     assert lead_of(c) == (f"지난 보고(2027년 3월 · v2) 이후 작업·마일스톤 {cmp['changed_count']}개가 달라졌습니다 — "
-                          "준공 2027.03.31 → 2027.04.02(+2일)")
+                          "완료일 2027.03.31 → 2027.04.02(+2일)")
     assert _blk(c)["tables"][0]["columns"][1] == "지난 보고 때 종료" and _blk(c)["tables"][0]["rows"] == _expected_rows(cmp)
     assert _blk(_again(client, admin, sid, c["id"])) == _blk(c)  # 다른 것이 바뀌지 않았으면 다시 만들어도 같다(자기와 비교하지 않는다)
     again = _again(client, admin, sid, a["id"])
@@ -288,7 +288,7 @@ def test_rows_order_words_and_missing_sides(session, monkeypatch):
         ["뺀 작업", "2027.03.10", "—", "—", "빠짐"],
         ["기간 작업", "2027.03.10", "2027.03.12", "0", "기간만 바뀜"],
     ]
-    assert blk.lead == "첫 보고 — Plan 과 견줍니다 · 작업·마일스톤 6개가 달라졌습니다 — 준공 2027.04.02 → 2027.03.29(−3일)"
+    assert blk.lead == "첫 보고 — Plan 과 견줍니다 · 작업·마일스톤 6개가 달라졌습니다 — 완료일 2027.04.02 → 2027.03.29(−3일)"
     assert blk.tables[0].note == "크리티컬 4 → 5개 · 조건 위반 1 → 0개"
 
 
@@ -374,5 +374,5 @@ def test_new_version_without_changed_rows(session):
     cmp = compare.compare(session, sid, "v:2", "current")
     blk = changes_since.build(report_kit.sec("changes_since"), report_kit.ctx(session, sid))
     assert cmp["changed_count"] == 0 and cmp["other"]["version"] == 3
-    assert blk.lead == "지난 보고(2027년 3월 · v2) 이후 작업·마일스톤 0개가 달라졌습니다 — 준공 2027.03.31 → 2027.03.31(0)"
+    assert blk.lead == "지난 보고(2027년 3월 · v2) 이후 작업·마일스톤 0개가 달라졌습니다 — 완료일 2027.03.31 → 2027.03.31(0)"
     assert (blk.tables[0].rows, blk.tables[0].more) == ([], 0) and blk.tables[0].note.startswith("크리티컬 ")

@@ -69,7 +69,7 @@ def _plan_rows(sides: list[dict], ctx, delayed: dict[str, int] | None = None) ->
     return out
 
 
-# 책임 차례(발주처 · 불가항력 · 시공사 · 미정)는 지연 기록 창 그대로, ours 의 글만 문서 독자(발주처)를 위해 「시공사」(고침 1 I-1).
+# 책임 차례(발주처 · 불가항력 · 수행사 · 미정)는 지연 기록 창 그대로, ours 의 글만 문서 독자(발주처)를 위해 「수행사」(고침 1 I-1 · 일반 일정 용어).
 # lead 의 책임별 합은 무엇의 합인지 말한다 — 창 KPI 「책임별 준공 영향」(근무일)(고침 1 m-3).
 # 칸은 글(schemas.Cell)이라 지시서의 수 2 · absorbed · finish_delta 는 창의 표 글(「2」 · 「0」 · 「+2」)로 견준다.
 async def test_totals_and_rows_are_the_delay_report(session):
@@ -83,9 +83,9 @@ async def test_totals_and_rows_are_the_delay_report(session):
     t = rep["totals"]
     ev = rep["events"][0]
     # 전체 검토 I-4 · R-42 ④: 열린 지연은 아직 일정에 없다 — 「밀었고」(과거) 대신 「넣으면 … 밀립니다(아직 반영 전)」
-    assert blk.lead == (f"기록된 지연 1건 — 열린 지연 1건을 지금 일정(v2)에 넣으면 준공이 {t['finish_impact']}일 밀립니다"
-                        f"(아직 반영 전 · 준공 {fmt.format_date(rep['finish']['with_open'], 'YYYY.MM.DD')} · 여유 흡수 {t['absorbed']}일 · "
-                        f"책임별 근무일: 발주처 0 · 불가항력 0 · 시공사 0 · 미정 {t['by_responsibility']['undecided']})")
+    assert blk.lead == (f"기록된 지연 1건 — 열린 지연 1건을 지금 일정(v2)에 넣으면 완료일이 {t['finish_impact']}일 밀립니다"
+                        f"(아직 반영 전 · 완료일 {fmt.format_date(rep['finish']['with_open'], 'YYYY.MM.DD')} · 여유 흡수 {t['absorbed']}일 · "
+                        f"책임별 근무일: 발주처 0 · 불가항력 0 · 수행사 0 · 미정 {t['by_responsibility']['undecided']})")
     first, plans = blk.tables
     assert (first.caption, first.columns) == ("지연별 영향", delay_analysis.DELAY_COLUMNS)
     assert first.rows == [["골조 공사", "자재 반입 지연", "2", str(ev["impact"]["absorbed"]),
@@ -109,18 +109,18 @@ async def test_values_are_the_delay_windows(client, admin, session):
     t, f = win["totals"], win["finish"]
     by = t["by_responsibility"]
     # I-4 · R-42 ④: 반영됨 · 분석 없음 사건은 열린 지연의 합에 들지 않고 따로 「반영됨 1건 … (분석 없음)」
-    assert blk.lead == (f"기록된 지연 4건 — 열린 지연 {t['open_count']}건을 지금 일정(v{win['version']})에 넣으면 준공이 "
-                        f"{t['finish_impact']}일 밀립니다(아직 반영 전 · 준공 {fmt.format_date(f['with_open'], 'YYYY.MM.DD')} · "
+    assert blk.lead == (f"기록된 지연 4건 — 열린 지연 {t['open_count']}건을 지금 일정(v{win['version']})에 넣으면 완료일이 "
+                        f"{t['finish_impact']}일 밀립니다(아직 반영 전 · 완료일 {fmt.format_date(f['with_open'], 'YYYY.MM.DD')} · "
                         f"여유 흡수 {t['absorbed']}일 · 책임별 근무일: 발주처 {by['owner']} · 불가항력 {by['force']} · "
-                        f"시공사 {by['ours']} · 미정 {by['undecided']}) · 반영됨 1건은 지금 일정에 들어 있습니다(분석 없음)")
+                        f"수행사 {by['ours']} · 미정 {by['undecided']}) · 반영됨 1건은 지금 일정에 들어 있습니다(분석 없음)")
     events = {e["cause"]: e for e in win["events"]}
     applied = sorted((e for e in win["events"] if e["impact"] and e["impact"]["applied"]),
                      key=lambda e: e["impact"]["finish_delta"], reverse=True)
-    resp = {"owner": "발주처", "force": "불가항력", "ours": "시공사", "undecided": "미정"}
+    resp = {"owner": "발주처", "force": "불가항력", "ours": "수행사", "undecided": "미정"}
     want = [[e["activity_name"], e["cause"], str(e["days"]), str(e["impact"]["absorbed"]),
              fmt.signed_number(e["impact"]["finish_delta"]), resp[e["responsibility"]], "열림"] for e in applied]
-    want += [["골조 완료", "마일스톤에 적음", "2", "—", "—", "시공사", "열림"],
-             ["기초 공사", "옛 사건", "1", "—", "분석 전", "시공사", "반영됨"]]
+    want += [["골조 완료", "마일스톤에 적음", "2", "—", "—", "수행사", "열림"],
+             ["기초 공사", "옛 사건", "1", "—", "분석 전", "수행사", "반영됨"]]
     assert blk.tables[0].rows == want
     assert events["마일스톤에 적음"]["impact"]["applied"] is False and events["옛 사건"]["impact"] is None
     assert len(applied) == 2  # 넣은 사건 둘이 준공 영향 큰 순으로 앞에
@@ -143,8 +143,8 @@ async def test_reflected_delay_keeps_its_analysis_and_says_so(session):
                                    fmt.signed_number(ev["impact"]["finish_delta"]), "미정", "반영됨 v3"]]
     assert blk.tables[0].note == "반영된 지연의 몫은 반영 전 마지막 분석 값입니다"
     fd = max(0, ev["impact"]["finish_delta"])  # I-4: 열린 지연이 없으면 「넣으면」 글이 없고, 반영된 몫은 반영 전 분석 값이라 밝힌다
-    assert blk.lead == (f"기록된 지연 1건 — 열린 지연은 없습니다 · 반영됨 1건은 지금 일정에 들어 있습니다(반영 전 분석의 준공 영향 "
-                        f"{fd}일 · 책임별 근무일: 발주처 0 · 불가항력 0 · 시공사 0 · 미정 {fd})")
+    assert blk.lead == (f"기록된 지연 1건 — 열린 지연은 없습니다 · 반영됨 1건은 지금 일정에 들어 있습니다(반영 전 분석의 완료일 영향 "
+                        f"{fd}일 · 책임별 근무일: 발주처 0 · 불가항력 0 · 수행사 0 · 미정 {fd})")
 
 
 async def test_open_and_reflected_shares_are_not_added(session):
@@ -160,17 +160,18 @@ async def test_open_and_reflected_shares_are_not_added(session):
     blk = await report_kit.one(session, sid, "delay_analysis")
     ev = {e["status"]: e for e in rep["events"]}
     m, x = (max(0, ev[k]["impact"]["finish_delta"]) for k in ("open", "reflected"))
-    assert f"열린 지연 1건을 지금 일정(v{rep['version']})에 넣으면 준공이 {m}일 밀립니다(아직 반영 전" in blk.lead
-    assert f"시공사 {m} · 미정 0) · 반영됨 1건은 지금 일정에 들어 있습니다(반영 전 분석의 준공 영향 {x}일 · " in blk.lead
-    assert blk.lead.endswith(f"발주처 0 · 불가항력 {x} · 시공사 0 · 미정 0)")
+    assert f"열린 지연 1건을 지금 일정(v{rep['version']})에 넣으면 완료일이 {m}일 밀립니다(아직 반영 전" in blk.lead
+    assert f"수행사 {m} · 미정 0) · 반영됨 1건은 지금 일정에 들어 있습니다(반영 전 분석의 완료일 영향 {x}일 · " in blk.lead
+    assert blk.lead.endswith(f"발주처 0 · 불가항력 {x} · 수행사 0 · 미정 0)")
 
 
 def test_responsibility_words_are_the_delay_windows():
     """책임 글과 차례는 지연 기록 창의 RESPONSIBILITIES(frontend programs/delays/format.ts) 그대로 — 그 파일을 읽어 견준다."""
     body = re.search(r"RESPONSIBILITIES[^=]*=\s*\[(.*?)\];", FORMAT_TS.read_text(encoding="utf-8"), re.DOTALL)[1]
     screen = dict(re.findall(r"key: '(\w+)', label: '([^']*)'", body))
-    # 예외 하나: 창의 「우리」는 시공사 자기 도구의 화면 글 — 발주처가 읽는 보고서에서는 누구인지 모호해 「시공사」(고침 1 I-1)
-    screen["ours"] = "시공사"
+    # 예외 하나: 창의 「우리」는 수행사 자기 도구의 화면 글 — 발주처가 읽는 보고서에서는 누구인지 모호해 「수행사」
+    # (고침 1 I-1 · 일반 일정 용어: 프로젝트 칸 「발주처·수행사」와 같은 말)
+    screen["ours"] = "수행사"
     assert list(delay_analysis.RESP.items()) == list(screen.items())
 
 
@@ -330,7 +331,7 @@ def test_registry_entry():
     # Task 28(R-37): 「영향분석」 → 「지연영향분석」(「리스크 영향 분석」 · 환경 영향 분석까지 가져갔다)
     assert s.words == ("지연분석", "지연영향분석", "귀책", "만회효과", "만회대책")
     # Task 28(R-37): 한 줄 설명이 무엇을 보이지 않는지까지 말한다 — 앞머리는 그대로, 전체 글은 test_report_learn_bindings 가 본다
-    assert s.hint.startswith("지연별 여유 흡수·준공 영향·책임별 합과 만회안마다 당김이 준공에 반영되는 정도")
+    assert s.hint.startswith("지연별 여유 흡수·완료일 영향·책임별 합과 만회안마다 당김이 완료일에 반영되는 정도")
 
 
 @pytest.mark.parametrize("heading", ["9. 지연 분석 및 만회 대책", "지연 영향 분석", "귀책 현황", "만회 효과", "지연 현황 및 만회 대책"])

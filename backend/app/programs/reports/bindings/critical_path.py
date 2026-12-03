@@ -8,7 +8,7 @@ from app.programs.reports.bindings.context import Ctx
 from app.programs.reports.schemas import ReportBlock, TemplateSection
 
 CAP = 20
-EMPTY = "남은 주공정 작업이 없습니다"
+EMPTY = "남은 크리티컬 작업이 없습니다"
 COLUMNS = ["작업", "시작", "종료", "기간(일)", "여유(일)"]
 
 
@@ -21,7 +21,7 @@ def build(sec: TemplateSection, ctx: Ctx) -> ReportBlock:
         return ReportBlock(**head, text=EMPTY)
     rows = [[a["name"], ctx.day(a["es"]), ctx.day(a["ef"]), fmt.plain_number(a["od"]), fmt.plain_number(a["tf"])] for a in left]
     table = bindings.table(list(COLUMNS), rows, cap=CAP)
-    lead = f"남은 주공정 작업 {len(table.rows) + table.more}개 · 여유가 음수인 작업 {view['summary']['negative_float_count']}개"
+    lead = f"남은 크리티컬 작업 {len(table.rows) + table.more}개 · 여유가 음수인 작업 {view['summary']['negative_float_count']}개"
     if table.more:  # 상한에서 잘랐으면 무엇을 남겼는지 말한다
         lead += f" — 표는 시작이 빠른 순 {len(table.rows)}개"
     return ReportBlock(**head, lead=lead, tables=[table])

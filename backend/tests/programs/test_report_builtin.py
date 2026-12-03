@@ -48,20 +48,20 @@ def test_new_sections_are_titled_by_the_registry_and_old_ones_keep_their_text():
                 assert secs[b].heading.split(". ", 1)[1] == registry.spec_of(b).label
                 assert (secs[b].table_columns, secs[b].section_prompt) == ([], "")
     # 옛 절: 제목(번호 뒤) · 열 · 절 지시는 지금 글 그대로
-    assert m["summary_prose"].heading == "1. 월간 공정 요약"
-    assert m["summary_prose"].section_prompt == "이번 달 계획 대비 실적 공정률, SPI, 준공 전망과 핵심 조치를 3~4문장으로 요약"
+    assert m["summary_prose"].heading == "1. 월간 진행 요약"
+    assert m["summary_prose"].section_prompt == "이번 달 계획 대비 실적 진도율, SPI, 완료 전망과 핵심 조치를 3~4문장으로 요약"
     # ① 은 새 절(등록부 이름표 「마일스톤 추적」 — 위 고리가 본다). 옛 「5. 주요 마일스톤 추적」(milestone_table)은 Task 7 이 바꿨다
     assert m["promise_table"].heading == "5. 마일스톤 추적"
-    assert m["wbs_table"].heading == "6. WBS 공종별 공정률 현황"
+    assert m["wbs_table"].heading == "6. WBS 작업 분류별 진도율 현황"
     assert m["lookahead_3w"].heading == "13. 익월 중점 추진 일정"  # 묶음 B 가 앞에 세 절을 끼워 번호가 11 → 13
-    assert q["spi_trend"].heading == "5. 분기 SPI 추이 및 공정 흐름"
+    assert q["spi_trend"].heading == "5. 분기 SPI 추이 및 진행 흐름"
     assert q["promise_table"].heading == "6. 마일스톤 추적"
-    assert q["scenario_compare"].table_columns == ["시나리오", "예상 준공", "준공 차이", "크리티컬 수", "상태"]
+    assert q["scenario_compare"].table_columns == ["시나리오", "예상 완료일", "완료일 차이", "크리티컬 수", "상태"]
     # 묶음 C: 분기의 끝 두 절(설계 3.5) — 월간에는 없다. 기본에 없는 것(고르개에만): ③ 주공정 · ⑩ 요약 표 · ⑯ 날씨
     assert (q["resource_load"].heading, q["evidence_list"].heading) == ("12. 자원 부하", "13. 근거 자료")
     assert len(q) == 13 and len(m) == 13 and not {"resource_load", "evidence_list"} & set(m)
     assert not {"critical_path", "visual_tables", "weather_notes"} & (set(m) | set(q))
-    assert q["summary_prose"].section_prompt == "분기 전체 진도 성과, SPI 추세, 마일스톤 준공 리스크와 차분기 전략을 핵심 위주로 정리"
+    assert q["summary_prose"].section_prompt == "분기 전체 진도 성과, SPI 추세, 마일스톤 완료 리스크와 차분기 전략을 핵심 위주로 정리"
 
 
 def test_builtin_report_generates_every_block(client, session, admin, monkeypatch):
@@ -109,7 +109,7 @@ def test_old_builtin_report_regenerates_into_the_new_order(client, session, admi
            ("3. WBS 공종별 공정률 현황", "table", "wbs_table"), ("4. 월간 공정률 S-커브", "chart", "s_curve_month"),
            ("5. 주요 마일스톤 추적", "table", "milestone_table"), ("6. 지연 현황 및 만회 대책", "table", "delay_table"),
            ("7. 익월 중점 추진 일정", "table", "lookahead_3w")]
-    row = ReportRow(schedule_id=sid, template_id=None, template_name=BUILTIN_MONTHLY.name, cadence="monthly", period_label="2027년 2월",
+    row = ReportRow(schedule_id=sid, template_id=None, template_name="기본 월간 공정 보고서", cadence="monthly", period_label="2027년 2월",
                     title="옛 기본 보고서", data_date="2027.02.26", schedule_version=1, created_by="가상 작성자",
                     blocks_json=[{"id": f"s{i}", "heading": h, "block_kind": k, "data_binding": b, "text": "옛 글"}
                                  for i, (h, k, b) in enumerate(old, 1)], style_json={})
@@ -118,6 +118,7 @@ def test_old_builtin_report_regenerates_into_the_new_order(client, session, admi
     rid = row.id
     before = client.get(f"/api/schedules/{sid}/reports/{rid}", headers=admin).json()
     assert [b["data_binding"] for b in before["blocks"]] == [b for _, _, b in old]  # 저장된 것은 그대로 열린다
+    assert before["template_name"] == "기본 월간 공정 보고서"  # 저장된 양식 이름도 그대로(일반 일정 용어 — 새 이름은 다시 만들 때)
 
     again = client.post(f"/api/schedules/{sid}/reports/{rid}/regenerate", headers=admin, json={})
     assert again.status_code == 200, again.text

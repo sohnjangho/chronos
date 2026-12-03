@@ -15,9 +15,9 @@ async def test_rows_are_the_points_view(session):
     v = points_service.view(session, sid)
     blk = await report_kit.one(session, sid, "points_table")
     b = v["basis"]
-    assert blk.lead.startswith(f"앞으로 {b['window_weeks']}주 안의 주공정·여유 {b['tf_days']}일 이하 작업 {len(v['points'])}개")
+    assert blk.lead.startswith(f"앞으로 {b['window_weeks']}주 안의 크리티컬·여유 {b['tf_days']}일 이하 작업 {len(v['points'])}개")
     rows = blk.tables[0].rows
-    assert [(r[0], r[3], r[4]) for r in rows] == [(p["name"], str(p["tf"]), "주공정" if p["critical"] else "주공정 직전") for p in v["points"][:15]]
+    assert [(r[0], r[3], r[4]) for r in rows] == [(p["name"], str(p["tf"]), "크리티컬" if p["critical"] else "크리티컬 직전") for p in v["points"][:15]]
     assert [r[1] for r in rows] == [generator.format_date(p["es"], "YYYY.MM.DD") for p in v["points"][:15]]
     assert [r[2] for r in rows] == [generator.format_date(p["ef"], "YYYY.MM.DD") for p in v["points"][:15]]
     assert blk.tables[0].columns == ["작업", "시작", "종료", "여유(일)", "구분", "바뀜", "위험 메모"]
@@ -120,7 +120,7 @@ def test_block_agrees_with_the_screen_card_on_a_real_diff(client, admin, session
     tight = {t["activity_id"]: (t["before_tf"], t["tf"]) for t in card["tightened"]}
     assert new_ids == {p["activity_id"] for p in d["added"]} | set(d["became_critical"])
     fmt = lambda s: generator.format_date(s, "YYYY.MM.DD")
-    expected = [[p["name"], fmt(p["es"]), fmt(p["ef"]), str(p["tf"]), "주공정" if p["critical"] else "주공정 직전",
+    expected = [[p["name"], fmt(p["es"]), fmt(p["ef"]), str(p["tf"]), "크리티컬" if p["critical"] else "크리티컬 직전",
                  "새로 생김" if p["activity_id"] in new_ids else f"여유 {tight[p['activity_id']][0]}→{tight[p['activity_id']][1]}"
                  if p["activity_id"] in tight else "", ""] for p in api["points"]]
     assert blk.tables[0].rows == expected

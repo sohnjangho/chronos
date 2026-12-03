@@ -166,7 +166,7 @@ def test_learn_project_memory_cross_project_adopt_revise_and_export(client, sess
         json={"cadence": "monthly"},
     ).json()
     assert rep2_auto["template_id"] is None
-    assert rep2_auto["template_name"] == "기본 월간 공정 보고서"
+    assert rep2_auto["template_name"] == "기본 월간 진행 보고서"
 
     # 프로젝트 2 에서 명시적으로 프로젝트 1 양식 선택 생성 가능
     rep2_pick = client.post(
@@ -492,7 +492,7 @@ async def test_scenario_table_keeps_only_current_round(session):
     _, _, _, blocks = await generator.generate_report_blocks(session, sid, "monthly", "2027년 4월", [sec], StyleMemory())
     t = blocks[0].table
     assert [r[0] for r in t["rows"]] == ["만회안 B", "만회안 A", "지연 반영안 (2건)"]
-    assert t["columns"][2] == "준공 차이(만들 때 일정 대비)"
+    assert t["columns"][2] == "완료일 차이(만들 때 일정 대비)"
 
     # 반영된 안이 없으면 지금 버전 기준 안만
     sid2 = schedules.store(session, schedules.sample())
@@ -766,7 +766,7 @@ async def test_revise_prompt_gets_progress_facts(session, monkeypatch):
 
     monkeypatch.setattr(LlmClient, "chat", chat)
     await generator.revise_block_text(session, {"heading": "요약", "text": "원문"}, "다듬어", StyleMemory(), schedule_id=sid)
-    assert "[프로젝트 공정 수치]" in seen[0] and "Data Date:" in seen[0] and "실적 공정률:" in seen[0]
+    assert "[프로젝트 일정 수치]" in seen[0] and "Data Date:" in seen[0] and "실적 진도율:" in seen[0]
 
 
 def test_auto_summary_separates_late_tasks_from_delay_events(session):

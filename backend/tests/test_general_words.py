@@ -32,6 +32,7 @@ SCOPE: list[str] = [  # 파일 통째(폴더는 그 아래 SUFFIXES, 시험 파�
     "backend/app/outreach/drafting.py", "backend/app/programs/devconsole/catalog.py",
     "backend/app/programs/devconsole/harness_milestones.py", "backend/app/programs/devconsole/harness_live.py",
     "backend/app/programs/devconsole/harness_fixes.py", "backend/app/programs/devconsole/harness_reports.py",
+    "backend/app/programs/reports", "frontend/src/programs/reports", "frontend/src/shared/reports",  # Task 4
 ]
 ALLOW: dict[str, str | None] = {  # 경로 → 그 파일에서 봐주는 줄의 정규식(None = 파일 통째)
     "backend/app/agent/context.py": r'^\s*\("(actuals|import)", \(|AXIS_ORDER',  # 입력 인식 · 저장 열쇠
@@ -44,6 +45,7 @@ ALLOW: dict[str, str | None] = {  # 경로 → 그 파일에서 봐주는 줄의
     "backend/app/agent/prompts/system.md": r"사용자가 「준공」",  # 입력 인식(새 줄: 옛 말도 알아듣는다)
     "backend/app/agent/prompts/outreach_draft.md": r"상대\(이름·담당·협력사·공종·언어\)",  # 저장 열쇠(drafting.py 의 자료 열쇠 「공종」, 판정 G-2)
     "backend/app/programs/reports/learn_outline.py": r'^\s*\(\("',  # 입력 인식(RULES)
+    "backend/app/programs/reports/learner.py": r"건설 공정 보고서 양식도 읽는다",  # 입력 인식(학습기는 옛 건설 양식도 읽는다 — 용어 표 28)
     "backend/app/programs/reports/registry.py": r"words=\(",  # 입력 인식
     "backend/app/programs/reports/columns.py": None,  # 입력 인식(COL_WORDS)
     "backend/app/programs/reports/generator.py": r'"준공 차이"',  # 입력 인식(옛 양식 열, 판정 G-4)
@@ -178,3 +180,23 @@ def test_contacts_csv_accepts_both_trade_headers():
 def test_levels_yaml_descriptions_are_general():
     text = (ROOT / "backend/app/domains/levels.yaml").read_text(encoding="utf-8")
     assert re.search(RETIRED, text) is None
+
+
+def test_learner_still_reads_construction_headings():
+    from app.programs.reports.learn_outline import infer_binding
+
+    for heading, binding in (("공종별 공정률", "wbs_table"), ("준공전망", "milestone_table"), ("공정지표", "kpi_summary"),
+                             ("WBS 묶음별 진도율", "wbs_table"), ("완료 전망", "milestone_table"), ("핵심 일정 지표", "kpi_summary")):
+        assert infer_binding(heading)[1] == binding, heading
+
+
+def test_builtin_templates_speak_general_words():
+    from app.programs.reports.templates_builtin import builtin_template
+
+    assert builtin_template("monthly").name == "기본 월간 진행 보고서"
+    assert builtin_template("quarterly").name == "기본 분기별 진행 보고서"
+    for cadence in ("monthly", "quarterly"):
+        t = builtin_template(cadence)
+        assert re.search(RETIRED, t.name) is None
+        texts = [x for s in t.sections for x in (s.heading, s.section_prompt, *s.table_columns)]
+        assert [x for x in texts if re.search(RETIRED, x)] == []

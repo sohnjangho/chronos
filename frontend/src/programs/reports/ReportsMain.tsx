@@ -64,7 +64,7 @@ function Toolbar({ c, onAsk }: { c: ReportsCtl; onAsk: Ask }) {
         </>
       ) : (
         <>
-          <b className="rp-tb-info">월간 · 분기별 공정 보고서</b>
+          <b className="rp-tb-info">월간 · 분기별 진행 보고서</b>
           <Button className="rp-tb-panel" aria-pressed={c.inspectorOpen} onClick={() => c.setInspectorOpen((v) => !v)}>
             양식·말투 패널
           </Button>
@@ -124,7 +124,7 @@ function ProseBlock({ c, blk, idx, onAsk }: { c: ReportsCtl; blk: ReportBlock; i
             aria-label="수정 지침"
             value={c.reviseInstruction}
             onChange={(e) => c.setReviseInstruction(e.target.value)}
-            placeholder="예: 준공 지연 원인을 첫 줄에 강조하고 개조식으로 다듬어 줘"
+            placeholder="예: 완료일 지연 원인을 첫 줄에 강조하고 개조식으로 다듬어 줘"
           />
           <label className="rp-check-inline">
             <input type="checkbox" checked={c.reviseRemember} onChange={(e) => c.setReviseRemember(e.target.checked)} />
@@ -199,7 +199,7 @@ function EmptyCanvas({ c }: { c: ReportsCtl }) {
     <div className="rp-empty-canvas">
       <h3>아직 선택된 보고서가 없습니다</h3>
       <p className="rp-muted">
-        월간·분기별 공정 보고서를 바로 작성하거나, 기존 보고서 양식 파일을 올려 프로젝트에 학습·기억시킬 수 있습니다.
+        월간·분기별 진행 보고서를 바로 작성하거나, 기존 보고서 양식 파일을 올려 프로젝트에 학습·기억시킬 수 있습니다.
       </p>
       <div className="rp-empty-btns">
         <Button variant="primary" onClick={() => void c.handleGenerate('monthly')} disabled={c.busy !== null}>

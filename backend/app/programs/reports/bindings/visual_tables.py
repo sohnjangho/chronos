@@ -14,7 +14,7 @@ from app.store.visuals import TableError
 CAP_DELAYS = 12
 CAP_PLANS = 6
 NAMES = {"delay_impact": "지연 영향", "scenario_compare": "안 비교"}  # TableError 일 때 표의 이름(VisualTable.title 과 같은 글)
-FINISH = 1  # 안 비교의 「준공」 칸
+FINISH = 1  # 안 비교의 「완료일」 칸
 
 
 def _cell(c) -> str:

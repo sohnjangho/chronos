@@ -19,12 +19,12 @@ const opt = (id: string, label: string, group: string, kind: BlockKind, half: bo
 
 /** 등록부를 못 받았을 때만 — 옛 고르개의 열 가지(이름 · 종류 그대로), 묶음은 서버 등록부와 같다. */
 const FALLBACK: readonly BindingOption[] = [
-  opt('summary_prose', '에이전트 공정 요약 (문장 작성)', '요약·지표', 'prose', true),
-  opt('kpi_summary', '핵심 공정 지표 (KPI)', '요약·지표', 'kpi', true),
-  opt('s_curve_month', '월간 공정률 S-커브 차트', '요약·지표', 'chart', true),
+  opt('summary_prose', '에이전트 진행 요약 (문장 작성)', '요약·지표', 'prose', true),
+  opt('kpi_summary', '핵심 일정 지표 (KPI)', '요약·지표', 'kpi', true),
+  opt('s_curve_month', '월간 진도율 S-커브 차트', '요약·지표', 'chart', true),
   opt('spi_trend', '일정 수행 지수(SPI) 추이 차트', '요약·지표', 'chart', true),
   opt('milestone_table', '마일스톤 달성·예측 표', '기한·마일스톤', 'table', false),
-  opt('wbs_table', 'WBS 공종별 공정률 표', '실적·변경', 'table', false),
+  opt('wbs_table', 'WBS 작업 분류별 진도율 표', '실적·변경', 'table', false),
   opt('lookahead_3w', '예정 일정 (Lookahead) 표', '실적·변경', 'table', false),
   opt('delay_table', '지연 현황 및 만회 대책 표', '지연·만회', 'table', false),
   opt('scenario_compare', '만약에 시나리오 비교 표', '지연·만회', 'table', false),

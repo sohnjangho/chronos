@@ -14,7 +14,7 @@ def format_date(d: date | str | None, fmt: str) -> str:
     return f"{dt.year}.{dt.month:02d}.{dt.day:02d}"
 
 
-MINUS = "−"  # U+2212 — 공정률 창(frontend shared/progress/format.ts)과 같은 빼기 부호
+MINUS = "−"  # U+2212 — 진도율 창(frontend shared/progress/format.ts)과 같은 빼기 부호
 
 
 def signed_number(n: int) -> str:
