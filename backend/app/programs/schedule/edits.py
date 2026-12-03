@@ -100,7 +100,7 @@ def patch_activity(schedule: Schedule, aid: str, fields: dict[str, Any]) -> Edit
     _check(schedule, new, set(fields))
     acts = tuple(new if a.id == aid else a for a in schedule.activities)
     edited = replace(schedule, activities=acts)
-    if (problem := actual_dates_problem(schedule, edited)) is not None:  # Data Date 뒤·착공일 앞 실적(재확인 2)
+    if (problem := actual_dates_problem(schedule, edited)) is not None:  # Data Date 뒤·시작일 앞 실적(재확인 2)
         late = late_actual(schedule, edited)  # 리뷰: 무엇을 하면 되는지 — Data Date 를 먼저 옮기라고
         remedy = ("" if late is None else f" Data Date 를 먼저 {late.isoformat()} 이후로 옮긴 뒤 넣어 주세요." if schedule.data_date
                   else " Data Date 를 먼저 정한 뒤 넣어 주세요.")  # 지원하는 차례: Data Date 를 정하고 실적을 넣는다

@@ -23,7 +23,7 @@ FIXED: Mapping[str, str] = MappingProxyType({
     "emergency": "안전사고나 긴급한 일을 들으면 다른 것보다 먼저 handoff_to_human (emergency) 로 알립니다.",
 })
 
-_TRADE = ("그 협력사 공종의 작업 이름과 날짜, 현장의 주요 마일스톤 날짜를 schedule_fact 로 찾아 말할 수 있습니다. "
+_TRADE = ("그 협력사 작업 분류의 작업 이름과 날짜, 현장의 주요 마일스톤 날짜를 schedule_fact 로 찾아 말할 수 있습니다. "
           "그 밖의 작업과 다른 협력사의 일은 말하지 않습니다.")
 _OWN = "이 사람에게 우리가 보낸 요청은 my_requests 로 확인해 말할 수 있습니다."
 _NOTHING = ("상대가 누구인지 확인되지 않았습니다. 일정·현장·사람에 관한 것은 아무것도 말하지 않습니다. "
@@ -43,7 +43,7 @@ _PARAGRAPHS: Mapping[str, str] = MappingProxyType({
 
 # 관리자 등급 연락처(11-24 — 원청 현장소장·감리처럼 여러 협력사를 관리하는 분): 범위의 사실 수준이 all 일 때. 이 프로젝트 모든
 # 협력사의 일정 사실(facts.find 가 주는 작업 이름·날짜·상태)은 말하고, 금액·계약·내부 평가·다른 협력사 사람에 관한 것은 그대로 닫는다.
-_ALL_TRADES = ("이 현장 모든 협력사·공종 작업의 이름·날짜·상태를 schedule_fact 로 찾아 말할 수 있습니다. "
+_ALL_TRADES = ("이 현장 모든 협력사·작업 분류 작업의 이름·날짜·상태를 schedule_fact 로 찾아 말할 수 있습니다. "
                "금액·계약, 내부 평가, 다른 협력사 사람의 연락처와 사정은 말하지 않습니다.")
 _MANAGER_PARAGRAPHS: Mapping[str, str] = MappingProxyType({
     "contact": f"상대는 이 현장의 여러 협력사를 관리하는 분입니다. {_ALL_TRADES} {_OWN}",

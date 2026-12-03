@@ -34,7 +34,7 @@ from app.store.tables import User
 
 logger = logging.getLogger(__name__)
 
-_RESP_LABEL = {"owner": "발주처", "ours": "수행사/우리", "force": "불가항력", "undecided": "미정"}
+_RESP_LABEL = {"owner": "발주처", "ours": "수행사", "force": "불가항력", "undecided": "미정"}
 _STATUS_LABEL = {"open": "열림(검토 중)", "reflected": "반영됨"}
 SHOWN_PLANS = 10  # 만회 표에 싣는 안 수
 Reads = Literal["pool", "inline"]  # LLM 앞 읽기를 스레드 풀에서(HTTP 라우트) / 그 자리에서(에이전트 도구 길, R-43 ①)
@@ -130,7 +130,7 @@ def _deterministic_summary(
             f"실적 {_fmt_pct(prog.actual_now, p)}({ _fmt_signed(prog.gap, p) }%p), SPI {spi_txt}입니다."),
             (f"{finish_desc}이며, 총 {prog.counts.total}개 액티비티 중 {prog.counts.done}개가 완료되었고 "
             f"{prog.counts.in_progress}개가 진행 중이며, 계획보다 늦은 작업은 {prog.counts.late}개입니다."),
-            f"{events_txt}이며, 향후 3주 내 예정된 작업 착수 및 선행 공정 관리를 통해 일정 준수를 도모합니다.",
+            f"{events_txt}이며, 향후 3주 내 예정된 작업 착수 및 선행 작업 관리를 통해 일정 준수를 도모합니다.",
         ]
     if promise_line:
         sentence = promise_line.rstrip(".") + "."

@@ -29,9 +29,9 @@ NOT_FOUND = "프로젝트를 찾을 수 없습니다."
 NO_NAME = "프로젝트 이름을 적어 주세요."
 LINE_TEXT = "줄 바꿈이나 보이지 않는 제어 글자를 쓸 수 없습니다."
 NO_PHONE = "전화번호는 적을 수 없습니다(에이전트가 통화·문자에서 읽는 글입니다)."
-NAME_TAKEN = ("「{other}」 프로젝트가 이미 이 이름(날짜·판 표시를 뗀 이름)으로 불립니다. AI 가 두 현장을 구별할 수 있게 다른 "
+NAME_TAKEN = ("「{other}」 프로젝트가 이미 이 이름(날짜·판 표시를 뗀 이름)으로 불립니다. AI 가 두 프로젝트를 구별할 수 있게 다른 "
               "이름을 적어 주세요.")
-TAKEN = ("「{other}」 프로젝트가 이미 이 이름(부를 이름이나 날짜·판 표시를 뗀 이름)으로 불립니다. AI 가 두 현장을 같은 이름으로 "
+TAKEN = ("「{other}」 프로젝트가 이미 이 이름(부를 이름이나 날짜·판 표시를 뗀 이름)으로 불립니다. AI 가 두 프로젝트를 같은 이름으로 "
          "부르지 않게 다른 이름을 적어 주세요.")
 LIMITS = {"name": 120, "spoken_name": site_name.MAX_SPOKEN, "site_address": site_name.MAX_ADDRESS,
           "summary": site_name.MAX_SUMMARY, "client_builder": site_name.MAX_CLIENT}

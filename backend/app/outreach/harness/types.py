@@ -36,7 +36,7 @@ CallerClass = Literal[
     "internal", "contact", "contact_multi", "shared", "do_not_contact", "unknown", "withheld", "blocked", "outside_test",
     "outbound",  # 우리가 먼저 건 통화의 상대
 ]
-FactLevel = Literal["none", "trade", "all"]  # 일정 사실을 어디까지: 없음 · 그 협력사·공종 · 전부(좁은 것부터)
+FactLevel = Literal["none", "trade", "all"]  # 일정 사실을 어디까지: 없음 · 그 협력사·작업 분류 · 전부(좁은 것부터)
 # 등급마다 줄 수 있는 사실 수준의 끝(Scope 가 이보다 넓으면 ValueError — 만드는 쪽의 실수가 열린 쪽으로 가지 않게).
 GRANT_CEILING: Mapping[str, str] = MappingProxyType({
     "internal": "all",

@@ -117,7 +117,7 @@ class ByResponsibility(BaseModel):
 
 
 class TotalsOut(BaseModel):
-    finish_impact: int  # 사건들이 준공을 민 근무일의 합(열림·반영 모두)
+    finish_impact: int  # 사건들이 완료일을 민 근무일의 합(열림·반영 모두)
     by_responsibility: ByResponsibility
     absorbed: int
     absorbed_events: int
@@ -126,9 +126,9 @@ class TotalsOut(BaseModel):
 
 
 class FinishOut(BaseModel):
-    plan: date | None  # Plan 준공: 마지막 계획 변경 때 고정한 예측(store.view.plan_of — 지연은 Plan 을 옮기지 않는다)
+    plan: date | None  # Plan 완료일: 마지막 계획 변경 때 고정한 예측(store.view.plan_of — 지연은 Plan 을 옮기지 않는다)
     current: date  # 지금 버전(반영된 지연 포함)
-    with_open: date  # 열린 사건까지 넣은 준공
+    with_open: date  # 열린 사건까지 넣은 완료일
     deadline: date | None
     deadline_float: int | None  # 근무일(with_open → deadline), 늦으면 음수
 

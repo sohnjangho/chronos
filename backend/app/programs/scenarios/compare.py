@@ -90,7 +90,7 @@ class _Board:
         self.session, self.schedule_id = session, schedule_id
         self.current = load(session, schedule_id)
         self._sides: dict[str, _Side] = {}
-        self._plan: tuple[date | None] | None = None  # (Plan 준공 또는 계산 안 됨 None,) — 한 번만 센다
+        self._plan: tuple[date | None] | None = None  # (Plan 완료일 또는 계산 안 됨 None,) — 한 번만 센다
 
     def plan_finish(self) -> date | None:
         """Plan 준공. 계산이 안 되면 None(plan_of 처럼 Plan 없음으로 본다)."""

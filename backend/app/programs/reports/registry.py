@@ -81,7 +81,7 @@ _SPECS: tuple[BindingSpec, ...] = (
                      "안끼리의 완료일·크리티컬 비교는 scenario_compare"),
     BindingSpec("visual_tables", "요약 표(지연 영향 · 안 비교)", "지연·만회", "table", False,
                 # 낱말 없음 — 「총괄표 · 요약표 · 종합표」는 공정 전체의 표이지 이 자료가 아니다. LLM 이 뜻으로만 잇는다
-                hint="그림 창의 검증된 표 둘(지연 영향·안 비교)을 그림 없이 — 공정 전체의 총괄·요약 표가 아니다"),
+                hint="그림 창의 검증된 표 둘(지연 영향·안 비교)을 그림 없이 — 일정 전체의 총괄·요약 표가 아니다"),
     BindingSpec("critical_path", "크리티컬 패스", "위험·조건", "table", False,
                 words=("주공정", "크리티컬", "criticalpath", "임계경로"), window="gantt",
                 hint="남은 크리티컬 작업 전체를 시작 순으로(시작·종료·기간·여유) — 지연 분석·위험 등급은 싣지 않는다"),
@@ -98,7 +98,7 @@ _SPECS: tuple[BindingSpec, ...] = (
                 words=("계약마일스톤", "기한준수"), window="progress",  # 위젯 계획 뒤 마일스톤 추적은 진도율 창 안에 있다
                 hint="마일스톤마다 기한 대비·Plan 대비를 한 표에(마일스톤 추적) — 상태·사유까지, 열 고정(원본 열 이름을 따르지 않는다)"),
     BindingSpec("manual_input", "직접 입력", "그 밖", "manual", True,
-                hint="위 ChronOS 공정 데이터와 무관한 순수 자유 기입란(예: 현장 안전 특기사항, 발주처 일반 전달메모)에만 사용"),
+                hint="위 ChronOS 일정 데이터와 무관한 순수 자유 기입란(예: 현장 안전 특기사항, 발주처 일반 전달메모)에만 사용"),
 )
 
 

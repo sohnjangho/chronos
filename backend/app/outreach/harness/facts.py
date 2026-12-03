@@ -30,7 +30,7 @@ from app.store.tables_outreach import (
 )
 
 MILESTONES = ("start_ms", "finish_ms")
-MIN_TRADE_WORD = 2  # 이보다 짧은 공종 말(「층」 등)은 거의 모든 작업 이름에 들어 있어 쓰지 않는다
+MIN_TRADE_WORD = 2  # 이보다 짧은 작업 분류 말(「층」 등)은 거의 모든 작업 이름에 들어 있어 쓰지 않는다
 _TRADE_SPLIT = re.compile(r"[\s,，/·・ㆍ‧|;()]+")  # 「철근·형틀」「거푸집, 형틀 및 타설」 — 한 글자 말(및)은 아래에서 빠진다
 
 

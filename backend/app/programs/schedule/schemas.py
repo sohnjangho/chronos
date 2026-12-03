@@ -148,7 +148,7 @@ class ActivityView(BaseModel):
     ff: int
     critical: bool
     status: str  # 'done' | 'late +n' | 'early -n' | 'on_plan' | 'new'
-    weight: float  # weight_mode 에 따른 공정률 가중치(소수 4자리)
+    weight: float  # weight_mode 에 따른 진도율 가중치(소수 4자리)
 
 
 class Summary(BaseModel):

@@ -402,7 +402,7 @@ class PointsConfigOut(BaseModel):
     points_forecast_reuse_hours: int
     accel_warn_ratio: float
     points_sources: dict[str, list[SourceKind]]
-    domains: list[PointsDomainOut]  # 표의 줄 차례(건설·제조 · 저장한 다른 분야 · 그 밖의 분야)
+    domains: list[PointsDomainOut]  # 표의 줄 차례(건설 묶음 · 제조 묶음 · 저장한 다른 분야 · 그 밖의 분야)
     bounds: dict[str, tuple[float, float]]
 
 

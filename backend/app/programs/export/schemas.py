@@ -16,7 +16,7 @@ class BookIn(Strict):
     target: Literal["gantt", "table", "progress", "compare", "milestones"]
     options: BookOptions = BookOptions()
     token: str | None = None  # 미리보기가 준 것 — 파일 요청에 실어 보낸다
-    unit: Literal["week", "month"] = "week"  # 공정률(Task 4)
+    unit: Literal["week", "month"] = "week"  # 진도율(Task 4)
     base: str = "current"  # 비교(Task 4)
     other: str | None = None
 

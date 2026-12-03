@@ -111,7 +111,7 @@ class ProjectProfile(Base):
     spoken_name: Mapped[str] = mapped_column(String(40), default="")  # AI 가 부를 이름(통화·문자)
     site_address: Mapped[str] = mapped_column(String(120), default="")
     summary: Mapped[str] = mapped_column(String(200), default="")  # 한 줄 소개 — AI 가 참고
-    client_builder: Mapped[str] = mapped_column(String(80), default="")  # 발주처·시공사
+    client_builder: Mapped[str] = mapped_column(String(80), default="")  # 발주처·수행사
     updated_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
     updated_by: Mapped[str] = mapped_column(String(100), default="")
 
@@ -242,7 +242,7 @@ class Approval(Base):
     title: Mapped[str] = mapped_column(String(100))
     reasons_json: Mapped[list[str]] = mapped_column(JSON, default=list)
     base_version: Mapped[int]  # 이 버전 위에 쌓는다. 첫 저장은 0
-    summary_json: Mapped[dict] = mapped_column(JSON)  # 화면 요약(준공·크리티컬·조건 변화·점검·기한 여유)
+    summary_json: Mapped[dict] = mapped_column(JSON)  # 화면 요약(완료일·크리티컬·조건 변화·점검·기한 여유)
     diff_json: Mapped[list[dict]] = mapped_column(JSON, default=list)  # 바뀌는 액티비티 [{activity_id, …}]
     snapshot_json: Mapped[dict] = mapped_column(JSON)  # 반영할 일정(store.schedules.to_json)
     conditions_json: Mapped[list[dict]] = mapped_column(JSON, default=list)  # 반영할 조건 목록

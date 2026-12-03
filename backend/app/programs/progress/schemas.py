@@ -11,8 +11,8 @@ class FinishOut(BaseModel):
     current: date
     plan: date | None
     deadline: date | None  # 켜진 finish_by 가운데 가장 이른 날
-    delta: int | None  # Plan → 지금 준공의 근무일 수(늦으면 +)
-    deadline_float: int | None  # 지금 준공 → 기한의 근무일 수(남으면 +)
+    delta: int | None  # Plan → 지금 완료일의 근무일 수(늦으면 +)
+    deadline_float: int | None  # 지금 완료일 → 기한의 근무일 수(남으면 +)
 
 
 class AddedOut(BaseModel):

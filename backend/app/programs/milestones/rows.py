@@ -29,7 +29,7 @@ class Line:
     delta: int | None  # forecast_delta(cal, bar, promise.date) — start_on 은 promise.date 의 다음 근무일과
     status: Status
     days_left: int | None  # (기한 − data_date).days. 완료했거나 기한 없는 줄(Plan)이면 None — 설계 4절
-    plan_delta: int | None  # forecast_delta(cal, bar, bar.plan_finish) — 공정률 API milestones[].delta 와 같은 값
+    plan_delta: int | None  # forecast_delta(cal, bar, bar.plan_finish) — 진도율 API milestones[].delta 와 같은 값
 
     @property
     def done(self) -> bool:

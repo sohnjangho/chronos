@@ -59,7 +59,7 @@ class HoursIn(Strict):
 
 class CompanyIn(Strict):
     name: Name
-    trade: Short = ""  # 공종
+    trade: Short = ""  # 작업 분류
     note: Note = ""
 
 
@@ -250,7 +250,7 @@ class ImportRowOut(BaseModel):
     result: ImportResult
     reason: str | None  # bad_*·exists 의 한국어 까닭(값 없이)
     code: str | None  # bad_* 의 검사 코드(invalid_phone·invalid_text·missing_value …)
-    column: str | None  # bad_row 가 걸린 CSV 열 이름(협력사·이름·공종·담당·성별·언어·메모)
+    column: str | None  # bad_row 가 걸린 CSV 열 이름(협력사·이름·작업 분류·담당·성별·언어·메모)
     skipped: bool  # 요청의 skip 에 든 행(넣지 않음)
 
 

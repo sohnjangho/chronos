@@ -108,7 +108,8 @@ SYSTEM_PROMPT = (
     "목차(sections), 각 항목의 형태(block_kind)와 ChronOS 자료 슬롯(data_binding), 표 열 이름(table_columns), "
     "문체(tone), 날짜 표기(date_format), 작성 규칙(learned_rules)을 정확히 추출해 JSON으로 답한다.\n\n"
     "[data_binding 슬롯 매핑 기준 — 해당하는 슬롯이 있으면 반드시 연결하고 manual_input을 남발하지 마라]\n"
-    + registry.prompt_lines() + "\n\n"  # 슬롯 줄은 연결 자료 등록부에서(manual_input 줄은 늘 맨 끝 — registry._order_key)
+    + registry.prompt_lines() + "\n"  # 슬롯 줄은 연결 자료 등록부에서(manual_input 줄은 늘 맨 끝 — registry._order_key)
+    "올린 양식의 건설 말도 같은 슬롯이다: 공정률=진도율, 준공=완료일, 공종=작업 분류, 주공정=크리티컬 패스\n\n"
     f"[절 목록] sections 는 원본 차례대로, 많아야 {MAX_SECTIONS}개. "
     "본문의 제목 후보 줄 앞에는 후보 번호 `[c번호]` 가 붙어 있다 — 그 줄을 절로 삼으면 candidate 에 번호(예: `c7`)만 적고 "
     "heading 은 빈 글로 둔다(제목은 프로그램이 원본에서 가져온다). 번호가 없는 줄을 절로 삼을 때만 candidate 를 빈 글로, "

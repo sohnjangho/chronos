@@ -17,7 +17,7 @@ class MoveOut(BaseModel):
 
 class RecoveryOut(BaseModel):
     planned_gain: int | None  # 단축안을 만들 때 계산한 이득(근무일)
-    achieved: int | None  # 지금 준공 → 만들 때 기준 준공(근무일)
+    achieved: int | None  # 지금 완료일 → 만들 때 기준 완료일(근무일)
 
 
 class ScenarioOut(BaseModel):
@@ -64,9 +64,9 @@ class SideOut(BaseModel):
     label: str  # "현재 일정 (버전 n)" · "Plan (버전 n)" · "버전 n" · 복사본 이름
     version: int  # 그 버전(복사본은 떠 온 버전)
     finish: str  # YYYY-MM-DD
-    plan_delta: int | None  # Plan 준공 → 이 안 준공. Plan 이 계산되지 않으면 None
+    plan_delta: int | None  # Plan 완료일 → 이 안 완료일. Plan 이 계산되지 않으면 None
     deadline: str | None  # 켜진 finish_by 가운데 가장 이른 기한(YYYY-MM-DD, 코드 계산). 없으면 None
-    deadline_float: int | None  # 이 안 준공 → 가장 이른 켜진 finish_by(없으면 None, 늦으면 음수)
+    deadline_float: int | None  # 이 안 완료일 → 가장 이른 켜진 finish_by(없으면 None, 늦으면 음수)
     critical_count: int
     violations: int  # 조건 위반 수
     uncheckable: int  # 자동 점검 안 된 조건 수
@@ -103,7 +103,7 @@ class CompareOut(BaseModel):
     other: SideOut
     rows: list[RowOut]  # 기준 차례, 다음 비교에만 있는 것
     changed_count: int  # change 가 same 이 아닌 줄 수
-    finish_delta: int  # 기준 준공 → 비교 준공(기준 쪽 달력의 근무일, other − base)
+    finish_delta: int  # 기준 완료일 → 비교 완료일(기준 쪽 달력의 근무일, other − base)
 
 
 class CompareSummaryOut(BaseModel):

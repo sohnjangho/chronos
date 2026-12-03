@@ -55,7 +55,7 @@ class ContactCompany(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     schedule_id: Mapped[int] = mapped_column(index=True)
     name: Mapped[str] = mapped_column(String(100))
-    trade: Mapped[str] = mapped_column(String(100), default="")  # 공종
+    trade: Mapped[str] = mapped_column(String(100), default="")  # 작업 분류
     note: Mapped[str] = mapped_column(Text, default="")
     hidden: Mapped[bool] = mapped_column(default=False)
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)

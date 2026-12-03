@@ -10,7 +10,7 @@ class AttentionItem(BaseModel):
     domain: str
     finish: date | None  # 계산이 안 되는 일정은 None
     plan_finish: date | None
-    finish_delta: int | None  # 준공이 Plan 보다 늦은 근무일(앞서면 음수). Plan 이 없으면 None
+    finish_delta: int | None  # 완료일이 Plan 보다 늦은 근무일(앞서면 음수). Plan 이 없으면 None
     late_count: int
     negative_float_count: int
     violations: int

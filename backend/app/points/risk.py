@@ -71,8 +71,8 @@ TRADES = ("커튼월", "창호", "외장 패널", "철골", "철근", "골조", 
           "연료전지", "스택", "수소", "막전극접합체", "BOP")  # 「시험 장비」는 자원 이름이라 넣지 않는다(LLM 이 늘 이것만 골랐다)
 TRADE_METAL = {"커튼월": "aluminum", "창호": "aluminum", "외장 패널": "aluminum", "철골": "iron ore", "철근": "iron ore",
                "전기": "copper", "배관": "copper", "연료전지": "platinum",
-               "막전극접합체": "platinum"}  # 공종 → 질의 앞에 붙일 금속(LLM 이 그 금속을 골랐을 때만)
-TRADE_TOPIC = {"스택": "연료전지 스택", "BOP": "연료전지 BOP"}  # 낱말만으로는 뜻이 넓은 공종 → 질의에 쓸 말(코드가 정한 말)
+               "막전극접합체": "platinum"}  # 작업 분류 → 질의 앞에 붙일 금속(LLM 이 그 금속을 골랐을 때만)
+TRADE_TOPIC = {"스택": "연료전지 스택", "BOP": "연료전지 BOP"}  # 낱말만으로는 뜻이 넓은 작업 분류 → 질의에 쓸 말(코드가 정한 말)
 # 규제 갈래: LLM 은 분야(REGULATION_TOPICS)만 고른다(목록 밖은 버림). 질의는 코드가 정한 말뿐(「{분야} 규제 안전 기준 개정」,
 # MCP search_legal) — 이름·WBS 글은 질의에 들지 않는다. 줄에는 받은 제목이 든다(업체 갈래와 같다).
 REGULATION_TOPICS = ("수소 연료전지", "고압가스", "배터리·ESS", "전기 설비", "화학물질", "의료기기", "건축")
@@ -89,12 +89,12 @@ _SENTENCE = re.compile(r"(?<=[.!?。])\s+")
 _PAIR = re.compile(r"\(([A-Z]{3})\)\s*to\s.*\(([A-Z]{3})\)")
 
 SYSTEM = (
-    "건설·제조·연구개발 일정의 액티비티 하나를 보고, 일정에 영향을 줄 외부 자료 중 무엇을 볼지만 고른다. 판단·숫자는 쓰지 않는다.\n"
+    "분야와 상관없이 일정의 액티비티 하나를 보고, 일정에 영향을 줄 외부 자료 중 무엇을 볼지만 고른다. 판단·숫자는 쓰지 않는다.\n"
     "- weather_sensitive: 실외 작업이거나 비·눈·바람·추위에 멈추는 작업(타설·골조·외벽·방수·토공·양중 등)이면 true.\n"
     "- materials: 이 작업에 많이 드는 금속만, 목록 copper·aluminum·iron ore·platinum 에서(철근·철골은 iron ore, "
     "연료전지 스택·막전극접합체 촉매는 platinum). 없으면 [].\n"
     "- imported: 자재·장비를 외국에서 들여올 가능성이 크면 true(환율을 본다).\n"
-    "- trade: 공급 소식을 볼 공종 낱말 하나, 받은 trade_words(이름·WBS 글에 있는 공종 낱말) 에서만 — 비었으면 null. "
+    "- trade: 공급 소식을 볼 작업 분류 낱말 하나, 받은 trade_words(이름·WBS 글에 있는 작업 분류 낱말) 에서만 — 비었으면 null. "
     "회사 이름은 안 된다. 공급 걱정이 없으면 null.\n"
     f"- regulation: 인허가·심의·검사·안전 기준에 걸리는 작업이면 규제 소식을 볼 분야 하나, 목록 {'·'.join(REGULATION_TOPICS)} "
     "에서만. 아니면 null.\n"
@@ -121,8 +121,8 @@ class _Pick:
     imported: bool
     supplier: str | None = None  # 늘 None — 업체 이름은 쓰지 않는다(옛 칸, 부르는 쪽 시험이 이 이름으로 만든다)
     why: str = ""
-    trade: str | None = None  # 업체 갈래의 공종 낱말(TRADES 의 것, 이름·WBS 에 있음, 아는 회사·사람 이름과 겹치지 않음)
-    trade_asked: bool = False  # LLM 이 공종을 냈으나 받지 않았다(그 포인트 업체 줄은 none)
+    trade: str | None = None  # 업체 갈래의 작업 분류 낱말(TRADES 의 것, 이름·WBS 에 있음, 아는 회사·사람 이름과 겹치지 않음)
+    trade_asked: bool = False  # LLM 이 작업 분류를 냈으나 받지 않았다(그 포인트 업체 줄은 none)
     regulation: str | None = None  # 규제 갈래 분야(REGULATION_TOPICS 의 것)
 
 
@@ -477,7 +477,7 @@ def _jobs(session: Session, point: Point, pick: _Pick, on: set[str], address: st
         label = f"{prefix}{TRADE_TOPIC.get(pick.trade, pick.trade)} 공급 동향"
         out.append(_Job(point.activity_id, "business", KNOWLEDGE_MODE, f"business: {label}", f"{label} · {NO_DATA}",
                         lambda q=label: _business(session, q), pick.why))
-    elif "business" in on and pick.trade_asked:  # 정해진 공종 낱말에 맞지 않음 — 부르지 않는다
+    elif "business" in on and pick.trade_asked:  # 정해진 작업 분류 낱말에 맞지 않음 — 부르지 않는다
         out.append(Risk(point.activity_id, "business", f"공급 동향 · {NO_DATA}", None, None, None, "none", pick.why))
     if "regulation" in on and pick.regulation:
         label, query = f"{pick.regulation} 규제·안전 기준 소식", f"{pick.regulation} 규제 안전 기준 개정"
