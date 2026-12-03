@@ -110,6 +110,7 @@ function SearchHeader({
   queryInput,
   runningJob,
   facetsOpen,
+  folded,
   onToggleFacets,
   onInput,
   onSubmit,
@@ -119,6 +120,7 @@ function SearchHeader({
   queryInput: string;
   runningJob: ReindexJob | null;
   facetsOpen: boolean;
+  folded: boolean;
   onToggleFacets(): void;
   onInput(v: string): void;
   onSubmit(): void;
@@ -126,8 +128,14 @@ function SearchHeader({
 }) {
   return (
     <header className="lib-head">
-      <Button type="button" onClick={onToggleFacets} aria-expanded={facetsOpen}>
-        {facetsOpen ? '분류 접기' : '분류 보기'}
+      <Button
+        type="button"
+        onClick={onToggleFacets}
+        aria-expanded={folded ? false : facetsOpen}
+        disabled={folded}
+        title={folded ? '창이 좁아 분류를 접었습니다 — 창을 넓히면 다시 보입니다' : undefined}
+      >
+        {folded ? '분류 접힘' : facetsOpen ? '분류 접기' : '분류 보기'}
       </Button>
       <form
         className="lib-search"
@@ -233,6 +241,7 @@ export default function Library() {
         queryInput={queryInput}
         runningJob={runningJob}
         facetsOpen={facetsOpen}
+        folded={facetsOpen && (!layout.facetsShown || (single && detailOpen))}
         onToggleFacets={() => setFacetsOpen((v) => !v)}
         onInput={setQueryInput}
         onSubmit={() => { setPage(1); setQuery(queryInput.trim()); }}

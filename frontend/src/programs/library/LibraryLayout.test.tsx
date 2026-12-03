@@ -33,14 +33,14 @@ test('820 wide: detail is clamped, saved preference is untouched', async () => {
   expect(localStorage.getItem('chronos.library.detailWidth.1')).toBe('440');
 });
 
-test('700 wide: facet column folds automatically, toolbar toggle state is unchanged', async () => {
+test('700 wide: facet column folds automatically', async () => {
   mockWidth = 700;
   stubLibrary();
   render(<Library />);
   await screen.findByRole('option', { name: new RegExp(SPEC.name) });
   expect(screen.queryByRole('complementary', { name: '분류 필터' })).toBeNull();
   expect(pane()!.style.width).toBe('435px');
-  expect(screen.getByRole('button', { name: '분류 접기' })).toBeVisible();
+  expect(screen.getByRole('button', { name: '분류 접힘' })).toBeVisible();
 });
 
 test('390 wide: detail replaces the list and 목록으로 goes back', async () => {
@@ -66,4 +66,27 @@ test('wide again: the full preferred width returns', async () => {
   mockWidth = 1600;
   rerender(<Library />);
   expect(pane()!.style.width).toBe('500px');
+});
+
+test('toolbar toggle tells the truth while the facet column is auto-folded', async () => {
+  mockWidth = 700;
+  stubLibrary();
+  const { rerender } = render(<Library />);
+  await screen.findByRole('option', { name: new RegExp(SPEC.name) });
+  const folded = screen.getByRole('button', { name: '분류 접힘' });
+  expect(folded).toBeDisabled();
+  expect(folded).toHaveAttribute('title', '창이 좁아 분류를 접었습니다 — 창을 넓히면 다시 보입니다');
+  mockWidth = 1600;
+  rerender(<Library />);
+  const normal = screen.getByRole('button', { name: '분류 접기' });
+  expect(normal).toBeEnabled();
+  expect(screen.getByRole('complementary', { name: '분류 필터' })).toBeVisible();
+});
+
+test('single-pane mode: toggle is disabled with the same words', async () => {
+  mockWidth = 390;
+  stubLibrary();
+  render(<Library />);
+  await userEvent.click(await screen.findByRole('option', { name: new RegExp(SPEC.name) }));
+  expect(screen.getByRole('button', { name: '분류 접힘' })).toBeDisabled();
 });
