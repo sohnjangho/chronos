@@ -149,21 +149,27 @@ def test_every_allow_entry_is_still_needed():
             assert len(retired_lines(path)) > len(retired_lines(path, allow)), key
 
 
+def _note_uses_retired(note: dict) -> list[str]:
+    """알림 줄에서 옛 말을 쓴 글. 「…」 안은 말을 가리키는 것(「공정률」로 찾아도 된다)이라 보지 않는다."""
+    texts = [note.get("title", ""), note.get("notice", ""), *(x for k in ("added", "fixed", "safety") for x in note.get(k) or [])]
+    return [t for t in texts if re.search(RETIRED, re.sub(r"「[^」]*」", "", str(t)))]
+
+
 def test_new_update_notes_are_general():
     """deploy/updates.jsonl 의 12-04 부터의 줄(이 계획과 그 뒤)은 화면 알림이라 일반 말로 쓴다."""
     import json
 
+    planned = {"title": "일정 용어를 일반 말로 — 진도율 · 완료일 · 일정표",  # 계획 Task 6 Step 3 의 줄 — 통과해야 한다
+               "notice": "모든 분야의 화면 · 에이전트 답 · 새 보고서가 일반 일정 말을 씁니다(진도율 · 완료일 · 완료 기한 · 일정표 · "
+                         "크리티컬 패스 · 작업 분류). 「공정률」 · 「준공」처럼 써도 알아듣고, 찾기에 「공정률」을 치면 진도율 창이 "
+                         "나옵니다. 이미 만든 보고서와 저장한 양식의 글은 그대로입니다."}
+    assert _note_uses_retired(planned) == [] and _note_uses_retired({"notice": "공정률 창이 바뀌었습니다"}) != []
     path = ROOT / "deploy/updates.jsonl"
     if not path.is_file():
         pytest.skip("deploy/updates.jsonl 이 없다(Docker backend 컨테이너)")
     for line in path.read_text(encoding="utf-8").splitlines():
-        if not line.strip():
-            continue
-        note = json.loads(line)
-        if note.get("at", "") < "2026-12-04":
-            continue
-        texts = [note.get("title", ""), note.get("notice", ""), *(x for k in ("added", "fixed", "safety") for x in note.get(k) or [])]
-        assert [t for t in texts if re.search(RETIRED, str(t))] == [], note.get("at")
+        if line.strip() and (note := json.loads(line)).get("at", "") >= "2026-12-04":
+            assert _note_uses_retired(note) == [], note.get("at")
 
 
 def test_retired_lines_skips_comments_docstrings_and_allowed(tmp_path):
