@@ -161,7 +161,7 @@ async def test_accel_api_gives_the_same_result_as_the_tool(client, admin, sessio
     tool = await call("points.accel_check", {"activity_id": "B", "days": 3}, ctx)
     assert tool.ok is True and got == tool.output
     assert (got["pulled_days"], got["reached_days"], got["warn"]) == (3, 1, True)
-    assert got["warn_line"] == "당긴 3일 중 1일만 준공에 반영됩니다"
+    assert got["warn_line"] == "당긴 3일 중 1일만 완료일에 반영됩니다"
     assert [c["activity_id"] for c in got["next_chain"]] == ["X", "D"] and got["next_chain"][0]["point"] is True
 
 
