@@ -34,9 +34,10 @@ export function useDetailWidth(userId: number) {
     setWidth(loadDetailWidth(userId));
   }, [userId]);
 
-  const startResize = (e: React.PointerEvent) => {
+  // shown: 창이 줄여 실제로 보이는 폭 — 끌기·키 조절은 보이는 폭에서 출발하고, 저장 값만 바꾼다.
+  const startResize = (e: React.PointerEvent, shown: number = width) => {
     e.preventDefault();
-    dragRef.current = { startX: e.clientX, startW: width };
+    dragRef.current = { startX: e.clientX, startW: shown };
     const onMove = (ev: PointerEvent) => {
       if (!dragRef.current) return;
       setWidth(clampWidth(dragRef.current.startW + (dragRef.current.startX - ev.clientX)));
@@ -55,8 +56,8 @@ export function useDetailWidth(userId: number) {
     window.addEventListener('pointerup', onUp);
   };
 
-  const stepResize = (delta: number) => {
-    const next = clampWidth(width + delta);
+  const stepResize = (delta: number, shown: number = width) => {
+    const next = clampWidth(shown + delta);
     setWidth(next);
     saveDetailWidth(userId, next);
   };

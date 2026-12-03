@@ -2,8 +2,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useSession } from '../../os/session';
 import Button from '../../shared/ui/Button';
+import { useBodyLayout } from './detailLayout';
 import FacetBar from './FacetBar';
-import FileDetail from './FileDetail';
+import DetailColumn from './DetailColumn';
 import FileList from './FileList';
 import {
   libraryApi,
@@ -17,7 +18,7 @@ import {
   type ReindexState,
 } from './libraryApi';
 import MergeSuggestions from './MergeSuggestions';
-import { MAX_DETAIL_WIDTH, MIN_DETAIL_WIDTH, useDetailWidth } from './useDetailWidth';
+import { useDetailWidth } from './useDetailWidth';
 import './library.css';
 
 const REINDEX_POLL_MS = 3000;
@@ -172,7 +173,9 @@ export default function Library() {
   const [reloadTick, setReloadTick] = useState(0);
   const [facetsOpen, setFacetsOpen] = useState(() => (typeof window === 'undefined' ? true : window.innerWidth > 768));
 
+  const [detailOpen, setDetailOpen] = useState(false);
   const { width, startResize, stepResize } = useDetailWidth(userId);
+  const { bodyRef, layout, single } = useBodyLayout(facetsOpen, width);
   const refreshAll = useCallback(() => setReloadTick((t) => t + 1), []);
   const { listData, setListData, axes, setAxes, suggestions, reindex, loading, error } = useLibraryEffects(
     query,
@@ -214,6 +217,7 @@ export default function Library() {
       if (!prev) return prev;
       const items = prev.items.filter((f) => f.file_id !== fileId);
       setSelectedId(items[0]?.file_id ?? null);
+      setDetailOpen(false);
       return { ...prev, items, total: Math.max(0, prev.total - 1) };
     });
     refreshAll();
@@ -236,32 +240,24 @@ export default function Library() {
       />
       {error && <p className="lib-error lib-top-error" role="alert">{error}</p>}
 
-      <div className="lib-body">
-        {facetsOpen && (
+      <div className="lib-body" ref={bodyRef}>
+        {layout.facetsShown && (!single || !detailOpen) && (
           <FacetBar axes={axes} filters={filters} onToggle={toggleFilter} onClear={() => { setPage(1); setFilters({}); }} />
         )}
-        <main className="lib-center">
-          {isAdmin && <MergeSuggestions items={suggestions} busyKey={mergeBusy} error={mergeError} onMerge={handleMerge} />}
-          <FileList data={listData} loading={loading} selectedId={selectedId} query={query} onSelect={(f) => setSelectedId(f.file_id)} onPage={setPage} />
-        </main>
-        <div
-          className="lib-splitter"
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="미리 보기 폭 조절"
-          aria-valuemin={MIN_DETAIL_WIDTH}
-          aria-valuemax={MAX_DETAIL_WIDTH}
-          aria-valuenow={width}
-          tabIndex={0}
-          onPointerDown={startResize}
-          onKeyDown={(e) => {
-            if (e.key === 'ArrowLeft') stepResize(24);
-            if (e.key === 'ArrowRight') stepResize(-24);
-          }}
+        {(!single || !detailOpen) && (
+          <main className="lib-center">
+            {isAdmin && <MergeSuggestions items={suggestions} busyKey={mergeBusy} error={mergeError} onMerge={handleMerge} />}
+            <FileList data={listData} loading={loading} selectedId={selectedId} query={query} onPage={setPage}
+              onSelect={(f) => { setSelectedId(f.file_id); setDetailOpen(true); }} />
+          </main>
+        )}
+        <DetailColumn
+          single={single} shownWidth={layout.detailWidth} user={user} file={selectedFile} detailOpen={detailOpen}
+          onBack={() => setDetailOpen(false)}
+          onResizeStart={(e) => startResize(e, layout.detailWidth)}
+          onStep={(d) => stepResize(d, layout.detailWidth)}
+          onUpdated={handleUpdated} onDeleted={handleDeleted}
         />
-        <div className="lib-detail-pane" style={{ width }}>
-          {user && <FileDetail file={selectedFile} user={user} onUpdated={handleUpdated} onDeleted={handleDeleted} />}
-        </div>
       </div>
     </div>
   );
