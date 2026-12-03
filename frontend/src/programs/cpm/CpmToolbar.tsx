@@ -1,4 +1,4 @@
-// CPM 도구줄: 층(Plan·Actual·CPM) · 보기(전체·크리티컬 경로만·선택 항목) · 찾기 · 자동 배치 · 맞춤 · WBS · 범례 · PNG 내보내기 · 개수.
+// CPM 도구줄: 층(Plan·Actual·CPM) · 보기(전체·크리티컬 패스만·선택 항목) · 찾기 · 자동 배치 · 맞춤 · WBS · 범례 · PNG 내보내기 · 개수.
 // 꺼진 단추는 title 로 까닭을 말한다. 좁으면 줄을 바꾼다.
 import { useState } from 'react';
 import Popover from '../../shared/schedule/Popover';
@@ -14,7 +14,7 @@ const LAYERS: { key: keyof Layers; label: string }[] = [
 
 const MODES: { key: ViewMode; label: string }[] = [
   { key: 'all', label: '전체' },
-  { key: 'critical', label: '크리티컬 경로만' },
+  { key: 'critical', label: '크리티컬 패스만' },
   { key: 'selected', label: '선택 항목' },
 ];
 

@@ -88,7 +88,7 @@ def _bar_fills(view, aid, colour):
 def test_gantt_book_has_three_sheets_and_the_fixed_header(view):
     b = gantt_book(view, BookOptions(), today=T)
     assert [s.name for s in b.sheets] == ["일정", "선후 관계", "요약"]
-    assert [c.value for c in b.sheets[0].rows[0][:11]] == ["WBS", "ID", "작업명", "기간", "시작", "종료", "여유", "크리티컬", "진척(%)", "실적 시작", "실적 종료"]
+    assert [c.value for c in b.sheets[0].rows[0][:11]] == ["WBS", "ID", "작업명", "기간", "시작", "종료", "여유", "크리티컬", "진도(%)", "실적 시작", "실적 종료"]
     assert all(c.bold and c.fill == FILL["head"] for c in b.sheets[0].rows[0])
     assert len(b.sheets[0].widths) == len(b.sheets[0].rows[0])
 

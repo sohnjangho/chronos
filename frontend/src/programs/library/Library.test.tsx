@@ -94,6 +94,17 @@ test('shows preview for PDF, image, and sheet top 20 rows, and opens chat with a
   expect(within(detail).queryByText(/행25/)).toBeNull();
 });
 
+test('the stored kind value 「공정표」 is shown as 「일정표」 in the facet and on the file, and still filters by the stored value', async () => {
+  stubLibrary();
+  render(<Library />);
+  const facetNav = await screen.findByRole('complementary', { name: '분류 필터' });
+  await within(facetNav).findByLabelText(/시방서/);
+  expect(within(facetNav).queryByLabelText(/^공정표/)).toBeNull();
+  await userEvent.click(within(facetNav).getByLabelText(/^일정표\d/));
+  await waitFor(() => expect(lastQuery().getAll('종류')).toEqual(['공정표'])); // 저장 값으로 찾는다(판정 G-15)
+  expect(screen.queryByText('공정표', { selector: '.lib-chip' })).toBeNull();
+});
+
 test('patches axes when adding or removing a value', async () => {
   stubLibrary();
   render(<Library />);

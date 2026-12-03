@@ -45,7 +45,7 @@ _STATUS_LABEL = {"on_plan": "계획 내", "done": "완료", "new": "Plan 없음"
 _LATE_EARLY = {"late": "지연", "early": "앞섬"}
 _KNOWN_STATUS = re.compile(r"on_plan|done|new|late \+\d+|early -\d+")
 
-GANTT_HEAD = ("WBS", "ID", "작업명", "기간", "시작", "종료", "여유", "크리티컬", "진척(%)", "실적 시작", "실적 종료")
+GANTT_HEAD = ("WBS", "ID", "작업명", "기간", "시작", "종료", "여유", "크리티컬", "진도(%)", "실적 시작", "실적 종료")
 _GANTT_WIDTHS = (10.0, 10.0, 30.0, 7.0, 11.0, 11.0, 6.0, 8.0, 8.0, 11.0, 11.0)
 _BAR_WIDTH = {"day": 4.5, "week": 5.0, "month": 5.0}
 _UNITS = ("day", "week", "month")

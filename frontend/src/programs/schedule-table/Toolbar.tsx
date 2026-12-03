@@ -50,7 +50,7 @@ function ContactGroup({ scheduleId, activity }: { scheduleId: number; activity?:
   );
 }
 
-/** 위 도구줄: 엑셀/PPT 스타일 2줄 리본 구역(편집 · 보기·설정 · 이력 · 진척·내보내기). */
+/** 위 도구줄: 엑셀/PPT 스타일 2줄 리본 구역(편집 · 보기·설정 · 이력 · 진도·내보내기). */
 export default function Toolbar(p: ToolbarProps) {
   // 현장 관리자는 일정을 고칠 수 없다(서버도 403) — 편집 묶음을 그리지 않는다(F4).
   const canEdit = useSession((s) => s.session?.user.role !== 'field');
@@ -89,11 +89,11 @@ export default function Toolbar(p: ToolbarProps) {
       </div>
       <div className="sch-rib-group">
         <div className="sch-rib-stack is-stretch">
-          {p.progress !== null && <Badge tone="info">{`전체 가중 진척도 ${percent(p.progress)}%`}</Badge>}
+          {p.progress !== null && <Badge tone="info">{`전체 가중 진도 ${percent(p.progress)}%`}</Badge>}
           <Button onClick={p.onExport}>CSV 내보내기</Button>
           <Button disabled={!!p.exportOff} title={p.exportOff} onClick={p.onOpenExport}>내보내기…</Button>
         </div>
-        <span className="sch-rib-label">진척·내보내기</span>
+        <span className="sch-rib-label">진도·내보내기</span>
       </div>
       {canContact && <ContactGroup scheduleId={p.scheduleId} activity={p.selected} />}
     </div>

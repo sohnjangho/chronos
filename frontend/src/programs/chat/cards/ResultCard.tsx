@@ -147,7 +147,7 @@ export default function ResultCard({ data, ctx }: CardProps) {
       <ul className="ch-plain ch-lines">
         {finish && (
           <li>
-            완료 <b>{finish}</b>
+            완료일 <b>{finish}</b>
           </li>
         )}
         <li>

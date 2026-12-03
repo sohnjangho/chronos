@@ -222,6 +222,8 @@ def _guess_trade(act_name: str, index: int = 0) -> str:
 
 def ensure_seeded(session: Session, schedule_id: int, view: dict[str, Any]) -> None:
     """일정에 현장 협업 항목이 하나도 없으면 실제 액티비티·관계 기반으로 초기 시연 데이터를 채운다."""
+    if view.get("domain") != "construction":  # 시연 항목 글(철근 배근 · 양중 …)이 건설 말이라 다른 분야는 빈 상태로 연다(판정 G-15)
+        return
     has_any = session.scalar(select(FieldItem.id).where(FieldItem.schedule_id == schedule_id).limit(1))
     if has_any is not None:
         return

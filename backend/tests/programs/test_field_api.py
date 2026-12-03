@@ -199,6 +199,19 @@ def test_a_phone_photo_shrunk_to_1280px_fits_the_upload_limit(client, admin, sid
     assert too_big.status_code == 422
 
 
+@pytest.mark.parametrize("domain", ["rnd", "manufacturing"])
+def test_a_non_construction_schedule_gets_no_construction_example_items(client, admin, session, domain):
+    """현장 점검의 예시 항목(철근 배근 · 타워크레인 양중 …)은 건설 일정에만 — 다른 분야는 빈 상태로 연다(판정 G-15)."""
+    from app.store.schedules import create_schedule
+
+    sid = create_schedule(session, name=f"{domain} 일정", domain=domain, level="L3", schedule=schedules.sample(), conditions=[],
+                          by_kind="agent", by_name="에이전트", note="처음 만듦")
+    session.commit()
+    r = client.get(f"/api/schedules/{sid}/field", headers=admin)
+    assert r.status_code == 200 and r.json()["items"] == []
+    assert session.scalar(select(func.count()).select_from(FieldItem).where(FieldItem.schedule_id == sid)) == 0
+
+
 def test_seeded_example_photo_has_no_made_up_reading(client, admin, sid):
     """F1: 처음 채우는 예시 사진 항목도 판독하지 않음이다(지어낸 진도·신뢰도 없음)."""
     r = client.get(f"/api/schedules/{sid}/field", headers=admin)

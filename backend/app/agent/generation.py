@@ -408,8 +408,7 @@ class _Loop:
         lines = ["지킬 조건을 어긴 곳:", *(f"- [{v.condition_id}] {_described(v)}" for v in report.violations)]
         if cpm is not None:
             path = " → ".join(cpm.critical_path)
-            deadline_label = self.pack.terms.get("deadline", "완료")
-            lines.append(f"코드가 계산한 결과: {deadline_label} {cpm.finish.isoformat()}, 크리티컬 패스 {path}")
+            lines.append(f"코드가 계산한 결과: 완료일 {cpm.finish.isoformat()}, 크리티컬 패스 {path}")  # 끝 날짜 — 기한 이름이 아니다(G-7)
         self.violation_note = "\n".join(lines)
         fresh = [w for w in warnings if w not in self.sent]
         if not fresh:

@@ -85,7 +85,7 @@ describe('R2 · every card kind the backend sends', () => {
     feed([['card', RESULT], ['done', {}]]);
     await send('q');
     const card = screen.getByRole('region', { name: '결과' });
-    expect(card).toHaveTextContent('완료 2027.11.24');
+    expect(card).toHaveTextContent('완료일 2027.11.24');
     expect(card).toHaveTextContent('액티비티 62개 · 크리티컬 7개');
     expect(card).toHaveTextContent('콘크리트 양생 7일');
     expect(card).toHaveTextContent('자동 점검 안 됨 1개');
@@ -106,7 +106,7 @@ describe('R2 · every card kind the backend sends', () => {
     await send('q');
     const card = screen.getByRole('region', { name: '자동 적용' });
     expect(card).toHaveTextContent('자동으로 저장했습니다 · 버전 4 · 바뀐 액티비티 2개');
-    expect(card).toHaveTextContent('2027.11.24 → 2027.11.28 (+4일)');
+    expect(card).toHaveTextContent('완료일2027.11.24 → 2027.11.28 (+4일)'); // 날짜 칸은 「완료일」(G-14)
   });
 
   test('answers_filled card can open the questionnaire', async () => {
@@ -201,7 +201,7 @@ describe('R5 · approvals and re-plan requests', () => {
     expect(card).toHaveTextContent('5층 사무동 신축 일정');
     expect(within(card).getByText('완료일 변경')).toHaveClass('ui-badge');
     expect(within(card).getByText('조건 위반')).toHaveClass('ui-badge');
-    expect(card).toHaveTextContent('2027.11.24 → 2027.11.28 (+4일)');
+    expect(card).toHaveTextContent('완료일2027.11.24 → 2027.11.28 (+4일)'); // 날짜 칸은 「완료일」(G-14)
     expect(card).toHaveTextContent('7 → 8개 · 경로 바뀜');
     expect(card).toHaveTextContent('통과 9 · 위반 1 · 자동 점검 안 됨 2');
     expect(card).toHaveTextContent('타워크레인 1대 → 2대');

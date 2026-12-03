@@ -119,7 +119,7 @@ test('says how many of the original sections were kept, and shows every section 
   const rows = outlineRows();
   expect(rows).toHaveLength(6);
   expect(within(rows[0]).getByText('● 자료와 이음')).toBeVisible();
-  expect(within(rows[0]).getByText('WBS 작업 분류별 진도율 표')).toBeVisible();
+  expect(within(rows[0]).getByText('WBS 묶음별 진도율 표')).toBeVisible();
   expect(within(rows[0]).getByText('표 열: 공종 · 비중 · 계획(%) · 실적(%) · 편차')).toHaveAttribute('title');
   expect(within(rows[0]).getByText('3. 공종별 진도 현황')).toHaveAttribute('title', '3. 공종별 진도 현황');
   expect(within(rows[2]).getByText('○ 직접 입력')).toBeVisible();

@@ -6,6 +6,9 @@ export const AXES = ['종류', '공종', '현장', '시기', '출처'] as const;
 export type AxisName = (typeof AXES)[number];
 /** 화면에 보이는 축 이름(열쇠는 저장 자료·도구 인자 값이라 그대로). */
 export const AXIS_LABEL: Record<AxisName, string> = { 종류: '종류', 공종: '작업 분류', 현장: '현장', 시기: '시기', 출처: '출처' };
+/** 화면에 보이는 축 값 이름(값은 저장 자료·분류 지시가 내는 그대로 — 판정 G-15: 종류 「공정표」는 「일정표」로 보인다). */
+export const VALUE_LABEL: Partial<Record<AxisName, Record<string, string>>> = { 종류: { 공정표: '일정표' } };
+export const valueLabel = (axis: AxisName, value: string) => VALUE_LABEL[axis]?.[value] ?? value;
 
 export interface FileItem {
   file_id: number;

@@ -24,7 +24,7 @@ const FALLBACK: readonly BindingOption[] = [
   opt('s_curve_month', '월간 진도율 S-커브 차트', '요약·지표', 'chart', true),
   opt('spi_trend', '일정 수행 지수(SPI) 추이 차트', '요약·지표', 'chart', true),
   opt('milestone_table', '마일스톤 달성·예측 표', '기한·마일스톤', 'table', false),
-  opt('wbs_table', 'WBS 작업 분류별 진도율 표', '실적·변경', 'table', false),
+  opt('wbs_table', 'WBS 묶음별 진도율 표', '실적·변경', 'table', false),
   opt('lookahead_3w', '예정 일정 (Lookahead) 표', '실적·변경', 'table', false),
   opt('delay_table', '지연 현황 및 만회 대책 표', '지연·만회', 'table', false),
   opt('scenario_compare', '만약에 시나리오 비교 표', '지연·만회', 'table', false),

@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import type { User } from '../../os/session';
 import { useWindows } from '../../os/windowStore';
 import Button from '../../shared/ui/Button';
-import { AXES, AXIS_LABEL, formatBytes, formatDate, libraryApi, type AxisName, type FileItem } from './libraryApi';
+import { AXES, AXIS_LABEL, valueLabel, formatBytes, formatDate, libraryApi, type AxisName, type FileItem } from './libraryApi';
 import Preview from './Preview';
 
 interface Props {
@@ -93,11 +93,11 @@ function AxesEditor({
             <div className="lib-axis-edit-chips">
               {vals.map((val) => (
                 <span key={val} className="lib-chip lib-chip-edit">
-                  {val}
+                  {valueLabel(axis, val)}
                   <button
                     type="button"
                     className="lib-chip-x"
-                    aria-label={`${AXIS_LABEL[axis]} ${val} 지우기`}
+                    aria-label={`${AXIS_LABEL[axis]} ${valueLabel(axis, val)} 지우기`}
                     disabled={saving}
                     onClick={() => saveAxis(axis, vals.filter((v) => v !== val))}
                   >

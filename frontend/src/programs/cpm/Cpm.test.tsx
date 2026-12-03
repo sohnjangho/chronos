@@ -209,7 +209,7 @@ test('find selects the first match by name or ID and says when nothing matches',
 
 test('critical-only and selected views redraw the network', async () => {
   await renderCpm();
-  await userEvent.click(button('크리티컬 경로만'));
+  await userEvent.click(button('크리티컬 패스만'));
   expect(nodeIds()).toEqual(['A', 'B', 'C']);
   expect(button('선택 항목')).toBeDisabled();
   await userEvent.click(card('B'));
@@ -221,7 +221,7 @@ test('critical-only and selected views redraw the network', async () => {
 
 test('finding a card hidden by the view switches back to the whole network', async () => {
   await renderCpm();
-  await userEvent.click(button('크리티컬 경로만'));
+  await userEvent.click(button('크리티컬 패스만'));
   await userEvent.type(screen.getByPlaceholderText('코드·이름 검색'), 'D{Enter}');
   expect(schedule().selected).toBe('D');
   expect(nodeIds()).toContain('D');

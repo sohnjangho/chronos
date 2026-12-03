@@ -45,8 +45,8 @@ _SPECS: tuple[BindingSpec, ...] = (
                 hint="SPI·일정 효율 추이 그래프"),
     BindingSpec("milestone_table", "마일스톤 달성·예측 표", "기한·마일스톤", "table", False,
                 hint="주요 마일스톤·이정표·완료 전망 표 — Plan(계획)·예측·차이만, 원본 표의 열 이름을 따라 한다. 기한 대비는 없다"),
-    BindingSpec("wbs_table", "WBS 작업 분류별 진도율 표", "실적·변경", "table", False,
-                hint="WBS·작업 분류별 진도율/실적 현황 표"),
+    BindingSpec("wbs_table", "WBS 묶음별 진도율 표", "실적·변경", "table", False,
+                hint="WBS 묶음별 진도율/실적 현황 표"),
     BindingSpec("lookahead_3w", "예정 일정 (Lookahead) 표", "실적·변경", "table", False,
                 hint="3주 룩어헤드·차기/익월/향후 착수 예정 작업 표"),
     BindingSpec("delay_table", "지연 현황 및 만회 대책 표", "지연·만회", "table", False,
@@ -73,7 +73,7 @@ _SPECS: tuple[BindingSpec, ...] = (
                      "설계·계약·인력의 변경 내역이 아니다"),
     BindingSpec("period_actuals", "기간 안의 실적", "실적·변경", "table", False,
                 words=("금월실적", "당월실적", "금회실적", "추진실적", "수행실적", "주요실적", "분기실적"), window="progress",
-                hint="보고 기간 안에 착수·완료한 작업과 진도가 바뀐 작업 목록 — 작업 분류별 누계 진도율은 wbs_table, "
+                hint="보고 기간 안에 착수·완료한 작업과 진도가 바뀐 작업 목록 — WBS 묶음별 누계 진도율은 wbs_table, "
                      "실적을 풀어 쓴 글은 summary_prose, 다음 기간 계획은 lookahead_3w"),
     BindingSpec("delay_analysis", "지연 분석과 만회안 효과", "지연·만회", "table", False,
                 words=("지연분석", "지연영향분석", "귀책", "만회효과", "만회대책"), window="delays",

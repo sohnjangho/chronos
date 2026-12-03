@@ -9,7 +9,7 @@ type ColorKey = 'plan' | 'actual' | 'cpm';
 const COLOR_ROWS: { key: ColorKey; label: string }[] = [
   { key: 'plan', label: 'Plan (기준 계획)' },
   { key: 'actual', label: 'Actual · 예측' },
-  { key: 'cpm', label: 'CPM (크리티컬 경로)' },
+  { key: 'cpm', label: 'CPM (크리티컬 패스)' },
 ];
 
 const LAYOUT_KEYS = [

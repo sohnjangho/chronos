@@ -1,4 +1,4 @@
-// CPM 요약 줄 넷: Plan 준수율 · 크리티컬 경로 총 변동 · 만회 계획 달성률 · 프로젝트 완료 편차. 일정 버전이 바뀌면 다시 읽는다.
+// CPM 요약 줄 넷: Plan 준수율 · 크리티컬 패스 총 변동 · 만회 계획 달성률 · 완료일 편차. 일정 버전이 바뀌면 다시 읽는다.
 import { useEffect, useState } from 'react';
 import { md } from '../../shared/cpm/cards';
 import { getCpmBlock, getRecovery, type CpmBlock, type Recovery } from './cpmApi';
@@ -41,7 +41,7 @@ function pending<T>(label: string, x: Loaded<T>): Stat | null {
 }
 
 function cpmStats(x: Loaded<CpmBlock>): Stat[] {
-  const labels = ['Plan 준수율', '크리티컬 경로 총 변동', '프로젝트 완료 편차'];
+  const labels = ['Plan 준수율', '크리티컬 패스 총 변동', '완료일 편차'];
   if (x.state !== 'ok') return labels.map((l) => pending(l, x)!);
   const { plan_compliance: pc, critical_variance: cv, finish_variance: fv } = x.value;
   const compliance: Stat = pc

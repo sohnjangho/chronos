@@ -52,7 +52,7 @@ def test_new_sections_are_titled_by_the_registry_and_old_ones_keep_their_text():
     assert m["summary_prose"].section_prompt == "이번 달 계획 대비 실적 진도율, SPI, 완료 전망과 핵심 조치를 3~4문장으로 요약"
     # ① 은 새 절(등록부 이름표 「마일스톤 추적」 — 위 고리가 본다). 옛 「5. 주요 마일스톤 추적」(milestone_table)은 Task 7 이 바꿨다
     assert m["promise_table"].heading == "5. 마일스톤 추적"
-    assert m["wbs_table"].heading == "6. WBS 작업 분류별 진도율 현황"
+    assert m["wbs_table"].heading == "6. WBS 묶음별 진도율 현황"
     assert m["lookahead_3w"].heading == "13. 익월 중점 추진 일정"  # 묶음 B 가 앞에 세 절을 끼워 번호가 11 → 13
     assert q["spi_trend"].heading == "5. 분기 SPI 추이 및 진행 흐름"
     assert q["promise_table"].heading == "6. 마일스톤 추적"

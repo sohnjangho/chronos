@@ -19,7 +19,7 @@ from tests.test_milestone_words import _COMMENT_ONLY, SUFFIXES, _docstring_lines
 
 ROOT = Path(__file__).resolve().parents[2]
 FRONTEND = ROOT / "frontend"
-RETIRED = r"준공|공정률|공정표|주공정|공종|착공|시공사|공정 (?:보고서|요약|지표|성과|흐름|수치|계획가|차이|효율)|공기 준수|건설·플랜트|건설·제조|건설 현장"
+RETIRED = r"준공|공정률|공정표|주공정|공종|착공|시공사|크리티컬 경로|공정 (?:보고서|요약|지표|성과|흐름|수치|계획가|차이|효율)|공기 준수|건설·플랜트|건설·제조|건설 현장"
 TREE = ["backend/app", "frontend/src"]
 TREE_SUFFIXES = SUFFIXES | {".yaml"}  # 판정 G-8 — yaml 의 이름표도 나가는 글
 OUTSIDE = (  # 나무에서 뺀다(까닭)
@@ -34,7 +34,7 @@ ALLOW: dict[str, str | None] = {  # 경로 → 그 파일에서 봐주는 줄의
     "backend/app/agent/context.py": r'^\s*\("(actuals|import)", \(|^AXIS_ORDER = ',  # 입력 인식(안내 고르기 낱말) · 저장 열쇠(축 이름)
     "backend/app/agent/generation_build.py": r'"착공", "착공일"',  # 입력 인식(START_LABELS)
     "backend/app/agent/prompts/extract.md": (  # 입력 인식(조건 뽑기 — 사용자가 쓴 시작·기한 말과 옛 사실 이름표)
-        r'"착공 후 120일"|시작/착공/착수/발주|완료/준공/납품/취득 기한|"시작일" 또는 "착공일"|완료 기한\(준공·납품·취득 — 예: 「준공 11월'),
+        r'"착공 후 120일"|시작/착공/착수/발주|완료/준공/납품/취득 기한|"시작일" 또는 "착공일"|완료 기한\(준공·납품·취득 — 예: 「완료일 11월'),
     "backend/app/info/templates.yaml": r"착공예정일·실제착공일|stcnsSchedDay=착공예정일",  # 외부 API(건축HUB 인허가) 자료 칸 이름
     "backend/app/agent/prompts/import_detect.md": (  # 입력 인식(올린 표가 공정표인지 · 시트 이름 · 공종 묶음 줄을 알아보는 줄)
         r"올린 표가 공정표\(일정표\)인지|^- 공정표(: |가 아님: )|공정표가 아니어도 채운다|^- sheet: 공정표가 있는 시트|공종·층처럼"),
@@ -65,7 +65,7 @@ ALLOW: dict[str, str | None] = {  # 경로 → 그 파일에서 봐주는 줄의
     "backend/app/tools/data/search_files.py": r'"공종": \[|종류·공종·현장·시기·출처',  # 저장 열쇠(자료함 축)
     "backend/app/agent/prompts/guides/files.md": r"종류·공종·현장·시기·출처",  # 저장 열쇠(자료함 축)
     "backend/app/agent/prompts/classify_file.md": r"trade\(공종\)|공정표",  # 저장 열쇠(축 값)
-    "frontend/src/programs/library/libraryApi.ts": r"^export const (AXES|AXIS_LABEL)",  # 저장 열쇠(AXIS_LABEL 은 열쇠 → 화면 이름)
+    "frontend/src/programs/library/libraryApi.ts": r"^export const (AXES|AXIS_LABEL|VALUE_LABEL)",  # 저장 열쇠(AXIS_LABEL · VALUE_LABEL 은 저장 열쇠·값 → 화면 이름, G-15)
     "frontend/src/programs/progress/index.ts": r"aliases: \['공정률'\]",  # 입력 인식(찾기 옛 이름)
     "frontend/src/shared/files/FileChip.tsx": r"for \(const key of \[",  # 저장 열쇠(자료함 축)
 }
@@ -337,3 +337,28 @@ def test_import_prompts_role_lines_are_general():
     assert first["import_detect.md"].startswith("너는 일정 계획가다.") and first["import_read.md"].startswith("너는 일정 계획가다.")
     assert first["import_cells.md"].startswith("너는 일정표 칸 해석기다.")
     assert all(ALLOW[f"backend/app/agent/prompts/{name}"] is not None for name in first)  # 파일 통째 허용 없음
+
+
+def test_generation_repair_note_calls_the_computed_end_완료일():
+    """고침 지시의 계산 결과는 끝 날짜(완료일)다 — 기한 이름(완료 기한 · 납기)이 아니다(G-7, 최종 검토 M-5)."""
+    from types import SimpleNamespace
+
+    from app.agent.generation import _Loop
+    from app.domains.loader import load
+
+    for domain in ("construction", "manufacturing"):
+        me = SimpleNamespace(pack=load(domain), sent=set(), violation_note="")
+        cpm = SimpleNamespace(critical_path=["A", "B"], finish=date(2027, 6, 30))
+        note = _Loop.repair_note(me, SimpleNamespace(violations=[]), [], cpm)
+        assert "코드가 계산한 결과: 완료일 2027-06-30, 크리티컬 패스 A → B" in note, note
+
+
+def test_wbs_table_is_named_like_the_progress_window():
+    """보고서의 WBS 표 이름은 진도율 창 위젯(「WBS 묶음별 진도율」)과 같은 「WBS 묶음별」 — 「작업 분류」는 공종의 새 이름으로만(G-13)."""
+    from app.programs.reports import registry
+    from app.programs.reports.templates_builtin import builtin_template
+
+    spec = {s.id: s for s in registry.specs()}["wbs_table"]
+    assert spec.label == "WBS 묶음별 진도율 표" and "작업 분류" not in spec.hint
+    headings = [s.heading for c in ("monthly", "quarterly") for s in builtin_template(c).sections if s.data_binding == "wbs_table"]
+    assert headings and all("WBS 묶음별" in h for h in headings), headings

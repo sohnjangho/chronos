@@ -428,7 +428,7 @@ def test_report_learning_keeps_only_what_the_code_can_verify(client, admin):
     assert fb["unknown_numbers"] == 1 and fb["bad_bindings"] == ["지연 현황"]
     # R-40 ②: 초안이 직접 입력으로 둔 「공정 현황」을 에이전트가 wbs_table 로 이은 줄도 에이전트의 판단으로 나간다
     # 전체 검토 Minor(abc-fix 13): 대본 답도 실제 LLM 처럼 이은 절의 까닭을 적는다(R-41) — 패널의 까닭이 그대로 나간다
-    assert fb["agent_rows"] == [["공정 현황", "bound", "에이전트가 연결 자료를 정했습니다 — 작업 분류별 진도를 표로 보고"],
+    assert fb["agent_rows"] == [["공정 현황", "bound", "에이전트가 연결 자료를 정했습니다 — WBS 묶음별 진도를 표로 보고"],
                                 ["세부 공정", "manual", "에이전트가 항목으로 올렸습니다 — 아래 단계지만 따로 보고"],
                                 ["기타 사항", "dropped", "에이전트가 항목에서 뺐습니다 — 부록"]]
     assert fb["max_sections"] == 24 and fb["llm_requests"] == 0

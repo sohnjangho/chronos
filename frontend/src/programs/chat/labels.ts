@@ -15,7 +15,7 @@ const REASONS: Record<string, string> = {
   first_save: '첫 저장',
   finish_changed: '완료일 변경',
   milestone_changed: '마일스톤 변경',
-  critical_path_changed: '크리티컬 경로 변경',
+  critical_path_changed: '크리티컬 패스 변경',
   condition_violated: '조건 위반',
   condition_changed: '조건 변경',
   structure_changed: '구조 변경',

@@ -320,7 +320,7 @@ describe('scenario, rule and additions', () => {
         });
         renderCard('card', RESULT); // 카드의 finish·activity_count 는 처음 값(2029-01-11 · 6개)
         await screen.findByRole('button', { name: '초안 검토' });
-        expect(result()).toHaveTextContent('완료 2029.01.14');
+        expect(result()).toHaveTextContent('완료일 2029.01.14');
         expect(result()).toHaveTextContent('액티비티 7개');
         expect(result()).not.toHaveTextContent('2029.01.11');
         expect(result()).not.toHaveTextContent('액티비티 6개');
@@ -333,11 +333,11 @@ describe('scenario, rule and additions', () => {
         act(() => useChat.setState({ threads: { 1: { ...emptyThread(), streaming: true } } })); // 답하는 중 — 아직 읽지 않는다
         renderCard('card', RESULT);
         expect(draftReads()).toBe(0);
-        expect(result()).toHaveTextContent('완료 2029.01.11');
+        expect(result()).toHaveTextContent('완료일 2029.01.11');
         expect(result()).toHaveTextContent('액티비티 6개 · 크리티컬 3개');
         act(() => useChat.setState({ threads: { 1: { ...emptyThread(), streaming: false } } }));
         await waitFor(() => expect(result()).toHaveTextContent('액티비티 7개 · 크리티컬 5개'));
-        expect(result()).toHaveTextContent('완료 2029.01.14');
+        expect(result()).toHaveTextContent('완료일 2029.01.14');
       });
 
       test('제안이 없는 가져온 초안과 만든 초안은 카드의 수 그대로이고 제안 줄이 없다', async () => {

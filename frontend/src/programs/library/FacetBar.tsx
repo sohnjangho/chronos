@@ -1,5 +1,5 @@
 // 자료함 왼쪽 다섯 축 체크 필터 레일(시안 A).
-import { AXES, AXIS_LABEL, type AxesData, type AxisFilters, type AxisName } from './libraryApi';
+import { AXES, AXIS_LABEL, valueLabel, type AxesData, type AxisFilters, type AxisName } from './libraryApi';
 
 interface Props {
   axes: AxesData;
@@ -42,7 +42,7 @@ export default function FacetBar({ axes, filters, onToggle, onClear }: Props) {
                             checked={checked}
                             onChange={() => onToggle(axis, item.value)}
                           />
-                          <span className="lib-facet-name">{item.value}</span>
+                          <span className="lib-facet-name">{valueLabel(axis, item.value)}</span>
                           {item.is_new && <span className="lib-new-badge">새</span>}
                           <span className="lib-facet-count">{item.count}</span>
                         </label>
