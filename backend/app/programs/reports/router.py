@@ -83,7 +83,7 @@ def list_reports(schedule_id: int, session: SessionDep, cadence: Cadence | None 
 
 @router.post("/{schedule_id}/reports")
 async def generate_report(schedule_id: int, body: ReportGenerateIn, session: SessionDep, user: UserDep) -> ReportOut:
-    return await service.generate_report(session, user, schedule_id, body)
+    return await service.generate_report(session, user, schedule_id, body, reads="pool")
 
 
 @router.get("/{schedule_id}/reports/{report_id}")
@@ -100,7 +100,7 @@ def update_report(schedule_id: int, report_id: int, body: ReportUpdateIn, sessio
 async def regenerate_report(
     schedule_id: int, report_id: int, body: ReportRegenerateIn, session: SessionDep, user: UserDep
 ) -> ReportOut:
-    return await service.regenerate_report(session, schedule_id, report_id, body, user)
+    return await service.regenerate_report(session, schedule_id, report_id, body, user, reads="pool")
 
 
 @router.post("/{schedule_id}/reports/{report_id}/revise")

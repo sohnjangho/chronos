@@ -863,3 +863,21 @@ async def test_learned_lookahead_start_and_finish_columns_take_the_date_of_their
     assert la.table["rows"] == [[name, day if kind == "착수 예정" else "—", day if kind == "완료 예정" else "—", note]
                                 for day, kind, name, note in p.table["rows"]]
     assert o.table == p.table
+
+
+@pytest.mark.parametrize("name", ["완료율", "착수율", "완료 비율", "시작률", "종료 %", "완료비"])
+def test_event_day_picks_skips_rate_columns(name):
+    """퍼센트 열(「완료율」 등)은 날짜 열이 아니다 — 일자를 받지 않는다."""
+    from app.programs.reports import generator
+
+    assert generator._event_day_picks(["작업", name], [0, None]) == [0, None]
+
+
+@pytest.mark.parametrize(
+    ("name", "hidden"),
+    [("착수 예정", 4), ("완료 예정", 5), ("착수일", 4), ("종료 예정일", 5), ("시작 예정", 4)],
+)
+def test_event_day_picks_keeps_date_columns(name, hidden):
+    from app.programs.reports import generator
+
+    assert generator._event_day_picks(["작업", name], [0, None]) == [0, hidden]

@@ -63,13 +63,15 @@ def _fmt_pct(val: float, precision: int) -> str:
 
 
 def _event_day_picks(cols: list[str], picks: list[int | None]) -> list[int | None]:
-    """익월 표(lookahead_3w)의 배운 열 가운데 뜻이 맞는 기본 열이 없는 것(None)만 — 이름(공백 뺀 것)에 「착수」가 있으면 숨은 값 4
+    """익월 표(lookahead_3w)의 배운 열 가운데 뜻이 맞는 기본 열이 없는 것(None)만 — 이름(공백 뺀 것)에 「착수」 · 「시작」이 있으면 숨은 값 4
     (착수 줄의 일자), 「완료」 · 「종료」가 있으면 5(완료 줄의 일자). 둘 다 있으면 두지 않는다. 한 번씩만. 기본 열 넷 · 절반 기준은
     그대로다(COL_WORDS 에 넣지 않는다 — 재검토 I-B · R-43 ②: 「착수 예정」 칸에 완료일이 들어가지도, 모든 줄이 「—」이지도 않게)."""
     out, used = list(picks), set()
     for i, (name, pick) in enumerate(zip(cols, picks, strict=False)):
         low = "".join(str(name).split())
-        start, finish = "착수" in low, "완료" in low or "종료" in low
+        rate = any(w in low for w in ("율", "률", "비", "%"))  # 「완료율」 · 「완료 비율」 — 퍼센트 열은 날짜 열이 아니다
+        start = not rate and ("착수" in low or "시작" in low)
+        finish = not rate and ("완료" in low or "종료" in low)
         hidden = 4 if start and not finish else 5 if finish and not start else None
         if pick is None and hidden is not None and hidden not in used:
             out[i] = hidden

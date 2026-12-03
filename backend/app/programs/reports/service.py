@@ -367,7 +367,8 @@ def update_report(session: Session, schedule_id: int, report_id: int, body: Repo
 
 
 async def regenerate_report(
-    session: Session, schedule_id: int, report_id: int, body: ReportRegenerateIn, user: User | None = None
+    session: Session, schedule_id: int, report_id: int, body: ReportRegenerateIn, user: User | None = None,
+    reads: generator.Reads = "pool",
 ) -> ReportOut:
     """같은 보고서를 지금 자료로 다시 만든다. user = 다시 만드는 사람(조건 읽기 등) — 보고서의 주인(created_by) · 제목 ·
     기간 · 상태는 바꾸지 않는다. 기간 칸이 빈 옛 보고서는 지금 기준일로 기본 기간을 채운다."""
@@ -384,7 +385,7 @@ async def regenerate_report(
     )
     _, data_date, version, blocks = await generator.generate_report_blocks(
         session, schedule_id, cadence, row.period_label, sections, style, body.extra_note, user=user, period=span,
-        report_id=row.id,
+        report_id=row.id, reads=reads,
     )
     row.period_start = span.start.isoformat()
     row.period_end = span.end.isoformat()
