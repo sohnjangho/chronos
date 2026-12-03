@@ -188,8 +188,9 @@ def select_guides(user_text: str, ui: UiContext, has_files: bool) -> list[str]:
             return ["evidence", "rules", "files"]
         return [f.stem for f in sorted(GUIDES_DIR.glob("*.md")) if not f.name.startswith("_")]
     # 물음 글이 마일스톤 낱말에 걸린 생성 요청은 생성 안내 셋을 잃지 않는다 — 셋 뒤에 고른 안내를 더한다(검토 m-8 · 재검토 N-3).
+    # 「완료」(완료 기한 · 완료일 — 제품이 가르치는 기한 말, 일반 일정 용어 12-03)가 든 생성 요청도 같다: 실적 안내는 더해질 뿐이다.
     # 창이 열려 있어서 걸린 마일스톤 안내는 세지 않고, 생성 단서는 위와 같은 _CREATION_CUES 에서 「날짜」 · 「진짜」의 「짜」를 뺀다.
-    if _asks_milestones(q) and any(k in q.replace("날짜", "").replace("진짜", "") for k in _CREATION_CUES):
+    if (_asks_milestones(q) or "완료" in q) and any(k in q.replace("날짜", "").replace("진짜", "") for k in _CREATION_CUES):
         return ["evidence", "rules", "files", *(g for g in picked if g not in ("evidence", "rules", "files"))]
     return picked
 

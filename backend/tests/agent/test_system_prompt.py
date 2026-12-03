@@ -164,6 +164,19 @@ def test_a_generation_request_within_the_completion_deadline_gets_the_generation
     assert context.select_guides(q, context.UiContext(), has_files=False) == ["evidence", "rules", "files"]  # a4b6b22^ 와 같다
 
 
+# 일반 일정 용어(12-03) 뒤: 제품이 「완료 기한」 · 「완료일」이라고 가르친다 — 그 말이 든 생성 요청도 「준공 기한 …」처럼 생성 안내 셋을
+# 받는다. 「완료」는 실적 안내 낱말이라 실적 안내가 걸리지만, 마일스톤 낱말처럼 생성 셋 뒤에 더해질 뿐이다(대신하지 않는다).
+@pytest.mark.parametrize("q", ["완료 기한은 2027-06-30, 새 일정 만들어 줘", "완료 기한 맞춰 일정 짜 줘"])
+def test_a_generation_request_with_the_general_deadline_word_keeps_the_generation_guides(q):
+    got = context.select_guides(q, context.UiContext(), has_files=False)
+    assert got[:3] == ["evidence", "rules", "files"] and set(got[3:]) <= {"actuals", "milestones"}, got
+
+
+@pytest.mark.parametrize("q", ["진도율 몇 %야?", "완료일이 언제야?", "완료 기한까지 여유 있어?"])
+def test_completion_questions_still_pick_only_the_actuals_guide(q):
+    assert context.select_guides(q, context.UiContext(), has_files=False) == ["actuals"]
+
+
 # 사진 r2(R-39): 맨 「기한 내」도 「준공 기한 내로 …」 생성 요청을 잡는다 — 「마일스톤 기한 내」로 좁혔다(물음 「기한 내로 끝나?」 → 「마일스톤 기한 내로 끝나?」)
 # 재검토 N-3: 「짜」는 「날짜」 · 「진짜」에도 걸린다 — 그것은 생성 요청이 아니다. 마일스톤 안내가 공정률 창이 열려 있어서 걸린 것만으로는
 # 생성 셋을 붙이지 않는다(물음 글이 마일스톤 낱말에 걸렸을 때만). 보고서 요청은 92082ae 전과 같은 목록.

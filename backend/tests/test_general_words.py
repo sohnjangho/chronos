@@ -36,9 +36,11 @@ ALLOW: dict[str, str | None] = {  # 경로 → 그 파일에서 봐주는 줄의
     "backend/app/agent/prompts/extract.md": (  # 입력 인식(조건 뽑기 — 사용자가 쓴 시작·기한 말과 옛 사실 이름표)
         r'"착공 후 120일"|시작/착공/착수/발주|완료/준공/납품/취득 기한|"시작일" 또는 "착공일"|완료 기한\(준공·납품·취득 — 예: 「준공 11월'),
     "backend/app/info/templates.yaml": r"착공예정일·실제착공일|stcnsSchedDay=착공예정일",  # 외부 API(건축HUB 인허가) 자료 칸 이름
-    "backend/app/agent/prompts/import_detect.md": None,  # 입력 인식(올린 파일이 일정표인지 판정 — 글 전체가 올린 파일을 읽는 법)
-    "backend/app/agent/prompts/import_read.md": None,  # 입력 인식(올린 그림·PDF 판독 — 위와 같음)
-    "backend/app/agent/prompts/import_cells.md": None,  # 입력 인식(올린 파일의 칸 해석 — 위와 같음)
+    "backend/app/agent/prompts/import_detect.md": (  # 입력 인식(올린 표가 공정표인지 · 시트 이름 · 공종 묶음 줄을 알아보는 줄)
+        r"올린 표가 공정표\(일정표\)인지|^- 공정표(: |가 아님: )|공정표가 아니어도 채운다|^- sheet: 공정표가 있는 시트|공종·층처럼"),
+    "backend/app/agent/prompts/import_read.md": (  # 입력 인식(올린 공정표 그림·PDF 판독 · 공종 묶음 줄)
+        r"올린 공정표 사진|공정표의 값으로만 본다|^공정표인가$|공종·층처럼"),
+    "backend/app/agent/prompts/import_cells.md": r"올린 공정표 파일에서",  # 입력 인식(올린 파일 이름)
     "backend/app/tools/ui/open_window.py": r"옛 이름 공정률",  # 입력 인식(창 이름 옛 별칭)
     "backend/app/agent/prompts/system.md": r"사용자가 「준공」",  # 입력 인식(옛 말도 알아듣는다)
     "backend/app/agent/prompts/outreach_draft.md": r"상대\(이름·담당·협력사·공종·언어\)",  # 저장 열쇠(drafting.py 의 자료 열쇠, G-2)
@@ -325,3 +327,13 @@ def test_approval_title_the_presentation_page_clicks_is_unchanged():
     from app.tools.respond import make_shortening
 
     assert service.DELAY_NAME == make_shortening.DELAY_NAME == "지연 반영안 ({}건)"
+
+
+def test_import_prompts_role_lines_are_general():
+    """올린 파일을 읽는 LLM 지시의 역할 줄도 다른 역할 줄(용어 표 28)과 같게 — 올린 파일의 「공정표」 · 「공종」 말은 입력 인식이라 남는다."""
+    prompts = ROOT / "backend/app/agent/prompts"
+    first = {name: (prompts / name).read_text(encoding="utf-8").splitlines()[0] for name in
+             ("import_detect.md", "import_read.md", "import_cells.md")}
+    assert first["import_detect.md"].startswith("너는 일정 계획가다.") and first["import_read.md"].startswith("너는 일정 계획가다.")
+    assert first["import_cells.md"].startswith("너는 일정표 칸 해석기다.")
+    assert all(ALLOW[f"backend/app/agent/prompts/{name}"] is not None for name in first)  # 파일 통째 허용 없음
