@@ -534,3 +534,92 @@
 .lib-top-error {
   padding: 6px 14px;
 }
+
+/* 쪽 글: Markdown 으로 그린다 — 상자는 세로로만, 넓은 표는 표만 가로로 민다 */
+.lib-preview-md {
+  max-height: 280px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  font-size: var(--fs-13);
+  line-height: 1.5;
+}
+
+.lib-preview-md .ch-md-h { font-size: var(--fs-14); }
+.lib-preview-md .ch-md-h1 { font-size: var(--fs-16); }
+.lib-preview-md .ch-md-h2 { font-size: var(--fs-15); }
+
+.lib-preview-md .ch-md table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  width: max-content;
+  table-layout: auto;
+  font-size: var(--fs-12);
+}
+
+/* 칸이 한두 글자로 짓눌리지 않게 — 좁으면 표가 가로로 밀린다(대화의 좁은 꼴과 같은 규칙) */
+.lib-preview-md .ch-md th,
+.lib-preview-md .ch-md td {
+  min-width: 8em;
+  overflow-wrap: normal;
+  word-break: keep-all;
+}
+
+.lib-preview-md .ch-md pre,
+.lib-preview-md .ch-md pre code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: var(--fs-12);
+}
+
+/* 시트·표 미리 보기: 상자는 세로로만, 넓은 표는 표 상자 안에서 가로로 */
+.lib-preview-sheet {
+  max-height: 280px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  font-size: var(--fs-12);
+}
+
+.lib-sheet-line {
+  margin: 0 0 4px;
+  overflow-wrap: anywhere;
+}
+
+.lib-sheet-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  margin-bottom: 8px;
+}
+
+.lib-sheet-table {
+  width: max-content;
+  border-collapse: collapse;
+  font-size: var(--fs-12);
+}
+
+.lib-sheet-table th,
+.lib-sheet-table td {
+  padding: 3px 8px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+/* max-width 는 td 에 듣지 않는다 — 안쪽 상자로 폭을 막고 그 안에서 줄을 바꾼다 */
+.lib-sheet-cell {
+  display: block;
+  max-width: 24em;
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.lib-sheet-table th {
+  font-weight: 700;
+  border-bottom: 2px solid var(--text-secondary);
+  background: var(--bg-panel-alt);
+}
+
+.lib-sheet-section td {
+  font-weight: 700;
+}

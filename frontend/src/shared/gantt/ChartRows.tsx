@@ -210,7 +210,7 @@ function GroupShapes({ m, row, y }: { m: ChartModel; row: GanttRow; y: number })
     );
   if (!row.spanStart || !row.spanFinish) return null;
   const r = barRect(m.scale, row.spanStart, row.spanFinish);
-  return <Summary id={row.key} x={r.x} w={r.w} y={y} />;
+  return <Summary id={row.code!} x={r.x} w={r.w} y={y} />;
 }
 
 /** first~last 줄. y 는 first 줄을 0 으로 센다. */

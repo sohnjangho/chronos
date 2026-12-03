@@ -5,8 +5,10 @@ import { activityMatcher, filterCount, NO_FILTER, wbsLabel, wbsTree, type RowFil
 export type GroupBy = 'wbs' | 'resource';
 
 export interface GanttRow {
-  /** WBS 묶음 = WBS 코드, 자원 묶음 = 'res:<자원 id>'('res:' = 자원 없음), 액티비티 = id(자원 묶음 안에서는 '<묶음>/<id>'). */
+  /** 줄 열쇠(한 목록 안에서 유일): WBS 묶음 = 'wbs:<WBS 코드>', 자원 묶음 = 'res:<자원 id>'('res:' = 자원 없음), 액티비티 = id(자원 묶음 안에서는 '<묶음>/<id>'). */
   key: string;
+  /** 묶음 줄: 접기 열쇠(collapsed·groupKeys 의 값). WBS 묶음 = WBS 코드, 자원 묶음 = key. */
+  code?: string;
   kind: 'group' | 'activity' | 'milestone';
   label: string;
   activity?: Activity;
@@ -48,7 +50,7 @@ function byWbs(view: ScheduleView, collapsed: ReadonlySet<string>, filter: RowFi
     if (active && ownActs.length === 0 && !subRows.some((r) => r.kind !== 'group' || !r.open)) return [];
     const under = matches ? tree.under(w.code).filter(matches) : tree.under(w.code);
     const open = !collapsed.has(w.code);
-    const group: GanttRow = { key: w.code, kind: 'group', label: wbsLabel(w), depth, open, count: under.length, ...span(under) };
+    const group: GanttRow = { key: `wbs:${w.code}`, code: w.code, kind: 'group', label: wbsLabel(w), depth, open, count: under.length, ...span(under) };
     if (!open) return [group];
     const own = ownActs.map((a) => actRow(a, depth + 1));
     return [group, ...own, ...subRows];
@@ -75,7 +77,7 @@ function lanes(view: ScheduleView, filter: RowFilter): { key: string; label: str
 function byResource(view: ScheduleView, collapsed: ReadonlySet<string>, filter: RowFilter): GanttRow[] {
   return lanes(view, filter).flatMap(({ key, label, acts }) => {
     const open = !collapsed.has(key);
-    const group: GanttRow = { key, kind: 'group', label, depth: 0, open, count: acts.length, lane: acts, ...span(acts) };
+    const group: GanttRow = { key, code: key, kind: 'group', label, depth: 0, open, count: acts.length, lane: acts, ...span(acts) };
     return open ? [group, ...acts.map((a) => actRow(a, 1, `${key}/${a.id}`))] : [group];
   });
 }
@@ -85,7 +87,7 @@ export function rowsFor(view: ScheduleView, by: GroupBy, collapsed: ReadonlySet<
   return by === 'wbs' ? byWbs(view, collapsed, filter) : byResource(view, collapsed, filter);
 }
 
-/** 모든 묶음 줄의 열쇠(모두 접기). */
+/** 모든 묶음 줄의 접기 열쇠(모두 접기). */
 export function groupKeys(view: ScheduleView, by: GroupBy): string[] {
   if (by === 'resource') return lanes(view, NO_FILTER).map((l) => l.key);
   return [...wbsTree(view).children.values()].flat().map((w) => w.code);

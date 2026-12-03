@@ -84,7 +84,7 @@ test('picking in the table highlights and unfolds the row in the gantt; the tabl
   const scroll = vi.fn();
   Element.prototype.scrollIntoView = scroll;
   await openBoth();
-  await userEvent.click(within(leftRow('3')!).getByRole('button', { name: '3 외장·설비' }));
+  await userEvent.click(within(leftRow('wbs:3')!).getByRole('button', { name: '3 외장·설비' }));
   expect(leftRow('A3020')).toBeNull();
   await userEvent.click(row('A3020'));
   await waitFor(() => expect(leftRow('A3020')).toHaveAttribute('aria-selected', 'true'));

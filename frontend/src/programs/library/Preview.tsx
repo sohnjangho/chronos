@@ -1,6 +1,8 @@
 // 자료 미리 보기: 그림(/raw blob), 쪽 글·표 앞 20행(/preview?page=N).
 import { useEffect, useState } from 'react';
+import { Markdown } from '../../shared/markdown/Markdown';
 import Button from '../../shared/ui/Button';
+import SheetTable from './SheetTable';
 import { libraryApi, type FileItem, type PreviewData } from './libraryApi';
 
 interface Props {
@@ -13,6 +15,28 @@ function formatSheetText(text: string): { lines: string[]; clipped: boolean } {
   const all = text.split(/\r?\n/).filter((line) => line.length > 0);
   if (all.length <= MAX_SHEET_ROWS) return { lines: all, clipped: false };
   return { lines: all.slice(0, MAX_SHEET_ROWS), clipped: true };
+}
+
+// 자료함 파일 중 Markdown 으로 그릴 것: .md · .markdown (agent 가 저장한 문서도 같은 이름 규칙).
+const isMarkdown = (f: FileItem) => /\.(md|markdown)$/i.test(f.name) || ['md', 'markdown'].includes(f.ext.toLowerCase());
+
+function PreviewText({ file, text }: { file: FileItem; text: string }) {
+  return isMarkdown(file) ? (
+    <div className="lib-preview-md"><Markdown text={text} /></div>
+  ) : (
+    <pre className="lib-preview-text">{text}</pre>
+  );
+}
+
+function SheetPreview({ lines, note }: { lines: string[]; note: boolean }) {
+  return (
+    <>
+      <div className="lib-preview-sheet">
+        <SheetTable lines={lines} />
+      </div>
+      {note && <p className="lib-muted">앞 {MAX_SHEET_ROWS}행만 미리 보입니다. 전체 내용은 내려받아 확인하세요.</p>}
+    </>
+  );
 }
 
 export default function Preview({ file }: Props) {
@@ -108,15 +132,10 @@ export default function Preview({ file }: Props) {
       {!text.trim() ? (
         <p className="lib-muted">{file.reason ?? '뽑아낸 글이 없습니다.'}</p>
       ) : sheet ? (
-        <div className="lib-preview-sheet">
-          <pre className="lib-preview-text">{sheet.lines.join('\n')}</pre>
-          {(sheet.clipped || data?.truncated) && (
-            <p className="lib-muted">앞 {MAX_SHEET_ROWS}행만 미리 보입니다. 전체 내용은 내려받아 확인하세요.</p>
-          )}
-        </div>
+        <SheetPreview lines={sheet.lines} note={sheet.clipped || !!data?.truncated} />
       ) : (
         <>
-          <pre className="lib-preview-text">{text}</pre>
+          <PreviewText file={file} text={text} />
           {data?.truncated && <p className="lib-muted">일부만 미리 보입니다.</p>}
         </>
       )}
