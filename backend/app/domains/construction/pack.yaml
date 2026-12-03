@@ -9,8 +9,8 @@ name: 건설
 terms:
   activity: 액티비티
   resource: 자원
-  start: 착공
-  deadline: 준공
+  start: 시작
+  deadline: 완료 기한
   milestone: 마일스톤
   wbs: WBS
   calendar: 작업 달력
@@ -25,7 +25,7 @@ default_calendar:
   holidays: KR
 
 # 일정판 표시 설정
-display: {gantt_group_by: wbs, deadline_label: 준공 기한, extra_columns: []}
+display: {gantt_group_by: wbs, deadline_label: 완료 기한, extra_columns: []}
 
 # 분야 규칙(하네스 ② 겹). 모양은 app/harness/conditions.Condition 과 같다.
 rules:

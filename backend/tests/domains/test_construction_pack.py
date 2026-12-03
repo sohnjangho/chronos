@@ -106,7 +106,7 @@ def test_pack_reloads_from_its_own_dump(tmp_path):
 def test_pack_basics():
     pack = load("construction")
     assert (pack.id, pack.name) == ("construction", "건설")
-    assert {"activity": "액티비티", "resource": "자원", "deadline": "준공", "actual": "실적"}.items() <= pack.terms.items()
+    assert {"activity": "액티비티", "resource": "자원", "deadline": "완료 기한", "actual": "실적"}.items() <= pack.terms.items()
     assert "progress" not in pack.terms
     assert (pack.default_calendar.days_per_week, pack.default_calendar.holidays) == (6, "KR")
 

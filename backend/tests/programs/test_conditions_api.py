@@ -371,8 +371,8 @@ def test_ask_agent_creates_a_chat_for_the_caller_with_the_request_text(client, a
     assert client.get(f"/api/chat/sessions/{body['chat_session_id']}", headers=user).status_code == 404
     assert body["text"] == (
         "'시험 일정' 일정의 조건을 아래처럼 바꾸려고 합니다. 이 조건에 맞게 일정을 고쳐 주세요.\n"
-        "- 준공 기한 2027.06.30(in.finish_by): 2027-12-31 → 2027-06-30\n"  # fix1 I6: 값을 바꾸면 글을 다시 만든다 · 분야(건설)의 기한 낱말(위젯 Task 4)
-        "바꾼 조건으로 계산하면 준공 2027-08-13(그대로), 위반 1건입니다.\n"
+        "- 완료 기한 2027.06.30(in.finish_by): 2027-12-31 → 2027-06-30\n"  # fix1 I6: 값을 바꾸면 글을 다시 만든다 · 분야(건설)의 기한 낱말(위젯 Task 4)
+        "바꾼 조건으로 계산하면 완료일 2027-08-13(그대로), 위반 1건입니다.\n"
         "- 준공이 기한보다 32일 늦습니다."
     )
     assert len(client.get(f"/api/schedules/{sid}/versions", headers=admin).json()) == 1
@@ -382,7 +382,7 @@ def test_ask_agent_without_changes_asks_to_fix_the_current_conditions(client, ad
     late = cond("in.finish_by", "input", "finish_by", {"date": "2027-08-06"}, "준공 기한", "질문지")
     sid = store(session, office(), conditions=[late])
     text = _post(client, admin, sid, "ask-agent", []).json()["text"]
-    assert text == "'시험 일정' 일정을 지금 조건에 맞게 고쳐 주세요.\n지금 준공 2027-08-13, 위반 1건입니다.\n- 준공이 기한보다 5일 늦습니다."
+    assert text == "'시험 일정' 일정을 지금 조건에 맞게 고쳐 주세요.\n지금 완료일 2027-08-13, 위반 1건입니다.\n- 준공이 기한보다 5일 늦습니다."
 
 
 def test_ask_agent_validates_the_changes_before_creating_a_chat(client, user, sid):
@@ -428,24 +428,24 @@ def test_i3_the_agent_text_covers_input_changes_and_mentions_domain_changes(clie
     assert text == (
         "'시험 일정' 일정의 조건을 아래처럼 바꾸려고 합니다. 이 조건에 맞게 일정을 고쳐 주세요.\n"
         "- 타워크레인(in.crane): 1대 → 2대\n"
-        "바꾼 조건으로 계산하면 준공 2027-08-13 → 2027-07-02, 위반 0건입니다.\n"
+        "바꾼 조건으로 계산하면 완료일 2027-08-13 → 2027-07-02, 위반 0건입니다.\n"
         "분야 규칙 변경은 [확정]으로 반영해 주세요."
     )
 
 
 def test_i3_only_domain_changes_ask_to_fix_the_current_conditions(client, admin, sid):
     text = _post(client, admin, sid, "ask-agent", [{"id": "dom.curing", "enabled": False}]).json()["text"]
-    assert text == ("'시험 일정' 일정을 지금 조건에 맞게 고쳐 주세요.\n지금 준공 2027-08-13, 위반 0건입니다.\n"
+    assert text == ("'시험 일정' 일정을 지금 조건에 맞게 고쳐 주세요.\n지금 완료일 2027-08-13, 위반 0건입니다.\n"
                     "분야 규칙 변경은 [확정]으로 반영해 주세요.")
 
 
 def test_i6_a_changed_value_regenerates_the_condition_text(client, admin, sid):
     client.put("/api/settings/approval", json={"mode": "auto"}, headers=admin)
     late = [{"id": "in.finish_by", "params": {"date": "2027-09-30"}}]
-    assert _rows(_post(client, admin, sid, "preview", late).json()["conditions"])["in.finish_by"]["text"] == "준공 기한 2027.09.30"
+    assert _rows(_post(client, admin, sid, "preview", late).json()["conditions"])["in.finish_by"]["text"] == "완료 기한 2027.09.30"
     assert _post(client, admin, sid, "commit", [*late, *CRANE_TWO]).json()["applied"] is True
     rows = _rows(client.get(_url(sid), headers=admin).json())
-    assert (rows["in.finish_by"]["text"], rows["in.crane"]["text"]) == ("준공 기한 2027.09.30", "타워크레인 2대")
+    assert (rows["in.finish_by"]["text"], rows["in.crane"]["text"]) == ("완료 기한 2027.09.30", "타워크레인 2대")
     assert rows["in.safety"]["text"] == "안전 우선으로 여유 있게"  # 값이 없는 조건과 바꾸지 않은 조건은 글 그대로
 
 
@@ -560,7 +560,7 @@ def test_condition_text_kind_names():
     assert condition_text("start_on", {"activity_id": "D", "date": "2027-03-08"}, []) == "D 시작 지정일 2027.03.08"
 
 
-@pytest.mark.parametrize(("domain", "word"), [("construction", "준공 기한"), ("manufacturing", "납기"), ("shipbuilding", "완료 기한")])
+@pytest.mark.parametrize(("domain", "word"), [("construction", "완료 기한"), ("manufacturing", "납기"), ("shipbuilding", "완료 기한")])
 def test_conditions_api_carries_the_deadline_label_and_regenerated_text_uses_it(client, admin, session, domain, word):
     sid = create_schedule(session, name="분야 시험", domain=domain, level="L3", schedule=office(), conditions=list(CONDITIONS),
                           by_kind="agent", by_name="에이전트", note="처음 만듦")

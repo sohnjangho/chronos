@@ -30,7 +30,7 @@ def condition_text(kind: str, params: dict, resources: Sequence[Resource], deadl
     """값이 있는 조건의 글을 종류와 값으로 다시 만든다(값을 바꾸면 저장 글도 새 값을 말하게).
 
     화면(labels.ts condLabel)과 같은 꼴이다. 값이 없는 종류(말로 된 조건 등)는 None(글을 그대로 둔다).
-    deadline_label 은 분야의 기한 낱말(건설 「준공 기한」 · 생산 「납기」) — finish_by 의 이름이다.
+    deadline_label 은 분야의 기한 낱말(건설 · 일반 「완료 기한」 · 생산 「납기」) — finish_by 의 이름이다.
     """
     p = params
     if kind == "resource_cap":
@@ -100,10 +100,10 @@ def agent_request(schedule_name: str, rows: list[dict], finish: tuple[date, date
     before, after = finish
     if not rows:
         lines = [f"'{schedule_name}' 일정을 지금 조건에 맞게 고쳐 주세요.",
-                 f"지금 준공 {after.isoformat()}, 위반 {len(violations)}건입니다."]
+                 f"지금 완료일 {after.isoformat()}, 위반 {len(violations)}건입니다."]
     else:
         moved = f"{before.isoformat()} → {after.isoformat()}" if before != after else f"{after.isoformat()}(그대로)"
         lines = [f"'{schedule_name}' 일정의 조건을 아래처럼 바꾸려고 합니다. 이 조건에 맞게 일정을 고쳐 주세요.",
                  *(f"- {change_line(r, with_id=True)}" for r in rows),
-                 f"바꾼 조건으로 계산하면 준공 {moved}, 위반 {len(violations)}건입니다."]
+                 f"바꾼 조건으로 계산하면 완료일 {moved}, 위반 {len(violations)}건입니다."]
     return "\n".join([*lines, *_violation_lines(violations), *([DOMAIN_NOTE] if domain_changed else [])])

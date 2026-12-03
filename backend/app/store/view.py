@@ -121,7 +121,7 @@ def _display(domain: str) -> dict:
 
 
 def deadline_label_of(domain: str) -> str:
-    """그 분야의 기한 낱말(건설 「준공 기한」 · 생산 「납기」 · 묶음이 없으면 「완료 기한」)."""
+    """그 분야의 기한 낱말(건설 · 일반 「완료 기한」 · 생산 「납기」)."""
     return _display(domain)["deadline_label"]
 
 

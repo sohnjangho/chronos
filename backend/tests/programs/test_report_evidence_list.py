@@ -89,9 +89,9 @@ async def test_used_where_joins_labels_and_condition_names(session):
     store.link(session, evidence_ids=ids, schedule_id=sid, condition_id="gone.id")
     session.commit()
     blk = await report_kit.one(session, sid, "evidence_list", user=_admin(session))
-    # 조건 창의 이름표 — 건설 일정의 finish_by 는 분야의 기한 낱말 「준공 기한」(Task 7 검토 I-2: 「완료 기한」은 낱말을 넘기지 않아서였다)
+    # 조건 창의 이름표 — 건설 일정의 finish_by 는 분야의 기한 낱말 「완료 기한」(Task 7 검토 I-2: 「완료 기한」은 낱말을 넘기지 않아서였다)
     # R-35 ②: 이름을 못 찾은 조건은 내부 id(gone.id) 대신 「(지워진 조건)」 — 고객 문서에 내부 id 를 싣지 않는다
-    assert blk.tables[0].rows[0][3] == f"준공 기한 2027.12.31 · {LABEL} · (지워진 조건)"
+    assert blk.tables[0].rows[0][3] == f"완료 기한 2027.12.31 · {LABEL} · (지워진 조건)"
     assert "gone.id" not in blk.model_dump_json()
 
 
@@ -105,7 +105,7 @@ def test_condition_and_evidence_sections_write_the_same_label(session):
     secs = [report_kit.sec("condition_check", id="c"), report_kit.sec("evidence_list", id="e")]
     built = bindings.build_all(secs, report_kit.ctx(session, sid, user=_admin(session)))
     cc, ev = built[0].tables[0].rows, built[1].tables[0].rows
-    assert cc[0][1] == ev[0][3] == "준공 기한 2027.03.02"
+    assert cc[0][1] == ev[0][3] == "완료 기한 2027.03.02"
     assert condition_check.report_label is evidence_list.report_label  # R-42 ⑦: ⑤ 와 같은 함수(작업 이름 덧붙임 포함)
 
 

@@ -121,7 +121,7 @@ async def test_row_lines(ctx, session):
                        "지연 전망 · 2일 | 조건 위반 | 사유: 기초 공사 3일 지연(비로 타설 중지)")
     assert "기한 없음(Plan 2027-03-05) | 실적·예측 2027-03-10 | Plan 대비 +3근무일 |" in line("M1")  # Task 10
     assert "기한 없음(Plan 2027-03-05)" in line("M1") and "기한 대비" not in line("M1") and "잔여" not in line("M1")
-    assert line("M3").startswith("M3 준공 | 준공 기한 2027-04-09 | 실적·예측 2027-03-31 | 기한 대비 -7근무일 | Plan 대비 ")  # Task 10: 기한 대비 다음 조각
+    assert line("M3").startswith("M3 준공 | 완료 기한 2027-04-09 | 실적·예측 2027-03-31 | 기한 대비 -7근무일 | Plan 대비 ")  # Task 10: 기한 대비 다음 조각
     assert out["summary"]["basis"] == "기한 마일스톤" and out["note"].startswith("사유는 이 결과의 사실(반영된 지연 사건 · Plan 대비 일수)만")
     plan_only = (await call("milestones.read", {}, replace(ctx, schedule_id=kit.store(session, kit.base(), [])))).output
     assert plan_only["summary"]["basis"] == "Plan(기한 없음)"

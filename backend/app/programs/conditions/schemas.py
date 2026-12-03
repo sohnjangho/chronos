@@ -105,7 +105,7 @@ class ConditionsOut(BaseModel):
     summary: SummaryOut
     invalid: list[InvalidOut]  # 읽을 수 없는 저장 조건(점검하지 않음)
     resources: list[ResourceOut]
-    deadline_label: str  # 분야의 기한 낱말(건설 「준공 기한」 · 생산 「납기」 · 그 밖 「완료 기한」) — finish_by 조건의 이름
+    deadline_label: str  # 분야의 기한 낱말(건설 · 일반 「완료 기한」 · 생산 「납기」) — finish_by 조건의 이름
 
 
 class SideOut(BaseModel):

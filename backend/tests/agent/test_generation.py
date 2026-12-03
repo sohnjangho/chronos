@@ -236,7 +236,7 @@ async def test_start_date_assumed_when_unknown(ctx, llm, liner):
     assert r.schedule.start == monday
     assert r.assumptions == [
         {"label": "층수", "value": "5층", "source": "가정"},
-        {"label": "착공일", "value": f"착공일을 알 수 없어 {monday.isoformat()}로 가정했습니다.", "source": "가정"},
+        {"label": "시작일", "value": f"시작일을 알 수 없어 {monday.isoformat()}로 가정했습니다.", "source": "가정"},
     ]
 
 
@@ -278,7 +278,7 @@ async def test_start_fact_needs_an_exact_start_label(ctx, llm, liner):
     r = await gen(ctx, llm, facts=[other])
     today = date.today()
     assert r.schedule.start == today + timedelta(days=7 - today.weekday())
-    assert r.assumptions[-1]["label"] == "착공일"
+    assert r.assumptions[-1]["label"] == "시작일"
 
 
 async def test_exact_start_labels_are_accepted(ctx, llm, liner):
@@ -408,7 +408,7 @@ async def test_draft_row_keeps_conditions_report_and_assumptions(ctx, llm, liner
     assert (row.domain, row.level, row.chat_session_id) == ("construction", "L3", None)
     assert row.report_json["violations"] == [] and "in.finish_by" in row.report_json["passed"]
     assert "construction.curing" in row.report_json["uncheckable"]
-    assert row.assumptions_json == r.assumptions and row.assumptions_json[0]["label"] == "착공일"
+    assert row.assumptions_json == r.assumptions and row.assumptions_json[0]["label"] == "시작일"
 
 
 # ── 꼭 넣을 작업(required → required_map) ─────────────────────────────

@@ -54,7 +54,7 @@ def test_late_schedule(client, session, admin):
     assert (m2["promise"], m2["forecast"], m2["delta"], m2["days_left"], m2["violated"], m2["kind_label"]) == (
         "2027-03-22", "2027-03-24", 2, 19, True, "마일스톤 기한")
     assert (by_id(got)["M3"]["kind_label"], by_id(got)["M1"]["kind_label"], by_id(got)["M1"]["days_left"]) == (
-        "준공 기한", "Plan", None)  # 분야의 기한 낱말 · 기한 없는 줄은 잔여일 없음(설계 4절)
+        "완료 기한", "Plan", None)  # 분야의 기한 낱말 · 기한 없는 줄은 잔여일 없음(설계 4절)
     assert (m3["promise"], m3["delta"], m3["days_left"], m3["violated"]) == ("2027-04-09", -7, 37, False)
     s = got["summary"]
     assert (s["basis"], s["total"], s["remaining"], s["keeping"], s["late"], s["tight"], s["tone"]) == (
@@ -308,7 +308,7 @@ def test_plan_delta_matches_the_progress_window(client, session, admin):
 def test_deadline_label_is_the_schedule_views_word(client, session, admin):
     sid = kit.late(session)
     view = client.get(f"/api/schedules/{sid}", headers=admin).json()
-    assert get(client, admin, sid)["deadline_label"] == view["display"]["deadline_label"] == "준공 기한"
+    assert get(client, admin, sid)["deadline_label"] == view["display"]["deadline_label"] == "완료 기한"
     # 판정 R-7: 분야 묶음이 없으면 「완료 기한」
     other = create_schedule(session, name="모르는 분야", domain="shipbuilding", level="L3", schedule=schedules.sample(),
                             conditions=[], by_kind="agent", by_name="에이전트", note="처음 만듦")
