@@ -30,7 +30,7 @@ PROGRESS_HEAD = ("기간", "계획 누계(%)", "실적 누계(%)", "차이(%p)")
 COMPARE_HEAD = ("ID", "작업", "기준 시작", "기준 종료", "견줄 시작", "견줄 종료", "시작 차이(일)", "종료 차이(일)", "바뀜",
                 "크리티컬 바뀜")
 CHANGED_LINE = "날짜나 크리티컬이 달라진 작업"  # 화면 「달라진 것만」(날짜만 봄)과 줄 집합이 달라서 시트 첫 줄에 밝힌다
-ASSUMED = "{} (오늘로 가정)"  # 일정에 Data Date 가 없어 공정률 API 가 오늘로 센 기준일(화면 「오늘로 가정」)
+ASSUMED = "{} (오늘로 가정)"  # 일정에 Data Date 가 없어 진도율 API 가 오늘로 센 기준일(화면 「오늘로 가정」)
 NEWER = "더 새 초안이 있습니다"
 
 
@@ -64,7 +64,7 @@ def progress_book(out: ProgressOut, name: str, *, today: date, opt: BookOptions)
          number(None if p.actual_cum is None else half_up(p.actual_cum - p.plan_cum, 1)))
         for p in out.curve
     ]  # fmt: skip
-    rate = Sheet("공정률", (12.0, 13.0, 13.0, 10.0), (tuple(text(h, **HEAD) for h in PROGRESS_HEAD), *body))
+    rate = Sheet("진도율", (12.0, 13.0, 13.0, 10.0), (tuple(text(h, **HEAD) for h in PROGRESS_HEAD), *body))
     summary = _facts([
         ("일정 이름", text(name)), ("버전", number(out.version)), ("기준일", text(ASSUMED.format(out.data_date.isoformat())) if out.data_date_assumed else day(out.data_date)),
         ("단위", text(UNIT_LABEL[out.unit])), ("가중치 방식", text(WEIGHT_MODE_LABEL.get(out.weight_mode, out.weight_mode))),

@@ -232,7 +232,7 @@ def test_two_thousand_activities(client, session, admin):  # Review Focus 4
 
 def test_preview_lists_all_sheet_names_of_the_target(client, admin, sid):  # 화면의 시트 고르기(Task 10)
     want = {"gantt": ["일정", "선후 관계", "요약"], "table": ["일정", "선후 관계", "요약"],
-            "progress": ["공정률", "요약"], "compare": ["달라진 작업", "요약"]}
+            "progress": ["진도율", "요약"], "compare": ["달라진 작업", "요약"]}
     for target, names in want.items():
         body = {"target": target, "other": "plan", "options": {"sheets": ["요약"]}}
         p = client.post(url(sid, "preview"), json=body, headers=admin).json()

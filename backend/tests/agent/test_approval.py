@@ -13,7 +13,7 @@ from tests.approval_doubles import OK, crane, finish_by, net
 
 C = [crane(1)]
 C_CRANE_2 = [crane(2)]
-BAD = CheckReport(passed=[], violations=[Violation("in.finish_by", "준공이 기한보다 1일 늦습니다.", ("D",), 1)],
+BAD = CheckReport(passed=[], violations=[Violation("in.finish_by", "완료일이 기한보다 1일 늦습니다.", ("D",), 1)],
                   uncheckable=[])
 
 
@@ -185,7 +185,7 @@ def test_check_counts_and_violation_lines():
     check = assess(net(), net(), C, C, report).summary["check"]
     assert check == {
         "passed": 2,  # 점검한 것만 센다(점검 안 된 조건은 따로)
-        "violations": [{"condition_id": "in.finish_by", "message": "준공이 기한보다 1일 늦습니다.",
+        "violations": [{"condition_id": "in.finish_by", "message": "완료일이 기한보다 1일 늦습니다.",
                         "activity_ids": ["D"], "amount": 1}],
         "uncheckable": 1,
         "invalid": 1,

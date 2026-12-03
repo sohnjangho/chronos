@@ -22,6 +22,16 @@ SCOPE: list[str] = [  # 파일 통째(폴더는 그 아래 SUFFIXES, 시험 파�
     "backend/app/agent/prompts", "backend/app/tools", "backend/app/agent/context.py", "backend/app/agent/must_ask.py",  # Task 2
     "backend/app/agent/ops.py", "backend/app/agent/loop.py", "backend/app/agent/proposals.py",
     "backend/app/agent/generation_build.py", "backend/app/llm/fake.py",
+    "backend/app/harness/checks.py", "backend/app/core/delay.py", "backend/app/store/visuals.py",  # Task 3
+    "backend/app/programs/export/book.py", "backend/app/programs/export/book_more.py",
+    "backend/app/files/schedule_import.py", "backend/app/files/schedule_reading.py",
+    "backend/app/programs/projects/service.py", "backend/app/outreach/site_name.py",
+    "backend/app/programs/contacts/csv_import.py", "backend/app/programs/contacts/service.py",
+    "backend/app/programs/progress/field.py", "backend/app/outreach/voice/instructions.py",
+    "backend/app/outreach/text/instructions.py", "backend/app/outreach/worker.py", "backend/app/outreach/harness",
+    "backend/app/outreach/drafting.py", "backend/app/programs/devconsole/catalog.py",
+    "backend/app/programs/devconsole/harness_milestones.py", "backend/app/programs/devconsole/harness_live.py",
+    "backend/app/programs/devconsole/harness_fixes.py", "backend/app/programs/devconsole/harness_reports.py",
 ]
 ALLOW: dict[str, str | None] = {  # 경로 → 그 파일에서 봐주는 줄의 정규식(None = 파일 통째)
     "backend/app/agent/context.py": r'^\s*\("(actuals|import)", \(|AXIS_ORDER',  # 입력 인식 · 저장 열쇠
@@ -41,6 +51,12 @@ ALLOW: dict[str, str | None] = {  # 경로 → 그 파일에서 봐주는 줄의
     "frontend/src/programs/reports/ReportCharts.tsx": r'aria-label="월간 공정률 S-커브"',  # 옛 보고서 고정 자료(판정 G-3)
     "backend/app/outreach/site_name.py": r"^CONSTRUCTION_WORDS",  # 입력 인식
     "backend/app/programs/contacts/csv_import.py": r"^COLUMNS = ",  # 입력 인식
+    "backend/app/outreach/harness": r"공종",  # 협력사를 상대로 한 AI 범위 규칙(상대가 쓰는 말 — 사람 화면에 나오지 않는 내부 규칙)
+    "backend/app/outreach/drafting.py": r'"공종": _hide',  # LLM 에 주는 자료 열쇠(outreach_draft.md 와 같은 열쇠, 판정 G-2)
+    "backend/app/programs/devconsole/harness_live.py": r"_act\(|Activity\(|Condition\(|GEN_FINISH|\"label\": \"착공일\"|ImportedRows|_file\(",  # 분야·시험 자료
+    "backend/app/programs/devconsole/harness_fixes.py": r"IMPORT_ROWS|ImportedRows|\"label\": \"착공일\"|\(7, \"준공\"",  # 분야·시험 자료
+    "backend/app/programs/devconsole/harness_milestones.py": r"Activity\(",  # 분야·시험 자료
+    "backend/app/programs/devconsole/catalog.py": r"Condition\(|WbsNode\(|Activity\(",  # 분야·시험 자료
     "backend/app/files/classify.py": r"^(AXES|AGENT_AXES) = ",  # 저장 열쇠
     "backend/app/tools/data/set_file_axes.py": r"Axis = Literal|종류·공종·현장·시기·출처",  # 저장 열쇠
     "backend/app/tools/data/search_files.py": r'"공종": \[|종류·공종·현장·시기·출처',  # 저장 열쇠
@@ -83,9 +99,10 @@ def retired_in(target: str) -> list[str]:
     out = []
     for f in files:
         rel = f.relative_to(ROOT).as_posix()
-        if rel in ALLOW and ALLOW[rel] is None:
+        key = next((k for k in ALLOW if rel == k or rel.startswith(k + "/")), rel)  # 폴더 키는 그 아래 파일 모두에 건다
+        if key in ALLOW and ALLOW[key] is None:
             continue
-        out += [f"{rel}:{n}: {line}" for n, line in retired_lines(f, ALLOW.get(rel))]
+        out += [f"{rel}:{n}: {line}" for n, line in retired_lines(f, ALLOW.get(key))]
     return out
 
 
@@ -150,3 +167,14 @@ def test_system_prompt_tells_general_words():
     prompt = context.system_prompt()
     assert "일정 말은 분야와 상관없이 일반 말로 한다: 완료일(프로젝트 끝 날짜) · 완료 기한 · 진도율 · 일정표" in prompt
     assert "사용자가 「준공」 · 「공정률」 · 「공정표」 · 「주공정」 · 「공종」 · 「착공」이라고 써도 알아듣고, 답은 일반 말로 한다" in prompt
+
+
+def test_contacts_csv_accepts_both_trade_headers():
+    from app.programs.contacts import csv_import
+
+    assert csv_import.COLUMNS["공종"] == csv_import.COLUMNS["작업 분류"] == "trade"
+
+
+def test_levels_yaml_descriptions_are_general():
+    text = (ROOT / "backend/app/domains/levels.yaml").read_text(encoding="utf-8")
+    assert re.search(RETIRED, text) is None

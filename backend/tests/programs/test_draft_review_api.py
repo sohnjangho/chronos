@@ -179,7 +179,7 @@ def test_violation_of_a_numeric_id_keeps_its_day_count(client, session, admin):
 
 def test_violation_without_an_id_stays(client, session, admin):
     body = client.get(url(make_draft(session, conditions=(finish_by("2027-03-05"),))), headers=admin).json()
-    assert body["violations"] == ["준공이 기한보다 2일 늦습니다."]
+    assert body["violations"] == ["완료일이 기한보다 2일 늦습니다."]
 
 def test_reset_with_empty_edits(client, session, admin):
     d = make_draft(session)

@@ -40,7 +40,7 @@ MAX_ROWS = 500
 MAX_BYTES = 1024 * 1024
 MAX_BODY_BYTES = MAX_BYTES + 64 * 1024  # multipart 머리·경계·skip 칸 여유
 MAX_FIELDS = MAX_ROWS + 10  # skip 을 한 칸에 하나씩 보내도 되게
-COLUMNS = {"협력사": "company", "이름": "name", "공종": "trade", "담당": "role_title", "전화번호": "phone",
+COLUMNS = {"협력사": "company", "이름": "name", "공종": "trade", "작업 분류": "trade", "담당": "role_title", "전화번호": "phone",
            "성별": "gender", "언어": "language", "메모": "note"}
 REQUIRED = ("협력사", "이름")
 LABELS = {key: label for label, key in COLUMNS.items()}
@@ -63,7 +63,7 @@ DUPLICATE_COLUMN = "CSV 파일 첫 줄에 같은 열 이름이 두 번 있습니
 TOO_MANY_ROWS = "CSV 는 한 번에 500행까지 넣을 수 있습니다."
 BAD_SKIP = "건너뛸 행 번호는 숫자로 보내 주세요."
 MISSING_VALUE = "협력사와 이름은 비울 수 없습니다."
-TOO_LONG = "글이 너무 깁니다(협력사·이름·공종·담당 100자, 메모 2000자까지)."
+TOO_LONG = "글이 너무 깁니다(협력사·이름·작업 분류·담당 100자, 메모 2000자까지)."
 BAD_GENDER = "성별은 「남」·「여」 또는 빈칸으로 넣어 주세요."
 BAD_LANGUAGE = "언어는 한국어·영어·중국어·베트남어(ko·en·zh·vi) 또는 빈칸으로 넣어 주세요."
 EXISTS = {

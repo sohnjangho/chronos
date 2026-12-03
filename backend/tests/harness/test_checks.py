@@ -109,7 +109,7 @@ def test_resource_cap_on_an_unknown_resource_is_a_violation(two_crane_tasks):
 def test_finish_by_uses_the_leveled_finish(two_crane_tasks):
     # 맞추기 전 준공은 03.03 이지만 화면(맞춘 뒤) 준공은 03.08(월).
     r = check(two_crane_tasks, [cond("c1", "finish_by", {"date": "2027-03-05"})])
-    assert r.violations == [Violation("c1", "준공이 기한보다 1일 늦습니다.", ("B",), 1)]
+    assert r.violations == [Violation("c1", "완료일이 기한보다 1일 늦습니다.", ("B",), 1)]
 
 
 def test_min_gap_uses_the_leveled_dates():
@@ -129,7 +129,7 @@ def test_conditions_are_applied_before_checking(s_finish_0305):
     # 주 6일·공휴일: 03.01 삼일절이라 A 03.02~03.04, B 03.05~03.06(토). 준공 03.06.
     calendar = cond("c0", "calendar", {"days_per_week": 6, "holidays": "KR"})
     r = check(s_finish_0305, [calendar, cond("c1", "finish_by", {"date": "2027-03-05"})])
-    assert r.passed == ["c0"] and r.violations == [Violation("c1", "준공이 기한보다 1일 늦습니다.", ("B",), 1)]
+    assert r.passed == ["c0"] and r.violations == [Violation("c1", "완료일이 기한보다 1일 늦습니다.", ("B",), 1)]
 
 
 # ── R2: 계산이 안 되는 일정 ─────────────────────────────────────────
@@ -316,7 +316,7 @@ def test_a_saturday_finish_after_a_friday_deadline_is_one_day_late():
     s = make([task("A", 1, actual_start=date(2027, 3, 5), actual_finish=date(2027, 3, 6))])
     r = check(s, [cond("f", "finish_by", {"date": "2027-03-05"}), cond("m", "milestone_by", {"activity_id": "A", "date": "2027-03-05"})])
     assert [(v.condition_id, v.message, v.amount) for v in r.violations] == [
-        ("f", "준공이 기한보다 1일 늦습니다.", 1),
+        ("f", "완료일이 기한보다 1일 늦습니다.", 1),
         ("m", "A 종료가 기한보다 1일 늦습니다.", 1),
     ]
 

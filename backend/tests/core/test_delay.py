@@ -219,4 +219,4 @@ def test_delay_that_reorders_leveling_reports_an_earlier_finish_honestly():
     i = analyze(s, [ev("e", "A", 1, 2, 3_100_000)]).impacts[0]
     assert (i.finish_before, i.finish_after, i.finish_delta) == (date(2027, 3, 15), date(2027, 3, 11), -2)
     assert (i.applied, i.note, i.absorbed, i.cost) == (True, EARLIER_NOTE, 2, 0)
-    assert EARLIER_NOTE == "자원 맞춤 순서가 바뀌어 준공이 당겨졌습니다 — 지연 자체의 효과는 아닙니다."
+    assert EARLIER_NOTE == "자원 맞춤 순서가 바뀌어 완료일이 당겨졌습니다 — 지연 자체의 효과는 아닙니다."

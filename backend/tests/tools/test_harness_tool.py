@@ -49,7 +49,7 @@ async def test_checks_the_stored_schedule_against_the_assembled_conditions(ctx, 
     assert r.output == {
         "passed": [*BASE_IDS, "i3"],
         "violations": [
-            {"condition_id": "i1", "message": "준공이 기한보다 1일 늦습니다.", "activity_ids": ["B"], "amount": 1}
+            {"condition_id": "i1", "message": "완료일이 기한보다 1일 늦습니다.", "activity_ids": ["B"], "amount": 1}
         ],
         "notices": [
             {

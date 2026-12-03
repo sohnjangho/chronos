@@ -253,7 +253,7 @@ async def test_level_fit_warning_reaches_repair_prompt_once(ctx, llm, liner):
     warning = "액티비티가 4개입니다. L3는 50~100개입니다."
     assert r.ok and r.warnings == [warning]
     assert warning in user_text(liner, 2) and warning not in user_text(liner, 3)
-    assert "준공이 기한보다 3일 늦습니다." in user_text(liner, 2)
+    assert "완료일이 기한보다 3일 늦습니다." in user_text(liner, 2)
 
 
 async def test_level_fit_alone_does_not_trigger_repair(ctx, llm, liner):
@@ -303,7 +303,7 @@ async def test_broken_round_keeps_the_previous_violations_in_feedback(ctx, llm, 
     r = await gen(ctx, llm, inputs=[FINISH_BY])
     assert r.ok and [x.violations for x in r.rounds] == [1, -1, 0]
     text = user_text(liner, 3)
-    assert "고리" in text and "준공이 기한보다 3일 늦습니다." in text
+    assert "고리" in text and "완료일이 기한보다 3일 늦습니다." in text
 
 
 CUT = "답이 길이 제한에 걸려 잘렸습니다. 액티비티를 묶어 더 짧게 다시 내 주세요."

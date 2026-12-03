@@ -45,7 +45,7 @@ def test_delay_impact_rows_come_from_the_delay_report(session, sid):
                   before_version=None)
     session.commit()
     t = build(session, "delay_impact", sid)
-    assert t.columns == ["작업", "지연(근무일)", "흡수(근무일)", "준공 영향(근무일)", "상태"]
+    assert t.columns == ["작업", "지연(근무일)", "흡수(근무일)", "완료일 영향(근무일)", "상태"]
     assert t.rows == [["작업 B", 2, 0, 2, "열림"]]
     assert t.roles == ("charted", "charted", "charted", "charted", "shown")  # 상태는 그림 아래 표에만
     assert t.chart == "bars"
@@ -70,7 +70,7 @@ def test_scenario_compare_puts_the_current_schedule_first(session, sid):
                      conditions=conditions, created_by="김하늘")
     session.commit()
     t = build(session, "scenario_compare", sid)
-    assert t.columns == ["안", "준공", "크리티컬(개)", "위반(개)"]
+    assert t.columns == ["안", "완료일", "크리티컬(개)", "위반(개)"]
     assert t.roles == ("charted", "shown", "charted", "charted")  # 막대 그림의 날짜는 표에만
     assert t.rows == [["지금 일정", "2027-03-05", 2, 0], ["A 늘림 안", "2027-03-09", 2, 0]]
 

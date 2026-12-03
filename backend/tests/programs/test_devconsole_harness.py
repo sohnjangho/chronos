@@ -314,8 +314,8 @@ def test_milestone_rule_counts_only_conditioned_milestones(client, admin):
     assert rules["H-MS-01"]["group"] == "마일스톤" and rules["H-MS-01"]["passed_count"] == 0
     rule = rules["H-MS-01"]
     assert rule["title"] == "기한이 없는 날짜는 기한 마일스톤으로 세지 않고, 사유는 자료의 사실만"
-    assert rule["description"].startswith("공정률 창의 마일스톤 추적·PDF·엑셀·에이전트 도구는")
-    assert "날짜 조건(준공 기한·마일스톤 기한·시작 지정일)이 걸린 마일스톤만 기한 마일스톤으로 세고, 나머지는 「Plan」과 비교한다" in rule["description"]
+    assert rule["description"].startswith("진도율 창의 마일스톤 추적·PDF·엑셀·에이전트 도구는")
+    assert "날짜 조건(완료 기한·마일스톤 기한·시작 지정일)이 걸린 마일스톤만 기한 마일스톤으로 세고, 나머지는 「Plan」과 비교한다" in rule["description"]
     assert "사유는 반영된 지연 사건과 Plan 대비 일수뿐" in rule["description"]
 
 
@@ -428,7 +428,7 @@ def test_report_learning_keeps_only_what_the_code_can_verify(client, admin):
     assert fb["unknown_numbers"] == 1 and fb["bad_bindings"] == ["지연 현황"]
     # R-40 ②: 초안이 직접 입력으로 둔 「공정 현황」을 에이전트가 wbs_table 로 이은 줄도 에이전트의 판단으로 나간다
     # 전체 검토 Minor(abc-fix 13): 대본 답도 실제 LLM 처럼 이은 절의 까닭을 적는다(R-41) — 패널의 까닭이 그대로 나간다
-    assert fb["agent_rows"] == [["공정 현황", "bound", "에이전트가 연결 자료를 정했습니다 — 공종별 진도를 표로 보고"],
+    assert fb["agent_rows"] == [["공정 현황", "bound", "에이전트가 연결 자료를 정했습니다 — 작업 분류별 진도를 표로 보고"],
                                 ["세부 공정", "manual", "에이전트가 항목으로 올렸습니다 — 아래 단계지만 따로 보고"],
                                 ["기타 사항", "dropped", "에이전트가 항목에서 뺐습니다 — 부록"]]
     assert fb["max_sections"] == 24 and fb["llm_requests"] == 0

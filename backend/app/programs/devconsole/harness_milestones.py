@@ -16,8 +16,8 @@ from app.store.versions import save_new_version
 RULE: dict[str, Any] = {
     "id": "H-MS-01", "group": "마일스톤", "area": "계산",
     "title": "기한이 없는 날짜는 기한 마일스톤으로 세지 않고, 사유는 자료의 사실만",
-    "description": "공정률 창의 마일스톤 추적·PDF·엑셀·에이전트 도구는 한 함수(milestones.service.read)의 결과만 쓴다. "
-                   "날짜 조건(준공 기한·마일스톤 기한·시작 지정일)이 걸린 마일스톤만 기한 마일스톤으로 세고, 나머지는 「Plan」과 비교한다. "
+    "description": "진도율 창의 마일스톤 추적·PDF·엑셀·에이전트 도구는 한 함수(milestones.service.read)의 결과만 쓴다. "
+                   "날짜 조건(완료 기한·마일스톤 기한·시작 지정일)이 걸린 마일스톤만 기한 마일스톤으로 세고, 나머지는 「Plan」과 비교한다. "
                    "사유는 반영된 지연 사건과 Plan 대비 일수뿐 — LLM 을 부르지 않는다.",
     "code": "app/programs/milestones/service.py · promises.py · why.py",
     "mode": "코드가 계산 — LLM 없음",

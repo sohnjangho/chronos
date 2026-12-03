@@ -261,8 +261,8 @@ def test_progress_book_rows(client, session, admin):
     p = client.post(book_url(sid, "preview"), json={"target": "progress"}, headers=admin)
     assert p.status_code == 200, p.text
     p = p.json()
-    assert [s["name"] for s in p["sheets"]] == ["공정률", "요약"]
-    rows = _sheet(p, "공정률")
+    assert [s["name"] for s in p["sheets"]] == ["진도율", "요약"]
+    rows = _sheet(p, "진도율")
     assert rows[0] == ["기간", "계획 누계(%)", "실적 누계(%)", "차이(%p)"]
     assert len(rows) == len(out["curve"]) + 1
     for r, c in zip(rows[1:], out["curve"], strict=True):
@@ -279,7 +279,7 @@ def test_progress_book_rows(client, session, admin):
     assert _facts(_sheet(month, "요약"))["단위"] == "월"
     f = client.post(book_url(sid, "file"), json={"target": "progress", "token": p["token"]}, headers=admin)
     _same_cells(p, _workbook(f))
-    assert unquote(f.headers["content-disposition"].split("''", 1)[1]) == "시험 일정_v2_공정률_2027-03-03.xlsx"
+    assert unquote(f.headers["content-disposition"].split("''", 1)[1]) == "시험 일정_v2_진도율_2027-03-03.xlsx"
 
 
 def test_progress_book_marks_an_assumed_data_date(client, admin, sid, monkeypatch):

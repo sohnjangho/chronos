@@ -170,7 +170,7 @@ def test_a_violated_condition_carries_its_message(client, admin, session):
     sid = store(session, office(), conditions=[late])
     j = client.get(_url(sid), headers=admin).json()
     row = _rows(j)["in.finish_by"]
-    assert (row["state"], row["message"]) == ("violated", "준공이 기한보다 5일 늦습니다.")
+    assert (row["state"], row["message"]) == ("violated", "완료일이 기한보다 5일 늦습니다.")
     assert j["summary"]["violated"] == 1
 
 
@@ -226,7 +226,7 @@ def test_preview_saves_nothing(client, admin, sid):
 
 def test_preview_infeasible_lists_every_violation_and_counts_them(client, admin, sid):
     r = _post(client, admin, sid, "preview", [{"id": "in.finish_by", "params": {"date": "2027-06-30"}}]).json()
-    assert r["violations"] == [{"condition_id": "in.finish_by", "message": "준공이 기한보다 32일 늦습니다.",
+    assert r["violations"] == [{"condition_id": "in.finish_by", "message": "완료일이 기한보다 32일 늦습니다.",
                                 "activity_ids": ["C", "D"], "amount": 32}]
     assert (r["after"]["violated"], r["conditions"]["summary"]["violated"]) == (1, 1)
     assert _rows(r["conditions"])["in.finish_by"]["state"] == "violated"
@@ -373,7 +373,7 @@ def test_ask_agent_creates_a_chat_for_the_caller_with_the_request_text(client, a
         "'시험 일정' 일정의 조건을 아래처럼 바꾸려고 합니다. 이 조건에 맞게 일정을 고쳐 주세요.\n"
         "- 완료 기한 2027.06.30(in.finish_by): 2027-12-31 → 2027-06-30\n"  # fix1 I6: 값을 바꾸면 글을 다시 만든다 · 분야(건설)의 기한 낱말(위젯 Task 4)
         "바꾼 조건으로 계산하면 완료일 2027-08-13(그대로), 위반 1건입니다.\n"
-        "- 준공이 기한보다 32일 늦습니다."
+        "- 완료일이 기한보다 32일 늦습니다."
     )
     assert len(client.get(f"/api/schedules/{sid}/versions", headers=admin).json()) == 1
 
@@ -382,7 +382,7 @@ def test_ask_agent_without_changes_asks_to_fix_the_current_conditions(client, ad
     late = cond("in.finish_by", "input", "finish_by", {"date": "2027-08-06"}, "준공 기한", "질문지")
     sid = store(session, office(), conditions=[late])
     text = _post(client, admin, sid, "ask-agent", []).json()["text"]
-    assert text == "'시험 일정' 일정을 지금 조건에 맞게 고쳐 주세요.\n지금 완료일 2027-08-13, 위반 1건입니다.\n- 준공이 기한보다 5일 늦습니다."
+    assert text == "'시험 일정' 일정을 지금 조건에 맞게 고쳐 주세요.\n지금 완료일 2027-08-13, 위반 1건입니다.\n- 완료일이 기한보다 5일 늦습니다."
 
 
 def test_ask_agent_validates_the_changes_before_creating_a_chat(client, user, sid):

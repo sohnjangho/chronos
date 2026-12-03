@@ -163,7 +163,7 @@ def test_static_matrix(client, session, admin, sid):
     body = _options(client, admin, sid)
     assert [t["target"] for t in body["targets"]] == TARGETS
     assert [t["group"] for t in body["targets"]] == ["일정"] * 3 + ["진행·보고"] * 2 + ["검토"] * 2 + ["진행·보고"]
-    assert [t["label"] for t in body["targets"]] == ["간트", "스케줄표", "CPM 네트워크", "공정률", "보고서", "비교", "초안", "마일스톤"]
+    assert [t["label"] for t in body["targets"]] == ["간트", "스케줄표", "CPM 네트워크", "진도율", "보고서", "비교", "초안", "마일스톤"]
     assert all(list(t["formats"]) == FORMATS for t in body["targets"])
     on = {t["target"]: [f for f, s in t["formats"].items() if s["on"]] for t in body["targets"]}
     assert on == {"gantt": ["xlsx", "pdf"], "table": ["xlsx", "pdf"], "cpm": ["pdf"], "progress": ["xlsx", "pdf"],

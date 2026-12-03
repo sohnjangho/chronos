@@ -80,7 +80,7 @@ HARNESS_RULES: list[dict[str, Any]] = [
         "id": "H-FIN-01",
         "group": "일정 계산",
         "area": "조건 점검",
-        "title": "프로젝트 준공 기한(finish_by) 및 마일스톤 기한 초과 차단",
+        "title": "프로젝트 완료 기한(finish_by) 및 마일스톤 기한 초과 차단",
         "description": "전체 완료 예정일(EF) 또는 주요 마일스톤이 등록된 기한 조건을 넘기면 초과 일수와 관련 액티비티를 돌려줍니다.",
         "code": "app/core/cpm.py · app/harness/checks.py",
         "mode": "도구 결과로 차단·만회안(shorten) 유도",

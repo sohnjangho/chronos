@@ -177,7 +177,7 @@
    "name": "준공",
    "group": "3",
    "kind": "finish_by",
-   "kind_label": "준공 기한",
+   "kind_label": "완료 기한",
    "promise": "2027-04-09",
    "forecast": "2027-03-31",
    "done": false,
@@ -245,5 +245,5 @@
    "plan_delta_text": "+3일 지연"
   }
  ],
- "deadline_label": "준공 기한"
+ "deadline_label": "완료 기한"
 }

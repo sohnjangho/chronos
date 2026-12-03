@@ -32,7 +32,7 @@ _Dates = dict[str, tuple[date, date]]
 
 FINISHED_NOTE = "이미 끝난 액티비티입니다. 지연이 실적에 들어 있습니다."
 MILESTONE_NOTE = "마일스톤에는 기간을 더할 수 없습니다. 앞 작업에 기록해 주세요."
-EARLIER_NOTE = "자원 맞춤 순서가 바뀌어 준공이 당겨졌습니다 — 지연 자체의 효과는 아닙니다."
+EARLIER_NOTE = "자원 맞춤 순서가 바뀌어 완료일이 당겨졌습니다 — 지연 자체의 효과는 아닙니다."
 
 
 @dataclass(frozen=True)

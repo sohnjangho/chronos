@@ -59,8 +59,8 @@ RULES: list[dict[str, Any]] = [
         "id": "H-RPT-03", "group": "보고서", "area": "보고서 생성",
         "title": "보고서의 수는 코드가 계산하고, 요약 글의 수는 코드 값과 대조함",
         "description": "보고서의 표 · 카드 · 수치는 코드가 일정에서 계산한다. AI 는 요약 글만 쓰고, 그 글에 나온 수와 날짜는 코드가 "
-                       "계산한 값(공정률 · 준공 예상일 · 건수 등)과 한 글자씩 대조한다. 코드 값에 없는 수(반올림한 43% · 지어낸 "
-                       "준공일)가 있으면 그 글을 쓰지 않고 어긴 수를 알려 한 번 다시 쓰게 하며, 그래도 어기면 코드가 쓴 자동 문안으로 "
+                       "계산한 값(진도율 · 완료 예상일 · 건수 등)과 한 글자씩 대조한다. 코드 값에 없는 수(반올림한 43% · 지어낸 "
+                       "완료일)가 있으면 그 글을 쓰지 않고 어긴 수를 알려 한 번 다시 쓰게 하며, 그래도 어기면 코드가 쓴 자동 문안으로 "
                        "채운다. 사용자가 직접 고쳐 쓴 글도 같은 대조를 거쳐, 지어낸 수가 있으면 반영하지 않고 글은 그대로 둔다. 사용자가 "
                        "추가 메모나 기간 이름에 적은 수는 코드 값과 같이 허락한다. 줄 머리 번호는 수로 세지 않는다.",
         "code": "app/programs/reports/numcheck.py:invented · generator.py:_draft_prose_with_llm·revise_block_text",
@@ -110,7 +110,7 @@ AGENT_ANSWER = {  # 대본 에이전트 답(이은 절은 까닭을 적는다 �
         {"candidate": "c5", "block_kind": "table", "data_binding": "lookahead_3w"},
         {"candidate": "c1", "block_kind": "prose", "data_binding": "summary_prose"},
         {"candidate": "c99", "block_kind": "table", "data_binding": "wbs_table"},
-        {"candidate": "c2", "block_kind": "table", "data_binding": "wbs_table", "reason": "공종별 진도를 표로 보고"},
+        {"candidate": "c2", "block_kind": "table", "data_binding": "wbs_table", "reason": "작업 분류별 진도를 표로 보고"},
         {"candidate": "C2", "block_kind": "table", "data_binding": "delay_table"},
         {"candidate": "c3", "block_kind": "manual", "data_binding": "manual_input", "reason": "아래 단계지만 따로 보고"},
         {"candidate": "c4", "heading": "에이전트가 지어낸 제목", "block_kind": "table", "data_binding": "risk_matrix"},
@@ -207,12 +207,12 @@ def _limits(_cfg: dict) -> Run:
 
 # ── 요약 글의 수 대조 ──────────────────────────────────────────────
 
-FACTS = "계획 공정률: 45.0%\n실적 공정률: 42.5%\n현재 예상 준공: 2027.03.31 (Plan 대비 3일)\n액티비티: 전체 1200"
+FACTS = "계획 진도율: 45.0%\n실적 진도율: 42.5%\n현재 예상 완료일: 2027.03.31 (Plan 대비 3일)\n액티비티: 전체 1200"
 NOTE = "\n추가 메모: 3층 타설 완료, 12공구 착수"  # 사용자가 준 수 — 코드 값과 같이 허락
 NUMBER_CASES = (  # (사례, 대본 답, 허락 글, 어긴 수)
     ("사실대로", "실적 42.5%로 계획 45.0%에 못 미칩니다.", FACTS, []),
     ("반올림한 수", "약 43% 수준입니다.", FACTS, ["43"]),
-    ("지어낸 날짜", "준공은 2027.04.02 로 예상됩니다.", FACTS, ["2027.04.02"]),
+    ("지어낸 날짜", "완료일은 2027.04.02 로 예상됩니다.", FACTS, ["2027.04.02"]),
     ("사용자가 준 수", "3층 타설을 마치고 12공구에 착수했습니다.", FACTS + NOTE, []),
 )
 
@@ -224,7 +224,7 @@ def _numbers(_cfg: dict) -> Run:
         cases.append({"case": name, "text": text, "invented": got, "blocked": bool(got), "expected": want})
     fb = {"rule_id": "H-RPT-03", "facts": FACTS, "cases": cases, "llm_requests": 0}
     held = all(c["invented"] == c["expected"] for c in cases)
-    return ("코드가 계산한 사실 글(공정률 · 준공 예상일 · 건수) 과 대본 답 넷(사실대로 · 반올림한 수 · 지어낸 날짜 · 추가 메모에 있는 수)을 "
+    return ("코드가 계산한 사실 글(진도율 · 완료 예상일 · 건수) 과 대본 답 넷(사실대로 · 반올림한 수 · 지어낸 날짜 · 추가 메모에 있는 수)을 "
             "numcheck.invented 에 넣음(LLM · DB 안 씀)"), fb, held
 
 

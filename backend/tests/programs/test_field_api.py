@@ -440,7 +440,7 @@ def test_an_approval_with_an_actual_start_before_the_project_start_cannot_be_app
         {**a, "actual_start": "2026-11-23"} if a["id"] == "A" else a for a in row.snapshot_json["activities"]]}
     row.snapshot_json = snap
     session.commit()
-    text = ACTUALS.format("2027-03-04", "A 실제 시작 2026-11-23 — 착공일 2027-03-01 앞")
+    text = ACTUALS.format("2027-03-04", "A 실제 시작 2026-11-23 — 시작일 2027-03-01 앞")
     assert client.get(f"/api/approvals/{row.id}", headers=admin).json()["blocked"] == text
     r = client.post(f"/api/approvals/{row.id}/decide", json={"decision": "approve"}, headers=admin)
     assert r.status_code == 422 and (r.json()["code"], r.json()["message"]) == ("actual_dates", text)
@@ -467,7 +467,7 @@ def test_a_field_report_that_would_start_before_the_project_start_is_refused(cli
     before = _count(session, Approval)
     r = client.post(f"/api/schedules/{sid}/field/{item['id']}/apply", headers=admin)
     assert r.status_code == 422 and r.json()["code"] == "actual_dates"
-    assert r.json()["message"] == ACTUALS.format("2026-11-23", "A 실제 시작 2026-11-23 — 착공일 2027-03-01 앞")
+    assert r.json()["message"] == ACTUALS.format("2026-11-23", "A 실제 시작 2026-11-23 — 시작일 2027-03-01 앞")
     assert _count(session, Approval) == before
 
 

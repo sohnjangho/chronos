@@ -71,7 +71,7 @@ TOO_MANY_REVEALS = "번호 보기는 10분에 30번까지입니다. 잠시 뒤�
 REVEAL_LIMIT, REVEAL_WINDOW = 30, timedelta(minutes=10)  # 리뷰 판정(감사·남용 막기) — 연락 한도(limits)와 따로
 LINE_FIELDS = ("name", "role_title", "trade")  # 화면 머리·프롬프트·첫마디에 한 줄로 들어가는 글
 FREE_FIELDS = ("note", "dnc_reason")
-LINE_TEXT = "이름·담당·공종에는 줄 바꿈이나 보이지 않는 제어 글자를 쓸 수 없습니다."
+LINE_TEXT = "이름·담당·작업 분류에는 줄 바꿈이나 보이지 않는 제어 글자를 쓸 수 없습니다."
 FREE_TEXT = "메모·까닭에는 보이지 않는 제어 글자나 글 방향을 바꾸는 글자를 쓸 수 없습니다."
 NO_VOICE = "음성을 직접 지정하려면 음성을 골라 주세요."
 VOICE_SHAPE = "음성 id 는 영문·숫자와 . _ : - 로 64자까지입니다."

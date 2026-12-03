@@ -104,7 +104,7 @@ def test_pin_goes_in_before_finish_by_whatever_the_list_order(s, conditions):
 @pytest.mark.parametrize("conditions", ORDERS, ids=["finish_by 먼저", "start_on 먼저"])
 def test_finish_by_still_reports_the_late_finish_the_pin_causes(s, conditions):
     report = check(s, conditions)
-    assert report.violations == [Violation("in.finish_by", "준공이 기한보다 2일 늦습니다.", ("C",), 2)]
+    assert report.violations == [Violation("in.finish_by", "완료일이 기한보다 2일 늦습니다.", ("C",), 2)]
     assert report.passed == [c.id for c in conditions if c.kind == "start_on"]
 
 

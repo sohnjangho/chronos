@@ -25,7 +25,7 @@ from tests.outreach_doubles import SENTINEL_DIGITS, SENTINEL_PHONE, assert_clean
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "contacts"
 HEADER = "협력사,이름,담당,전화번호\n"
-LINE_TEXT = ("invalid_text", "이름·담당·공종에는 줄 바꿈이나 보이지 않는 제어 글자를 쓸 수 없습니다.")
+LINE_TEXT = ("invalid_text", "이름·담당·작업 분류에는 줄 바꿈이나 보이지 않는 제어 글자를 쓸 수 없습니다.")
 FREE_TEXT = ("invalid_text", "메모·까닭에는 보이지 않는 제어 글자나 글 방향을 바꾸는 글자를 쓸 수 없습니다.")
 NOT_STORABLE = ("invalid_phone", "주소록에 둘 수 없는 번호입니다.")
 BAD_PHONE = ("invalid_phone", "전화번호 형식이 맞지 않습니다.")
@@ -203,7 +203,7 @@ def test_row_checks_match_the_form_rules(client, user, sid):
         5: ("bad_row", "invalid_gender", "성별"),
         6: ("bad_row", "invalid_language", "언어"),
         7: ("bad_row", "invalid_text", "협력사"),
-        8: ("bad_row", "invalid_text", "공종"),
+        8: ("bad_row", "invalid_text", "작업 분류"),
         9: ("no_phone", None, None),
     }
     assert rows[4]["name"] is None and rows[5]["name"] == "김성별"

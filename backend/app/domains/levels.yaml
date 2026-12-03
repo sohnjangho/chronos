@@ -11,7 +11,7 @@
   activity_count: [10, 20]
   time_unit: 월
   resources: 없음
-  must_contain: 주요 단계와 착공·준공
+  must_contain: 주요 단계와 시작·완료
 
 - id: L2
   name: 요약
@@ -29,7 +29,7 @@
   activity_count: [50, 100]
   time_unit: 일
   resources: 주요 자원
-  must_contain: 공종별 액티비티, 선후 관계, 달력, 주요 자원
+  must_contain: 작업 분류별 액티비티, 선후 관계, 달력, 주요 자원
 
 - id: L4
   name: 실행

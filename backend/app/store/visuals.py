@@ -105,7 +105,7 @@ def _delay_impact(session: Session, schedule_id: int, version: int | None, today
     if not rows:
         raise TableError("기록한 지연이 없습니다.")
     schedule, _, n = load(session, schedule_id)
-    return VisualTable("delay_impact", "지연 영향", ["작업", "지연(근무일)", "흡수(근무일)", "준공 영향(근무일)", "상태"],
+    return VisualTable("delay_impact", "지연 영향", ["작업", "지연(근무일)", "흡수(근무일)", "완료일 영향(근무일)", "상태"],
                        rows, "bars", n, schedule.data_date or today, (C, C, C, C, S))
 
 
@@ -121,7 +121,7 @@ def _scenario_compare(session: Session, schedule_id: int, version: int | None, t
     schedule, conditions, n = load(session, schedule_id)
     rows = [_scenario_row("지금 일정", scenarios.summarize(session, schedule_id, schedule, conditions))]
     rows += [_scenario_row(s.name, s.summary_json) for s in found]
-    return VisualTable("scenario_compare", "안 비교", ["안", "준공", "크리티컬(개)", "위반(개)"], rows, "bars", n,
+    return VisualTable("scenario_compare", "안 비교", ["안", "완료일", "크리티컬(개)", "위반(개)"], rows, "bars", n,
                        schedule.data_date or today, (C, S, C, C))
 
 

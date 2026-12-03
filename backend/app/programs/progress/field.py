@@ -49,7 +49,7 @@ SKIPPED_CHECKINS = ("체크인 {}건을 보냈습니다. {}건은 건너뛰었�
                     "이미 있습니다({}).")
 LEGACY_PHOTO = "이전 방식으로 만든 항목입니다. 사진을 다시 올려 주세요"  # F1 이전 항목(숫자를 지어냈다, 리뷰 I-3)
 VISION_PROMPT = (
-    "너는 건설·제조 현장 사진을 보고 한 작업의 진도를 판독한다. 사진에 보이는 것만 근거로 삼고, 보이지 않는 것은 짐작하지 않는다. "
+    "너는 현장 사진을 보고 한 작업의 진도를 판독한다. 사진에 보이는 것만 근거로 삼고, 보이지 않는 것은 짐작하지 않는다. "
     "사진에 보이는 근거가 부족하면(어두움·가림·너무 가까움·공정과 관계없음) 진도율을 비운다: progress 는 null, readable 은 false, "
     "unreadable_reason 에 그 까닭 한 문장(한국어, 짧게)을 적는다. "
     "readable: 이 사진으로 이 작업의 진도를 판독할 수 있으면 true. unreadable_reason: 판독할 수 있으면 빈 글. "
@@ -311,8 +311,8 @@ def ensure_seeded(session: Session, schedule_id: int, view: dict[str, Any]) -> N
             activity_name=a2["name"],
             trade=_guess_trade(a2["name"], 2),
             status="pending",
-            title=f"[만회안 의견] {a2['id']} 선행 공종 병행 착수(SS+2d)",
-            prompt_text=f"{a2['name']} 작업 구간 중 북측 존부터 선행 공종과 2일 중첩 착수할 수 있습니까?",
+            title=f"[만회안 의견] {a2['id']} 선행 작업 병행 착수(SS+2d)",
+            prompt_text=f"{a2['name']} 작업 구간 중 북측 존부터 선행 작업과 2일 중첩 착수할 수 있습니까?",
             response_choice=None,
             response_note="",
             payload_json={"scenario_title": "단축안 B (구간 분할 병행)", "target_delta_days": -2},
@@ -688,7 +688,7 @@ def apply_item(session: Session, schedule_id: int, item_id: int, user: User) -> 
     if item.kind == "poll":
         note_text = item.response_note or item.prompt_text
         rule_text = f"[{item.activity_id} {item.trade}] {note_text}"[:190]
-        cond = Condition(f"mine.{secrets.token_hex(3)}", "mine", "text_only", {}, rule_text, f"공종 의견 ({item.trade})")
+        cond = Condition(f"mine.{secrets.token_hex(3)}", "mine", "text_only", {}, rule_text, f"작업 의견 ({item.trade})")
         rule = {"scope": "schedule", "domain": record.domain, "schedule_id": schedule_id, "condition": cond.to_dict()}
         row = approvals.create(
             session,
@@ -739,7 +739,7 @@ def apply_item(session: Session, schedule_id: int, item_id: int, user: User) -> 
         new_acts.append(replace(a, progress=progress_frac, rd=rd_val, actual_start=actual_start, actual_finish=actual_finish))
 
     after = replace(before, data_date=data_date, activities=tuple(new_acts))
-    if (problem := actual_dates_problem(before, after)) is not None:  # Data Date 뒤·착공일 앞 실적은 올리지 않는다
+    if (problem := actual_dates_problem(before, after)) is not None:  # Data Date 뒤·시작일 앞 실적은 올리지 않는다
         raise ApiError(422, "actual_dates", actuals_blocked(after, problem))
     human = (item.payload_json or {}).get("human_read") if item.kind == "photo" and item.response_choice == HUMAN else None
     if human:

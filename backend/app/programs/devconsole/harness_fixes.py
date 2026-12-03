@@ -58,7 +58,7 @@ RULES: list[dict[str, Any]] = [
                        "보지 않는다(옛 조건이 다른 고침을 막지 않게).",
         "code": "app/agent/ops.py:with_inputs·_params_problem · app/harness/conditions.py:PARAM_KEYS",
         "mode": "도구 결과로 거절(저장 전)",
-        "feedback_sample": '{"error": "조건을 받을 수 없습니다: in.finish_by: finish_by 는 일정 전체의 준공 기한이라 activity_id 를 받지 '
+        "feedback_sample": '{"error": "조건을 받을 수 없습니다: in.finish_by: finish_by 는 일정 전체의 완료 기한이라 activity_id 를 받지 '
                            '않습니다 — …"}',
     },
     {

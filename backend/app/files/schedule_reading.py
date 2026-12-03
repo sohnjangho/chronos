@@ -44,15 +44,15 @@ from app.store.tables import FileRow
 READ_LIMIT, READ_MAX_TOKENS, PDF_TEXT_LIMIT = 150, 16000, 60_000
 TOO_MANY_READ = "판독한 작업이 150개를 넘습니다. 표 파일(xlsx·csv)로 올려 주세요."
 CUT_READ = "끝까지 읽지 못했습니다(답이 길이 제한에 걸림). 표 파일(xlsx·csv)로 올려 주세요."
-SCANNED_GUIDE = "스캔한 PDF 라 글을 읽을 수 없습니다. 공정표가 있는 쪽을 사진(png·jpg)으로 찍어 올려 주세요."
-PDF_TOO_LONG = "PDF 의 글이 너무 깁니다. 공정표가 있는 쪽만 남겨 올려 주세요."
+SCANNED_GUIDE = "스캔한 PDF 라 글을 읽을 수 없습니다. 일정표가 있는 쪽을 사진(png·jpg)으로 찍어 올려 주세요."
+PDF_TOO_LONG = "PDF 의 글이 너무 깁니다. 일정표가 있는 쪽만 남겨 올려 주세요."
 PICTURE_UNSENT = "그림을 읽을 수 없습니다(크기가 크거나 원본이 없습니다). 줄여서 다시 올려 주세요."
 NO_NAME = "이름 없는 줄"  # skipped 의 까닭
 NO_ROWS = "가져올 행이 없습니다."
 PICTURE_METHOD, PDF_METHOD = "사진에서 읽음", "PDF 에서 읽음"  # 카드는 이 글 앞에 「판독」 배지를 붙인다
 READ_ROOT = "판독한 일정"  # WBS 가 없는 줄이 들어가는 맨 위 묶음의 이름(표 파일은 파일 이름 — 판독은 그림 파일 이름이 뜻이 없다)
-PICTURE_ASK = "붙인 그림의 공정표를 행 목록으로 옮겨 적는다."
-PDF_ASK = "PDF 에서 뽑은 글(쪽마다 [n쪽])의 공정표를 행 목록으로 옮겨 적는다."
+PICTURE_ASK = "붙인 그림의 일정표를 행 목록으로 옮겨 적는다."
+PDF_ASK = "PDF 에서 뽑은 글(쪽마다 [n쪽])의 일정표를 행 목록으로 옮겨 적는다."
 NOTES_KEPT, NOTE_CHARS = 10, 200  # LLM 의 notes 에서 잇는 수 · 한 줄 글자 수(reason 도)
 MEMO = "판독 메모: "  # LLM 의 notes 를 알림에 실을 때의 머리말(도구 결과에는 이 줄을 더 줄여 싣는다 — schedule.import)
 PAGES_NOTE = "PDF {}쪽 가운데 앞 {}쪽만 읽었습니다."  # 쪽 한도(extract.MAX_PAGES)를 넘는 PDF
@@ -75,7 +75,7 @@ READ_SCHEMA = strict_object({
 class Reading:
     is_schedule: bool
     reason: str
-    rows: ImportedRows | None  # 공정표가 아니면 None
+    rows: ImportedRows | None  # 일정표가 아니면 None
 
 
 def _one_line(text: str) -> str:

@@ -36,7 +36,7 @@ TAKEN = ("「{other}」 프로젝트가 이미 이 이름(부를 이름이나 �
 LIMITS = {"name": 120, "spoken_name": site_name.MAX_SPOKEN, "site_address": site_name.MAX_ADDRESS,
           "summary": site_name.MAX_SUMMARY, "client_builder": site_name.MAX_CLIENT}
 LABELS = {"name": "프로젝트 이름", "spoken_name": "AI 가 부를 이름", "site_address": "현장 주소", "summary": "한 줄 소개",
-          "client_builder": "발주처·시공사"}
+          "client_builder": "발주처·수행사"}
 PROFILE_FIELDS = ("spoken_name", "site_address", "summary", "client_builder")
 
 

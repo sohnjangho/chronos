@@ -675,7 +675,7 @@ def test_first_save_approval_binds_chat_session_schedule_id(client, admin, sessi
 
 # ── 재확인 2: 표에서 고친 실적 날짜도 Data Date 뒤·착공일 앞이면 저장하지 않는다 ─────────────────
 @pytest.mark.parametrize(("body", "why"), [
-    ({"actual_start": "2027-02-26"}, "A 실제 시작 2027-02-26 — 착공일 2027-03-01 앞"),
+    ({"actual_start": "2027-02-26"}, "A 실제 시작 2027-02-26 — 시작일 2027-03-01 앞"),
     ({"actual_start": "2027-03-01", "actual_finish": "2027-03-08"}, "A 실제 종료 2027-03-08 — Data Date 뒤"),
 ])
 def test_table_edit_of_actual_dates_follows_the_data_date_and_the_project_start(client, admin, sid, body, why):
@@ -689,7 +689,7 @@ def test_table_edit_of_actual_dates_follows_the_data_date_and_the_project_start(
 
 @pytest.mark.parametrize(("body", "why"), [
     ({"actual_start": "2030-01-01"}, "A 실제 시작 2030-01-01 — 오늘(2027-03-10) 뒤"),
-    ({"actual_finish": "2027-02-20"}, "A 실제 종료 2027-02-20 — 착공일 2027-03-01 앞"),
+    ({"actual_finish": "2027-02-20"}, "A 실제 종료 2027-02-20 — 시작일 2027-03-01 앞"),
 ])
 def test_table_edit_without_a_data_date_uses_today_and_checks_a_lone_actual_finish(client, admin, sid, monkeypatch, body, why):
     """리뷰: Data Date 가 없는 일정은 실제 오늘보다 뒤의 실적을 받지 않고, 실제 종료만 있는 것도 착공일 앞이면 받지 않는다."""

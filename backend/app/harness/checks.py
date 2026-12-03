@@ -100,7 +100,7 @@ def _finish_by(c: Condition, x: _Ctx) -> Violation | None:
         return None
     late = tuple(sorted(i for i, row in x.lv.cpm.rows.items() if row.ef > due))
     days = _late_by(x, due, finish)
-    return Violation(c.id, f"준공이 기한보다 {days}일 늦습니다.", late, days)
+    return Violation(c.id, f"완료일이 기한보다 {days}일 늦습니다.", late, days)
 
 
 def _milestone_by(c: Condition, x: _Ctx) -> Violation | None:

@@ -63,7 +63,7 @@ COLUMNS = ("id_col", "name_col", "wbs_col", "duration_col", "pred_col", "start_c
 LABELS = {"id_col": "ID", "name_col": "이름", "wbs_col": "WBS", "duration_col": "기간", "pred_col": "선행",
           "start_col": "시작일", "finish_col": "종료일", "resource_col": "담당자원"}
 NEEDED = ("name_col", "duration_col", "pred_col")  # 없으면 카드의 「빠진 것」
-NOT_TABLE = "표 파일(csv·tsv·xlsx)만 공정표로 가져올 수 있습니다."
+NOT_TABLE = "표 파일(csv·tsv·xlsx)만 일정표로 가져올 수 있습니다."
 TOO_MANY = f"행이 {ROW_LIMIT:,}개를 넘어 가져올 수 없습니다. 표를 나눠 올려 주세요."
 CELL_LIMIT = ROW_LIMIT * 1000  # 읽는 칸 수(줄마다 마지막 값이 있는 열까지의 합)의 상한 — 먼 열의 칸 때문에 수천만 칸을 돌지 않게
 TOO_WIDE = "표의 칸이 너무 많아 가져올 수 없습니다. 쓰지 않는 열·행을 지우거나 표를 나눠 올려 주세요."
@@ -71,7 +71,7 @@ UNREAD = "표를 판단하지 못했습니다. 다시 시도해 주세요."
 BLANK_LIMIT = 150  # 빈 칸 행이 이보다 많으면 추정하지 않는다(한 번의 추정 답이 max_tokens 안에 들게)
 TOO_MANY_ROWS = "액티비티가 {}개입니다. 한 번에 " + f"{MAX_ACTIVITIES}개까지 가져올 수 있습니다 — 표를 나눠 주세요."
 TOO_MANY_BLANKS = "빈 칸이 있는 행이 {}개로 많습니다 — 기간·선행 열을 채우거나 시트·범위를 좁혀 주세요"
-REPAIR_NOTE = "가져온 공정표의 고침이다: '고친 초안 전체'·'전체 초안' 대신 '?' 칸이 있던 행만 activities 에 낸다(id 그대로)."
+REPAIR_NOTE = "가져온 일정표의 고침이다: '고친 초안 전체'·'전체 초안' 대신 '?' 칸이 있던 행만 activities 에 낸다(id 그대로)."
 FULL_LOAD_LIMIT = extract.MAX_XML_BYTES  # 시트 XML 합이 이보다 크면 병합·색을 읽지 않는다(값만 흘려 읽는다)
 BIG_NO_STYLE = "파일이 커서 병합 칸·칸 색은 읽지 못했습니다."
 CF_NOTE = "조건부 서식으로 칠한 색은 읽지 못합니다."
@@ -180,7 +180,7 @@ class Layout(BaseModel):
 
     model_config = ConfigDict(extra="ignore")
 
-    sheet: str | None = None  # 공정표가 있는 시트(지금 보인 시트면 null)
+    sheet: str | None = None  # 일정표가 있는 시트(지금 보인 시트면 null)
     header_rows: list[int] = [1]
     data_start: int = 2
     skip_if_blank_col: str | None = None  # 열 글자 — 이 열이 빈 줄은 건너뛴다
