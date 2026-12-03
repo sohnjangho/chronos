@@ -1,10 +1,11 @@
 // 자료함 프로그램(시안 A: 왼쪽 축 레일 · 가운데 목록 · 오른쪽 상세 + 끌어서 폭 조절).
 import { useCallback, useEffect, useState } from 'react';
 import { useSession } from '../../os/session';
-import Button from '../../shared/ui/Button';
-import FacetBar from './FacetBar';
-import FileDetail from './FileDetail';
+import { useBodyLayout } from './detailLayout';
+import FacetPanel from './FacetPanel';
+import DetailColumn from './DetailColumn';
 import FileList from './FileList';
+import { useFacetOverlay, useReturnFocus } from './libraryFocus';
 import {
   libraryApi,
   type AxesData,
@@ -13,11 +14,11 @@ import {
   type FileItem,
   type FileList as FileListData,
   type MergeSuggestion,
-  type ReindexJob,
   type ReindexState,
 } from './libraryApi';
 import MergeSuggestions from './MergeSuggestions';
-import { MAX_DETAIL_WIDTH, MIN_DETAIL_WIDTH, useDetailWidth } from './useDetailWidth';
+import SearchHeader from './SearchHeader';
+import { useDetailWidth } from './useDetailWidth';
 import './library.css';
 
 const REINDEX_POLL_MS = 3000;
@@ -90,78 +91,10 @@ function useLibraryEffects(
   return { listData, setListData, axes, setAxes, suggestions, reindex, loading, error };
 }
 
-function ReindexBanner({ job }: { job: ReindexJob }) {
-  const pct = job.total > 0 ? Math.floor((job.done / job.total) * 100) : 0;
-  return (
-    <div className="lib-reindex" role="status" aria-label="임베딩 다시 넣기 진행">
-      <span>
-        새 임베딩 모델로 다시 넣는 중 {pct}% ({job.done.toLocaleString()} / {job.total.toLocaleString()})
-      </span>
-      <div className="lib-reindex-bar" role="progressbar" aria-valuemin={0} aria-valuemax={job.total} aria-valuenow={job.done}>
-        <span style={{ width: `${pct}%` }} />
-      </div>
-    </div>
-  );
-}
-
-function SearchHeader({
-  query,
-  queryInput,
-  runningJob,
-  facetsOpen,
-  onToggleFacets,
-  onInput,
-  onSubmit,
-  onClear,
-}: {
-  query: string;
-  queryInput: string;
-  runningJob: ReindexJob | null;
-  facetsOpen: boolean;
-  onToggleFacets(): void;
-  onInput(v: string): void;
-  onSubmit(): void;
-  onClear(): void;
-}) {
-  return (
-    <header className="lib-head">
-      <Button type="button" onClick={onToggleFacets} aria-expanded={facetsOpen}>
-        {facetsOpen ? '분류 접기' : '분류 보기'}
-      </Button>
-      <form
-        className="lib-search"
-        role="search"
-        onSubmit={(e) => {
-          e.preventDefault();
-          onSubmit();
-        }}
-      >
-        <input
-          type="search"
-          aria-label="자료 찾기"
-          placeholder="이름·내용으로 찾기(뜻 + 낱말)"
-          value={queryInput}
-          onChange={(e) => onInput(e.target.value)}
-        />
-        <Button type="submit" variant="primary">
-          찾기
-        </Button>
-        {(query || queryInput) && (
-          <Button type="button" onClick={onClear}>
-            지우기
-          </Button>
-        )}
-      </form>
-      {runningJob && <ReindexBanner job={runningJob} />}
-    </header>
-  );
-}
-
 export default function Library() {
   const user = useSession((s) => s.session?.user);
   const userId = user?.id ?? 0;
   const isAdmin = user?.role === 'admin';
-
   const [queryInput, setQueryInput] = useState('');
   const [query, setQuery] = useState('');
   const [filters, setFilters] = useState<AxisFilters>({});
@@ -171,8 +104,12 @@ export default function Library() {
   const [mergeError, setMergeError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
   const [facetsOpen, setFacetsOpen] = useState(() => (typeof window === 'undefined' ? true : window.innerWidth > 768));
-
+  const [detailOpen, setDetailOpen] = useState(false);
   const { width, startResize, stepResize } = useDetailWidth(userId);
+  const { bodyRef, layout, single, fits } = useBodyLayout(facetsOpen, width);
+  const canColumn = fits && !(single && detailOpen);
+  const { overlay, toggleOverlay, closeOverlay, buttonRef } = useFacetOverlay(canColumn);
+  useReturnFocus(detailOpen, selectedId, bodyRef);
   const refreshAll = useCallback(() => setReloadTick((t) => t + 1), []);
   const { listData, setListData, axes, setAxes, suggestions, reindex, loading, error } = useLibraryEffects(
     query,
@@ -213,7 +150,7 @@ export default function Library() {
     setListData((prev) => {
       if (!prev) return prev;
       const items = prev.items.filter((f) => f.file_id !== fileId);
-      setSelectedId(items[0]?.file_id ?? null);
+      setSelectedId(items[0]?.file_id ?? null); setDetailOpen(false);
       return { ...prev, items, total: Math.max(0, prev.total - 1) };
     });
     refreshAll();
@@ -228,40 +165,34 @@ export default function Library() {
         query={query}
         queryInput={queryInput}
         runningJob={runningJob}
-        facetsOpen={facetsOpen}
-        onToggleFacets={() => setFacetsOpen((v) => !v)}
+        toggleRef={buttonRef}
+        facetLabel={canColumn ? (facetsOpen ? '분류 접기' : '분류 보기') : overlay ? '분류 닫기' : '분류 보기'}
+        facetExpanded={canColumn ? facetsOpen : overlay}
+        onToggleFacets={canColumn ? () => setFacetsOpen((v) => !v) : toggleOverlay}
         onInput={setQueryInput}
         onSubmit={() => { setPage(1); setQuery(queryInput.trim()); }}
         onClear={() => { setQueryInput(''); setQuery(''); setPage(1); }}
       />
       {error && <p className="lib-error lib-top-error" role="alert">{error}</p>}
-
-      <div className="lib-body">
-        {facetsOpen && (
-          <FacetBar axes={axes} filters={filters} onToggle={toggleFilter} onClear={() => { setPage(1); setFilters({}); }} />
+      <div className="lib-body" ref={bodyRef}>
+        {(canColumn ? layout.facetsShown : overlay) && (
+          <FacetPanel mode={canColumn ? 'column' : 'overlay'} axes={axes} filters={filters} onToggle={toggleFilter}
+            onClear={() => { setPage(1); setFilters({}); }} onClose={closeOverlay} />
         )}
-        <main className="lib-center">
-          {isAdmin && <MergeSuggestions items={suggestions} busyKey={mergeBusy} error={mergeError} onMerge={handleMerge} />}
-          <FileList data={listData} loading={loading} selectedId={selectedId} query={query} onSelect={(f) => setSelectedId(f.file_id)} onPage={setPage} />
-        </main>
-        <div
-          className="lib-splitter"
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="미리 보기 폭 조절"
-          aria-valuemin={MIN_DETAIL_WIDTH}
-          aria-valuemax={MAX_DETAIL_WIDTH}
-          aria-valuenow={width}
-          tabIndex={0}
-          onPointerDown={startResize}
-          onKeyDown={(e) => {
-            if (e.key === 'ArrowLeft') stepResize(24);
-            if (e.key === 'ArrowRight') stepResize(-24);
-          }}
+        {(!single || !detailOpen) && (
+          <main className="lib-center">
+            {isAdmin && <MergeSuggestions items={suggestions} busyKey={mergeBusy} error={mergeError} onMerge={handleMerge} />}
+            <FileList data={listData} loading={loading} selectedId={selectedId} query={query} onPage={setPage}
+              onSelect={(f) => { setSelectedId(f.file_id); setDetailOpen(true); }} />
+          </main>
+        )}
+        <DetailColumn
+          single={single} shownWidth={layout.detailWidth} user={user} file={selectedFile} detailOpen={detailOpen}
+          onBack={() => setDetailOpen(false)}
+          onResizeStart={(e) => startResize(e, layout.detailWidth, layout.availWidth)}
+          onStep={(d) => stepResize(d, layout.detailWidth, layout.availWidth)}
+          onUpdated={handleUpdated} onDeleted={handleDeleted}
         />
-        <div className="lib-detail-pane" style={{ width }}>
-          {user && <FileDetail file={selectedFile} user={user} onUpdated={handleUpdated} onDeleted={handleDeleted} />}
-        </div>
       </div>
     </div>
   );
